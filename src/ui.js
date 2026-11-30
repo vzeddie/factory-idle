@@ -50,6 +50,7 @@ function feeds(cells, i, d) {
   if (!c) return false;
   if (c.t === 'bridge') return feeds(cells, nb(i, opp(d)), d);
   if (c.t === 'split') return d !== opp(c.d);
+  if (c.t === 'blast' && F.byDir(c) === d) return true;
   return (c.t === 'belt' || c.t === 'exit' || c.t === 'drill' || F.isProc(c.t)) && c.d === d;
 }
 function incomingSides(cells, i) {
@@ -93,39 +94,50 @@ function draw(alpha, time) {
     at(i, () => {
       if (c.t === 'belt') {
         let ins = incomingSides(cells, i);
-        if (!ins.length) ins = [c.item && c.item.f !== c.d ? c.item.f : opp(c.d)];
-        sg.drawImage(A.track(ins, [c.d], frame), 0, 0);
+        if (!ins.length) ins = [c.q.length && c.q[0].f !== c.d ? c.q[0].f : opp(c.d)];
+        sg.drawImage(A.track(ins, [c.d], frame, c.clogged), 0, 0);
       } else if (c.t === 'bridge') A.bridge(sg, laneFrom(cells, i, 0, 2), laneFrom(cells, i, 3, 1), frame);
       else {
-        if (c.t === 'split') sg.drawImage(A.track([opp(c.d)], [c.d, (c.d + 1) & 3, (c.d + 3) & 3], frame), 0, 0);
+        if (c.t === 'split') sg.drawImage(A.track([opp(c.d)], [c.d, (c.d + 1) & 3, (c.d + 3) & 3], frame, c.clogged), 0, 0);
         A.tile(sg, c, {
-          time: time + i * .13, working: c.t === 'drill' ? c.out < 2 : F.isProc(c.t) && c.p !== null,
+          ports: false, time: time + i * .13, working: c.t === 'drill' ? c.out < 2 : F.isProc(c.t) && c.p !== null,
           staff: c.t === 'staff' && (S.staff.find(a => a.id === c.sid) || c.staff),
         });
       }
     });
   }
-  // Items ride above the fixtures so a waiting item is always visible.
+  // Goods ride above the fixtures; a queue is drawn from its tail so the front sits on top.
   for (let i = 0; i < N; i++) {
     const c = cells[i];
     if (!c) continue;
-    const put = (q, out) => {
-      const p = q.p >= 1 ? 1 : Math.min(1, q.p + alpha * step), xy = A.pathPoint(q.f, out, p);
-      A.item(sg, q.i, (i % W) * T + xy[0], ((i / W) | 0) * T + xy[1]);
+    const queue = (q, outOf, hold) => {
+      let cap = 1;
+      const drawn = q.map(it => { // glide between ticks without overtaking the one ahead
+        const p = Math.max(0, Math.min(it.p + alpha * step, cap)); cap = p - F.GAP; return p;
+      });
+      const packed = q.length && q[0].p >= 1;
+      for (let k = q.length - 1; k >= 0; k--) {
+        const xy = A.pathPoint(q[k].f, outOf(q[k], k), Math.min(drawn[k], hold && k ? hold : 1));
+        // Stopped goods sit slightly crooked, so a jam reads as a pile rather than a neat row.
+        const dx = packed ? (i * 2 + k) % 3 - 1 : 0, dy = packed ? (i + k * 2) % 3 - 1 : 0;
+        A.item(sg, q[k].i, (i % W) * T + xy[0] + dx, ((i / W) | 0) * T + xy[1] + dy);
+      }
     };
-    if ((c.t === 'belt' || c.t === 'exit') && c.item) put(c.item, c.d);
-    else if (c.t === 'split' && c.item) put(c.item, [c.d, (c.d + 1) & 3, (c.d + 3) & 3][c.rr]);
-    else if (c.t === 'lift' && c.item) put(c.item, null);
-    else if (c.t === 'bridge') c.lanes.forEach(q => q && put(q, opp(q.f)));
+    if (c.t === 'belt' || c.t === 'exit') queue(c.q, () => c.d);
+    else if (c.t === 'split') queue(c.q, () => [c.d, (c.d + 1) & 3, (c.d + 3) & 3][c.rr], .5);
+    else if (c.t === 'lift') queue(c.q, () => null);
+    else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   }
   const mods = sim.mods[ui.room];
   for (let i = 0; i < N; i++) {
     const c = cells[i];
     if (!c) continue;
-    if (mods[i]) at(i, () => A.boost(sg));
-    if (ui.loads && (c.t === 'drill' || F.isProc(c.t))) at(i, () => {
-      const blocked = c.t === 'drill' ? c.out >= 2 : c.p === null && c.out.length >= 2;
-      A.loadBadge(sg, c.u, c.u >= .85 ? '#8dff96' : blocked ? '#ff8066' : '#ffd23f');
+    const maker = c.t === 'drill' || F.isProc(c.t), why = maker && c.clogged ? c.why : null;
+    at(i, () => {
+      A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? [0, 1, 2, 3].filter(d => feeds(cells, nb(i, d), opp(d))) : null });
+      if (mods[i]) A.boost(sg);
+      if (why) A.warn(sg, time);
+      if (ui.loads && maker) A.loadBadge(sg, F.load(c), F.load(c) >= .85 ? '#8dff96' : why ? '#ff8066' : '#ffd23f');
     });
   }
   const sel = ui.sel && ui.sel.r === ui.room ? ui.sel.i : null;
@@ -172,7 +184,7 @@ function changed() {
 function result(res) { if (!res.ok) toast(res.err); return res.ok; }
 
 function validPort(t, d, side) {
-  if (t === 'furnace' || t === 'shaper' || t === 'split') return side === opp(d);
+  if (t === 'furnace' || t === 'blast' || t === 'shaper' || t === 'split') return side === opp(d);
   if (t === 'mixer') return side !== d && side !== opp(d);
   if (t === 'assembler') return side !== d;
   return true;
@@ -204,8 +216,21 @@ function autoDir(r, i, t) {
   }
   return best;
 }
+/* Put a turbo smelter's coal port on whichever side has somewhere better to send it. */
+function autoSide(r, i, d) {
+  const cells = S.rooms[r];
+  const score = side => {
+    const k = (d + side) & 3, j = nb(i, k), n = j >= 0 && cells[j];
+    if (j < 0) return -3;
+    if (!n) return 1;
+    if (feeds(cells, j, opp(k))) return -2;
+    return ['belt', 'seller', 'lab', 'lift', 'bridge'].includes(n.t) || (F.isProc(n.t) && validPort(n.t, n.d, opp(k))) ? 3 : -1;
+  };
+  return score(3) > score(1) ? 3 : 1;
+}
 function buildSpec(r, i, t) {
-  return { t, d: ui.dir < 0 ? autoDir(r, i, t) : ui.dir, ore: S.pick.drill, r: S.pick[t], to: ui.liftTo };
+  const d = ui.dir < 0 ? autoDir(r, i, t) : ui.dir;
+  return { t, d, side: t === 'blast' ? autoSide(r, i, d) : undefined, ore: S.pick.drill, r: S.pick[t], to: ui.liftTo };
 }
 
 /* ---- belt drawing by dragging ---- */
@@ -239,14 +264,19 @@ function strokeStep(n) {
     const prev = st.path.length > 1 ? dirTo(st.path[st.path.length - 2].i, a) : -1;
     if (last.existed && prev === dir && (src.d & 1) !== (dir & 1)) { // straight over another line
       if (!F.unlocked(S, 'bridge')) return fail('Research Logistics to cross belts');
-      const item = src.item;
+      const goods = src.q.filter(g => g.f === src.q[0].f);
       F.remove(S, r, a);
       const res = F.place(S, r, a, { t: 'bridge', d: 0 });
       if (!res.ok) return fail(res.err);
-      if (item) cells[a].lanes[item.f & 1] = item;
+      if (goods.length) cells[a].lanes[goods[0].f & 1] = goods;
     } else src.d = dir;
   } else if (src && src.t === 'exit') src.d = dir;
-  else if (src && st.path.length === 1 && (src.t === 'drill' || F.isProc(src.t))) src.d = dir;
+  else if (src && st.path.length === 1 && (src.t === 'drill' || F.isProc(src.t))) {
+    // Once a turbo smelter's product has a belt, dragging out of another side places its coal port.
+    const turn = (dir - src.d + 4) & 3;
+    if (src.t === 'blast' && (turn & 1) && nb(a, src.d) >= 0 && cells[nb(a, src.d)]) src.side = turn;
+    else src.d = dir;
+  }
   const dst = cells[n];
   if (!dst) {
     const res = F.place(S, r, n, { t: 'belt', d: dir });
@@ -360,6 +390,10 @@ function hud() {
   $('rp').textContent = fmt(S.rp) + ' RP';
   $('rate').textContent = ui.proj ? '$' + per(ui.proj.money) + ' /s' : 'measuring';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
+  const eff = F.efficiency(S.rooms[ui.room]), jams = S.rooms[ui.room].filter(c => c && (c.t === 'drill' || F.isProc(c.t)) && c.clogged).length;
+  $('eff').textContent = eff === null ? '' : pct(eff);
+  $('loads').classList.toggle('jam', jams > 0);
+  $('loads').setAttribute('aria-label', `Show loads. Room efficiency ${eff === null ? 'unknown' : pct(eff)}, ${jams} blocked`);
   for (const b of $('tools').children) if (b.dataset.cost) b.classList.toggle('poor', S.money < +b.dataset.cost);
   const next = ROOMS[S.rooms.length], nb_ = $('rooms').querySelector('.buy');
   if (next && nb_) nb_.classList.toggle('can', S.money >= next.cost);
@@ -382,7 +416,7 @@ function renderRooms() {
   }, { class: 'buy' }));
   $('rooms').replaceChildren(...kids);
 }
-const TOOLS = [['select', 'Inspect'], ['belt', 'Belt'], ['erase', 'Erase'], ['move', 'Move'], ['drill', 'Drill'], ['furnace', 'Furnace'], ['seller', 'Seller'], ['lab', 'Lab'], ['shaper', 'Shaper'], ['split', 'Splitter'], ['bridge', 'Bridge'], ['mixer', 'Mixer'], ['assembler', 'Assembler'], ['lift', 'Lift']];
+const TOOLS = [['select', 'Inspect'], ['belt', 'Belt'], ['erase', 'Erase'], ['move', 'Move'], ['drill', 'Drill'], ['furnace', 'Smelter'], ['blast', 'Turbo'], ['seller', 'Seller'], ['lab', 'Lab'], ['shaper', 'Shaper'], ['split', 'Splitter'], ['bridge', 'Bridge'], ['mixer', 'Mixer'], ['assembler', 'Assembler'], ['lift', 'Lift']];
 // A small canvas holding `art` x `art` art pixels, shown at `size` CSS pixels.
 function icon(size, paint, art = T) {
   const k = Math.max(1, Math.ceil(size * Math.min(3, window.devicePixelRatio || 1) / art));
@@ -434,8 +468,8 @@ function choiceChips(c, onPick) { // recipe or ore chips for a machine type
 function renderContext() {
   const t = ui.tool, kids = [], p = text => el('p', {}, text);
   const facing = () => btn(['Facing: ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir])], () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { class: 'chip plain' });
-  if (t === 'select') kids.push(p(S.earned < 150 ? 'Your first line is earning. Pick Belt and drag to build another, or tap a machine to inspect it.' : 'Tap anything on the floor to inspect it.'));
-  else if (t === 'belt') kids.push(p('Drag to lay belt. Start on a machine to aim its output. Drag back to undo. Tap a belt to turn it.'));
+  if (t === 'select') kids.push(p(S.earned < 150 ? 'This drill outruns its smelter, so the belt backs up. A splitter (Logistics research) can feed a second.' : 'Tap anything on the floor to inspect it.'));
+  else if (t === 'belt') kids.push(p('Drag to lay belt. Start on a machine to aim its yellow output. Drag back to undo. Tap a belt to turn it.'));
   else if (t === 'erase') kids.push(p('Tap or drag to remove. Everything refunds in full.'));
   else if (t === 'move') kids.push(p(ui.moveFrom ? 'Now tap an empty tile. You can switch rooms first.' : 'Tap the thing you want to move.'));
   else if (t === 'staff') {
@@ -458,19 +492,21 @@ function renderContext() {
 /* ================= inspector ================= */
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: 'research' };
-const TARGET_NAME = { drill: 'drills', furnace: 'furnaces', shaper: 'shapers', mixer: 'mixers', assembler: 'assemblers', any: 'drills and machines', seller: 'sellers', lab: 'labs' };
+const TARGET_NAME = { drill: 'drills', furnace: 'smelters', shaper: 'shapers', mixer: 'mixers', assembler: 'assemblers', any: 'drills and machines', seller: 'sellers', lab: 'labs' };
 const perkText = p => `+${pct(p.m)} ${BOOST_NAME[p.k]} for ${TARGET_NAME[p.t]}`;
 const reachText = rar => ['', 'Boosts the 4 tiles beside them', 'Boosts the 8 tiles around them', 'Boosts 12 tiles, up to 2 steps away'][RARITY[rar].reach];
 function status(c) {
-  if (c.t === 'drill') return c.out >= 2 ? ['Blocked: nothing is taking its output', 'bad'] : ['Digging', 'good'];
+  const why = (c.t === 'drill' || F.isProc(c.t)) && c.clogged ? c.why : null;
+  if (why) return [why === 'coal' ? 'Blocked: its coal has nowhere to go' : 'Blocked: output is backed up', 'bad'];
+  if (c.t === 'drill') return ['Digging', 'good'];
   if (F.isProc(c.t)) {
     if (c.p !== null) return ['Working', 'good'];
-    if (c.out.length >= 2) return ['Blocked: output has nowhere to go', 'bad'];
     return ['Waiting for ' + RECIPES[c.r].in.filter(k => !c.inv[k]).map(k => ITEMS[k].n.toLowerCase()).join(' and '), 'accent'];
   }
-  const q = c.t === 'bridge' ? c.lanes.find(Boolean) || null : c.item;
-  if (q !== undefined) return [q ? 'Carrying ' + ITEMS[q.i].n.toLowerCase() : 'Empty', 'dim'];
-  return ['', 'dim'];
+  const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
+  if (!q) return ['', 'dim'];
+  if (c.clogged) return ['Backed up: more is arriving than leaves', 'bad'];
+  return [q.length ? 'Carrying ' + [...new Set(q.map(g => ITEMS[g.i].n.toLowerCase()))].join(' and ') : 'Empty', 'dim'];
 }
 function renderInspector() {
   const box_ = $('inspector');
@@ -487,16 +523,18 @@ function renderInspector() {
   } else {
     if (c.t === 'drill' || F.isProc(c.t)) {
       const rate = c.t === 'drill' ? F.drillRate(S, mod) : F.craftRate(S, c, mod);
-      const need = c.t === 'drill' ? `Max ${per(rate)} /s.` : `Max ${per(rate)} /s, using that much of each input.`;
+      const need = c.t === 'drill' ? `Max ${per(rate)} /s.` : c.t === 'blast' ? `Max ${per(rate)} /s, plus as much coal from the black port.` : `Max ${per(rate)} /s, using that much of each input.`;
       kids.push(el('p', { class: 'dim' }, need + ' ', el('span', { id: 'i-load' })));
       kids.push(el('div', { class: 'row scroll' }, ...choiceChips(c, k => { if (result(c.t === 'drill' ? F.setOre(S, r, i, k) : F.setRecipe(S, r, i, k))) changed(); })));
     }
+    if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(el('p', { class: 'dim' }, `Carries up to ${per(F.beltRate(S))} goods /s.`));
     if (c.t === 'seller') kids.push(el('p', { class: 'dim' }, 'Sells whatever arrives, from any side.'));
     if (c.t === 'lab') kids.push(el('p', { class: 'dim' }, 'Turns anything that arrives into research points.'));
     if (c.t === 'lift') kids.push(el('p', { class: 'dim' }, `Sends to the same tile in ${ROOMS[c.to].n}.`));
     if (c.t === 'exit') kids.push(el('p', { class: 'dim' }, `Receives from ${ROOMS[c.from].n}.`));
     if (mod) kids.push(el('p', { class: 'dim' }, 'Staff: ' + mod.by.map(b => `+${pct(b.m)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ')));
     if (['belt', 'drill', 'split', 'exit'].includes(c.t) || F.isProc(c.t)) actions.push(btn('Turn', () => { c.d = (c.d + 1) & 3; changed(); }, { class: 'primary' }));
+    if (c.t === 'blast') actions.push(btn('Flip coal', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   if (c.t !== 'lift' && c.t !== 'exit') actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));
   actions.push(staff ? btn('Send to bench', () => { F.remove(S, r, i); ui.sel = null; changed(); })
@@ -512,7 +550,7 @@ function liveInspector() {
   if (!c || !e) return;
   const [text, tone] = status(c);
   e.textContent = text; e.style.color = `var(--${tone})`;
-  if ($('i-load')) $('i-load').textContent = 'Busy ' + pct(c.u) + ' lately.';
+  if ($('i-load')) $('i-load').textContent = 'Busy ' + pct(F.load(c)) + ' lately.';
 }
 
 /* ================= panels ================= */
@@ -531,7 +569,7 @@ function unlockNames(t) {
 function researchBody() {
   if (ui.rtab === 'recipes') {
     const unlockedSet = new Set(['furnace', 'shaper', 'mixer', 'assembler'].flatMap(m => F.recipeList(S, m)));
-    return [el('p', { class: 'dim' }, 'Values include your contract upgrades. Per second assumes one machine running at base staff.'),
+    return [el('p', { class: 'dim' }, `Values include your contract upgrades. Per second assumes one machine without staff. A turbo smelter runs smelter recipes ${F.TURBO}x faster and makes coal.`),
       ...Object.keys(RECIPES).map(k => {
         const rc = RECIPES[k], it = ITEMS[k], value = it.v * (1 + .1 * S.rep.market), rate = F.craftRate(S, { r: k }, null);
         const research = it.rp * (1 + .15 * S.rep.labs);
@@ -604,9 +642,11 @@ function decode(code) {
 function menuBody() {
   const out = [];
   out.push(el('div', { class: 'card' }, el('h3', {}, 'How it works'),
-    el('p', {}, 'Drills dig ore. Belts carry it. Machines take items through the white notches and push results out of the yellow arrow. Sellers pay you and labs earn research.'),
-    el('p', {}, 'Furnaces and shapers take from the back. Mixers need their two sides. Assemblers use both sides and the back.'),
-    el('p', {}, 'Turn on Loads to see how busy each machine is: green is near full, yellow is waiting, red is blocked. The $ /s figure is measured on a copy of your factory after each change.')));
+    el('p', {}, 'Drills dig ore. Belts carry it. Green arrows are inputs and yellow arrows are outputs. Sellers pay you and labs earn research.'),
+    el('p', {}, 'Smelters and shapers take from the back. Mixers need their two sides. Assemblers use both sides and the back.'),
+    el('p', {}, `A turbo smelter is ${F.TURBO}x faster, but every melt drops coal at its black arrow. If the coal can’t leave, it stops.`),
+    el('p', {}, `A belt carries ${per(F.beltRate(S))} goods a second. Send it more than the far end takes and goods pile up, the belt turns red and the machines behind it stop.`),
+    el('p', {}, 'The percentage at the top is how busy this room is. Tap it to see each machine: green is near full, yellow is waiting, red is blocked. The $ /s figure is measured on a copy of your factory after each change.')));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `The factory earns at ${pct(F.awayRate(S))} of its measured rate for up to ${F.awayHours(S)} hours. Gaps under 5 minutes count in full.`));
   for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);

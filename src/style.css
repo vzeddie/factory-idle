@@ -32,6 +32,10 @@ h2 { font-size: 27px; } h3 { font-size: 20px; }
 .stat > span { font-size: 15px; color: var(--cream); white-space: nowrap; }
 .stat.money { flex: 1.4; } .stat.money b { color: var(--gold); }
 .stat.rp { flex: 1; } .stat.rp b { color: #94e6ff; }
+#loads { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 62px; min-height: 46px; padding: 0 8px 3px; line-height: 1; }
+#loads b { font-size: 21px; font-variant-numeric: tabular-nums; }
+#loads span { font-size: 14px; }
+#loads.jam b { color: var(--bad); }
 #delta { font-style: normal; }
 #delta.up { color: #a6f58c; } #delta.down { color: #ffab96; }
 

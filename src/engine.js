@@ -3,6 +3,9 @@
 'use strict';
 
 const W = 7, H = 9, N = W * H, DT = 0.1, EPS = 1e-9;
+// A belt tile queues this many goods, spaced evenly. Goods only advance into free space, so a jam backs up.
+const SLOTS = 3, GAP = 1 / SLOTS;
+const TURBO = 2.5; // how much faster the turbo smelter is than the basic one
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // N E S W
 const opp = d => (d + 2) & 3;
 const nb = (i, d) => {
@@ -46,11 +49,11 @@ const ITEMS = {
 
 const R = (m, inp, t) => ({ m, in: inp, t });
 const RECIPES = {
-  iron_ingot:   R('furnace', ['iron_ore'], 1.5),
-  copper_ingot: R('furnace', ['copper_ore'], 1.5),
-  glass:        R('furnace', ['sand'], 1.5),
-  gold_ingot:   R('furnace', ['gold_ore'], 2),
-  aluminium:    R('furnace', ['bauxite'], 2),
+  iron_ingot:   R('furnace', ['iron_ore'], 2),
+  copper_ingot: R('furnace', ['copper_ore'], 2),
+  glass:        R('furnace', ['sand'], 2),
+  gold_ingot:   R('furnace', ['gold_ore'], 3),
+  aluminium:    R('furnace', ['bauxite'], 3),
   plate:        R('shaper', ['iron_ingot'], 1.5),
   wire:         R('shaper', ['copper_ingot'], 1.5),
   gear:         R('shaper', ['plate'], 1.5),
@@ -70,13 +73,16 @@ const RECIPES = {
   satellite:    R('assembler', ['computer', 'sensor', 'cell'], 10),
 };
 
-const PROCESSORS = ['furnace', 'shaper', 'mixer', 'assembler'];
+const PROCESSORS = ['furnace', 'blast', 'shaper', 'mixer', 'assembler'];
 const isProc = t => PROCESSORS.indexOf(t) >= 0;
+const family = t => t === 'blast' ? 'furnace' : t; // both smelters share recipes and staff
+const byDir = c => (c.d + c.side) & 3; // where a turbo smelter pushes its coal
 
 const BUILD = {
   belt:      { n: 'Belt', cost: 1 },
   drill:     { n: 'Drill', cost: 25 },
-  furnace:   { n: 'Furnace', cost: 40 },
+  furnace:   { n: 'Smelter', cost: 40 },
+  blast:     { n: 'Turbo smelter', cost: 220 },
   shaper:    { n: 'Shaper', cost: 150 },
   mixer:     { n: 'Mixer', cost: 500 },
   assembler: { n: 'Assembler', cost: 3000 },
@@ -102,6 +108,7 @@ const RESEARCH = [
   T('shaping', 'Shaping', 15, [], { machines: ['shaper'], recipes: ['plate'] }),
   T('copper', 'Copper', 25, [], { ores: ['copper_ore'], recipes: ['copper_ingot'] }),
   T('logistics', 'Logistics', 30, [], { machines: ['split', 'bridge'] }),
+  T('turbo', 'Turbo smelting', 80, ['logistics'], { machines: ['blast'] }),
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], { recipes: ['wire'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], { recipes: ['gear'] }),
   T('alloys', 'Alloys', 100, ['shaping'], { machines: ['mixer'], ores: ['coal'], recipes: ['steel'] }),
@@ -120,7 +127,7 @@ const RESEARCH = [
   T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], { recipes: ['satellite'] }),
 ];
 const REPEAT = [
-  { id: 'belt', n: 'Faster belts', d: 'Belt speed +25%', base: 80, mult: 3.5, max: 4 },
+  { id: 'belt', n: 'Faster belts', d: 'Belts carry 25% more', base: 80, mult: 3.5, max: 4 },
   { id: 'drill', n: 'Harder drill bits', d: 'Drill speed +10%', base: 120, mult: 2.2, max: 20 },
   { id: 'mach', n: 'Machine tuning', d: 'Machine speed +8%', base: 300, mult: 2.4, max: 20 },
   { id: 'market', n: 'Better contracts', d: 'Sale value +10%', base: 150, mult: 2.2, max: 30 },
@@ -240,7 +247,7 @@ function computeMods(s) {
       const t = cells[j] && cells[j].t;
       if (!t) continue;
       for (const p of a.perks) {
-        if (!(p.t === t || (p.t === 'any' && (isProc(t) || t === 'drill')))) continue;
+        if (!(p.t === family(t) || (p.t === 'any' && (isProc(t) || t === 'drill')))) continue;
         const m = mods[r][j] || (mods[r][j] = { speed: 0, yield: 0, value: 0, rp: 0, by: [] });
         m[p.k] = Math.min(CAPS[p.k], m[p.k] + p.m);
         m.by.push({ name: a.name, k: p.k, m: p.m });
@@ -261,7 +268,7 @@ function newState() {
     v: 1, money: 120, rp: 0, tick: 0, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, drill: 0, mach: 0, market: 0, labs: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0, made: {},
-    pick: { drill: 'iron_ore', furnace: 'iron_ingot', shaper: 'plate', mixer: 'steel', assembler: 'engine' },
+    pick: { drill: 'iron_ore', furnace: 'iron_ingot', blast: 'iron_ingot', shaper: 'plate', mixer: 'steel', assembler: 'engine' },
     lastSeen: 0,
   };
   const c = s.rooms[0], at = (x, y) => y * W + x;
@@ -274,11 +281,12 @@ function newState() {
 }
 function newCell(t, d, extra) {
   const c = { t, d: d || 0 };
-  if (t === 'belt' || t === 'exit' || t === 'lift') c.item = null;
-  if (t === 'split') { c.item = null; c.rr = 0; }
-  if (t === 'bridge') c.lanes = [null, null];
-  if (t === 'drill') Object.assign(c, { p: 0, out: 0, acc: 0, u: 0 });
-  if (isProc(t)) Object.assign(c, { inv: {}, out: [], p: null, acc: 0, u: 0 });
+  if (t === 'belt' || t === 'exit' || t === 'lift') c.q = []; // goods on board, front first
+  if (t === 'split') { c.q = []; c.rr = 0; }
+  if (t === 'bridge') c.lanes = [[], []];
+  if (t === 'drill') Object.assign(c, { p: 0, out: 0, acc: 0, u: 0, w: 0 });
+  if (isProc(t)) Object.assign(c, { inv: {}, out: [], p: null, acc: 0, u: 0, w: 0 });
+  if (t === 'blast') Object.assign(c, { by: 0, side: 1 }); // coal waiting to leave; 1 = right of the output, 3 = left
   return Object.assign(c, extra || {});
 }
 
@@ -290,7 +298,7 @@ function unlocked(s, t) {
   return has(s, 'machines', t);
 }
 const oreList = s => Object.keys(DRILL_COST).filter(o => o === 'iron_ore' || has(s, 'ores', o));
-const recipeList = (s, m) => Object.keys(RECIPES).filter(r => RECIPES[r].m === m && (r === 'iron_ingot' || has(s, 'recipes', r)));
+const recipeList = (s, m) => Object.keys(RECIPES).filter(r => RECIPES[r].m === family(m) && (r === 'iron_ingot' || has(s, 'recipes', r)));
 function drillCount(s, ore) {
   let n = 0;
   for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'drill' && c.ore === ore) n++;
@@ -329,6 +337,7 @@ function place(s, r, i, spec) {
     if (!list.includes(extra.r)) extra.r = list[0];
     if (!extra.r) return { ok: false, err: 'No recipe unlocked' };
   }
+  if (t === 'blast') extra.side = spec.side === 3 ? 3 : 1;
   if (t === 'lift') {
     const to = spec.to;
     if (to === r || !s.rooms[to]) return { ok: false, err: 'Choose another room for the lift' };
@@ -358,6 +367,12 @@ function setRecipe(s, r, i, rec) {
   if (!c || !isProc(c.t) || !recipeList(s, c.t).includes(rec)) return { ok: false, err: 'Not available' };
   if (c.r !== rec) Object.assign(c, { r: rec, inv: {}, out: [], p: null });
   s.pick[c.t] = rec;
+  return { ok: true };
+}
+function flip(s, r, i) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'blast') return { ok: false, err: 'No coal port there' };
+  c.side = 4 - c.side;
   return { ok: true };
 }
 function setOre(s, r, i, ore) {
@@ -415,19 +430,63 @@ function buyAway(s, id) {
 }
 
 /* ---------- simulation ---------- */
-const beltSpeed = s => 2 * (1 + 0.25 * s.rep.belt);
+const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt); // tiles per second
+const beltRate = s => beltSpeed(s) * SLOTS; // the most goods per second one belt can carry
 const drillRate = (s, m) => (1 + 0.1 * s.rep.drill) * (1 + (m ? m.speed : 0));
-const craftRate = (s, c, m) => (1 + 0.08 * s.rep.mach) * (1 + (m ? m.speed : 0)) / RECIPES[c.r].t;
+const craftRate = (s, c, m) => (c.t === 'blast' ? TURBO : 1) * (1 + 0.08 * s.rep.mach) * (1 + (m ? m.speed : 0)) / RECIPES[c.r].t;
+
+/* ---- belt queues ---- */
+const hasRoom = q => q.length < SLOTS && (!q.length || q[q.length - 1].p >= GAP - 1e-6);
+function advance(q, step) {
+  let cap = Infinity;
+  for (const g of q) {
+    if (g.p < cap) g.p = Math.min(g.p + step, cap);
+    cap = g.p - GAP;
+  }
+}
+function settle(q) { // after a blocked step: the front waits at the edge and the rest queue behind it
+  let cap = 1;
+  for (const g of q) { if (g.p > cap) g.p = cap; cap = g.p - GAP; }
+}
+function enqueue(q, g, step) {
+  if (q.length) { // join behind the last one; if the queue is packed, sit exactly one space back
+    const x = Math.max(0, q[q.length - 1].p - GAP);
+    g.p = x < step ? x : Math.min(g.p, x);
+  }
+  q.push(g);
+}
+
+/* Why a drill or machine has stopped for lack of space: 'out', 'coal', or null. */
+function blocked(c) {
+  if (c.t === 'drill') return c.out >= 2 ? 'out' : null;
+  if (!isProc(c.t) || c.p !== null) return null;
+  if (c.t === 'blast' && c.by >= 2) return 'coal';
+  return c.out.length >= 2 ? 'out' : null;
+}
+/* `jam` is the share of the last few seconds a tile spent blocked. `clogged` switches on and off at
+   different levels so the warning on the floor holds steady while a queue inches forward. */
+function track(c, stuck, on, off) {
+  c.jam = (c.jam || 0) + ((stuck ? 1 : 0) - (c.jam || 0)) * DT / 4;
+  c.clogged = c.jam > (c.clogged ? off : on);
+}
+/* Share of recent time a drill or machine spent working. `w` corrects for ones that were only just built. */
+const load = c => c.w === undefined ? c.u : c.w ? Math.min(1, c.u / c.w) : 0;
+/* Average load of the drills and machines in a room, or null if none has run yet. */
+function efficiency(cells) {
+  let total = 0, n = 0;
+  for (const c of cells) if (c && (c.t === 'drill' || isProc(c.t)) && c.w !== 0) { total += load(c); n++; }
+  return n ? total / n : null;
+}
 
 function canTake(c, from, it) {
   if (!c) return false;
   switch (c.t) {
-    case 'belt': return from !== c.d && !c.item;
-    case 'split': return from === opp(c.d) && !c.item;
-    case 'bridge': return !c.lanes[from & 1];
-    case 'lift': return !c.item;
+    case 'belt': return from !== c.d && hasRoom(c.q);
+    case 'split': return from === opp(c.d) && hasRoom(c.q);
+    case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
+    case 'lift': return hasRoom(c.q);
     case 'seller': case 'lab': return true;
-    case 'furnace': case 'shaper': if (from !== opp(c.d)) return false; break;
+    case 'furnace': case 'blast': case 'shaper': if (from !== opp(c.d)) return false; break;
     case 'mixer': if (from === c.d || from === opp(c.d)) return false; break;
     case 'assembler': if (from === c.d) return false; break;
     default: return false;
@@ -438,13 +497,15 @@ function canTake(c, from, it) {
 /* What a tile is ready to hand to its neighbor in direction d, or null. */
 function offering(c, d, tick) {
   if (!c) return null;
-  if (c.t === 'belt' || c.t === 'exit') return c.d === d && c.item && c.item.p >= 1 - EPS && c.item.m !== tick ? c.item.i : null;
+  const ready = g => g && g.p >= 1 - EPS && g.m !== tick ? g.i : null;
+  if (c.t === 'belt' || c.t === 'exit') return c.d === d ? ready(c.q[0]) : null;
   if (c.t === 'bridge') {
-    const q = c.lanes[opp(d) & 1];
-    return q && opp(q.f) === d && q.p >= 1 - EPS && q.m !== tick ? q.i : null;
+    const g = c.lanes[opp(d) & 1][0];
+    return g && opp(g.f) === d ? ready(g) : null;
   }
-  if (c.t === 'split') return d !== opp(c.d) && c.item && c.item.p >= 1 - EPS && c.item.m !== tick ? c.item.i : null;
+  if (c.t === 'split') return d !== opp(c.d) ? ready(c.q[0]) : null;
   if (c.t === 'drill') return c.d === d && c.out > 0 && c.m !== tick ? c.ore : null;
+  if (c.t === 'blast' && byDir(c) === d) return c.by > 0 && c.m2 !== tick ? 'coal' : null;
   if (isProc(c.t)) return c.d === d && c.out.length && c.m !== tick ? c.out[0] : null;
   return null;
 }
@@ -455,10 +516,10 @@ function createSim(s) {
 
   function give(r, j, from, it, carry) {
     const c = s.rooms[r][j];
-    const q = { i: it, p: carry, f: from, m: s.tick };
+    const g = { i: it, p: carry, f: from, m: s.tick };
     switch (c.t) {
-      case 'belt': case 'split': case 'lift': c.item = q; c.last = from; break;
-      case 'bridge': c.lanes[from & 1] = q; break;
+      case 'belt': case 'split': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
+      case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
       case 'seller': {
         const m = sim.mods[r][j];
         const v = ITEMS[it].v * (1 + 0.1 * s.rep.market) * (1 + (m ? m.value : 0));
@@ -518,8 +579,8 @@ function createSim(s) {
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
           if (c.out > 0) src.push(r, i, 0);
         } else if (isProc(c.t)) {
-          const rec = RECIPES[c.r];
-          const ready = () => c.out.length < 2 && rec.in.every(x => c.inv[x] > 0);
+          const rec = RECIPES[c.r], turbo = c.t === 'blast';
+          const ready = () => c.out.length < 2 && !(turbo && c.by >= 2) && rec.in.every(x => c.inv[x] > 0);
           const start = p => { for (const x of rec.in) c.inv[x]--; c.p = p; };
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
@@ -531,26 +592,28 @@ function createSim(s) {
               c.out.push(c.r); s.made[c.r] = (s.made[c.r] || 0) + 1;
               c.acc += m ? m.yield : 0;
               if (c.acc >= 1) { c.acc -= 1; c.out.push(c.r); }
+              if (turbo) c.by++; // every turbo melt leaves a lump of coal behind
               c.p = null;
               if (ready()) start(carry);
             }
           }
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
           if (c.out.length) src.push(r, i, 0);
+          if (turbo && c.by > 0) src.push(r, i, 1);
         } else if (c.t === 'bridge') {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
-            if (!q) continue;
-            if (q.p < 1) q.p += step;
-            if (q.p >= 1 - EPS) src.push(r, i, k);
+            if (!q.length) continue;
+            advance(q, step);
+            if (q[0].p >= 1 - EPS) src.push(r, i, k);
           }
-        } else if (c.item) {
-          if (c.item.p < 1) c.item.p += step;
-          if (c.item.p >= 1 - EPS) src.push(r, i, 0);
+        } else if (c.q && c.q.length) {
+          advance(c.q, step);
+          if (c.q[0].p >= 1 - EPS) src.push(r, i, 0);
         }
       }
     }
-    const carryOf = q => Math.min(Math.max(0, q.p - 1), step);
+    const carryOf = g => Math.min(Math.max(0, g.p - 1), step);
     let moved = true;
     while (moved) {
       moved = false;
@@ -559,13 +622,18 @@ function createSim(s) {
         if (r < 0) continue;
         const c = s.rooms[r][i];
         let ok = false;
-        if (c.t === 'belt' || c.t === 'exit') {
-          if (c.item && c.item.m !== tick && push(r, i, c.d, c.item.i, carryOf(c.item))) { c.item = null; ok = true; }
-        } else if (c.t === 'bridge') {
-          const q = c.lanes[k];
-          if (q && q.m !== tick && push(r, i, opp(q.f), q.i, carryOf(q))) { c.lanes[k] = null; ok = true; }
-        } else if (c.t === 'split') {
-          if (c.item && c.item.m !== tick) {
+        if (c.t === 'drill') {
+          if (c.out > 0 && c.m !== tick && push(r, i, c.d, c.ore, 0)) { c.out--; c.m = tick; ok = true; }
+        } else if (c.t === 'blast' && k === 1) {
+          if (c.by > 0 && c.m2 !== tick && push(r, i, byDir(c), 'coal', 0)) { c.by--; c.m2 = tick; ok = true; }
+        } else if (isProc(c.t)) {
+          if (c.out.length && c.m !== tick && push(r, i, c.d, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+        } else {
+          const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
+          if (!g || g.p < 1 - EPS || g.m === tick) continue;
+          if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, carryOf(g));
+          else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, carryOf(g));
+          else if (c.t === 'split') {
             const outs = [c.d, (c.d + 1) & 3, (c.d + 3) & 3];
             for (let a = 0; a < 3 && !ok; a++) {
               const idx = (c.rr + a) % 3, d = outs[idx], j = nb(i, d);
@@ -573,27 +641,34 @@ function createSim(s) {
               const t = s.rooms[r][j];
               // Side outputs only feed belts that lead away from the splitter.
               if (idx > 0 && t && t.t === 'belt' && t.d !== d) continue;
-              if (push(r, i, d, c.item.i, carryOf(c.item))) { c.item = null; c.rr = (idx + 1) % 3; ok = true; }
+              if (push(r, i, d, g.i, carryOf(g))) { c.rr = (idx + 1) % 3; ok = true; }
+            }
+          } else if (c.t === 'lift') {
+            const e = s.rooms[c.to] && s.rooms[c.to][i];
+            if (e && e.t === 'exit' && hasRoom(e.q)) {
+              enqueue(e.q, { i: g.i, p: carryOf(g), f: opp(e.d), m: tick }, step); ok = true;
             }
           }
-        } else if (c.t === 'lift') {
-          const e = s.rooms[c.to] && s.rooms[c.to][i];
-          if (c.item && c.item.m !== tick && e && e.t === 'exit' && !e.item) {
-            e.item = { i: c.item.i, p: carryOf(c.item), f: opp(e.d), m: tick }; c.item = null; ok = true;
-          }
-        } else if (c.t === 'drill') {
-          if (c.out > 0 && c.m !== tick && push(r, i, c.d, c.ore, 0)) { c.out--; c.m = tick; ok = true; }
-        } else if (c.out && c.out.length && c.m !== tick) {
-          if (push(r, i, c.d, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+          if (ok) q.shift();
         }
         if (ok) { src[n] = -1; moved = true; }
       }
     }
-    for (let n = 0; n < src.length; n += 3) {
-      if (src[n] < 0) continue;
-      const c = s.rooms[src[n]][src[n + 1]];
-      const q = c.t === 'bridge' ? c.lanes[src[n + 2]] : c.item;
-      if (q && q.p > 1) q.p = 1;
+    // Whatever is still waiting queues up, and each tile keeps track of how blocked it has been.
+    for (const cells of s.rooms) for (let i = 0; i < N; i++) {
+      const c = cells[i];
+      if (!c) continue;
+      if (c.t === 'bridge') { for (const q of c.lanes) if (q.length && q[0].p >= 1 - EPS) settle(q); }
+      else if (c.q) {
+        const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
+        if (stuck) settle(c.q);
+        track(c, stuck, .4, .25);
+      } else if (c.t === 'drill' || isProc(c.t)) {
+        const why = blocked(c);
+        if (why) c.why = why;
+        track(c, why, .3, .15);
+        if (c.w !== undefined) c.w += (1 - c.w) * DT / 12;
+      }
     }
   };
   sim.run = seconds => { for (let n = Math.round(seconds / DT); n > 0; n--) sim.step(); };
@@ -601,7 +676,7 @@ function createSim(s) {
 }
 
 /* Steady-state earnings, measured on a copy so the real floor is untouched. */
-function project(s, warm = 90, measure = 180) {
+function project(s, warm = 150, measure = 180) {
   const copy = JSON.parse(JSON.stringify(s));
   const sim = createSim(copy);
   sim.run(warm);
@@ -623,16 +698,28 @@ function applyAway(s, seconds) {
 function revive(raw) {
   if (!raw || raw.v !== 1 || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
   if (!raw.rooms.every(c => Array.isArray(c) && c.length === N)) return null;
-  const base = newState();
-  const s = Object.assign(base, raw);
+  const base = newState(), pick = Object.assign({}, base.pick, raw.pick);
+  const s = Object.assign(base, raw, { pick });
   s.rep = Object.assign({ belt: 0, drill: 0, mach: 0, market: 0, labs: 0 }, raw.rep);
   s.away = Object.assign({ cap: 0, eff: 0 }, raw.away);
   if (!Number.isFinite(s.money) || !Number.isFinite(s.rp) || !Array.isArray(s.staff)) return null;
   const int = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && CAPS[p.k] && Number.isFinite(p.m));
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
+  // Saves from before belts held queues kept a single item per tile.
+  const list = x => Array.isArray(x) ? x : x ? [x] : [];
+  const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && ITEMS[g.i] && Number.isFinite(g.p) && int(g.f, 3));
   for (const cells of s.rooms) for (const c of cells) {
     if (!c) continue;
+    if (['belt', 'exit', 'lift', 'split'].includes(c.t)) {
+      if (!c.q) { c.q = list(c.item); delete c.item; }
+      if (!okQueue(c.q)) return null;
+    }
+    if (c.t === 'bridge') {
+      c.lanes = [0, 1].map(k => list(c.lanes && c.lanes[k]));
+      if (!c.lanes.every(okQueue)) return null;
+    }
+    if (c.t === 'blast') { c.side = c.side === 3 ? 3 : 1; c.by = int(c.by, 2) ? c.by : 0; }
     if (c.t === 'lift' && !(int(c.to, s.rooms.length - 1) && s.rooms[c.to])) return null;
     if (c.t === 'drill' && !DRILL_COST[c.ore]) return null;
     if (isProc(c.t) && !(RECIPES[c.r] && c.inv && Array.isArray(c.out))) return null;
@@ -646,7 +733,8 @@ const api = {
   isProc, newState, newCell, revive, unlocked, oreList, recipeList, price, refundOf, place, remove, setRecipe, setOre, move,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,
-  createSim, project, canTake, beltSpeed, drillRate, craftRate,
+  createSim, project, canTake, beltSpeed, beltRate, drillRate, craftRate,
+  SLOTS, GAP, TURBO, family, byDir, flip, blocked, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FF = api;

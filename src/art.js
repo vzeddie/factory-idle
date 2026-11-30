@@ -5,7 +5,13 @@
 const F = root.FF || require('./engine.js');
 const { W, H, ITEMS, DX, DY, RARITY, opp } = F;
 const T = 24, MID = T / 2, LINE = '#241410', GOLD = '#ffd23f';
-const SURFACE = '#4b465c', CHEVRON = '#817a99', RAIL = '#a7b0c2', RAIL_HI = '#dde3ee';
+const SURFACE = '#4b465c', CHEVRON = '#b6acd8', RAIL = '#a7b0c2', RAIL_HI = '#dde3ee';
+const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f';
+// Arrowheads on the edges of fixtures: [fill, outline, shine]
+const PORT = {
+  in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
+  coal: ['#2a2c35', '#ff8a3d', '#6b6f7e'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
+};
 
 /* ---------- sprites: one character per art pixel, "." is clear ---------- */
 const SHAPES = {
@@ -42,7 +48,7 @@ const FONT = {
   3: ['111', '001', '111', '001', '111'], 4: ['101', '101', '111', '001', '001'], 5: ['111', '100', '111', '001', '111'],
   6: ['111', '100', '111', '101', '111'], 7: ['111', '001', '001', '010', '010'], 8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'], '%': ['101', '001', '010', '100', '101'],
-  '^': ['00100', '01110', '11111', '01110', '01110'], v: ['01110', '01110', '11111', '01110', '00100'],
+  '^': ['00100', '01110', '10101', '00100', '00100'], v: ['00100', '00100', '10101', '01110', '00100'],
 };
 const SKIN = ['#f3c9a5', '#d9a278', '#b07850', '#845636', '#e8b48c', '#6a432b'];
 const SHIRT = ['#5b86b5', '#b5645b', '#6f9d6a', '#8b73b0', '#c09348', '#5e9aa0'];
@@ -104,15 +110,16 @@ function measure(f, o, x, y) {
   const q = bend(f, o), t = wrap(Math.atan2(y - q.c[1], x - q.c[0]) - q.start) / q.turn;
   return [Math.abs(Math.hypot(x - q.c[0], y - q.c[1]) - MID), Math.max(0, Math.min(1, t)) * T];
 }
-function track(ins, outs, frame) {
-  return cached(`track:${ins.join('')}:${outs.join('')}:${frame}`, T, T, g => {
+function track(ins, outs, frame, jam) { // a jammed belt turns red and its chevrons stop
+  if (jam) frame = 0;
+  return cached(`track:${ins.join('')}:${outs.join('')}:${frame}:${jam ? 1 : 0}`, T, T, g => {
     const segs = [];
     for (const f of ins) for (const o of outs) if (f !== o) segs.push([f, o]);
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
       let v = 99, u = 0;
       for (const [f, o] of segs) { const m = measure(f, o, x + .5, y + .5); if (m[0] < v) { v = m[0]; u = m[1]; } }
       let col = null;
-      if (v < 5) col = v < 4 && ((u + v - frame) % 8 + 8) % 8 < 1.6 ? CHEVRON : SURFACE;
+      if (v < 5) col = v < 4 && ((u + v - frame) % 8 + 8) % 8 < 2.2 ? (jam ? JAM_CHEVRON : CHEVRON) : (jam ? JAM_SURFACE : SURFACE);
       else if (v < 6.6) col = v < 5.6 ? RAIL_HI : RAIL;
       else if (v < 7.6) col = LINE;
       if (col) px(g, x, y, 1, 1, col);
@@ -137,12 +144,28 @@ function sideRect(g, side, x, y, w, h, c) {
   else if (side === 2) px(g, T - x - w, T - y - h, w, h, c);
   else px(g, y, T - x - w, h, w, c);
 }
-function arrow(g, side, inward, color) {
-  const widths = inward ? [6, 4, 2] : [2, 4, 6];
-  widths.forEach((w, y) => sideRect(g, side, MID - w / 2 - 1, y, w + 2, 1, LINE));
-  const last = inward ? 2 : 6;
-  sideRect(g, side, MID - last / 2, 3, last, 1, LINE);
-  widths.forEach((w, y) => sideRect(g, side, MID - w / 2, y, w, 1, color));
+/* A fat arrowhead on one edge, pointing into the fixture for an input and out of it for an output. */
+function port(g, side, kind, inward) {
+  g.drawImage(cached(`port:${side}:${kind}:${inward ? 1 : 0}`, T, T, c => {
+    const [fill, rim, shine] = PORT[kind];
+    const widths = inward ? [12, 10, 8, 6, 4, 2] : [2, 4, 6, 8, 10, 12];
+    widths.forEach((w, y) => sideRect(c, side, MID - w / 2 - 1, y, w + 2, 1, rim));
+    sideRect(c, side, MID - widths[5] / 2, 6, widths[5], 1, rim);
+    widths.forEach((w, y) => sideRect(c, side, MID - w / 2, y, w, 1, fill));
+    sideRect(c, side, MID - 1, inward ? 1 : 3, 2, 2, shine);
+  }), 0, 0);
+}
+/* Where goods go in and come out, drawn over the top of everything so a queue never hides it.
+   `o.fed` lists the sides a belt arrives on (for sellers and labs); `o.stuck` flashes a blocked output. */
+function ports(g, c, o) {
+  o = o || {};
+  const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
+  if (c.t === 'seller' || c.t === 'lab' || c.t === 'lift') { for (const k of o.fed || []) port(g, k, 'in', true); return; }
+  if (c.t === 'drill' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
+  if (!F.isProc(c.t)) return;
+  for (const k of c.t === 'assembler' ? [1, 2, 3] : c.t === 'mixer' ? [1, 3] : [2]) port(g, (c.d + k) & 3, 'in', true);
+  port(g, c.d, bad('out') ? 'stuck' : 'out', false);
+  if (c.t === 'blast') port(g, F.byDir(c), bad('coal') ? 'stuck' : 'coal', false);
 }
 function body(g, c) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)'); px(g, 23, 3, 1, 20, 'rgba(0,0,0,.3)');
@@ -152,8 +175,20 @@ function body(g, c) {
   px(g, 21, 3, 1, 15, dark(c, .22)); px(g, 2, 18, 20, 1, dark(c, .15)); px(g, 2, 19, 20, 3, dark(c, .35));
 }
 function hatch(g, c) { px(g, 5, 4, 14, 14, LINE); px(g, 6, 5, 12, 12, c); px(g, 6, 5, 12, 1, dark(c, .3)); }
-const COLORS = { drill: '#a4714a', furnace: '#c2503c', shaper: '#4779bd', mixer: '#8a58b0', assembler: '#2f9a7f', seller: '#e0a21c', lab: '#2f9cb8' };
+const COLORS = { drill: '#a4714a', furnace: '#c2503c', blast: '#6d6478', shaper: '#4779bd', mixer: '#8a58b0', assembler: '#2f9a7f', seller: '#e0a21c', lab: '#2f9cb8' };
 const DETAIL = {
+  blast(g, time, on) { // twin stacks, hazard collar and a white-hot mouth
+    const f = Math.floor(time * 11) % 3;
+    for (const x of [1, 18]) {
+      px(g, x, 0, 5, 7, LINE); px(g, x + 1, 1, 3, 5, '#3a3440'); px(g, x + 1, 1, 3, 1, '#a79db5'); px(g, x + 1, 3, 3, 1, GOLD);
+      if (on) px(g, x + 1 + (f === 1), f === 2 ? 0 : 1, 2, 2, 'rgba(60,52,62,.9)');
+    }
+    for (let x = 2; x < 22; x++) for (let y = 18; y < 21; y++) px(g, x, y, 1, 1, (x + y) % 6 < 3 ? '#ff8a3d' : '#2a2226');
+    for (const x of [2, 19]) {
+      if (on) { px(g, x, 12, 3, 6, '#ff5a1a'); px(g, x + (f % 2), 10 + (f === 1), 2, 6, GOLD); px(g, x + 1, 14, 1, 3, '#ffffff'); }
+      else px(g, x, 15, 3, 2, '#7a3a24');
+    }
+  },
   furnace(g, time, on) {
     for (const y of [8, 13]) { px(g, 2, y, 3, 1, '#8c3427'); px(g, 19, y, 3, 1, '#8c3427'); }
     px(g, 3, 9, 1, 4, '#8c3427'); px(g, 20, 9, 1, 4, '#8c3427');
@@ -235,9 +270,9 @@ function tile(g, c, o) {
   if (c.t === 'pillar') return crate(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (c.t === 'split') {
-    px(g, 6, 6, 12, 12, LINE); px(g, 7, 7, 10, 10, '#8aa2b4'); px(g, 7, 7, 10, 1, '#c5d5e0'); px(g, 7, 15, 10, 2, '#566c7e');
-    for (const k of [c.d, (c.d + 1) & 3, (c.d + 3) & 3]) { sideRect(g, k, 11, 7, 2, 1, GOLD); sideRect(g, k, 10, 8, 4, 1, GOLD); }
-    sideRect(g, opp(c.d), 10, 7, 4, 1, '#ffffff'); sideRect(g, opp(c.d), 11, 8, 2, 1, '#ffffff');
+    px(g, 4, 4, 16, 16, LINE); px(g, 5, 5, 14, 14, '#5f7688'); px(g, 5, 5, 14, 1, '#c5d5e0'); px(g, 5, 17, 14, 2, '#3f5363');
+    for (const k of [c.d, (c.d + 1) & 3, (c.d + 3) & 3]) [2, 4, 6].forEach((w, y) => sideRect(g, k, MID - w / 2, 5 + y, w, 1, PORT.out[0]));
+    [6, 4, 2].forEach((w, y) => sideRect(g, opp(c.d), MID - w / 2, 5 + y, w, 1, PORT.in[0]));
     px(g, 11, 11, 2, 2, LINE);
     return;
   }
@@ -245,8 +280,8 @@ function tile(g, c, o) {
     const up = c.t === 'lift', base = up ? '#e58a25' : '#5f9a3e', label = String((up ? c.to : c.from) + 1);
     body(g, base);
     const mark = up ? '^' : 'v';
-    for (const [dx, col] of [[1, LINE], [0, '#fff6dc']]) { text(g, mark, 3 + dx, 6 + dx, col, 2); text(g, label, 15 + dx, 6 + dx, col, 2); }
-    if (!up) arrow(g, c.d, false, GOLD);
+    for (const [dx, col] of [[1, LINE], [0, '#fff6dc']]) { text(g, mark, 5 + dx, 9 + dx, col, 1); text(g, label, 12 + dx, 6 + dx, col, 2); } // clear of the edge arrows
+    if (o.ports !== false) ports(g, c, o);
     return;
   }
   body(g, COLORS[c.t]);
@@ -258,20 +293,20 @@ function tile(g, c, o) {
     px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
     rows(g, COIN, basePalette, 7, 8);
     if (Math.floor(time * 2) % 4 === 0) px(g, 9, 10, 1, 2, '#ffffff');
+    if (o.ports !== false) ports(g, c, o);
     return;
   }
   if (DETAIL[c.t]) DETAIL[c.t](g, time, on);
-  if (c.t === 'lab') { hatch(g, '#17586b'); rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6); return; }
-  hatch(g, c.t === 'drill' ? '#4a3226' : '#3d2b30');
-  if (c.t === 'drill') drillBit(g, time, on);
-  item(g, c.t === 'drill' ? c.ore : c.r, 12, 11);
-  if (c.t !== 'drill') {
-    if (c.p !== null && c.p !== undefined) {
-      px(g, 5, 19, 14, 3, LINE); px(g, 6, 20, 12, 1, '#5a463c'); px(g, 6, 20, Math.round(12 * Math.min(1, c.p)), 1, '#8dff96');
+  if (c.t === 'lab') { hatch(g, '#17586b'); rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6); }
+  else {
+    hatch(g, c.t === 'drill' ? '#4a3226' : c.t === 'blast' ? '#7a2c12' : '#3d2b30');
+    if (c.t === 'drill') drillBit(g, time, on);
+    item(g, c.t === 'drill' ? c.ore : c.r, 12, c.t === 'drill' ? 11 : 10);
+    if (c.t !== 'drill' && c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
+      px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
     }
-    for (const k of c.t === 'assembler' ? [1, 2, 3] : c.t === 'mixer' ? [1, 3] : [2]) arrow(g, (c.d + k) & 3, true, '#ffffff');
   }
-  arrow(g, c.d, false, GOLD);
+  if (o.ports !== false) ports(g, c, o);
 }
 
 /* ---------- overlays ---------- */
@@ -283,6 +318,11 @@ function loadBadge(g, share, color) {
   px(g, 0, 0, T, 2, color); px(g, 0, T - 2, T, 2, color); px(g, 0, 0, 2, T, color); px(g, T - 2, 0, 2, T, color);
   const str = Math.round(share * 100) + '%', w = textWidth(str, 1), x = Math.floor((T - w) / 2);
   px(g, x - 2, 8, w + 4, 9, LINE); text(g, str, x, 10, color, 1);
+}
+function warn(g, time) { // a red flag on anything that has stopped because its output is full
+  const lit = Math.floor(time * 3) % 2 === 0;
+  px(g, 0, 0, 7, 9, LINE); px(g, 1, 1, 5, 7, lit ? '#ff4f3d' : '#b3261a');
+  px(g, 3, 2, 1, 3, '#ffffff'); px(g, 3, 6, 1, 1, '#ffffff');
 }
 function brackets(g, color) {
   for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
@@ -380,7 +420,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, item, track, bridge, pathPoint, measure, tile, portrait, glyph, boost, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, item, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

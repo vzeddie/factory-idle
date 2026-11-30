@@ -8,7 +8,9 @@ Download `factory-idle-vX.Y.html` from the latest release and open it in a brows
 
 ## What's in it
 
-- **Layout puzzle:** directional input ports, splitters, bridges, lifts between rooms, five rooms with obstacles.
+- **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms, five rooms with obstacles.
+- **Throughput:** each belt tile queues three goods. Overfeed a line and it visibly backs up, turns red and stalls the machines behind it.
+- **Two smelters:** the basic one is slow; the turbo one is 2.5x faster but spits coal out of a second port that you have to route somewhere.
 - **Deep recipe tree:** 29 items, from ore to drones, robots and satellites.
 - **Staff:** random rarities and perks. They occupy a floor tile and boost only the tiles in reach. Three benched staff of one rarity promote into one of the next.
 - **Idle:** away earnings from a measured copy of your factory (50% rate for up to 8 hours, both upgradable).
