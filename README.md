@@ -26,6 +26,7 @@ node build.js              # dist/factory-idle.html
 | Path | Contents |
 | --- | --- |
 | `src/engine.js` | Rules and fixed-tick simulation, no DOM |
+| `src/art.js` | Pixel art: item sprites, machines, belts, staff, floors, page textures |
 | `src/ui.js` | Canvas rendering, touch input, panels, saving |
 | `src/index.html`, `src/style.css` | Page shell and styles |
 | `build.js` | Inlines everything, fonts included, into one file |
@@ -38,4 +39,4 @@ Every push to `main` runs the tests, builds the single file and publishes a rele
 
 ## Credits
 
-Fonts: Barlow and Big Shoulders Display, SIL Open Font License 1.1 (see `src/fonts/`).
+All pixel art is drawn in code. Font: Jersey 15, SIL Open Font License 1.1 (see `src/fonts/`).

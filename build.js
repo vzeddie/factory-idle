@@ -10,11 +10,9 @@ const read = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const font = (family, weight, file) => `@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;` +
   `src:url(data:font/woff2;base64,${fs.readFileSync(path.join(__dirname, 'src', 'fonts', file)).toString('base64')}) format('woff2')}`;
 const fonts = [
-  font('Big Shoulders', 800, 'big-shoulders-display-latin-800-normal.woff2'),
-  font('Barlow', 500, 'barlow-latin-500-normal.woff2'),
-  font('Barlow', 600, 'barlow-latin-600-normal.woff2'),
+  font('Jersey 15', 400, 'jersey-15-latin-400-normal.woff2'),
 ].join('\n');
-const notice = '/* Embedded fonts: Barlow and Big Shoulders Display, SIL Open Font License 1.1 (see src/fonts). */';
+const notice = '/* Embedded font: Jersey 15, Copyright 2023 The Soft Type Project Authors, SIL Open Font License 1.1 (see src/fonts). */';
 
 // split/join, not replace(): "$" in the inserted code must stay literal.
 const fill = (text, marker, value) => {
@@ -31,6 +29,7 @@ const script = f => {
 let html = read('index.html');
 html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${read('style.css')}`);
 html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
+html = fill(html, '/*@@ART@@*/', script('art.js'));
 html = fill(html, '/*@@UI@@*/', fill(script('ui.js'), '@@VERSION@@', version));
 
 const out = path.join(__dirname, 'dist', version === 'dev' ? 'factory-idle.html' : `factory-idle-${version}.html`);

@@ -462,7 +462,9 @@ function createSim(s) {
       case 'seller': {
         const m = sim.mods[r][j];
         const v = ITEMS[it].v * (1 + 0.1 * s.rep.market) * (1 + (m ? m.value : 0));
-        s.money += v; s.earned += v; sim.earned += v; sim.sold[it] = (sim.sold[it] || 0) + 1; break;
+        s.money += v; s.earned += v; sim.earned += v; sim.sold[it] = (sim.sold[it] || 0) + 1;
+        if (sim.onSale) sim.onSale(r, j);
+        break;
       }
       case 'lab': {
         const m = sim.mods[r][j];

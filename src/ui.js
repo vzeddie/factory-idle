@@ -1,7 +1,7 @@
 /* Foundry Floor interface: canvas drawing, touch input, panels and saving. */
 (function () {
 'use strict';
-const F = window.FF, { W, H, N, DT, ITEMS, RECIPES, ROOMS, RARITY, opp, nb } = F;
+const F = window.FF, A = window.FFArt, { W, H, N, DT, ITEMS, RECIPES, ROOMS, RARITY, opp, nb } = F;
 const VERSION = '@@VERSION@@';
 const $ = id => document.getElementById(id);
 const LOCAL = 'foundry-floor-save';
@@ -43,63 +43,7 @@ function toast(msg) {
 const buzz = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) { /* optional */ } };
 
 /* ================= drawing ================= */
-const MACHINE = {
-  drill: '#8d6a45', furnace: '#b4483a', shaper: '#3f6fa8', mixer: '#7d529f', assembler: '#2f8a74',
-  seller: '#c99414', lab: '#2c8fa8', split: '#4e6a72',
-};
-function path(g, pts) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); }
-function dot(g, x, y, r, c) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.fill(); }
-function box(g, x, y, w, h, r, c) {
-  g.beginPath();
-  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = c; g.fill();
-}
-function drawItem(g, id, x, y, r) {
-  const it = ITEMS[id], c = it.c;
-  g.save(); g.translate(x, y); g.fillStyle = c; g.strokeStyle = 'rgba(5,10,12,.8)'; g.lineWidth = Math.max(1, r * 0.16); g.lineJoin = 'round';
-  const poly = pts => { path(g, pts.map(([a, b]) => [a * r, b * r])); g.fill(); g.stroke(); };
-  const rect = (a, b, w, h, f) => { g.fillStyle = f || c; g.fillRect(a * r, b * r, w * r, h * r); g.strokeRect(a * r, b * r, w * r, h * r); };
-  const circ = (a, b, rr, f) => { dot(g, a * r, b * r, rr * r, f || c); g.stroke(); };
-  switch (it.shape) {
-    case 'ore': poly([[-.9, .2], [-.5, -.65], [.15, -.9], [.85, -.3], [.75, .55], [-.1, .85]]); dot(g, -.2 * r, -.25 * r, .18 * r, 'rgba(255,255,255,.4)'); break;
-    case 'ingot': poly([[-1, .55], [-.6, -.5], [.6, -.5], [1, .55]]); break;
-    case 'pane': poly([[0, -1], [.75, 0], [0, 1], [-.75, 0]]); break;
-    case 'plate': rect(-.75, -.75, 1.5, 1.5); dot(g, -.4 * r, -.4 * r, .13 * r, '#33444a'); dot(g, .4 * r, .4 * r, .13 * r, '#33444a'); break;
-    case 'coil': circ(0, 0, .85); circ(0, 0, .35, '#172a2e'); break;
-    case 'gear': {
-      const p = []; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, d = (k % 4 < 2) ? 1 : .7; p.push([Math.cos(a) * d, Math.sin(a) * d]); }
-      poly(p); circ(0, 0, .28, '#172a2e'); break;
-    }
-    case 'lens': circ(0, 0, .8); dot(g, -.25 * r, -.3 * r, .25 * r, '#fff'); break;
-    case 'foil': poly([[-.5, -.7], [1, -.7], [.5, .7], [-1, .7]]); break;
-    case 'beam': poly([[-.9, -.8], [.9, -.8], [.9, -.4], [.25, -.4], [.25, .4], [.9, .4], [.9, .8], [-.9, .8], [-.9, .4], [-.25, .4], [-.25, -.4], [-.9, -.4]]); break;
-    case 'motor': rect(.4, -.18, .6, .36, '#cfd8db'); rect(-.85, -.65, 1.3, 1.3); dot(g, -.2 * r, 0, .25 * r, '#173f33'); break;
-    case 'board': rect(-.85, -.7, 1.7, 1.4); g.strokeStyle = '#e8f7b0'; g.beginPath(); g.moveTo(-.55 * r, .35 * r); g.lineTo(-.1 * r, .35 * r); g.lineTo(.2 * r, -.3 * r); g.lineTo(.6 * r, -.3 * r); g.stroke(); break;
-    case 'chip': for (let k = -1; k <= 1; k++) { rect(-1, k * .42 - .1, 2, .2, '#e8c547'); } rect(-.6, -.75, 1.2, 1.5); dot(g, -.25 * r, -.35 * r, .13 * r, '#eaf2ee'); break;
-    case 'cell': rect(-.2, -1, .4, .3, '#cfd8db'); rect(-.55, -.7, 1.1, 1.65); rect(-.55, .15, 1.1, .35, '#4a3b78'); break;
-    case 'engine': poly([[-.5, -.85], [.5, -.85], [1, 0], [.5, .85], [-.5, .85], [-1, 0]]); circ(0, 0, .35, '#40201b'); break;
-    case 'sensor': circ(0, 0, .9, '#dfe9f2'); circ(0, 0, .5); dot(g, 0, 0, .2 * r, '#08121c'); break;
-    case 'screen': rect(-.9, -.75, 1.8, 1.2, '#cfd8db'); rect(-.7, -.55, 1.4, .8); rect(-.4, .55, .8, .3, '#cfd8db'); break;
-    case 'drone': g.beginPath(); g.moveTo(-.65 * r, -.65 * r); g.lineTo(.65 * r, .65 * r); g.moveTo(.65 * r, -.65 * r); g.lineTo(-.65 * r, .65 * r); g.strokeStyle = c; g.stroke(); g.strokeStyle = '#0a1214'; [[-.65, -.65], [.65, -.65], [-.65, .65], [.65, .65]].forEach(([a, b]) => circ(a, b, .32)); circ(0, 0, .34); break;
-    case 'robot': rect(-.1, -1, .2, .35, '#f2c230'); rect(-.8, -.65, 1.6, 1.4); dot(g, -.35 * r, -.1 * r, .2 * r, '#1c5c6e'); dot(g, .35 * r, -.1 * r, .2 * r, '#1c5c6e'); rect(-.4, .3, .8, .2, '#394a50'); break;
-    case 'sat': rect(-1, -.35, .6, .7, '#5f8fd8'); rect(.4, -.35, .6, .7, '#5f8fd8'); rect(-.35, -.5, .7, 1); break;
-  }
-  g.restore();
-}
-const SKIN = ['#f3c9a5', '#d9a278', '#b07850', '#845636', '#e8b48c', '#6a432b'];
-const SHIRT = ['#5b86b5', '#b5645b', '#6f9d6a', '#8b73b0', '#c09348', '#5e9aa0'];
-function drawStaff(g, a, x, y, s) {
-  const look = a.look | 0;
-  g.save(); g.translate(x, y);
-  box(g, s * .2, s * .68, s * .6, s * .26, s * .1, SHIRT[look % 6]);
-  box(g, s * .31, s * .34, s * .38, s * .38, s * .12, SKIN[(look >> 3) % 6]);
-  dot(g, s * .42, s * .52, s * .035, '#17120e'); dot(g, s * .58, s * .52, s * .035, '#17120e');
-  const hat = RARITY[a.rar].c;
-  g.beginPath(); g.arc(s * .5, s * .38, s * .24, Math.PI, 0); g.fillStyle = hat; g.fill();
-  box(g, s * .2, s * .35, s * .6, s * .08, s * .03, hat);
-  g.restore();
-}
-
+const T = A.T;
 /* Does tile i send items toward direction d? A bridge passes on whatever enters from the opposite side. */
 function feeds(cells, i, d) {
   const c = i >= 0 && cells[i];
@@ -107,11 +51,6 @@ function feeds(cells, i, d) {
   if (c.t === 'bridge') return feeds(cells, nb(i, opp(d)), d);
   if (c.t === 'split') return d !== opp(c.d);
   return (c.t === 'belt' || c.t === 'exit' || c.t === 'drill' || F.isProc(c.t)) && c.d === d;
-}
-const edge = (d, s) => [s / 2 + F.DX[d] * s / 2, s / 2 + F.DY[d] * s / 2];
-function bez(a, b, s, t) {
-  const m = s / 2, u = 1 - t;
-  return [u * u * a[0] + 2 * u * t * m + t * t * b[0], u * u * a[1] + 2 * u * t * m + t * t * b[1]];
 }
 function incomingSides(cells, i) {
   const out = [];
@@ -121,140 +60,58 @@ function incomingSides(cells, i) {
   }
   return out;
 }
-function drawTrack(g, s, from, to, scroll) {
-  const a = edge(from, s), b = edge(to, s);
-  g.lineCap = 'butt';
-  for (const [w, c] of [[.66, '#0a1416'], [.52, '#3a5158']]) {
-    g.beginPath(); g.moveTo(a[0], a[1]); g.quadraticCurveTo(s / 2, s / 2, b[0], b[1]);
-    g.lineWidth = s * w; g.strokeStyle = c; g.stroke();
-  }
-  g.strokeStyle = '#79979d'; g.lineWidth = Math.max(1, s * .05); g.lineCap = 'round';
-  for (let k = 0; k < 2; k++) {
-    const t = (scroll + k * .5) % 1, p = bez(a, b, s, t), q = bez(a, b, s, Math.min(1, t + .04)), o = bez(a, b, s, Math.max(0, t - .04));
-    const ang = Math.atan2(q[1] - o[1], q[0] - o[0]), L = s * .13;
-    g.beginPath();
-    g.moveTo(p[0] - Math.cos(ang - .7) * L, p[1] - Math.sin(ang - .7) * L); g.lineTo(p[0], p[1]);
-    g.lineTo(p[0] - Math.cos(ang + .7) * L, p[1] - Math.sin(ang + .7) * L); g.stroke();
-  }
-}
-function tri(g, s, side, inward, color, size) {
-  g.save(); g.translate(s / 2, s / 2); g.rotate(side * Math.PI / 2);
-  const y = -s * .46, h = s * size;
-  path(g, inward ? [[-h, y], [h, y], [0, y + h * 1.1]] : [[-h, y + h * .6], [h, y + h * .6], [0, y - h * .55]]);
-  g.fillStyle = color; g.fill(); g.strokeStyle = '#0a1416'; g.lineWidth = 1; g.stroke(); g.restore();
-}
-function typeMark(g, t, x, y, r) {
-  g.fillStyle = g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = r * .35;
-  if (t === 'furnace') { path(g, [[x, y - r], [x + r * .75, y + r * .2], [x + r * .35, y + r], [x - r * .35, y + r], [x - r * .75, y + r * .2], [x - r * .15, y - r * .1]]); g.fill(); }
-  else if (t === 'shaper') { path(g, [[x - r, y - r * .8], [x + r, y - r * .8], [x + r * .35, y], [x - r * .35, y]]); g.fill(); g.fillRect(x - r, y + r * .35, r * 2, r * .5); }
-  else if (t === 'mixer') { g.beginPath(); g.arc(x - r * .4, y, r * .6, 0, 7); g.stroke(); g.beginPath(); g.arc(x + r * .4, y, r * .6, 0, 7); g.stroke(); }
-  else if (t === 'assembler') { for (const [a, b] of [[-1, -1], [.15, -1], [-1, .15], [.15, .15]]) g.fillRect(x + a * r, y + b * r, r * .85, r * .85); }
-}
-/* Draws one tile's machine or fixture with its origin at (0,0). */
-function drawTile(g, c, s, time, working) {
-  const mid = s / 2;
-  if (c.t === 'pillar') {
-    box(g, s * .05, s * .05, s * .9, s * .9, s * .08, '#51636a');
-    g.save(); g.beginPath(); g.rect(s * .16, s * .16, s * .68, s * .68); g.clip();
-    g.fillStyle = '#f2c230'; g.fillRect(0, 0, s, s); g.strokeStyle = '#222b2e'; g.lineWidth = s * .12;
-    for (let k = -s; k < s * 2; k += s * .26) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + s, s); g.stroke(); }
-    g.restore(); box(g, s * .26, s * .26, s * .48, s * .48, s * .05, '#51636a'); return;
-  }
-  if (c.t === 'staff') {
-    const a = S.staff.find(x => x.id === c.sid) || c.staff;
-    if (!a) return;
-    box(g, s * .06, s * .06, s * .88, s * .88, s * .44, '#0d191c');
-    g.strokeStyle = RARITY[a.rar].c; g.lineWidth = s * .06; g.beginPath(); g.arc(mid, mid, s * .41, 0, 7); g.stroke();
-    drawStaff(g, a, s * .1, s * .06, s * .8); return;
-  }
-  if (c.t === 'lift' || c.t === 'exit') {
-    box(g, s * .1, s * .1, s * .8, s * .8, s * .4, c.t === 'lift' ? '#d98a2b' : '#5a7f3d');
-    g.fillStyle = '#fff'; g.font = `800 ${s * .38}px ${'Big Shoulders'}, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText((c.t === 'lift' ? '↑' + (c.to + 1) : '↓' + (c.from + 1)), mid, mid + s * .02);
-    if (c.t === 'exit') tri(g, s, c.d, false, '#f2c230', .14);
-    return;
-  }
-  const col = MACHINE[c.t];
-  if (c.t === 'split') {
-    box(g, s * .24, s * .24, s * .52, s * .52, s * .14, col);
-    tri(g, s, c.d, false, '#f2c230', .12); tri(g, s, (c.d + 1) & 3, false, '#f2c230', .08); tri(g, s, (c.d + 3) & 3, false, '#f2c230', .08);
-    tri(g, s, opp(c.d), true, '#fff', .1); return;
-  }
-  box(g, s * .07, s * .09, s * .86, s * .86, s * .18, 'rgba(0,0,0,.45)');
-  box(g, s * .07, s * .05, s * .86, s * .86, s * .18, col);
-  if (c.t === 'seller') {
-    g.fillStyle = '#fff8dd'; g.font = `800 ${s * .62}px 'Big Shoulders', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', mid, mid + s * .02); return;
-  }
-  if (c.t === 'lab') {
-    path(g, [[s * .42, s * .22], [s * .58, s * .22], [s * .58, s * .42], [s * .76, s * .72], [s * .24, s * .72], [s * .42, s * .42]]); g.fillStyle = '#e9fbff'; g.fill();
-    path(g, [[s * .36, s * .54], [s * .64, s * .54], [s * .74, s * .7], [s * .26, s * .7]]); g.fillStyle = '#4fd0e8'; g.fill(); return;
-  }
-  dot(g, s * .54, s * .52, s * .27, 'rgba(6,14,16,.55)');
-  if (c.t === 'drill') {
-    g.save(); g.translate(s * .54, s * .52); g.rotate(working ? time * 4 : 0); g.strokeStyle = '#e9dcc4'; g.lineWidth = s * .05;
-    for (let k = 0; k < 3; k++) { g.rotate(Math.PI * 2 / 3); g.beginPath(); g.arc(0, 0, s * .27, 0, 1.1); g.stroke(); }
-    g.restore(); drawItem(g, c.ore, s * .54, s * .52, s * .16);
-  } else {
-    drawItem(g, c.r, s * .54, s * .52, s * .19);
-    typeMark(g, c.t, s * .25, s * .23, s * .09);
-    if (c.p !== null && c.p !== undefined) { g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(s * .2, s * .8, s * .6, s * .055); g.fillStyle = '#fff'; g.fillRect(s * .2, s * .8, s * .6 * Math.min(1, c.p), s * .055); }
-    const ins = c.t === 'assembler' ? [1, 2, 3] : c.t === 'mixer' ? [1, 3] : [2];
-    for (const k of ins) tri(g, s, (c.d + k) & 3, true, '#fff', .1);
-  }
-  tri(g, s, c.d, false, '#f2c230', .15);
-}
+// Which end of a bridge lane the goods come in from, so its chevrons point the right way.
+const laneFrom = (cells, i, a, b) => !feeds(cells, nb(i, a), opp(a)) && feeds(cells, nb(i, b), opp(b)) ? b : a;
 
 const cv = $('floor'), g = cv.getContext('2d');
-let tile = 48, dpr = 1;
+const scene = document.createElement('canvas'); // the floor at art size, scaled onto the visible canvas
+scene.width = W * T; scene.height = H * T;
+const sg = scene.getContext('2d');
+let coins = [];
 function resize() {
-  const r = $('stage').getBoundingClientRect();
-  tile = Math.max(24, Math.floor(Math.min(r.width / W, r.height / H)));
-  dpr = Math.min(3, window.devicePixelRatio || 1);
-  cv.style.width = tile * W + 'px'; cv.style.height = tile * H + 'px';
-  cv.width = Math.round(tile * W * dpr); cv.height = Math.round(tile * H * dpr);
+  const r = $('stage').getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1);
+  const size = Math.max(24, Math.floor(Math.min((r.width - 20) / W, (r.height - 20) / H))); // 20px leaves room for the frame
+  // Draw at a whole multiple of the art size and let the browser shrink it slightly: even pixels on any screen.
+  const k = Math.max(1, Math.ceil(size * dpr / T));
+  cv.style.width = size * W + 'px'; cv.style.height = size * H + 'px';
+  cv.width = W * T * k; cv.height = H * T * k;
 }
-function highlightReach(i, reach, color) {
-  g.fillStyle = color;
-  for (const j of F.reachCells(i, reach)) g.fillRect((j % W) * tile + 2, ((j / W) | 0) * tile + 2, tile - 4, tile - 4);
+function sold(r, i) {
+  const now = performance.now() / 1000;
+  if (r !== ui.room || coins.some(c => c.i === i && now - c.born < .5)) return;
+  coins.push({ r, i, born: now });
+  if (coins.length > 20) coins.shift();
 }
 function draw(alpha, time) {
-  const cells = S.rooms[ui.room], s = tile, step = F.beltSpeed(S) * DT;
-  const at = (i, fn) => { g.save(); g.translate((i % W) * s, ((i / W) | 0) * s); fn(); g.restore(); };
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = '#1b3035'; g.fillRect(0, 0, W * s, H * s);
-  for (let i = 0; i < N; i++) at(i, () => { g.fillStyle = ((i % W) + ((i / W) | 0)) % 2 ? '#1d343a' : '#203940'; g.fillRect(.5, .5, s - 1, s - 1); });
-  const scroll = (time * F.beltSpeed(S) * .9) % 1;
+  const cells = S.rooms[ui.room], step = F.beltSpeed(S) * DT;
+  const frame = Math.floor(time * F.beltSpeed(S) * T) % 8;
+  const at = (i, fn) => { sg.save(); sg.translate((i % W) * T, ((i / W) | 0) * T); fn(); sg.restore(); };
+  sg.drawImage(A.floor(ui.room), 0, 0);
   for (let i = 0; i < N; i++) {
     const c = cells[i];
     if (!c) continue;
-    if (c.t === 'belt') at(i, () => {
-      let ins = incomingSides(cells, i);
-      if (!ins.length) ins = [c.item && c.item.f !== c.d ? c.item.f : opp(c.d)];
-      for (const f of ins) drawTrack(g, s, f, c.d, scroll);
+    at(i, () => {
+      if (c.t === 'belt') {
+        let ins = incomingSides(cells, i);
+        if (!ins.length) ins = [c.item && c.item.f !== c.d ? c.item.f : opp(c.d)];
+        sg.drawImage(A.track(ins, [c.d], frame), 0, 0);
+      } else if (c.t === 'bridge') A.bridge(sg, laneFrom(cells, i, 0, 2), laneFrom(cells, i, 3, 1), frame);
+      else {
+        if (c.t === 'split') sg.drawImage(A.track([opp(c.d)], [c.d, (c.d + 1) & 3, (c.d + 3) & 3], frame), 0, 0);
+        A.tile(sg, c, {
+          time: time + i * .13, working: c.t === 'drill' ? c.out < 2 : F.isProc(c.t) && c.p !== null,
+          staff: c.t === 'staff' && (S.staff.find(a => a.id === c.sid) || c.staff),
+        });
+      }
     });
-    else if (c.t === 'bridge') at(i, () => {
-      drawTrack(g, s, 0, 2, scroll);
-      g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, s * .13, s, s * .78);
-      drawTrack(g, s, 3, 1, scroll);
-      g.fillStyle = '#f2c230'; g.fillRect(s * .12, s * .13, s * .76, s * .05); g.fillRect(s * .12, s * .82, s * .76, s * .05);
-    });
-    else if (c.t === 'split') at(i, () => {
-      drawTrack(g, s, opp(c.d), c.d, scroll);
-      for (const d of [(c.d + 1) & 3, (c.d + 3) & 3]) drawTrack(g, s, opp(c.d), d, scroll);
-      drawTile(g, c, s, time);
-    });
-    else at(i, () => drawTile(g, c, s, time, c.out < 2));
   }
   // Items ride above the fixtures so a waiting item is always visible.
   for (let i = 0; i < N; i++) {
     const c = cells[i];
     if (!c) continue;
     const put = (q, out) => {
-      const p = q.p >= 1 ? 1 : Math.min(1, q.p + alpha * step);
-      at(i, () => {
-        const xy = out === null ? bez(edge(q.f, s), [s / 2, s / 2], s, p) : bez(edge(q.f, s), edge(out, s), s, p);
-        drawItem(g, q.i, xy[0], xy[1], s * .17);
-      });
+      const p = q.p >= 1 ? 1 : Math.min(1, q.p + alpha * step), xy = A.pathPoint(q.f, out, p);
+      A.item(sg, q.i, (i % W) * T + xy[0], ((i / W) | 0) * T + xy[1]);
     };
     if ((c.t === 'belt' || c.t === 'exit') && c.item) put(c.item, c.d);
     else if (c.t === 'split' && c.item) put(c.item, [c.d, (c.d + 1) & 3, (c.d + 3) & 3][c.rr]);
@@ -265,23 +122,31 @@ function draw(alpha, time) {
   for (let i = 0; i < N; i++) {
     const c = cells[i];
     if (!c) continue;
-    if (mods[i]) at(i, () => { dot(g, s * .86, s * .14, s * .09, '#0a1416'); dot(g, s * .86, s * .14, s * .06, '#82db90'); });
+    if (mods[i]) at(i, () => A.boost(sg));
     if (ui.loads && (c.t === 'drill' || F.isProc(c.t))) at(i, () => {
       const blocked = c.t === 'drill' ? c.out >= 2 : c.p === null && c.out.length >= 2;
-      const col = c.u >= .85 ? '#82db90' : blocked ? '#f08268' : '#f2c230';
-      g.strokeStyle = col; g.lineWidth = 3; g.strokeRect(3, 3, s - 6, s - 6);
-      box(g, s * .16, s * .34, s * .68, s * .34, s * .08, 'rgba(5,12,14,.88)');
-      g.fillStyle = col; g.font = `800 ${s * .28}px 'Big Shoulders', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pct(c.u), s / 2, s * .52);
+      A.loadBadge(sg, c.u, c.u >= .85 ? '#8dff96' : blocked ? '#ff8066' : '#ffd23f');
     });
   }
   const sel = ui.sel && ui.sel.r === ui.room ? ui.sel.i : null;
   if (sel !== null && cells[sel] && cells[sel].t === 'staff') {
     const a = S.staff.find(x => x.id === cells[sel].sid);
-    if (a) highlightReach(sel, RARITY[a.rar].reach, 'rgba(130,219,144,.25)');
+    if (a) for (const j of F.reachCells(sel, RARITY[a.rar].reach)) at(j, () => {
+      sg.fillStyle = 'rgba(120,255,140,.28)'; sg.fillRect(1, 1, T - 2, T - 2);
+      sg.fillStyle = '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
+    });
   }
-  const ring = (i, col) => at(i, () => { g.strokeStyle = col; g.lineWidth = 3; g.strokeRect(1.5, 1.5, s - 3, s - 3); });
-  if (sel !== null) ring(sel, '#fff');
-  if (ui.moveFrom && ui.moveFrom.r === ui.room) ring(ui.moveFrom.i, '#f2c230');
+  if (sel !== null) at(sel, () => A.brackets(sg, '#ffffff'));
+  if (ui.moveFrom && ui.moveFrom.r === ui.room) at(ui.moveFrom.i, () => A.brackets(sg, '#ffd23f'));
+  coins = coins.filter(c => c.r === ui.room && time - c.born < .7);
+  for (const c of coins) {
+    const age = Math.max(0, time - c.born);
+    sg.globalAlpha = Math.max(0, Math.min(1, 1.4 - age * 2));
+    A.coin(sg, (c.i % W) * T + 9, Math.round(((c.i / W) | 0) * T + 5 - age * 16));
+    sg.globalAlpha = 1;
+  }
+  g.imageSmoothingEnabled = false;
+  g.drawImage(scene, 0, 0, cv.width, cv.height);
 }
 
 /* ================= edits ================= */
@@ -518,27 +383,26 @@ function renderRooms() {
   $('rooms').replaceChildren(...kids);
 }
 const TOOLS = [['select', 'Inspect'], ['belt', 'Belt'], ['erase', 'Erase'], ['move', 'Move'], ['drill', 'Drill'], ['furnace', 'Furnace'], ['seller', 'Seller'], ['lab', 'Lab'], ['shaper', 'Shaper'], ['split', 'Splitter'], ['bridge', 'Bridge'], ['mixer', 'Mixer'], ['assembler', 'Assembler'], ['lift', 'Lift']];
-function icon(id, size, paint) {
-  const c = el('canvas', { width: size * 2, height: size * 2, 'aria-hidden': 'true' });
+// A small canvas holding `art` x `art` art pixels, shown at `size` CSS pixels.
+function icon(size, paint, art = T) {
+  const k = Math.max(1, Math.ceil(size * Math.min(3, window.devicePixelRatio || 1) / art));
+  const c = el('canvas', { width: art * k, height: art * k, 'aria-hidden': 'true' });
   c.style.width = c.style.height = size + 'px';
-  const x = c.getContext('2d'); x.scale(2, 2); paint(x, size);
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.scale(k, k); paint(x);
   return c;
 }
-const itemIcon = (id, size) => icon(id, size || 24, (x, s) => drawItem(x, id, s / 2, s / 2, s * .4));
-function toolArt(x, s, id) {
-  x.strokeStyle = '#edf4f0'; x.lineWidth = 2.5; x.lineCap = x.lineJoin = 'round';
-  const line = pts => { x.beginPath(); pts.forEach(([a, b], k) => k ? x.lineTo(a * s, b * s) : x.moveTo(a * s, b * s)); x.stroke(); };
-  if (id === 'select') { path(x, [[.28, .15], [.76, .55], [.52, .58], [.64, .83], [.52, .88], [.41, .63], [.26, .78]].map(([a, b]) => [a * s, b * s])); x.fillStyle = '#edf4f0'; x.fill(); }
-  else if (id === 'erase') { x.strokeStyle = '#f08268'; x.lineWidth = 4; line([[.25, .25], [.75, .75]]); line([[.75, .25], [.25, .75]]); }
-  else if (id === 'move') { line([[.5, .12], [.5, .88]]); line([[.12, .5], [.88, .5]]); line([[.38, .24], [.5, .12], [.62, .24]]); line([[.38, .76], [.5, .88], [.62, .76]]); line([[.24, .38], [.12, .5], [.24, .62]]); line([[.76, .38], [.88, .5], [.76, .62]]); }
-  else if (id === 'belt') drawTrack(x, s, 3, 1, .2);
-  else if (id === 'bridge') { drawTrack(x, s, 0, 2, .2); drawTrack(x, s, 3, 1, .2); x.fillStyle = '#f2c230'; x.fillRect(s * .1, s * .15, s * .8, 2); x.fillRect(s * .1, s * .82, s * .8, 2); }
-  else if (id === 'lift') drawTile(x, { t: 'lift', to: 1, d: 0 }, s);
-  else {
-    const c = F.newCell(id, 1, id === 'drill' ? { ore: S.pick.drill } : F.isProc(id) ? { r: S.pick[id] } : {});
-    if (id === 'split') { drawTrack(x, s, 3, 1, .2); drawTrack(x, s, 3, 0, .2); drawTrack(x, s, 3, 2, .2); }
-    drawTile(x, c, s, 0, false);
-  }
+const itemIcon = (id, size) => icon(size || 24, x => A.item(x, id, 6, 6), 12);
+function toolIcon(id) {
+  if (A.ICONS[id]) return icon(36, x => { x.translate(2, 2); A.glyph(x, id); }, 16);
+  return icon(36, x => {
+    if (id === 'belt') x.drawImage(A.track([3], [1], 0), 0, 0);
+    else if (id === 'bridge') A.bridge(x, 0, 3, 0);
+    else if (id === 'lift') A.tile(x, { t: 'lift', to: 1, d: 0 });
+    else {
+      if (id === 'split') x.drawImage(A.track([3], [1, 0, 2], 0), 0, 0);
+      A.tile(x, F.newCell(id, 1, id === 'drill' ? { ore: S.pick.drill } : F.isProc(id) ? { r: S.pick[id] } : {}));
+    }
+  });
 }
 function setTool(t) {
   ui.tool = t; ui.moveFrom = null; ui.sel = null; ui.dir = -1;
@@ -553,7 +417,7 @@ function renderTools() {
   toolSig = sig;
   $('tools').replaceChildren(...list.map(([id, name]) => {
     const cost = F.BUILD[id] ? F.price(S, id, S.pick.drill) : null;
-    const b = btn([icon(id, 34, (x, s) => toolArt(x, s, id)), el('span', {}, name), cost !== null && el('small', {}, money(cost))], () => setTool(id), { class: 'tool', 'aria-pressed': String(ui.tool === id) });
+    const b = btn([toolIcon(id), el('span', {}, name), cost !== null && el('small', {}, money(cost))], () => setTool(id), { class: 'tool', 'aria-pressed': String(ui.tool === id) });
     if (cost !== null) b.dataset.cost = cost;
     return b;
   }));
@@ -592,6 +456,7 @@ function renderContext() {
 }
 
 /* ================= inspector ================= */
+const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: 'research' };
 const TARGET_NAME = { drill: 'drills', furnace: 'furnaces', shaper: 'shapers', mixer: 'mixers', assembler: 'assemblers', any: 'drills and machines', seller: 'sellers', lab: 'labs' };
 const perkText = p => `+${pct(p.m)} ${BOOST_NAME[p.k]} for ${TARGET_NAME[p.t]}`;
@@ -617,7 +482,7 @@ function renderInspector() {
   const head = el('div', { class: 'grow' }, el('h3', {}, title), !staff && el('p', { id: 'i-status', class: 'tag' }));
   kids.push(el('div', { class: 'row top' }, head, btn('Close', () => { ui.sel = null; renderInspector(); })));
   if (staff) {
-    kids.push(el('p', { class: 'tag', style: `color:${RARITY[staff.rar].c}` }, RARITY[staff.rar].n + '. ' + reachText(staff.rar)));
+    kids.push(el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, RARITY[staff.rar].n + '. ' + reachText(staff.rar)));
     kids.push(...staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))));
   } else {
     if (c.t === 'drill' || F.isProc(c.t)) {
@@ -697,8 +562,8 @@ function researchBody() {
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
-    el('div', { class: 'row' }, icon('staff', 48, (x, s) => drawStaff(x, a, 0, 0, s)),
-      el('div', { class: 'grow' }, el('h3', {}, `${a.name}, ${a.title}`), el('p', { class: 'tag', style: `color:${RARITY[a.rar].c}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a.rar)))),
+    el('div', { class: 'row' }, icon(48, x => A.portrait(x, a)),
+      el('div', { class: 'grow' }, el('h3', {}, `${a.name}, ${a.title}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a.rar)))),
     ...a.perks.map(p => el('p', {}, perkText(p))),
     el('div', { class: 'row' }, ...actions));
 }
@@ -818,7 +683,7 @@ async function connectCloud() {
   return remote;
 }
 function adopt(next, withAway) {
-  S = next; sim = F.createSim(S); ui.proj = null; toolSig = '';
+  S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; ui.proj = null; toolSig = '';
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, stroke: null, staffId: null });
   if (withAway) catchUp(); else S.lastSeen = Date.now();
   renderRooms(); renderTools(); renderContext(); renderInspector(); renderTabs(); renderPanel(); scheduleProject(50);
@@ -875,6 +740,7 @@ $('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').se
 new ResizeObserver(() => resize()).observe($('stage'));
 
 async function start(hot) {
+  for (const [k, v] of Object.entries(A.textures())) document.documentElement.style.setProperty('--tx-' + k, v);
   resize();
   const local = (hot && hot.v && F.revive(hot)) || readLocal();
   let settled = false;

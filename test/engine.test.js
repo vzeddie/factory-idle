@@ -170,4 +170,26 @@ test('projection is fast enough for a full factory', () => {
   const t = Date.now(); F.project(s); const ms = Date.now() - t;
   console.log('   projection ms (5 full rooms):', ms); assert(ms < 1500);
 });
+test('every item has a well formed 10 x 10 sprite', () => {
+  const A = require('../src/art.js'), known = new Set('.omldwkysbr');
+  for (const [k, item] of Object.entries(F.ITEMS)) {
+    const rows = A.SHAPES[item.shape];
+    assert(rows, `${k}: no sprite for shape ${item.shape}`);
+    assert.strictEqual(rows.length, 10, item.shape);
+    for (const row of rows) { assert.strictEqual(row.length, 10, `${item.shape}: "${row}"`); for (const ch of row) assert(known.has(ch), `${item.shape}: unknown pixel ${ch}`); }
+    assert(/^#[0-9a-f]{6}$/i.test(item.c), `${k}: colour must be #rrggbb`);
+  }
+  for (const rows of [A.COIN, A.FLASK]) { assert.strictEqual(rows.length, 10); rows.forEach(r => assert.strictEqual(r.length, 10, r)); }
+  for (const rows of Object.values(A.ICONS)) { assert.strictEqual(rows.length, 12); rows.forEach(r => assert.strictEqual(r.length, 12, r)); }
+  A.PERSON.forEach(r => assert.strictEqual(r.length, 14, r));
+});
+test('goods follow the drawn belt from edge to edge', () => {
+  const A = require('../src/art.js'), T = A.T;
+  const edge = d => [T / 2 + F.DX[d] * T / 2, T / 2 + F.DY[d] * T / 2];
+  for (let f = 0; f < 4; f++) for (let o = 0; o < 4; o++) {
+    if (f === o) continue;
+    for (const [p, side] of [[0, f], [1, o]]) A.pathPoint(f, o, p).forEach((v, k) => assert(Math.abs(v - edge(side)[k]) < 1e-6, `${f}>${o} at ${p}`));
+    for (let p = 0; p <= 1; p += .1) { const [x, y] = A.pathPoint(f, o, p); assert(A.measure(f, o, x, y)[0] < 1e-6, `${f}>${o} leaves the belt`); }
+  }
+});
 console.log(passed, 'tests passed');
