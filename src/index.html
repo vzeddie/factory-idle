@@ -13,7 +13,7 @@
 <div id="app">
   <header id="hud">
     <div class="stat money"><b id="money">$0</b><span><span id="rate">measuring</span> <em id="delta"></em></span></div>
-    <div class="stat rp"><b id="rp">0 RP</b><span id="rprate">0 /s</span></div>
+    <div class="stat rp" id="rpstat"><b id="rp">0 RP</b><span id="rprate">0 /s</span></div>
     <button id="loads" type="button" aria-pressed="false"><b id="eff"></b><span>Loads</span></button>
   </header>
   <nav id="rooms" aria-label="Rooms"></nav>
@@ -29,6 +29,7 @@
     <div id="pbody"></div>
   </section>
   <nav id="tabs" aria-label="Screens"></nav>
+  <div id="news" role="status" aria-live="polite"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="modal" hidden></div>
 </div>

@@ -9,7 +9,8 @@ const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
-  menu: null, panel: null, rtab: 'tree', proj: null, stroke: null, erasing: false, arm: null,
+  menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
+  fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
 };
 
 /* ================= formatting and DOM ================= */
@@ -221,7 +222,7 @@ function workProject() { // a few milliseconds of measuring per frame, so big fa
   do res = projJob(5); while (!res && performance.now() - start < 4);
   if (!res) return;
   projJob = null;
-  const prev = ui.proj; ui.proj = res;
+  const prev = ui.proj; ui.proj = res; ui.projN++;
   const d = prev ? res.money - prev.money : 0, e = $('delta');
   if (prev && Math.abs(d) > Math.max(0.05, prev.money * 0.005)) {
     e.textContent = (d > 0 ? '▲ ' : '▼ ') + per(Math.abs(d)); e.className = d > 0 ? 'up' : 'down';
@@ -511,12 +512,18 @@ function hud() {
   $('loads').classList.toggle('jam', jams > 0);
   $('loads').setAttribute('aria-label', `Show loads. Room efficiency ${eff === null ? 'unknown' : pct(eff)}, ${jams} blocked`);
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
+  const shown = F.roomShown(S);
+  if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
-  const ready = F.RESEARCH.some(t => !S.research[t.id] && t.req.every(q => S.research[q]) && S.rp >= t.cost);
+  $('rpstat').hidden = !researching();
+  const ready = F.RESEARCH.some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
+  const log = $('tabs').querySelector('[data-tab="journal"]');
+  if (log) log.classList.toggle('ping', ui.jping);
 }
+const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
   if (ui.arm === key) { ui.arm = null; return true; }
   ui.arm = key; setTimeout(() => { if (ui.arm === key) { ui.arm = null; renderRooms(); renderPanel(); } }, 3000);
@@ -528,7 +535,7 @@ function goRoom(k) {
 }
 function renderRooms() {
   const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room) }));
-  const next = ROOMS[S.rooms.length];
+  const next = F.roomShown(S) && ROOMS[S.rooms.length];
   if (next) kids.push(btn(ui.arm === 'room' ? 'Tap again to buy' : `+ ${next.n} ${money(next.cost)}`, () => {
     if (S.money < next.cost) return toast(`${next.n} costs ${money(next.cost)}`);
     if (!armed('room')) return renderRooms();
@@ -547,6 +554,10 @@ function icon(size, paint, art = T) {
   return c;
 }
 const itemIcon = (id, size, pu) => icon(size || 24, x => A.item(x, id, 6, 6, pu), 12);
+const mysteryIcon = size => icon(size || 24, x => A.unknown(x, 6, 6), 12);
+/* A good's picture, or a question mark until one has been made, bought, sold or studied. */
+const goodIcon = (id, size) => F.seen(S, id) ? itemIcon(id, size) : mysteryIcon(size);
+const goodName = id => F.seen(S, id) ? ITEMS[id].n : '???';
 const gemIcon = (min, size) => icon(size || 14, x => A.gem(x, 0, 0, F.tierOf(min)), 7);
 /* The picture of something you can build. */
 function buildIcon(t, size, ore) {
@@ -564,13 +575,32 @@ function buildIcon(t, size, ore) {
   });
 }
 const minTag = min => el('span', { class: 'min' }, gemIcon(min), min + '%+');
-/* Inputs, an arrow, the product, then any byproduct and purity requirement. */
+/* Inputs, an arrow, the product, then any byproduct and purity requirement. A byproduct nobody has seen yet
+   is a question mark: the building's name gives away its product, but not what else comes out. */
 function recipe(t, size) {
   const m = MACHINES[t], name = k => ITEMS[k].n;
-  const label = `${m.in.map(name).join(' and ')} makes ${name(m.out)}${m.by ? ' and ' + name(m.by) : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
+  const label = `${m.in.map(name).join(' and ')} makes ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
     m.in.map(k => itemIcon(k, size)), el('i', {}, '→'), itemIcon(m.out, size),
-    m.by && [el('i', { class: 'by' }, '+'), itemIcon(m.by, size)], m.min ? minTag(m.min) : null);
+    m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], m.min ? minTag(m.min) : null);
+}
+/* ---- rates and ratios, once Time and motion has been researched ---- */
+// The building that normally makes an item, and how many of it one of them turns out a second.
+function supplier(item) {
+  if (F.BUY_COST[item]) return { n: 'purchaser', rate: F.buyRate(S, null) };
+  const kinds = Object.keys(MACHINES).filter(k => F.unlocked(S, k));
+  const main = kinds.filter(k => MACHINES[k].out === item).sort((a, b) => MACHINES[a].cost - MACHINES[b].cost)[0];
+  if (main) return { n: MACHINES[main].n, rate: F.craftRate(S, main, null) };
+  const by = kinds.find(k => MACHINES[k].by === item);
+  return by ? { n: MACHINES[by].n, rate: F.craftRate(S, by, null) / MACHINES[by].every } : null;
+}
+/* What one machine of kind t eats each second, and how many suppliers keep it fed. */
+function ratios(t) {
+  const rate = F.craftRate(S, t, null);
+  return MACHINES[t].in.map(k => {
+    const sup = supplier(k);
+    return el('span', { class: 'ratio' }, itemIcon(k, 18), `${per(rate)}/s`, sup && el('b', {}, `= ${per(rate / sup.rate)} ${sup.n}`));
+  });
 }
 /* The five purity tiers with a contract's range marked on them. */
 function purityBar(r) {
@@ -711,6 +741,15 @@ function renderInspector() {
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
       kids.push(rate(F.craftRate(S, c.t, mod)));
+      if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
+        const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
+        kids.push(line(el('span', {}, `Tuned ${lvl}/${F.TUNE.max}`), el('span', { class: 'dim' }, lvl ? `+${pct(lvl * F.TUNE.step)} for every ${all}` : `Tuning speeds up every ${all}`)));
+        if (lvl < F.TUNE.max) {
+          const cost = F.tuneCost(S, c.t);
+          actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.buyTune(S, c.t))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
+        }
+      }
+      if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t)));
     }
     if (c.t === 'sorter') kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
@@ -746,47 +785,125 @@ function liveInspector() {
 }
 
 /* ================= panels ================= */
-const TABS = [['floor', 'Floor'], ['research', 'Research'], ['staff', 'Staff'], ['menu', 'Menu']];
+// Screens appear as they are discovered: research with labs, staff with the payroll milestone.
+const TABS = [
+  ['floor', 'Floor', () => true], ['research', 'Research', () => researching()], ['staff', 'Staff', () => F.feature(S, 'staff')],
+  ['journal', 'Journal', () => true], ['menu', 'Menu', () => true],
+];
 function openPanel(id) {
+  if (ui.panel === 'research' && id !== 'research') ui.fresh.clear(); // new ideas have been seen
+  if (id === 'journal') ui.jping = false;
   ui.panel = id === 'floor' ? null : id; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
   renderInspector(); renderSheet(); renderTools(); renderPanel(); $('pbody').scrollTop = 0; renderTabs();
 }
 function renderTabs() {
-  $('tabs').replaceChildren(...TABS.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
+  const tabs = TABS.filter(t => t[2]());
+  $('tabs').style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
+  $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
+}
+const FEATURE_NAME = { labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'Rates and ratios for every machine', ledger: 'A ledger in the journal' };
+const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
+/* What a milestone or research gives, in words. */
+function gifts(g) {
+  const out = [];
+  if (g.feature) out.push(FEATURE_NAME[g.feature]);
+  for (const id of [].concat(g.up || [], g.ups || [])) out.push('New upgrade: ' + F.REPEAT.find(u => u.id === id).n);
+  if (g.bonus) for (const k in g.bonus) out.push(`+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
+  return out;
 }
 const unlocks = t => el('div', { class: 'unlocks' },
   t.ores.map(o => el('span', {}, buildIcon('buyer', 28, o), ITEMS[o].n)),
-  t.machines.map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)));
-function researchBody() {
-  if (ui.rtab === 'recipes') {
-    // Only what has been unlocked shows up here.
-    return Object.keys(MACHINES).filter(t => F.unlocked(S, t)).map(t => {
-      const m = MACHINES[t], value = F.saleValue(S, m.out, 35 + 2 * S.rep.assay, null), rate = F.craftRate(S, t, null);
-      return el('div', { class: 'card' },
-        el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n), el('p', { class: 'dim' }, `${per(rate)} /s · ${money(value)} each at ${35 + 2 * S.rep.assay}%`))),
-        recipe(t, 24));
-    });
+  t.machines.map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
+  gifts(t).map(text => el('span', { class: 'gift' }, '✦ ' + text)));
+const CLUE_VERB = { study: 'lab study', make: 'make', sell: 'sell' };
+/* One line of a clue: the good, what to do with it, and how far along it is. Kept current by liveMeters. */
+function clueLine([kind, item, n]) {
+  const key = [kind, item, n].join('|'), have = Math.min(n, F.tally(S, kind, item));
+  return el('div', { class: 'clue' },
+    el('div', { class: 'row' }, item === '*' ? null : goodIcon(item, 20),
+      el('span', { class: 'grow' }, item === '*' ? 'Any goods' : goodName(item), el('span', { class: 'dim' }, ' · ' + CLUE_VERB[kind])),
+      el('span', { class: 'tag', 'data-tally': key }, `${fmt(have)}/${fmt(n)}`)),
+    el('div', { class: 'meter rp' }, el('i', { 'data-tally': key, style: `width:${pct(have / n)}` })));
+}
+function treeBody() {
+  const by = { open: [], clue: [], known: [], done: [], hidden: [] };
+  for (const t of F.RESEARCH) by[F.ideaState(S, t)].push(t);
+  by.open.sort((a, b) => a.cost - b.cost);
+  const found = F.RESEARCH.length - by.hidden.length - by.clue.length;
+  const fresh = t => ui.fresh.has(t.id) ? el('span', { class: 'new' }, 'NEW') : null;
+  const open = t => el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('h3', { class: 'grow' }, t.n, fresh(t)),
+      btn(fmt(t.cost) + ' RP', () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); ui.fresh.delete(t.id); changed(); renderPanel(); } }, { class: 'primary', disabled: S.rp < t.cost })),
+    unlocks(t), el('div', { class: 'meter rp' }, el('i', { 'data-need': t.cost, style: `width:${pct(Math.min(1, S.rp / t.cost))}` })));
+  const clue = t => el('div', { class: 'card clue-card' },
+    el('div', { class: 'row' }, el('h3', { class: 'grow' }, '???'), el('span', { class: 'tag' }, 'An idea is forming')), t.clue.map(clueLine));
+  const known = t => el('div', { class: 'card locked' }, el('h3', {}, t.n), unlocks(t), el('p', { class: 'dim' }, 'Needs earlier research first'));
+  const out = [el('p', { class: 'dim' }, `Ideas found: ${found} of ${F.RESEARCH.length}. Labs turn goods into research points, and studying new goods gives people ideas.`)];
+  if (by.open.length) out.push(el('h3', {}, 'Ready to research'), ...by.open.map(open));
+  if (by.clue.length) out.push(el('h3', {}, 'Ideas forming'), ...by.clue.map(clue));
+  if (by.known.length) out.push(el('h3', {}, 'Waiting'), ...by.known.map(known));
+  if (by.done.length) out.push(el('h3', {}, 'Done'), el('p', { class: 'dim' }, by.done.map(t => t.n).join(', ')));
+  if (by.hidden.length) out.push(el('p', { class: 'dim' }, `${by.hidden.length} more ${by.hidden.length === 1 ? 'idea hasn’t' : 'ideas haven’t'} occurred to anyone yet.`));
+  return out;
+}
+const openUps = () => F.REPEAT.filter(u => F.upOpen(S, u.id));
+function upgradesBody() {
+  const list = openUps();
+  return [...list.map(u => {
+    const lvl = S.rep[u.id], max = lvl >= u.max, cost = F.repeatCost(S, u);
+    return el('div', { class: 'card' }, el('div', { class: 'row' },
+      el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
+      btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max || S.rp < cost })));
+  }), list.length < F.REPEAT.length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${F.REPEAT.length}. Milestones and research turn up the rest.`)];
+}
+/* Every machine you can build, then every good, unknown ones as question marks. */
+function bookBody() {
+  const out = [], ratio = F.feature(S, 'ratios'), pu = 35 + 2 * S.rep.assay;
+  if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per machine. Somebody may yet work out how they fit together.'));
+  for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
+    const m = MACHINES[t], lvl = S.tune[t] || 0;
+    out.push(el('div', { class: 'card' },
+      el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
+        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null))} /s · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
+      recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
-  if (ui.rtab === 'upgrades') {
-    return F.REPEAT.map(u => {
-      const lvl = S.rep[u.id], max = lvl >= u.max, cost = F.repeatCost(S, u);
-      return el('div', { class: 'card' }, el('div', { class: 'row' },
-        el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
-        btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max || S.rp < cost })));
-    });
-  }
-  const open = [], later = [], done = [];
-  for (const t of F.RESEARCH) (S.research[t.id] ? done : t.req.every(q => S.research[q]) ? open : later).push(t);
-  open.sort((a, b) => a.cost - b.cost);
-  const card = (t, can) => el('div', { class: 'card' + (can ? '' : ' locked') },
-    el('div', { class: 'row' }, el('h3', { class: 'grow' }, t.n),
-      can ? btn(fmt(t.cost) + ' RP', () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); changed(); renderPanel(); } }, { class: 'primary', disabled: S.rp < t.cost }) : el('span', { class: 'tag' }, fmt(t.cost) + ' RP')),
-    unlocks(t),
-    can ? el('div', { class: 'meter rp' }, el('i', { 'data-need': t.cost, style: `width:${pct(Math.min(1, S.rp / t.cost))}` }))
-      : el('p', { class: 'dim' }, 'Needs ' + t.req.filter(q => !S.research[q]).map(q => F.RESEARCH.find(x => x.id === q).n).join(', ')));
-  return [...open.map(t => card(t, true)), later.length && el('h3', {}, 'Later'), ...later.map(t => card(t, false)),
-    done.length && el('h3', {}, 'Done'), done.length && el('p', { class: 'dim' }, done.map(t => t.n).join(', '))];
+  const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
+  out.push(el('h3', {}, 'Goods'), el('p', { class: 'dim' }, `Found ${known.length} of ${ids.length}`),
+    el('div', { class: 'goods-grid' }, ids.map(k => el('span', { class: F.seen(S, k) ? '' : 'unknown' }, goodIcon(k, 28), goodName(k)))));
+  return out;
+}
+const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : fmt(n);
+const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
+function goalsBody() {
+  const list = F.MILESTONES, done = list.filter(m => S.mile[m.id]), sight = list.filter(m => !S.mile[m.id] && F.mileShown(S, m));
+  const goal = m => {
+    const [have, need] = m.progress(S);
+    return el('div', { class: 'card' },
+      el('div', { class: 'row' }, el('h3', { class: 'grow' }, m.n), el('span', { class: 'tag', 'data-mile': m.id }, mileText(m))),
+      el('p', {}, m.goal), el('div', { class: 'meter' }, el('i', { 'data-mile': m.id, style: `width:${pct(Math.min(1, have / need))}` })),
+      el('p', { class: 'dim' }, 'Reward: ???'));
+  };
+  const reached = m => el('div', { class: 'card done' }, el('h3', {}, '★ ' + m.n), el('p', { class: 'dim' }, m.goal), el('p', { class: 'gift' }, gifts(m.gives).join(', ')));
+  const hidden = list.length - done.length - sight.length;
+  return [el('p', { class: 'dim' }, `Milestones reached: ${done.length} of ${list.length}`),
+    sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
+    done.length && el('h3', {}, 'Reached'), ...done.slice().reverse().map(reached),
+    hidden > 0 && el('p', { class: 'dim' }, `${hidden} more not yet in sight.`)];
+}
+/* Where the money and research come from, measured on the same copy of the factory as the $/s figure. */
+function ledgerBody() {
+  const p = ui.proj;
+  if (!p) return [el('p', { class: 'dim' }, 'Measuring…')];
+  const table = (title, values, counts, show) => {
+    const rows = Object.entries(values).filter(([, v]) => v > 1e-6).sort((a, b) => b[1] - a[1]), sum = rows.reduce((t, [, v]) => t + v, 0);
+    if (!rows.length) return [];
+    return [el('h3', {}, title), el('div', { class: 'card ledger' }, rows.map(([k, v]) => el('div', { class: 'row' },
+      itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts ? ` · ${per(counts[k] || 0)}/s` : '')),
+      el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
+  };
+  return [el('p', { class: 'dim' }, `$${per(p.money)} /s and ${per(p.rp)} RP /s at full speed, measured over three minutes.`),
+    ...table('Sales', p.value, p.sold, v => '$' + per(v)), ...table('Research', p.rpBy, null, v => per(v) + ' RP')];
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
@@ -833,7 +950,7 @@ function decode(code) {
 function menuBody() {
   const out = [];
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
-  for (const u of F.AWAY) {
+  if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
     out.push(el('div', { class: 'card' }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
       btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max || S.money < cost }))));
@@ -858,22 +975,51 @@ function menuBody() {
   return out;
 }
 let panelSig = '';
+/* Anything that would change what a panel shows; it is rebuilt when this differs. Progress bars update in place. */
 function panelSignature() {
-  if (ui.panel === 'research') return ui.rtab + F.RESEARCH.map(t => +(S.rp >= t.cost)).join('') + F.REPEAT.map(u => +(S.rp >= F.repeatCost(S, u))).join('') + Object.keys(S.research).length;
+  if (ui.panel === 'research') return [ui.rtab, F.RESEARCH.map(t => F.ideaState(S, t)[0] + +(S.rp >= t.cost)).join(''),
+    F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length].join('|');
+  if (ui.panel === 'journal') return [ui.jtab, F.MILESTONES.map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), ui.jtab === 'ledger' ? ui.projN : ''].join('|');
   if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '';
-  if (ui.panel === 'menu') return F.AWAY.map(u => +(S.money >= F.awayCost(S, u))).join('');
+  if (ui.panel === 'menu') return +F.feature(S, 'away') + F.AWAY.map(u => +(S.money >= F.awayCost(S, u))).join('');
   return '';
 }
+const subTabs = (list, key) => list.map(([id, n]) => btn(n, () => { ui[key] = id; renderPanel(); $('pbody').scrollTop = 0; }, { 'aria-pressed': String(ui[key] === id) }));
 function renderPanel() {
   const p = $('panel');
   p.hidden = !ui.panel;
   if (!ui.panel) return;
   $('ptitle').textContent = TABS.find(t => t[0] === ui.panel)[1];
-  $('ptabs').replaceChildren(...(ui.panel === 'research' ? [['tree', 'Tree'], ['upgrades', 'Upgrades'], ['recipes', 'Recipes']].map(([id, n]) => btn(n, () => { ui.rtab = id; renderPanel(); $('pbody').scrollTop = 0; }, { 'aria-pressed': String(ui.rtab === id) })) : []));
-  const body = $('pbody'), top = body.scrollTop, code = $('savecode') ? $('savecode').value : '';
-  body.replaceChildren(...(ui.panel === 'research' ? researchBody() : ui.panel === 'staff' ? staffBody() : menuBody()).filter(Boolean));
+  let tabs = [], body;
+  if (ui.panel === 'research') {
+    tabs = [['tree', 'Ideas'], openUps().length && ['upgrades', 'Upgrades'], ['book', 'Book']].filter(Boolean);
+    if (!tabs.some(t => t[0] === ui.rtab)) ui.rtab = 'tree';
+    body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
+    tabs = subTabs(tabs, 'rtab');
+  } else if (ui.panel === 'journal') {
+    tabs = F.feature(S, 'ledger') ? [['goals', 'Goals'], ['ledger', 'Ledger']] : [];
+    if (!F.feature(S, 'ledger')) ui.jtab = 'goals';
+    body = ui.jtab === 'ledger' ? ledgerBody() : goalsBody();
+    tabs = subTabs(tabs, 'jtab');
+  } else body = ui.panel === 'staff' ? staffBody() : menuBody();
+  $('ptabs').replaceChildren(...tabs);
+  const box = $('pbody'), top = box.scrollTop, code = $('savecode') ? $('savecode').value : '';
+  box.replaceChildren(...body.filter(Boolean));
   if ($('savecode')) $('savecode').value = code;
-  body.scrollTop = top; panelSig = panelSignature();
+  box.scrollTop = top; panelSig = panelSignature();
+}
+/* Progress bars and counts on the open panel, kept current without rebuilding it. */
+function liveMeters() {
+  const box = $('pbody');
+  for (const e of box.querySelectorAll('[data-need]')) e.style.width = pct(Math.min(1, S.rp / +e.dataset.need));
+  for (const e of box.querySelectorAll('[data-tally]')) {
+    const [kind, item, n] = e.dataset.tally.split('|'), have = Math.min(+n, F.tally(S, kind, item));
+    if (e.tagName === 'I') e.style.width = pct(have / n); else e.textContent = `${fmt(have)}/${fmt(+n)}`;
+  }
+  for (const e of box.querySelectorAll('[data-mile]')) {
+    const m = F.MILESTONES.find(x => x.id === e.dataset.mile), [have, need] = m.progress(S);
+    if (e.tagName === 'I') e.style.width = pct(Math.min(1, have / need)); else e.textContent = mileText(m);
+  }
 }
 
 /* ================= saving and time away ================= */
@@ -928,7 +1074,8 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
+  ui.fresh.clear(); queue.length = 0;
   if (withAway) catchUp(); else S.lastSeen = Date.now();
   renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); scheduleProject(50);
 }
@@ -943,9 +1090,41 @@ function catchUp() {
   const m = $('modal');
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
     el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
-    el('p', { class: 'big' }, '+' + money(r.money)), el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
+    el('p', { class: 'big' }, '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
     btn('Back to the floor', () => { m.hidden = true; }, { class: 'primary' })));
   m.hidden = false;
+}
+
+/* ================= discoveries ================= */
+// Each one gets a banner in turn. A burst of them (a big catch-up, say) is summed up rather than queued for ages.
+const queue = [];
+let newsTimer = null;
+function headline(n) {
+  if (n.k === 'mile') { const m = F.MILESTONES.find(x => x.id === n.id); return [null, `★ ${m.n}! ${gifts(m.gives).join(', ')}`]; }
+  if (n.k === 'item') return [itemIcon(n.id, 24), `New good: ${ITEMS[n.id].n}`];
+  if (n.k === 'idea') return [null, `Idea: ${F.RESEARCH.find(t => t.id === n.id).n} can be researched`];
+  return [buildIcon(n.id, 24), `Your crew can tune the ${MACHINES[n.id].n} now`];
+}
+function nextNews() {
+  const box = $('news');
+  if (!queue.length) { box.classList.remove('show'); newsTimer = null; return; }
+  let n = queue.shift(), kids;
+  if (queue.length > 3) { kids = [null, `${queue.length + 1} new discoveries! See the Journal and Research.`]; queue.length = 0; }
+  else kids = headline(n);
+  box.replaceChildren(...kids.filter(Boolean)); box.classList.add('show');
+  newsTimer = setTimeout(() => { box.classList.remove('show'); newsTimer = setTimeout(nextNews, 250); }, 3200);
+}
+function noticed(news) {
+  if (!news.length) return;
+  for (const n of news) {
+    if (n.k === 'idea') ui.fresh.add(n.id);
+    if (n.k === 'mile' && ui.panel !== 'journal') ui.jping = true;
+  }
+  queue.push(...news);
+  if (!newsTimer) nextNews();
+  // What was found may open screens, buildings or upgrades, and change the factory's earnings.
+  toolSig = ''; scheduleProject(100);
+  renderTabs(); renderRooms(); renderTools(); renderSheet(); renderInspector(); renderPanel();
 }
 
 /* ================= loop and boot ================= */
@@ -963,9 +1142,9 @@ function frame(now) {
   draw(acc / DT, now / 1000);
   workProject();
   if (now - slow > 250) {
-    slow = now; hud(); liveInspector();
+    slow = now; noticed(F.discover(S)); hud(); liveInspector();
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
-    if (ui.panel === 'research') for (const bar of $('pbody').querySelectorAll('[data-need]')) bar.style.width = pct(Math.min(1, S.rp / +bar.dataset.need));
+    if (ui.panel) liveMeters();
   }
   if (now - saveAt > 5000) { saveAt = now; persist(false); }
 }
