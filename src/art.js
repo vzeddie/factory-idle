@@ -11,6 +11,7 @@ const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f';
 const PORT = {
   in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
   by: ['#2a2c35', '#ff8a3d', '#6b6f7e'], low: ['#8d899c', LINE, '#c9c6d6'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
+  prio: ['#ffffff', LINE, '#ffd23f'], // a splitter's priority side
 };
 
 /* ---------- sprites: one character per art pixel, "." is clear ---------- */
@@ -178,7 +179,7 @@ function ports(g, c, o) {
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
     if (!ins.length && !outs.length) for (let k = 0; k < 4; k++) port(g, k, 'low', false);
     for (const k of ins) port(g, k, 'in', true);
-    for (const k of outs) port(g, k, 'out', false);
+    for (const k of outs) port(g, k, k === c.prio ? 'prio' : 'out', false);
     return;
   }
   if (c.t !== 'sorter' && !F.isMachine(c.t)) return;
@@ -397,6 +398,7 @@ function buyer(g, c, time, on) {
 function sorter(g, c) {
   px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
   px(g, 7, 7, 10, 10, LINE); px(g, 8, 8, 8, 8, '#2c3044');
+  if (c.mode === 'item') return item(g, c.item === F.WASTE ? 'slag' : c.item, 12, 12); // what it picks out
   const k = F.tierOf(c.min);
   rows(g, GEM, { o: LINE, c: TIERS[k].c, w: '#ffffff' }, 9, 9);
 }
@@ -505,6 +507,16 @@ function reject(g, need, time) {
   gem(g, 17, 17, F.tierOf(need), lit ? '#ff4f3d' : undefined);
   px(g, 0, 15, 9, 9, LINE); px(g, 1, 16, 7, 7, lit ? '#ff4f3d' : '#b3261a');
   for (let k = 0; k < 5; k++) { px(g, 2 + k, 17 + k, 1, 1, '#ffffff'); px(g, 6 - k, 17 + k, 1, 1, '#ffffff'); }
+}
+/* A machine's operating mode, top centre: a blue drop for Clean, red chevrons for Overdrive. */
+function mode(g, op) {
+  if (op === 'clean') {
+    px(g, 10, 0, 5, 7, LINE); px(g, 9, 3, 7, 3, LINE);
+    px(g, 11, 1, 3, 5, '#4fb4ff'); px(g, 10, 4, 5, 1, '#4fb4ff'); px(g, 11, 2, 1, 2, '#c4ecff');
+  } else if (op === 'over') {
+    px(g, 8, 0, 9, 7, LINE);
+    for (const x of [9, 13]) for (let k = 0; k < 3; k++) { px(g, x + k, 1 + k, 1, 1, '#ff7a1a'); px(g, x + k, 5 - k, 1, 1, '#ff7a1a'); }
+  }
 }
 function brackets(g, color) {
   for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
@@ -619,7 +631,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, starve, reject, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, starve, reject, mode, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -196,6 +196,18 @@ const family = t => isMachine(t) ? MACHINES[t].group : t;
 const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
 const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : MACHINES[c.t].in.length === 1 ? sideDir(c) : opp(c.d);
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && MACHINES[t].in.length === 1);
+/* A sorter sends goods that match ahead and the rest out of its side. In purity mode a good matches at or above
+   the mark; in item mode (with Smart routing) it matches by kind, or by being waste. */
+const WASTE = '*waste', WASTE_ITEMS = ['slag', 'scrap'];
+const sortsAhead = (c, it, pu) => c.mode === 'item' ? (c.item === WASTE ? WASTE_ITEMS.includes(it) : it === c.item) : pu >= c.min;
+/* Operating modes. Clean makes no byproduct but runs slower; Overdrive runs faster, doubles the byproduct and
+   costs ten points of purity. Each multiplies with tuning, staff and research. */
+const OPS = {
+  std: { n: 'Standard', speed: 1, by: 1, pure: 0 },
+  clean: { n: 'Clean', speed: 1 / 1.2, by: 0, pure: 0 },
+  over: { n: 'Overdrive', speed: 1 / 0.75, by: 2, pure: -10 },
+};
+const opOf = c => OPS[c.op] || OPS.std;
 /* One input comes from behind, two from the sides, three from the sides and behind. */
 function takesFrom(c, from) {
   if (c.t === 'split') return true;
@@ -299,10 +311,12 @@ const RESEARCH = [
   T('turbo', 'Blast smelting', 80, ['logistics'], [['make', 'iron_ingot', 250]], { machines: ['blast'] }),
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
+  T('routing', 'Smart routing', 250, ['assaying'], [['sell', '*', 2500]], { feature: 'routing' }),
   T('timing', 'Time and motion', 120, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
   T('recycling', 'Recycling', 90, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
   T('alloys', 'Alloys', 100, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
   T('lube', 'Lubrication', 300, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
+  T('modes', 'Operating modes', 1200, ['lube'], [['make', 'slag', 150], ['study', 'steel', 30]], { feature: 'modes' }),
   T('glass', 'Glassworks', 150, ['alloys'], [['study', 'slag', 10]], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
   T('motors', 'Motors', 220, ['gears', 'wire', 'alloys'], [['study', 'gear', 15], ['study', 'wire', 15]], { machines: ['winder'] }),
   T('beams', 'Rolled steel', 250, ['alloys'], [['study', 'steel', 15]], { machines: ['beammill'] }),
@@ -681,6 +695,33 @@ function setMin(s, r, i, min) {
   c.min = min; s.pick.sorter = min;
   return { ok: true };
 }
+function setSort(s, r, i, mode, item) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'sorter') return no('Not a sorter');
+  if (mode === 'purity') { delete c.mode; delete c.item; return { ok: true }; }
+  if (mode !== 'item' || !feature(s, 'routing')) return no('Needs Smart routing');
+  if (item !== WASTE && !own(ITEMS, item)) return no('Unknown good');
+  c.mode = 'item'; c.item = item;
+  return { ok: true };
+}
+function setPrio(s, r, i, side) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'split') return no('Not a splitter');
+  if (side === null || side === undefined) { delete c.prio; return { ok: true }; }
+  if (!feature(s, 'routing')) return no('Needs Smart routing');
+  if (!int(side, 3)) return no('No such side');
+  c.prio = side;
+  return { ok: true };
+}
+function setOp(s, r, i, op) {
+  const c = s.rooms[r][i];
+  if (!c || !isMachine(c.t)) return no('Only machines have modes');
+  if (!own(OPS, op)) return no('No such mode');
+  if (op !== 'std' && !feature(s, 'modes')) return no('Needs Operating modes');
+  if (op === 'clean' && !MACHINES[c.t].by) return no('Nothing to clean up: it makes no byproduct');
+  if (op === 'std') delete c.op; else c.op = op;
+  return { ok: true };
+}
 function flip(s, r, i) {
   const c = s.rooms[r][i];
   if (!c || !hasSide(c.t)) return no('No side port there');
@@ -927,19 +968,22 @@ function createSim(s) {
           const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length);
           const start = p => { // what comes out is as pure as the average of what went in
             let sum = 0; for (const x of rec.in) sum += c.inv[x].shift();
-            c.cur = Math.round(sum / rec.in.length); c.p = p;
+            c.cur = Math.max(0, Math.round(sum / rec.in.length) + opOf(c).pure); c.p = p;
           };
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B);
+            const inc = DT * craftRate(s, c.t, m, sim.B) * opOf(c).speed;
             c.p += inc;
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
               c.out.push(c.cur); bump(s.made, rec.out); bump(s.runs, c.t);
               c.acc += m ? m.yield : 0;
               if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); }
-              if (rec.by && ++c.n >= rec.every) { c.n = 0; c.by.push(Math.round(c.cur * BYPRODUCT)); bump(s.made, rec.by); }
+              if (rec.by && opOf(c).by) { // Overdrive counts two cycles toward each byproduct
+                c.n += opOf(c).by;
+                while (c.n >= rec.every) { c.n -= rec.every; c.by.push(Math.round(c.cur * BYPRODUCT)); bump(s.made, rec.by); }
+              }
               c.p = null;
               if (ready()) start(carry);
             }
@@ -980,17 +1024,20 @@ function createSim(s) {
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
           if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, g.pu, carryOf(g));
           else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g));
-          else if (c.t === 'sorter') ok = push(r, i, g.pu >= c.min ? c.d : sideDir(c), g.i, g.pu, carryOf(g));
+          else if (c.t === 'sorter') ok = push(r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g.i, g.pu, carryOf(g));
           else if (c.t === 'split') {
             const outs = splitLinks(s.rooms[r], r, i).outs;
+            // A priority side gets everything it can take; only the overflow is shared out.
+            if (c.prio !== undefined && outs.includes(c.prio)) ok = push(r, i, c.prio, g.i, g.pu, carryOf(g));
             for (let a = 0; a < 4 && !ok; a++) { // take turns, skipping any side that is full
+              if (((c.rr + a) & 3) === c.prio) continue;
               const d = (c.rr + a) & 3;
               if (outs.includes(d) && push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (d + 1) & 3; ok = true; }
             }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
             if (e && e.t === 'exit' && hasRoom(e.q)) {
-              enqueue(e.q, { i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, step); ok = true;
+              enqueue(e.q, { i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, step); ok = true; c.sent = (c.sent || 0) + 1;
             }
           }
           if (ok) q.shift();
@@ -1006,6 +1053,7 @@ function createSim(s) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
         if (stuck) settle(c.q);
         track(c, stuck, .4, .25);
+        if (c.t === 'lift') { c.flow = (c.flow || 0) + ((c.sent || 0) / DT - (c.flow || 0)) * DT / 6; c.sent = 0; } // goods a second, smoothed
       } else if (isMaker(c.t)) {
         const why = blocked(c);
         if (why) c.why = why;
@@ -1170,6 +1218,9 @@ function revive(raw) {
       if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q)) return null;
       if (c.t === 'bridge' && !(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(okQueue))) return null;
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 3))) return null;
+      if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
+      if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
+      if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 3))) return null;
       if (c.t === 'lift' || c.t === 'exit') {
@@ -1190,6 +1241,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
+  setSort, setPrio, setOp, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,

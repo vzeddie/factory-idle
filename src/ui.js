@@ -169,10 +169,11 @@ function draw(alpha, time) {
     };
     if (c.t === 'belt' || c.t === 'exit') queue(c.q, () => c.d);
     else if (c.t === 'split') {
-      const outs = F.splitLinks(cells, r, i).outs, next = [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
+      const outs = F.splitLinks(cells, r, i).outs;
+      const next = outs.includes(c.prio) ? c.prio : [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
       queue(c.q, () => next === undefined ? null : next, .5);
     }
-    else if (c.t === 'sorter') queue(c.q, it => it.pu >= c.min ? c.d : F.sideDir(c), .5);
+    else if (c.t === 'sorter') queue(c.q, it => F.sortsAhead(c, it.i, it.pu) ? c.d : F.sideDir(c), .5);
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
@@ -183,6 +184,7 @@ function draw(alpha, time) {
     at(i, () => {
       A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (mods[i]) A.boost(sg);
+      if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
       else if (c.starved && !rejecting(c)) A.starve(sg);
       if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
@@ -713,6 +715,8 @@ const amount = p => p.k === 'purity' ? `+${Math.round(p.m * F.PURITY_POINTS)}%` 
 const perkText = p => `${amount(p)} ${BOOST_NAME[p.k]} for ${TARGET_NAME[p.t]}`;
 const reachText = rar => ['', 'Reaches 4 tiles', 'Reaches 8 tiles', 'Reaches 12 tiles'][RARITY[rar].reach];
 const lower = k => ITEMS[k].n.toLowerCase();
+const ARROWS = ['↑', '→', '↓', '←'];
+const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
 function status(c) {
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
@@ -761,7 +765,12 @@ function renderInspector() {
     }
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
-      kids.push(rate(F.craftRate(S, c.t, mod)));
+      kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed));
+      if (F.feature(S, 'modes')) {
+        const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
+        kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
+          el('span', { class: 'dim' }, OP_TEXT[c.op || 'std'])));
+      }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
         kids.push(line(el('span', {}, `Tuned ${lvl}/${F.TUNE.max}`), el('span', { class: 'dim' }, lvl ? `+${pct(lvl * F.TUNE.step)} for every ${all}` : `Tuning speeds up every ${all}`)));
@@ -772,7 +781,26 @@ function renderInspector() {
       }
       if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t)));
     }
-    if (c.t === 'sorter') kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
+    if (c.t === 'sorter') {
+      const item = c.mode === 'item';
+      if (F.feature(S, 'routing')) kids.push(line(
+        btn('By purity', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
+        btn('By good', () => { if (result(F.setSort(S, r, i, 'item', c.item || F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(item) }),
+        el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
+      if (!item) kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
+      else kids.push(el('div', { class: 'row line picks' },
+        btn([itemIcon('slag', 22), 'Waste'], () => { if (result(F.setSort(S, r, i, 'item', F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(c.item === F.WASTE) }),
+        Object.keys(ITEMS).filter(k => F.seen(S, k)).map(k => btn(itemIcon(k, 22), () => { if (result(F.setSort(S, r, i, 'item', k))) changed(); },
+          { class: 'chip', 'aria-pressed': String(c.item === k), 'aria-label': ITEMS[k].n, title: ITEMS[k].n }))));
+    }
+    if (c.t === 'split' && F.feature(S, 'routing')) {
+      const outs = F.splitLinks(S.rooms[r], r, i).outs;
+      kids.push(line(el('span', { class: 'dim' }, 'Priority'),
+        btn('None', () => { if (result(F.setPrio(S, r, i, null))) changed(); }, { class: 'chip', 'aria-pressed': String(c.prio === undefined) }),
+        [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
+          { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
+    }
+    if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
@@ -797,6 +825,7 @@ function liveInspector() {
   const [text, tone] = status(c);
   e.textContent = text; e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
+  if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
   const box = $('i-goods');
   if (!box) return;
   const held = holding(c), sig = JSON.stringify(held);
@@ -823,7 +852,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'Rates and ratios for every machine', ledger: 'A ledger in the journal' };
+const FEATURE_NAME = { routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'Rates and ratios for every machine', ledger: 'A ledger in the journal' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {

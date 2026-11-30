@@ -804,6 +804,70 @@ test('goods follow the drawn belt from edge to edge', () => {
     for (let p = 0; p <= 1; p += .1) { const [x, y] = A.pathPoint(f, o, p); assert(A.measure(f, o, x, y)[0] < 1e-6, `${f}>${o} leaves the belt`); }
   }
 });
+/* ---------- routing and operating modes ---------- */
+test('an item sorter sends one kind ahead and everything else aside', () => {
+  const s = rich(); put(s, 2, 2, 'sorter', E);
+  assert(F.setSort(s, 0, at(2, 2), 'item', 'wire').ok);
+  line(s, [[3, 2, E], [4, 2, E], [2, 3, S], [2, 4, S]]);
+  cell(s, 2, 2).q = [goods('wire', 30), goods('plate', 90)];
+  const sim = F.createSim(s); sim.run(1); cell(s, 2, 2).q.push(goods('plate', 90)); sim.run(3);
+  const ahead = [...cell(s, 3, 2).q, ...cell(s, 4, 2).q].map(g => g.i), aside = [...cell(s, 2, 3).q, ...cell(s, 2, 4).q].map(g => g.i);
+  assert.deepStrictEqual(ahead, ['wire']); assert(aside.length && aside.every(i => i === 'plate'), aside);
+  assert(F.setSort(s, 0, at(2, 2), 'item', F.WASTE).ok);
+  assert(F.sortsAhead(cell(s, 2, 2), 'slag', 0) && F.sortsAhead(cell(s, 2, 2), 'scrap', 0) && !F.sortsAhead(cell(s, 2, 2), 'sand', 0));
+  assert(F.setSort(s, 0, at(2, 2), 'purity').ok); assert.strictEqual(cell(s, 2, 2).mode, undefined);
+});
+test('item sorting and splitter priority need Smart routing', () => {
+  const s = F.newState(); s.money = 1e6; s.research.logistics = true; s.research.assaying = true;
+  put(s, 1, 4, 'sorter', E); put(s, 3, 4, 'split', E);
+  assert(!F.setSort(s, 0, at(1, 4), 'item', 'wire').ok);
+  assert(!F.setPrio(s, 0, at(3, 4), 1).ok);
+  s.research.routing = true;
+  assert(F.setSort(s, 0, at(1, 4), 'item', 'wire').ok); assert(F.setPrio(s, 0, at(3, 4), 1).ok);
+  assert(!F.setSort(s, 0, at(1, 4), 'item', 'unobtainium').ok);
+});
+test('a priority splitter fills its chosen side first and only spills the overflow', () => {
+  const s = rich(); twin(s);
+  assert(F.setPrio(s, 0, at(2, 4), N_).ok);
+  const p = F.project(s);
+  // One purchaser makes 1 ore a second; a smelter takes 0.5. The top one runs flat out, the bottom gets the rest.
+  const sim = F.createSim(s); sim.run(120);
+  const top = cell(s, 4, 3), bottom = cell(s, 4, 5);
+  assert(F.load(top) > 0.95, 'top busy ' + F.load(top));
+  near(p.sold.iron_ingot, 0.5 + 0.5 * F.load(bottom), 0.1);
+  F.setPrio(s, 0, at(2, 4), null); assert.strictEqual(cell(s, 2, 4).prio, undefined);
+});
+test('a lift reports how many goods a second it carries', () => {
+  const s = rich(2);
+  dig(s, 0, 0, E); put(s, 1, 0, 'lift', E, { to: 1, at: at(9, 12, 1) }); put(s, 10, 12, 'seller', 0, {}, 1);
+  F.createSim(s).run(60);
+  near(cell(s, 1, 0).flow, 1, 0.1);
+});
+test('clean mode makes no byproduct and runs slower; overdrive runs faster, dirtier and doubles it', () => {
+  const run = op => {
+    const s = rich(); s.research.modes = true;
+    dig(s, 0, 0, E, 'copper_ore', 2); put(s, 1, 0, 'crucible', E); put(s, 2, 0, 'seller', 0); put(s, 1, 1, 'seller', 0);
+    assert(F.setOp(s, 0, at(1, 0), op).ok, op);
+    const p = F.project(s);
+    return { ingots: p.sold.copper_ingot || 0, slag: p.sold.slag || 0, pure: p.value.copper_ingot / (p.sold.copper_ingot * F.ITEMS.copper_ingot.v) };
+  };
+  const std = run('std'), clean = run('clean'), over = run('over');
+  near(clean.ingots, std.ingots / 1.2, 0.03); assert.strictEqual(clean.slag, 0);
+  near(over.ingots, std.ingots / 0.75, 0.03); near(over.slag, over.ingots, 0.03); near(std.slag, std.ingots / 2, 0.03);
+  near(F.worth(0) + (std.pure - over.pure), F.worth(10), 0.02, 'ten points of purity');
+});
+test('operating modes need research, and clean mode a machine with a byproduct', () => {
+  const s = rich(); delete s.research.modes; put(s, 1, 0, 'crucible', E); put(s, 1, 2, 'smelter', E);
+  assert(!F.setOp(s, 0, at(1, 0), 'over').ok);
+  s.research.modes = true;
+  assert(F.setOp(s, 0, at(1, 0), 'clean').ok); assert(!F.setOp(s, 0, at(1, 2), 'clean').ok);
+  assert(F.setOp(s, 0, at(1, 2), 'over').ok); assert(F.setOp(s, 0, at(1, 0), 'std').ok);
+  assert.strictEqual(cell(s, 1, 0).op, undefined);
+  cell(s, 1, 2).op = 'clean'; cell(s, 1, 0).op = 'bogus';
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.rooms[0][at(1, 2)].op, undefined); assert.strictEqual(back.rooms[0][at(1, 0)].op, undefined);
+});
+
 /* ---------- stalls and warp ---------- */
 test('a machine with nothing coming in is starved, and stops being once supplied', () => {
   const s = rich(); put(s, 1, 0, 'smelter', E);
