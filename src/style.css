@@ -35,6 +35,10 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 #loads b { font-size: 17px; font-variant-numeric: tabular-nums; }
 #loads span { font-size: 12px; }
 #loads.jam b { color: var(--bad); }
+#speed { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
+#speed[hidden] { display: none; }
+#speed b { font-size: 17px; color: #94e6ff; }
+#speed span { font-size: 12px; font-variant-numeric: tabular-nums; }
 #delta { font-style: normal; }
 #delta.up { color: #a6f58c; } #delta.down { color: #ffab96; }
 
@@ -160,3 +164,13 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
   #rooms { padding-top: 3px; } #rooms button { min-height: 25px; }
   #sheet { max-height: 48vh; }
 }
+
+.row.picks { flex-wrap: wrap; gap: 4px; }
+.row.picks .chip { min-height: 36px; min-width: 36px; justify-content: center; padding: 0 4px 2px; }
+#context.tall { height: 54px; }
+.chip.big { min-height: 44px; min-width: 44px; justify-content: center; font-size: 17px; }
+.chip.primary { background: var(--gold); box-shadow: inset 0 2px 0 #fff3b0, inset 0 -3px 0 var(--gold-lo); }
+.chip.danger { background: #ee8d74; box-shadow: inset 0 2px 0 #ffbfae, inset 0 -3px 0 #b84a32; }
+#pbody input.grow { min-width: 0; font: inherit; font-size: 16px; padding: 6px 8px; border: 2px solid var(--line); background: #fffaf0; }
+#money.unpaid { color: var(--bad); }
+#pbody p.bad, #inspector p.bad { color: var(--bad); }

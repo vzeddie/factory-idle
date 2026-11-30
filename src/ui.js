@@ -11,6 +11,9 @@ const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
+  speed: 1, // 1, 2 or 4: faster than 1 spends banked warp time
+  area: null, stamp: null, // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
+  eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
 };
 
 /* ================= formatting and DOM ================= */
@@ -51,7 +54,7 @@ function feeds(r, i, d) {
   const c = i >= 0 && S.rooms[r][i];
   if (!c) return false;
   if (c.t === 'bridge') return feeds(r, F.nb(r, i, opp(d)), d);
-  return (c.t === 'split' ? F.splitLinks(S.rooms[r], r, i).outs : F.outDirs(c)).includes(d);
+  return (c.t === 'split' ? F.splitLinks(S.rooms[r], r, i).outs : F.outsAt(S.rooms[r], r, i)).includes(d);
 }
 const fedSides = (r, i) => [0, 1, 2, 3].filter(k => feeds(r, F.nb(r, i, k), opp(k)));
 // Which end of a bridge lane the goods come in from, so its chevrons point the right way.
@@ -142,10 +145,12 @@ function draw(alpha, time) {
           for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, c.clogged));
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, c.clogged));
         }
+        if (c.t === 'staff' && sim.unpaid) sg.globalAlpha = .45; // off work until paid
         A.tile(sg, c, {
           ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.isMachine(c.t) && c.p !== null,
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
         });
+        sg.globalAlpha = 1;
       }
     });
   });
@@ -167,21 +172,30 @@ function draw(alpha, time) {
     };
     if (c.t === 'belt' || c.t === 'exit') queue(c.q, () => c.d);
     else if (c.t === 'split') {
-      const outs = F.splitLinks(cells, r, i).outs, next = [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
+      const outs = F.splitLinks(cells, r, i).outs;
+      const next = outs.includes(c.prio) ? c.prio : [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
       queue(c.q, () => next === undefined ? null : next, .5);
     }
-    else if (c.t === 'sorter') queue(c.q, it => it.pu >= c.min ? c.d : F.sideDir(c), .5);
+    else if (c.t === 'sorter') queue(c.q, it => F.sortsAhead(c, it.i, it.pu) ? c.d : F.sideDir(c), .5);
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
   const mods = sim.mods[r];
+  const flash = Math.floor(time * 3) % 2 === 0;
   cells.forEach((c, i) => {
-    if (!c || F.isFixed(c)) return;
-    const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null;
+    if (!c || F.isFixed(c) || c.t === 'sub') return;
+    const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
+    if (big) for (const p of F.footPorts(cells, r, i)) {
+      // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
+      if (!F.isMachine(c.t) && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
+      at(p.j, () => A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'));
+    }
     at(i, () => {
-      A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
-      if (mods[i]) A.boost(sg);
-      if (why) A.warn(sg, time);
+      if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (mods[i] && !sim.unpaid) A.boost(sg);
+      if (c.op) A.mode(sg, c.op);
+      if (why) A.warn(sg, time, why === 'by');
+      else if (c.starved && !rejecting(c)) A.starve(sg);
       if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
       if (ui.loads && maker) A.loadBadge(sg, F.load(c), F.load(c) >= .85 ? '#8dff96' : why ? '#ff8066' : '#ffd23f');
     });
@@ -194,8 +208,31 @@ function draw(alpha, time) {
       sg.fillStyle = '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
     });
   }
-  if (sel !== null) at(sel, () => A.brackets(sg, '#ffffff'));
-  for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) at(mark.i, () => A.brackets(sg, '#ffd23f'));
+  const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
+  if (sel !== null) frameOf(sel, '#ffffff');
+  for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) frameOf(mark.i, '#ffd23f');
+  if (ui.area && ui.area.r === r && ui.tool === 'move') { // the selected area: a tint and a dashed gold edge
+    const a = ui.area, X = a.x0 * T, Y = a.y0 * T, Wd = (a.x1 - a.x0 + 1) * T, Ht = (a.y1 - a.y0 + 1) * T;
+    sg.fillStyle = 'rgba(255,210,63,.16)'; sg.fillRect(X, Y, Wd, Ht);
+    sg.fillStyle = '#ffd23f';
+    for (let k = 0; k < Wd; k += 6) { sg.fillRect(X + k, Y, 3, 2); sg.fillRect(X + k, Y + Ht - 2, 3, 2); }
+    for (let k = 0; k < Ht; k += 6) { sg.fillRect(X, Y + k, 2, 3); sg.fillRect(X + Wd - 2, Y + k, 2, 3); }
+  }
+  if (ui.stamp && ui.stamp.x !== undefined && ui.tool === 'move') { // a ghost of the blueprint, red where it won't fit
+    const st = ui.stamp;
+    for (const e of st.bp.cells) {
+      const x = st.x + e.dx, y = st.y + e.dy;
+      sg.save(); sg.globalAlpha = .6; sg.translate(x * T, y * T);
+      if (e.t === 'belt') sg.drawImage(A.track([opp(e.d)], [e.d], 0), 0, 0);
+      else if (e.t === 'bridge') A.bridge(sg, 0, 3, 0);
+      else A.tile(sg, F.newCell(e.t, e.d, { side: e.side, ore: e.ore, min: e.min === undefined ? S.pick.sorter : e.min, mode: e.mode, item: e.item }), { ports: false });
+      sg.restore();
+      for (const [tx, ty] of F.bpTiles(e)) {
+        const X = st.x + tx, Y = st.y + ty, inside = X >= 0 && Y >= 0 && X < def.w && Y < def.h;
+        if (!inside || cells[Y * def.w + X]) { sg.fillStyle = 'rgba(255,60,40,.45)'; sg.fillRect(X * T, Y * T, T, T); }
+      }
+    }
+  }
   coins = coins.filter(c => c.r === r && time - c.born < .7);
   for (const c of coins) {
     const age = Math.max(0, time - c.born);
@@ -236,8 +273,9 @@ function changed() {
 }
 function result(res) { if (!res.ok) toast(res.err); return res.ok; }
 
-const takes = (c, side) => (F.isMachine(c.t) || c.t === 'split' || c.t === 'sorter') && F.takesFrom(c, side);
-const anySide = t => t === 'seller' || t === 'lab' || t === 'lift';
+// Does tile j (any part of any building) take goods arriving from `side`? Splitters count as taking from anywhere.
+const takes = (r, j, side) => { const c = S.rooms[r][j]; return !!c && (c.t === 'split' || F.takesAt(S.rooms[r], r, j, side)); };
+const anySide = t => t === 'seller' || t === 'lab' || t === 'lift' || t === 'center';
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
   const cells = S.rooms[r], ins = fedSides(r, i);
@@ -259,7 +297,7 @@ function autoDir(r, i, t) {
     else if (!n) score += .5;
     else if (anySide(n.t)) score += 3;
     else if (n.t === 'belt' && !feeds(r, j, opp(d))) score += 2.5;
-    else if (takes(n, opp(d))) score += 3;
+    else if (takes(r, j, opp(d))) score += 3;
     else if (n.t === 'bridge') score += 1;
     else score -= 1;
     if (score > top) { top = score; best = d; }
@@ -274,11 +312,20 @@ function autoSide(r, i, d) {
     if (j < 0 || F.isFixed(n)) return -3;
     if (!n) return 1;
     if (feeds(r, j, opp(k))) return -2;
-    return anySide(n.t) || n.t === 'belt' || n.t === 'bridge' || takes(n, opp(k)) ? 3 : -1;
+    return anySide(n.t) || n.t === 'belt' || n.t === 'bridge' || takes(r, j, opp(k)) ? 3 : -1;
   };
   return score(3) > score(1) ? 3 : 1;
 }
 function buildSpec(r, i, t) {
+  if (F.isBig(t)) { // the tapped tile is the top-left; prefer a facing that fits with its output onto open floor
+    const cells = S.rooms[r], order = ui.dir < 0 ? [1, 2, 3, 0] : [ui.dir];
+    const score = d => {
+      if (!F.fits(cells, r, i, t, d)) return 0;
+      const j = F.nb(r, F.outTile(r, i, { t, d }), d);
+      return j >= 0 && !F.isFixed(cells[j]) && !F.fits(cells, r, i, t, d).includes(j) ? 2 : 1;
+    };
+    return { t, d: order.reduce((best, d) => score(d) > score(best) ? d : best, order[0]) };
+  }
   const d = ui.dir < 0 ? autoDir(r, i, t) : ui.dir;
   return { t, d, side: F.hasSide(t) ? autoSide(r, i, d) : undefined, ore: S.pick.buyer, min: S.pick.sorter };
 }
@@ -321,7 +368,7 @@ function strokeStep(n) {
       if (goods.length) cells[a].lanes[goods[0].f & 1] = goods;
     } else src.d = dir;
   } else if (src && src.t === 'exit') src.d = dir;
-  else if (src && st.path.length === 1 && (F.isMaker(src.t) || src.t === 'sorter')) {
+  else if (src && st.path.length === 1 && (F.isMaker(src.t) || src.t === 'sorter') && !F.isBig(src.t)) {
     // Once the main output leads somewhere, dragging out of another side aims the second one.
     const turn = (dir - src.d + 4) & 3, front = F.nb(r, a, src.d), served = front >= 0 && cells[front] && !F.isFixed(cells[front]);
     if (served && F.hasSide(src.t) && (turn & 1)) src.side = turn;
@@ -367,21 +414,33 @@ function strokeEnd() {
       const from = st.path[st.path.length - 2].i;
       const sinks = [0, 1, 2, 3].filter(d => {
         const k = F.nb(r, last.i, d), t = k >= 0 && k !== from && cells[k];
-        return t && (anySide(t.t) || takes(t, opp(d)));
+        return t && (anySide(t.t) || takes(r, k, opp(d)));
       });
       if (sinks.length === 1) c.d = sinks[0];
     }
   }
   changed();
 }
+const BELTWORK = new Set(['belt', 'bridge', 'split', 'sorter']); // what the "Belts" eraser takes; the rest are buildings
+const erasable = c => ui.eraseFilter === 'all' || (ui.eraseFilter === 'belts') === BELTWORK.has(c.t);
 function eraseAt(i) {
-  const c = S.rooms[ui.room][i];
-  if (!c || F.isFixed(c)) return;
-  F.remove(S, ui.room, i); buzz();
+  const c = S.rooms[ui.room][F.anchorOf(S.rooms[ui.room], i)];
+  if (!c || F.isFixed(c) || !erasable(c)) return;
+  if (!result(F.remove(S, ui.room, i))) return;
+  buzz();
   ui.sel = null;
   changed();
 }
+/* Partitions open with two taps: the first says how much floor it frees and for how much. */
+function blastTap(r, i) {
+  const b = F.blastArea(S, r, i);
+  if (!b) return;
+  const key = 'blast:' + r + ':' + Math.min(...b.tiles);
+  if (!armed(key)) { buzz(); return toast(`Blast open ${b.tiles.length} tiles of wall for ${money(b.cost)}? Tap it again.`); }
+  if (result(F.blast(S, r, i))) { buzz(); toast(`Blasted open ${b.tiles.length} tiles`); changed(); }
+}
 function select(r, i) {
+  i = F.anchorOf(S.rooms[r], i);
   const c = S.rooms[r][i];
   ui.sel = c && !F.isFixed(c) ? { r, i } : null;
   renderInspector();
@@ -394,9 +453,14 @@ function tap(i) {
     if (!result(res)) return;
     S.rooms[r][i].d = autoDir(r, i, 'belt'); ui.lift = null; buzz(); return changed();
   }
+  if (c && c.t === 'partition') return blastTap(r, i);
   if (ui.tool === 'select') return select(r, i);
+  if (ui.tool === 'move' && ui.stamp) { // where the blueprint's top-left corner goes
+    const W = ROOMS[r].w; ui.stamp.x = i % W; ui.stamp.y = (i / W) | 0; renderContext(); return;
+  }
+  if (ui.tool === 'move' && ui.area) { ui.area = null; renderContext(); return; }
   if (ui.tool === 'move') {
-    if (!ui.moveFrom) { if (c && !F.isFixed(c)) ui.moveFrom = { r, i }; renderContext(); return; }
+    if (!ui.moveFrom) { if (c && !F.isFixed(c)) ui.moveFrom = { r, i: F.anchorOf(S.rooms[r], i) }; renderContext(); return; }
     const m = ui.moveFrom;
     if (m.r === r && m.i === i) ui.moveFrom = null;
     else if (result(F.move(S, m.r, m.i, r, i))) ui.moveFrom = null;
@@ -461,6 +525,11 @@ stageEl.addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < DRAG) return;
     const building = !ui.lift && (ui.tool === 'belt' || ui.tool === 'erase');
     gesture.mode = building && gesture.cell >= 0 ? 'draw' : 'pan';
+    // With the Move tool, a drag marks out an area (unless a blueprint is being placed: then it looks around).
+    if (!ui.lift && ui.tool === 'move' && !ui.stamp && gesture.cell >= 0) {
+      gesture.mode = 'area'; ui.moveFrom = null; ui.sel = null; renderInspector();
+      ui.area = areaOf(gesture.cell, gesture.cell); renderContext();
+    }
     if (gesture.mode === 'draw') {
       if (ui.tool === 'belt') { ui.sel = null; renderInspector(); strokeStart(gesture.cell); }
       else { ui.erasing = true; eraseAt(gesture.cell); }
@@ -471,6 +540,9 @@ stageEl.addEventListener('pointermove', e => {
     c.v.x -= (e.clientX - gesture.x) / c.k; c.v.y -= (e.clientY - gesture.y) / c.k;
     gesture.x = e.clientX; gesture.y = e.clientY;
     camera();
+  } else if (gesture.mode === 'area') {
+    const n = cellAt(e);
+    if (n >= 0) { const next = areaOf(gesture.cell, n); if (JSON.stringify(next) !== JSON.stringify(ui.area)) { ui.area = next; renderContext(); } }
   } else if (gesture.mode === 'draw') {
     const n = cellAt(e, true);
     if (n < 0) return;
@@ -484,6 +556,7 @@ const release = e => {
   if (e.pointerId !== gesture.id) return;
   const done = gesture; gesture = null;
   if (done.mode === 'draw') { strokeEnd(); ui.erasing = false; return; }
+  if (done.mode === 'area') { buzz(); renderContext(); return; }
   if (done.mode !== 'pending' || e.type !== 'pointerup' || done.cell < 0 || cellAt(e) !== done.cell) return;
   if (!ui.lift && ui.tool === 'belt') { ui.sel = null; renderInspector(); strokeStart(done.cell); strokeEnd(); }
   else if (!ui.lift && ui.tool === 'erase') eraseAt(done.cell);
@@ -517,11 +590,28 @@ function hud() {
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
+  if (!!sim.unpaid !== !!ui.unpaid) {
+    ui.unpaid = !!sim.unpaid;
+    if (ui.unpaid) toast('Not enough money for wages: staff have stopped work');
+  }
+  $('money').classList.toggle('unpaid', !!sim.unpaid);
+  const crew = $('tabs').querySelector('[data-tab="staff"]');
+  if (crew) crew.classList.toggle('ping', !!sim.unpaid);
+  $('speed').hidden = S.warp < 1 && ui.speed === 1;
+  $('speedx').textContent = ui.speed + '×';
+  $('warpleft').textContent = warpText(S.warp);
+  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times. ${warpText(S.warp)} of warp banked`);
   const ready = F.RESEARCH.some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
   const log = $('tabs').querySelector('[data-tab="journal"]');
   if (log) log.classList.toggle('ping', ui.jping);
+}
+const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+function cycleSpeed() {
+  if (S.warp <= 0) { ui.speed = 1; toast('No warp time banked. Bank time away to play faster.'); }
+  else ui.speed = ui.speed === 1 ? 2 : ui.speed === 2 ? 4 : 1;
+  buzz(); hud();
 }
 const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
@@ -530,7 +620,8 @@ function armed(key) { // two-tap confirmation for anything that can't be undone
   return false;
 }
 function goRoom(k) {
-  ui.room = k; ui.sel = null; ui.stroke = null; ui.lift = null;
+  ui.room = k; ui.sel = null; ui.stroke = null; ui.lift = null; ui.area = null;
+  if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
 function renderRooms() {
@@ -562,6 +653,10 @@ const gemIcon = (min, size) => icon(size || 14, x => A.gem(x, 0, 0, F.tierOf(min
 /* The picture of something you can build. */
 function buildIcon(t, size, ore) {
   if (A.ICONS[t]) return icon(size, x => { x.translate(2, 2); A.glyph(x, t); }, 16);
+  if (F.isBig(t)) { // drawn whole and shrunk to fit, centred
+    const [w, h] = F.footSize(t, 1), n = Math.max(w, h);
+    return icon(size, x => { x.translate((n - w) * T / 2, (n - h) * T / 2); A.tile(x, F.newCell(t, 1)); }, n * T);
+  }
   return icon(size, x => {
     if (t === 'belt') x.drawImage(A.track([3], [1], 0), 0, 0);
     else if (t === 'bridge') A.bridge(x, 0, 3, 0);
@@ -579,6 +674,8 @@ const minTag = min => el('span', { class: 'min' }, gemIcon(min), min + '%+');
    is a question mark: the building's name gives away its product, but not what else comes out. */
 function recipe(t, size) {
   const m = MACHINES[t], name = k => ITEMS[k].n;
+  if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and flux make the same ore ${m.wash}% purer` },
+    itemIcon('iron_ore', size), el('i', {}, '+'), itemIcon('flux', size), el('i', {}, '→'), itemIcon('iron_ore', size), el('b', {}, `+${m.wash}%`));
   const label = `${m.in.map(name).join(' and ')} makes ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
     m.in.map(k => itemIcon(k, size)), el('i', {}, '→'), itemIcon(m.out, size),
@@ -614,11 +711,11 @@ const MENUS = [
   { id: 'ores', n: 'Ores', show: 'buyer', list: () => ['buyer'] },
   { id: 'make', n: 'Make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', n: 'Route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
-  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'lab'] },
+  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'lab', 'center'] },
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
-  ui.tool = t; ui.moveFrom = null; ui.sel = null; ui.lift = null; ui.dir = -1; ui.menu = null;
+  ui.tool = t; ui.moveFrom = null; ui.area = null; ui.stamp = null; ui.sel = null; ui.lift = null; ui.dir = -1; ui.menu = null;
   if (t !== 'staff') ui.staffId = null;
   renderTools(); renderSheet(); renderContext(); renderInspector(); hud();
 }
@@ -657,13 +754,66 @@ function renderSheet() {
   const top = box.scrollTop;
   box.replaceChildren(...kids); box.scrollTop = top;
 }
+/* ---- areas, stamps and blueprints ---- */
+function areaOf(a, b) {
+  const W = ROOMS[ui.room].w, [ax, ay, bx, by] = [a % W, (a / W) | 0, b % W, (b / W) | 0];
+  return { r: ui.room, x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
+}
+function nudge(d) {
+  const res = F.shift(S, ui.area.r, ui.area, d);
+  if (result(res)) { ui.area = Object.assign({ r: ui.area.r }, res.area); buzz(); changed(); }
+}
+function copyArea() {
+  const bp = F.capture(S, ui.area.r, ui.area);
+  if (!bp.cells.length) return toast('Nothing to copy here. Staff and lifts are never copied.');
+  ui.stamp = { bp }; ui.area = null; toast('Tap where the copy goes'); renderContext();
+}
+const BP_KEY = LOCAL + '-bp', BP_MAX = 8;
+function loadBps() {
+  try { return (JSON.parse(localStorage.getItem(BP_KEY)) || []).map(b => b && { name: String(b.name || 'Blueprint').slice(0, 24), bp: F.cleanBp(b.bp) }).filter(b => b && b.bp); }
+  catch (e) { return []; }
+}
+function saveBps(list) { try { localStorage.setItem(BP_KEY, JSON.stringify(list)); return true; } catch (e) { toast('Blueprints couldn’t be saved on this device'); return false; } }
+function saveArea() {
+  const bp = F.capture(S, ui.area.r, ui.area), list = loadBps();
+  if (!bp.cells.length) return toast('Nothing to save here');
+  if (list.length >= BP_MAX) return toast(`All ${BP_MAX} blueprint slots are full. Delete one in the Menu.`);
+  let n = list.length + 1;
+  while (list.some(b => b.name === 'Blueprint ' + n)) n++;
+  list.push({ name: 'Blueprint ' + n, bp });
+  if (saveBps(list)) { toast(`Saved as Blueprint ${n}. Rename it in the Menu.`); buzz(); }
+}
+function deleteArea() {
+  if (!armed('area')) return renderContext();
+  let refund = 0, n = 0;
+  for (const i of F.inArea(S, ui.area.r, ui.area)) { const res = F.remove(S, ui.area.r, i); if (res.ok) { refund += res.refund; n++; } }
+  toast(n ? `Removed ${n} for +${money(refund)}` : 'Nothing to remove'); buzz();
+  ui.area = null; changed();
+}
 function renderContext() {
   const t = ui.tool, kids = [];
   const chip = (content, onclick, props) => btn(content, onclick, Object.assign({ class: 'chip' }, props));
   const info = (...content) => el('div', { class: 'info' }, content);
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
   if (ui.lift) kids.push(chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => { const back = ui.lift.r; ui.lift = null; goRoom(back); }));
-  else if (t === 'move' && ui.moveFrom) {
+  else if (t === 'move' && ui.stamp) {
+    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined;
+    kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
+      chip('⇋', () => { st.bp = F.mirrorBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Mirror blueprint' }),
+      placed ? chip(`Build ${money(cost)}`, () => {
+        const res = F.stamp(S, ui.room, st.x, st.y, st.bp);
+        if (result(res)) { buzz(); toast(`Built ${res.n} for ${money(res.cost)}`); st.x = undefined; changed(); }
+      }, { class: 'chip big primary', 'data-cost': cost }) : info(el('span', {}, `Tap where its top-left goes · ${money(cost)}`)),
+      chip('✕', () => { ui.stamp = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Stop placing' }));
+  } else if (t === 'move' && ui.area) {
+    kids.push(...[3, 0, 2, 1].map(d => chip(ARROWS[d], () => nudge(d), { class: 'chip big', 'aria-label': 'Nudge ' + DIRS[d] })),
+      chip('Copy', copyArea, { class: 'chip big' }), chip('Save', saveArea, { class: 'chip big' }),
+      chip(ui.arm === 'area' ? 'Tap again' : 'Delete', deleteArea, { class: 'chip big danger' }),
+      chip('✕', () => { ui.area = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Clear selection' }));
+  } else if (t === 'move' && !ui.moveFrom) {
+    kids.push(info(el('span', {}, 'Tap one to move it, or drag an area')),
+      ...loadBps().map(b => chip('▦ ' + b.name, () => { ui.stamp = { bp: b.bp }; renderContext(); })));
+  } else if (t === 'move' && ui.moveFrom) {
     const c = S.rooms[ui.moveFrom.r][ui.moveFrom.i];
     const name = !c ? '' : c.t === 'staff' ? (S.staff.find(a => a.id === c.sid) || {}).name : c.t === 'exit' ? 'Lift exit' : F.BUILD[c.t].n;
     kids.push(chip(`Moving ${name}  ✕`, () => { ui.moveFrom = null; renderContext(); }));
@@ -680,12 +830,19 @@ function renderContext() {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
     kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.BUILD.lift.cost))));
+  } else if (t === 'erase') {
+    kids.push(...[['all', 'Everything'], ['belts', 'Belts only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
+      ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
+      renderContext();
+    }, { 'aria-pressed': String(ui.eraseFilter === k) })));
   } else if (F.BUILD[t] && t !== 'belt') kids.push(info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   const keep = $('context').scrollLeft;
+  $('context').classList.toggle('tall', t === 'move' && !!(ui.stamp || ui.area));
   $('context').replaceChildren(...kids.filter(Boolean)); $('context').scrollLeft = keep;
 }
 
 /* ================= inspector ================= */
+const pay = n => n < 1 ? '$' + n.toFixed(2) : money(n); // wages are cents a second early on
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: 'research', purity: 'purity' };
 const TARGET_NAME = { buyer: 'purchasers', smelt: 'smelting', parts: 'shaping', combine: 'combining', assemble: 'assembly', any: 'purchasers and machines', seller: 'sellers', lab: 'labs' };
@@ -693,6 +850,8 @@ const amount = p => p.k === 'purity' ? `+${Math.round(p.m * F.PURITY_POINTS)}%` 
 const perkText = p => `${amount(p)} ${BOOST_NAME[p.k]} for ${TARGET_NAME[p.t]}`;
 const reachText = rar => ['', 'Reaches 4 tiles', 'Reaches 8 tiles', 'Reaches 12 tiles'][RARITY[rar].reach];
 const lower = k => ITEMS[k].n.toLowerCase();
+const ARROWS = ['↑', '→', '↓', '←'];
+const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
 function status(c) {
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
@@ -700,8 +859,10 @@ function status(c) {
   if (c.t === 'buyer') return ['Buying', 'good'];
   if (F.isMachine(c.t)) {
     if (c.p !== null) return ['Working', 'good'];
-    const short = MACHINES[c.t].in.filter(k => !(c.inv[k] && c.inv[k].length));
-    return short.length ? ['Waiting for ' + short.map(lower).join(' and '), 'accent'] : ['Waiting', 'accent'];
+    const short = MACHINES[c.t].in.filter(k => !(c.inv[k] && c.inv[k].length)).map(lower);
+    if (MACHINES[c.t].wash && !Object.keys(c.inv).some(k => F.WASHABLE(k) && c.inv[k].length)) short.unshift('ore');
+    if (short.length && c.starved) return ['Starved: no ' + short.join(' or ') + ' arriving', 'accent'];
+    return short.length ? ['Waiting for ' + short.join(' and '), 'accent'] : ['Waiting', 'accent'];
   }
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   if (!q) return ['', 'dim'];
@@ -710,7 +871,7 @@ function status(c) {
 }
 /* The goods a tile is holding, as [item, purity] pairs. */
 function holding(c) {
-  if (F.isMachine(c.t)) return MACHINES[c.t].in.flatMap(k => (c.inv[k] || []).map(pu => [k, pu]));
+  if (F.isMachine(c.t)) return Object.keys(c.inv).flatMap(k => c.inv[k].map(pu => [k, pu]));
   if (c.t === 'buyer') return c.out.map(pu => [c.ore, pu]);
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   return q ? q.map(x => [x.i, x.pu]) : [];
@@ -727,7 +888,8 @@ function renderInspector() {
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
-  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p)))));
+  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))),
+    el('p', { class: sim.unpaid ? 'bad' : 'dim' }, sim.unpaid ? 'Unpaid: not working until wages can be met' : `Paid ${pay(F.wageOf(staff))} /s`)));
   else {
     if (c.t === 'buyer') {
       const now = F.purityRange(S, c.g);
@@ -740,7 +902,12 @@ function renderInspector() {
     }
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
-      kids.push(rate(F.craftRate(S, c.t, mod)));
+      kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed));
+      if (F.feature(S, 'modes')) {
+        const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
+        kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
+          el('span', { class: 'dim' }, OP_TEXT[c.op || 'std'])));
+      }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
         kids.push(line(el('span', {}, `Tuned ${lvl}/${F.TUNE.max}`), el('span', { class: 'dim' }, lvl ? `+${pct(lvl * F.TUNE.step)} for every ${all}` : `Tuning speeds up every ${all}`)));
@@ -751,16 +918,35 @@ function renderInspector() {
       }
       if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t)));
     }
-    if (c.t === 'sorter') kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
+    if (c.t === 'sorter') {
+      const item = c.mode === 'item';
+      if (F.feature(S, 'routing')) kids.push(line(
+        btn('By purity', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
+        btn('By good', () => { if (result(F.setSort(S, r, i, 'item', c.item || F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(item) }),
+        el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
+      if (!item) kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
+      else kids.push(el('div', { class: 'row line picks' },
+        btn([itemIcon('slag', 22), 'Waste'], () => { if (result(F.setSort(S, r, i, 'item', F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(c.item === F.WASTE) }),
+        Object.keys(ITEMS).filter(k => F.seen(S, k)).map(k => btn(itemIcon(k, 22), () => { if (result(F.setSort(S, r, i, 'item', k))) changed(); },
+          { class: 'chip', 'aria-pressed': String(c.item === k), 'aria-label': ITEMS[k].n, title: ITEMS[k].n }))));
+    }
+    if (c.t === 'split' && F.feature(S, 'routing')) {
+      const outs = F.splitLinks(S.rooms[r], r, i).outs;
+      kids.push(line(el('span', { class: 'dim' }, 'Priority'),
+        btn('None', () => { if (result(F.setPrio(S, r, i, null))) changed(); }, { class: 'chip', 'aria-pressed': String(c.prio === undefined) }),
+        [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
+          { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
+    }
+    if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));
-    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { c.d = (c.d + 1) & 3; changed(); }));
+    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));
-  actions.push(staff ? btn('Send to bench', () => { F.remove(S, r, i); ui.sel = null; changed(); })
+  actions.push(staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
     : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
   kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
   const scroll = box.querySelector('.actions'), left = scroll ? scroll.scrollLeft : 0, top = box.scrollTop;
@@ -776,6 +962,7 @@ function liveInspector() {
   const [text, tone] = status(c);
   e.textContent = text; e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
+  if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
   const box = $('i-goods');
   if (!box) return;
   const held = holding(c), sig = JSON.stringify(held);
@@ -802,7 +989,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'Rates and ratios for every machine', ledger: 'A ledger in the journal' };
+const FEATURE_NAME = { routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'Rates and ratios for every machine', ledger: 'A ledger in the journal' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
@@ -865,7 +1052,7 @@ function bookBody() {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null))} /s · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
+        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null))} /s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
@@ -902,7 +1089,7 @@ function ledgerBody() {
       itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts ? ` · ${per(counts[k] || 0)}/s` : '')),
       el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
   };
-  return [el('p', { class: 'dim' }, `$${per(p.money)} /s and ${per(p.rp)} RP /s at full speed, measured over three minutes.`),
+  return [el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
     ...table('Sales', p.value, p.sold, v => '$' + per(v)), ...table('Research', p.rpBy, null, v => per(v) + ' RP')];
 }
 function staffCard(a, ...actions) {
@@ -914,13 +1101,19 @@ function staffCard(a, ...actions) {
 }
 function staffBody() {
   const out = [], cost = F.recruitCost(S), refresh = () => { changed(); renderPanel(); };
+  const full = F.benchFull(S), seat = F.seatCost(S), more = S.seats < F.SEATS.max;
+  out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('div', { class: 'grow' }, el('h3', {}, `Bench ${F.benchCount(S)} of ${F.benchCap(S)}`),
+      el('p', { class: sim.unpaid ? 'bad' : 'dim' }, `Wages ${pay(F.payroll(S))} /s${sim.unpaid ? '. Unpaid: staff have stopped work' : ''}. Benched staff get half pay.`)),
+    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat, disabled: S.money < seat }))));
   if (S.applicants) {
-    out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary' }))));
+    out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
+      el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
   } else {
     const until = F.PITY - (S.hires % F.PITY);
     out.push(el('div', { class: 'card' },
-      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: S.money < cost }),
-      el('p', { class: 'dim' }, `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
+      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: S.money < cost || full }),
+      el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
       el('p', { class: 'dim' }, RARITY.map(r => `${r.n} ${r.w}%`).join(' · '))));
   }
   for (let rar = 0; rar < RARITY.length - 1; rar++) {
@@ -935,9 +1128,9 @@ function staffBody() {
   for (const a of S.staff.slice().sort((x, y) => y.rar - x.rar || x.id - y.id)) {
     const pos = F.staffPos(S, a.id);
     const put = btn(pos ? 'Move' : 'Place on floor', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
-    const second = pos ? btn('Send to bench', () => { F.remove(S, pos.r, pos.i); refresh(); })
+    const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); }, { disabled: full })
       : btn(ui.arm === 'fire' + a.id ? 'Tap again to dismiss' : `Dismiss, +${money(a.paid * .25)}`, () => { if (!armed('fire' + a.id)) return renderPanel(); if (result(F.dismiss(S, a.id))) refresh(); }, { class: 'danger' });
-    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, pos ? 'In ' + ROOMS[pos.r].n : 'Benched')));
+    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${pay(F.wageOf(a) * (pos ? 1 : F.WAGE.bench))} /s`)));
   }
   return out;
 }
@@ -970,10 +1163,76 @@ function menuBody() {
     btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
       if (!armed('reset')) return renderPanel();
       const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    }, { class: 'danger' })),
-    el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION));
+    }, { class: 'danger' })));
+  out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
+    btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
+  const baks = backups();
+  out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current factory first.'));
+  if (!baks.length) out.push(el('p', { class: 'dim' }, 'No backups yet.'));
+  baks.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('div', { class: 'grow' }, el('h3', {}, ago(b.at)), el('p', { class: 'dim' }, `${money(b.money)} · ${b.rooms} room${b.rooms > 1 ? 's' : ''}`)),
+    btn(ui.arm === 'restore' + k ? 'Tap again' : 'Restore', () => {
+      if (!armed('restore' + k)) return renderPanel();
+      const next = parse(b.text);
+      if (!next) return toast('That backup can’t be read');
+      backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor'); toast('Backup restored');
+    })))));
+  const bps = loadBps();
+  out.push(el('h3', {}, 'Blueprints'), el('p', { class: 'dim' }, `${bps.length} of ${BP_MAX}. Drag an area with the Move tool to save one.`));
+  bps.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('input', { class: 'grow', value: b.name, maxlength: 24, 'aria-label': 'Blueprint name', onchange: e => { const l = loadBps(); if (l[k]) { l[k].name = e.target.value.trim() || l[k].name; saveBps(l); } } }),
+    el('span', { class: 'dim' }, `${b.bp.cells.length} · ${b.bp.w}×${b.bp.h}`),
+    btn('Place', () => { setTool('move'); ui.stamp = { bp: b.bp }; openPanel('floor'); renderContext(); toast('Tap where it goes'); }, { class: 'primary' }),
+    btn(ui.arm === 'bp' + k ? 'Tap again' : '✕', () => {
+      if (!armed('bp' + k)) return renderPanel();
+      const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
+    }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
+  out.push(el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION));
   return out;
 }
+/* ---- backups and save files ---- */
+const BACKUPS = 3, BACKUP_EVERY = 10 * 60 * 1000;
+function backups() {
+  const out = [];
+  for (let k = 0; k < BACKUPS; k++) {
+    try { const b = JSON.parse(localStorage.getItem(`${LOCAL}-bak${k}`)); if (b && b.text) out.push(b); } catch (e) { /* skip a damaged slot */ }
+  }
+  return out;
+}
+let backedUp = 0;
+function backup() { // newest first: each slot moves down one and the oldest drops off
+  if (!S) return;
+  try {
+    for (let k = BACKUPS - 1; k > 0; k--) {
+      const prev = localStorage.getItem(`${LOCAL}-bak${k - 1}`);
+      if (prev) localStorage.setItem(`${LOCAL}-bak${k}`, prev);
+    }
+    localStorage.setItem(`${LOCAL}-bak0`, JSON.stringify({ at: Date.now(), money: S.money, rooms: S.rooms.length, text: JSON.stringify(S) }));
+    backedUp = Date.now();
+  } catch (e) { /* storage full or blocked: the main save still stands */ }
+}
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'Just now' : m < 60 ? m + 'm ago' : span(m * 60) + ' ago'; };
+function downloadSave() {
+  const name = `foundry-floor-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`, text = JSON.stringify(S);
+  if (window.FFAndroid && window.FFAndroid.saveFile) { window.FFAndroid.saveFile(name, text); return; } // the app asks where to put it
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Save downloaded');
+}
+window.FFSaved = ok => toast(ok ? 'Save file written' : 'The save file could not be written');
+$('importsave').addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  file.text().then(text => {
+    const next = decode(text) || parse(text);
+    if (!next) return toast('That file isn’t a Foundry Floor save');
+    backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
+    toast('Save imported. The factory it replaced is in Backups.');
+  }, () => toast('That file couldn’t be read'));
+});
 let panelSig = '';
 /* Anything that would change what a panel shows; it is rebuilt when this differs. Progress bars update in place. */
 function panelSignature() {
@@ -1074,24 +1333,36 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
-  if (withAway) catchUp(); else S.lastSeen = Date.now();
+  ui.speed = 1;
+  if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
   renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); scheduleProject(50);
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
+/* A short absence is simply played through. A long one is owed until the player picks how to take it. */
 function catchUp() {
   const now = Date.now(), gap = S.lastSeen ? (now - S.lastSeen) / 1000 : 0;
   S.lastSeen = now;
-  if (gap <= 0.5) return;
-  if (gap <= 300) { sim.run(gap); return; }
-  const r = F.applyAway(S, gap);
-  if (r.money < 1 && r.rp < 1) return;
-  const m = $('modal');
+  if (gap > 300) S.owed += gap;
+  else if (gap > 0.5) sim.run(gap);
+  if (S.owed > 0) awayCard();
+}
+function awayCard() {
+  const p = F.project(S), r = F.awayGain(S, S.owed, p), m = $('modal');
+  if (r.money < 1 && r.rp < 1) { F.collectOwed(S, false, p); return; } // nothing running worth a choice
+  const room = Math.max(0, F.warpCap(S) - S.warp), bank = Math.min(room, r.warp);
+  const take = asWarp => {
+    const got = F.collectOwed(S, asWarp, p);
+    m.hidden = true; persist(true); hud();
+    if (asWarp) toast(`${warpText(got.warp)} of warp banked. Tap the speed button to use it.`);
+  };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
     el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
-    el('p', { class: 'big' }, '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
-    btn('Back to the floor', () => { m.hidden = true; }, { class: 'primary' })));
+    el('p', { class: 'big' }, r.money < 0 ? '−' + money(-r.money) + ' after wages' : '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
+    btn('Collect now', () => take(false), { class: 'primary' }),
+    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of warp, to play at 2× or 4× later.` : 'Your warp bank is full.'),
+    bank >= 1 && btn(`Bank ${warpText(bank)} of warp`, () => take(true))));
   m.hidden = false;
 }
 
@@ -1128,15 +1399,21 @@ function noticed(news) {
 }
 
 /* ================= loop and boot ================= */
-let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false;
+let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false, lag = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S || syncing) { last = now; return; }
   const dt = Math.max(0, (now - last) / 1000); last = now;
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
   else {
-    acc = Math.min(acc + dt, 2);
+    const speed = F.spendWarp(S, dt, ui.speed);
+    if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
+    acc = Math.min(acc + dt * speed, 2);
+    const began = performance.now();
     while (acc >= DT) { sim.step(); acc -= DT; }
+    // A device that can't keep up at this speed drops a notch rather than stutter.
+    if (speed > 1 && performance.now() - began > 12 && ++lag > 20) { lag = 0; ui.speed = speed / 2; toast(`Slowed to ${ui.speed}× to keep up`); hud(); }
+    else if (speed > 1) lag = Math.max(0, lag - 1);
     S.lastSeen = Date.now();
   }
   draw(acc / DT, now / 1000);
@@ -1146,7 +1423,7 @@ function frame(now) {
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
     if (ui.panel) liveMeters();
   }
-  if (now - saveAt > 5000) { saveAt = now; persist(false); }
+  if (now - saveAt > 5000) { saveAt = now; persist(false); if (Date.now() - backedUp > BACKUP_EVERY) backup(); }
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
@@ -1160,6 +1437,7 @@ document.addEventListener('visibilitychange', async () => {
   syncing = false;
 });
 window.addEventListener('pagehide', () => persist(true));
+$('speed').addEventListener('click', cycleSpeed);
 $('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
 new ResizeObserver(() => resize()).observe(stageEl);
 
@@ -1172,7 +1450,8 @@ async function start(hot) {
   const remote = await Promise.race([pending, new Promise(res => setTimeout(() => res(null), 2500))]);
   const booted = local ? local.lastSeen : 0; // read before catching up moves it to now
   adopt(remote && (!local || remote.lastSeen > local.lastSeen) ? remote : local || fresh(), true);
-  persist(false);
+  persist(false); backup(); // a backup of the factory as it opened, before anything changes
+
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   // A slow account read still wins if it is newer than the copy this session started from.
   if (!settled) pending.then(late => { if (late && late.lastSeen > booted + 5000) adopt(late, true); });

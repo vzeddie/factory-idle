@@ -11,6 +11,7 @@ const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f';
 const PORT = {
   in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
   by: ['#2a2c35', '#ff8a3d', '#6b6f7e'], low: ['#8d899c', LINE, '#c9c6d6'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
+  prio: ['#ffffff', LINE, '#ffd23f'], // a splitter's priority side
 };
 
 /* ---------- sprites: one character per art pixel, "." is clear ---------- */
@@ -35,6 +36,9 @@ const SHAPES = {
   robot: ['....yy....', '....oo....', '.oooooooo.', '.ommmmmmo.', '.ombmmbmo.', '.ommmmmmo.', '.omkkkkmo.', '.oddddddo.', '.oooooooo.', '..oo..oo..'],
   sat: ['..........', '....yy....', '....oo....', 'oooommoooo', 'obbomlobbo', 'obbommobbo', 'obbomdobbo', 'oooommoooo', '....ss....', '..........'],
   slag: ['..........', '..........', '...ooo....', '..olmmoo..', '.olmkmmmo.', '.ommmmkmdo', 'ommkmmmmdo', 'omdmmmddo.', '.ooooooo..', '..........'],
+  flux: ['..........', '..........', '....oo....', '...olmo...', '..olmwmo..', '.olmmmmdo.', '.ommmwmdo.', 'olmmmmmmdo', 'oddddddddo', 'oooooooooo'],
+  paper: ['.ooooooo..', '.olllllmo.', '.olkkkkmmo', '.olllllmmo', '.olkkkklmo', '.olllllllo', '.olkkklllo', '.ollllllmo', '.ommmmmmdo', '.oooooooo.'],
+  folder: ['..........', '.oooo.....', 'olllloooo.', 'ollllllllo', 'ommmmmmmmo', 'ommmmyymmo', 'ommmmyymmo', 'ommmmmmmmo', 'oddddddddo', 'oooooooooo'],
   scrap: ['..........', '.oo....o..', '.olo..olo.', '..omo.omdo', '..ommoomo.', '.oommmmo..', 'olmmkmmoo.', 'ommoommmdo', '.oo..oooo.', '..........'],
 };
 // An undiscovered good: a dark crate with a question mark.
@@ -78,9 +82,10 @@ function rows(g, art, pal, x, y, k) {
   art.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (col) px(g, x + i * k, y + j * k, k, k, col); } });
 }
 const basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: GOLD, s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43' };
-function item(g, id, x, y, pu) { // centred on (x, y); a corner pip shows the purity tier of a real good
-  const it = ITEMS[id], X = Math.round(x), Y = Math.round(y);
-  g.drawImage(cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))), X - 5, Y - 5);
+const sprite = id => { const it = ITEMS[id]; return cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))); };
+function item(g, id, x, y, pu, k = 1) { // centred on (x, y); a corner pip shows the purity tier of a real good
+  const X = Math.round(x), Y = Math.round(y);
+  g.drawImage(sprite(id), X - 5 * k, Y - 5 * k, 10 * k, 10 * k);
   if (pu === undefined) return;
   px(g, X + 1, Y + 1, 4, 4, LINE); px(g, X + 2, Y + 2, 2, 2, TIERS[F.tierOf(pu)].c);
 }
@@ -178,7 +183,7 @@ function ports(g, c, o) {
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
     if (!ins.length && !outs.length) for (let k = 0; k < 4; k++) port(g, k, 'low', false);
     for (const k of ins) port(g, k, 'in', true);
-    for (const k of outs) port(g, k, 'out', false);
+    for (const k of outs) port(g, k, k === c.prio ? 'prio' : 'out', false);
     return;
   }
   if (c.t !== 'sorter' && !F.isMachine(c.t)) return;
@@ -193,6 +198,32 @@ function body(g, c) {
   px(g, 2, 2, 20, 20, c);
   px(g, 2, 2, 20, 1, light(c, .45)); px(g, 2, 3, 1, 15, light(c, .25));
   px(g, 21, 3, 1, 15, dark(c, .22)); px(g, 2, 18, 20, 1, dark(c, .15)); px(g, 2, 19, 20, 3, dark(c, .35));
+}
+/* The same frame as body(), stretched over a big building's whole footprint. */
+function bigBody(g, c, W, H) {
+  px(g, 3, H - 1, W - 4, 1, 'rgba(0,0,0,.3)'); px(g, W - 1, 3, 1, H - 4, 'rgba(0,0,0,.3)');
+  px(g, 2, 1, W - 4, H - 2, LINE); px(g, 1, 2, W - 2, H - 4, LINE);
+  px(g, 2, 2, W - 4, H - 4, c);
+  px(g, 2, 2, W - 4, 1, light(c, .45)); px(g, 2, 3, 1, H - 9, light(c, .25));
+  px(g, W - 3, 3, 1, H - 9, dark(c, .22)); px(g, 2, H - 6, W - 4, 1, dark(c, .15)); px(g, 2, H - 5, W - 4, 3, dark(c, .35));
+}
+/* A big building: its machinery repeated on every tile, and a wide hatch showing the product in the middle. */
+function bigTile(g, c, o, fw, fh) {
+  const look = LOOK[c.t], W = fw * T, H = fh * T, time = o.time || 0, on = !!o.working;
+  bigBody(g, look[0], W, H);
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) { g.save(); g.translate(x * T, y * T); look[2](g, time + (x + y) * .37, on); g.restore(); }
+  const k = fw > 1 && fh > 1 ? 2 : 1, hs = 14 * k, x0 = Math.round(W / 2 - hs / 2), y0 = Math.round(H / 2 - hs / 2) - k;
+  px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
+  const rec = MACHINES[c.t];
+  if (!rec) rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
+  else {
+    item(g, rec.out, W / 2, y0 + hs / 2, undefined, k);
+    if (c.p !== null && c.p !== undefined) {
+      const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = y0 + hs + 1;
+      px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
+    }
+    if (rec.min) gem(g, W - 7, H - 7, F.tierOf(rec.min));
+  }
 }
 function hatch(g, c) { px(g, 5, 4, 14, 14, LINE); px(g, 6, 5, 12, 12, c); px(g, 6, 5, 12, 1, dark(c, .3)); }
 const step = (time, rate, n) => Math.floor(time * rate) % n;
@@ -374,6 +405,32 @@ const LOOK = {
     for (let k = 0; k <= f; k++) { px(g, 18 + k, 2 + k, 1, 1, '#ffb8f0'); px(g, 19 + k, 1 + k, 1, 1, '#ffb8f0'); }
     corners((x, y, k) => { if (k > 1) { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#d7a8ff'); } });
   }],
+  fluxmill: ['#9c7a3c', '#3a2a14', (g, t, on) => { // two hoppers trickling powder
+    for (const x of [2, 18]) { px(g, x, 2, 4, 5, LINE); px(g, x + 1, 3, 2, 3, '#d9c27a'); }
+    if (on) { const f = step(t, 8, 4); for (const x of [3, 19]) px(g, x, 7 + f * 3, 1, 1, '#fff3b0'); }
+    for (const x of [2, 19]) px(g, x, 18, 3, 3, '#5a4a30');
+  }],
+  washer: ['#3f8fb0', '#0e2f3c', (g, t, on) => { // water tanks with rising bubbles
+    for (const x of [2, 19]) { px(g, x - 1, 3, 4, 18, LINE); px(g, x, 4, 2, 16, '#7fd4f0'); px(g, x, 4, 1, 16, '#bfeeff'); }
+    if (on) for (const x of [2, 19]) { const f = step(t + x / 9, 7, 8); px(g, x + (f % 2), 18 - f * 2, 1, 1, '#ffffff'); }
+  }],
+  assaylab: ['#d8d0b8', '#3a3a48', (g, t, on) => { // test tubes
+    for (const x of [2, 19]) { px(g, x, 3, 3, 14, LINE); px(g, x + 1, 4, 1, 12, '#ffffff'); px(g, x + 1, 10, 1, 6, on ? '#ff6fa0' : '#a04060'); }
+    if (on) px(g, 3, 9 - step(t, 5, 3), 1, 1, '#ffd6e6');
+  }],
+  stresslab: ['#7a7f8c', '#1f2230', (g, t, on) => { // load rams and a pair of gauges
+    const s = on ? [0, 1, 2, 1][step(t, 6, 4)] : 0;
+    for (const x of [2, 19]) { px(g, x + 1, 2, 1, 3 + s, '#c0c6d2'); px(g, x, 5 + s, 3, 2, '#ff8a3d'); }
+    px(g, 2, 17, 4, 4, LINE); px(g, 3, 18, 2, 2, '#fff3b0');
+    px(g, 18, 17, 4, 4, LINE); px(g, 19, 18, 2, 2, on ? '#8dff96' : '#3f6a60');
+  }],
+  analytics: ['#2f3e6b', '#0b1022', (g, t, on) => { // racks of blinking lights
+    leds(g, 2, 3, on, 0, t); leds(g, 18, 3, on, 1, t); leds(g, 2, 15, on, 2, t); leds(g, 18, 15, on, 0, t);
+  }],
+  center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
+    corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
+    const f = step(t, 3, 4); px(g, [3, 19, 3, 19][f], [3, 3, 18, 18][f], 1, 1, '#ffffff');
+  }],
   lab: ['#2f9cb8', '#17586b', (g, t) => {
     for (const x of [3, 20]) { px(g, x, 4, 1, 5, '#d8f7ff'); px(g, x, 7, 1, 2, x < 12 ? '#7dff8a' : '#ff9ad0'); }
     if (step(t, 3, 2)) px(g, 20, 13, 1, 1, '#ffffff'); else px(g, 3, 15, 1, 1, '#ffffff');
@@ -397,8 +454,15 @@ function buyer(g, c, time, on) {
 function sorter(g, c) {
   px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
   px(g, 7, 7, 10, 10, LINE); px(g, 8, 8, 8, 8, '#2c3044');
+  if (c.mode === 'item') return item(g, c.item === F.WASTE ? 'slag' : c.item, 12, 12); // what it picks out
   const k = F.tierOf(c.min);
   rows(g, GEM, { o: LINE, c: TIERS[k].c, w: '#ffffff' }, 9, 9);
+}
+/* A boarded-up partition with a hazard band: it can be blasted open. */
+function partition(g) {
+  px(g, 0, 0, T, T, '#24222a');
+  for (let y = 1; y < T; y += 6) { px(g, 0, y, T, 5, '#5f5a68'); px(g, 0, y, T, 1, '#8f8a9a'); px(g, (y * 7) % 19 + 2, y + 2, 1, 1, '#2e2b35'); }
+  for (let y = 10; y < 14; y++) for (let x = 0; x < T; x++) px(g, x, y, 1, 1, (x + y) % 6 < 3 ? GOLD : '#2a2226');
 }
 function crate(g) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
@@ -431,7 +495,9 @@ function tile(g, c, o) {
   const time = o.time || 0, on = !!o.working;
   if (c.t === 'wall') return;
   if (c.t === 'pillar') return crate(g);
+  if (c.t === 'partition') return partition(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
+  if (F.isBig(c.t)) { const [fw, fh] = F.footSize(c.t, c.d); return bigTile(g, c, o, fw, fh); } // its arrows are drawn by the floor
   if (c.t === 'split') {
     px(g, 4, 4, 16, 16, LINE); px(g, 5, 5, 14, 14, '#5f7688'); px(g, 5, 5, 14, 1, '#c5d5e0'); px(g, 5, 17, 14, 2, '#3f5363');
     px(g, 9, 9, 6, 6, LINE); px(g, 10, 10, 4, 4, '#c5d5e0'); // the hub; its arrows are ports
@@ -463,7 +529,7 @@ function tile(g, c, o) {
     if (c.t === 'lab') rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
     else {
       const rec = MACHINES[c.t];
-      item(g, rec.out, 12, 10);
+      item(g, rec.out || 'flux', 12, 10);
       if (c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
         px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
       }
@@ -483,10 +549,21 @@ function loadBadge(g, share, color) {
   const str = Math.round(share * 100) + '%', w = textWidth(str, 1), x = Math.floor((T - w) / 2);
   px(g, x - 2, 8, w + 4, 9, LINE); text(g, str, x, 10, color, 1);
 }
-function warn(g, time) { // a red flag on anything that has stopped because its output is full
+/* A flag on anything that has stopped for lack of space: red when its output is full, and striped in the
+   byproduct port's orange when it is the byproduct that has nowhere to go. */
+function warn(g, time, choked) {
   const lit = Math.floor(time * 3) % 2 === 0;
-  px(g, 0, 0, 7, 9, LINE); px(g, 1, 1, 5, 7, lit ? '#ff4f3d' : '#b3261a');
+  px(g, 0, 0, 7, 9, LINE);
+  if (choked) {
+    px(g, 1, 1, 5, 7, lit ? PORT.by[1] : '#b35a1f');
+    for (let y = 0; y < 7; y++) for (let x = 0; x < 5; x++) if ((x + y) % 3 === 0) px(g, 1 + x, 1 + y, 1, 1, PORT.by[0]);
+  } else px(g, 1, 1, 5, 7, lit ? '#ff4f3d' : '#b3261a');
   px(g, 3, 2, 1, 3, '#ffffff'); px(g, 3, 6, 1, 1, '#ffffff');
+}
+/* A machine idle for want of inputs: a steady amber tag with three dots. It isn't an emergency, so it doesn't flash. */
+function starve(g) {
+  px(g, 0, 0, 9, 7, LINE); px(g, 1, 1, 7, 5, '#ffb327');
+  for (const x of [2, 4, 6]) px(g, x, 3, 1, 1, LINE);
 }
 /* A machine turning goods away for being too impure: a red cross beside a flashing requirement. */
 function reject(g, need, time) {
@@ -495,9 +572,19 @@ function reject(g, need, time) {
   px(g, 0, 15, 9, 9, LINE); px(g, 1, 16, 7, 7, lit ? '#ff4f3d' : '#b3261a');
   for (let k = 0; k < 5; k++) { px(g, 2 + k, 17 + k, 1, 1, '#ffffff'); px(g, 6 - k, 17 + k, 1, 1, '#ffffff'); }
 }
-function brackets(g, color) {
+/* A machine's operating mode, top centre: a blue drop for Clean, red chevrons for Overdrive. */
+function mode(g, op) {
+  if (op === 'clean') {
+    px(g, 10, 0, 5, 7, LINE); px(g, 9, 3, 7, 3, LINE);
+    px(g, 11, 1, 3, 5, '#4fb4ff'); px(g, 10, 4, 5, 1, '#4fb4ff'); px(g, 11, 2, 1, 2, '#c4ecff');
+  } else if (op === 'over') {
+    px(g, 8, 0, 9, 7, LINE);
+    for (const x of [9, 13]) for (let k = 0; k < 3; k++) { px(g, x + k, 1 + k, 1, 1, '#ff7a1a'); px(g, x + k, 5 - k, 1, 1, '#ff7a1a'); }
+  }
+}
+function brackets(g, color, W = T, H = T) {
   for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-    const x = sx ? T - 8 : 0, y = sy ? T - 3 : 0, x2 = sx ? T - 3 : 0, y2 = sy ? T - 8 : 0;
+    const x = sx ? W - 8 : 0, y = sy ? H - 3 : 0, x2 = sx ? W - 3 : 0, y2 = sy ? H - 8 : 0;
     px(g, x, y, 8, 3, LINE); px(g, x2, y2, 3, 8, LINE);
     px(g, x + (sx ? 0 : 1), y + 1, 7, 1, color); px(g, x2 + 1, y2 + (sy ? 0 : 1), 1, 7, color);
   }
@@ -608,7 +695,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, reject, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, mode, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

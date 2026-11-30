@@ -1,0 +1,187 @@
+# Foundry Floor v2 — Revised Specification
+
+This spec revises an outside proposal ("Foundry Floor v2 Master Specification") against the game as it is built.
+That proposal replaced most of the game: new rooms, goods, machines and research, a flatter purity curve,
+upkeep, tick-integer recipes and belts too fast to fill. This version keeps what makes Foundry Floor work and
+takes only the ideas that add to it.
+
+Ground rules are unchanged: no dependencies or network requests, one offline `dist/factory-idle.html` built by
+`node build.js`, a DOM-free deterministic `src/engine.js` with declarative tables, pixel art drawn in code in
+`src/art.js`, and every phase ending with `node test/engine.test.js` and `node build.js` passing and the game
+playable.
+
+---
+
+## 1. Keep unchanged (the pillars)
+
+| Pillar | Where it lives |
+|---|---|
+| Five rooms, Garage → Hangar, with their walls and pillars | `ROOMS` |
+| 31 goods, 25 machines (one building per product), 27 hidden research ideas | `ITEMS`, `MACHINES`, `RESEARCH` |
+| Purity: goods carry 0–100, worth 0.3×–2.3× (`worth()`), machines have minimum purity | `worth`, `TIERS`, `MACHINES[].min` |
+| Purchaser contract grades as the main way to raise purity | `purityRange`, `upgradeBuyer` |
+| Staff: rarities, perks, reach, promotion | `RARITY`, `PERKS`, `computeMods` |
+| Machine tuning, +12% per level | `TUNE` |
+| "???" research found through clues; milestones that surprise | `discover`, `ideaState`, `MILESTONES` |
+| Continuous sim at `DT = 0.1`; 3-slot belts at 0.8 tiles/s that saturate and back up | `SLOTS`, `beltSpeed` |
+| 2-item output and byproduct buffers; a full byproduct buffer halts the machine | `blocked()` |
+| Splitters that work out their own inputs and outputs from what is connected | `splitLinks` |
+| Port colours: green in, yellow out, orange-striped byproduct | `PORT` in `art.js` |
+
+Already built, so not re-specified: drag-to-paint belts with auto-bridge (`strokeStep`), the Time and Motion
+ratio helper (`ratios`), purity sorters, the "Rejecting" impurity status, save codes, and the Claude cloud save.
+
+## 2. Dropped from the proposal
+
+| Proposal item | Why it was dropped |
+|---|---|
+| New catalogue: 44 goods, 48 nodes, 33 recipes, 40 research, new rooms | Replaces the game instead of extending it |
+| Sell price `0.75 + 0.005·P` | Shrinks purity's effect on price to ±25%, flattening the purity pillar |
+| Upkeep and per-item purchaser cost | Adds bankruptcy with no failure rule; purchasers already get dearer as you own more |
+| Integer-tick recipes, 5 items/s belts | Belts would never fill, undoing the saturating-belt design |
+| Crate Packing I–III | Fixes a throughput problem the game doesn't have. If late belts run short, raise `REPEAT.belt.max` |
+| Lift channels 1–6 | Each lift is already its own isolated pair |
+| Waste Incinerator, trash fee on byproducts | Byproducts already sell, and the crusher and recycler reuse them |
+| Bulk Export Terminal and "contract" orders | Never specified |
+| IndexedDB mirror | The app's localStorage is private to it and there is a cloud save; backups cover the rest |
+| 4-item output buffer, blue input arrows, "1×1 only" in Room 1 | Change tuned behaviour for no gain |
+
+## 3. Refactored ideas
+
+### 3.1 Shift Bank (warp time)
+- Coming back after more than 5 minutes, the "While you were away" card offers a choice:
+  **Collect $X** (as now) or **Bank the time as warp** at the same away rate. Offline time never pays twice.
+- Warp is capped at 4 hours, plus 4 hours for each Night shift upgrade.
+- A HUD button cycles 1× → 2× → 4× while warp is banked. Speed scales elapsed time, so 4× is four times real
+  time, and the time beyond 1× is drawn from the bank. It drops back to 1× when the bank is empty or when a
+  frame's simulation takes too long for the device.
+
+### 3.2 Operating modes (per machine, unlocked by research)
+- **Standard:** as now.
+- **Clean** (machines with a byproduct only): no byproduct, cycle time +20%.
+- **Overdrive:** cycle time −25%, a byproduct every cycle, output purity −10 points. It stacks
+  multiplicatively with tuning. The purity cost replaces the proposal's "+10% minimum purity", which could
+  soft-lock recipes; this way Overdrive trades against the purity pillar instead.
+
+### 3.3 Logistics
+- **Sorter item mode:** a sorter switches between Purity (as now) and Item, which filters one good or
+  "all byproducts" to its side lane.
+- **Splitter priority:** an optional priority side, picked from the outputs the splitter already works out.
+  Goods go there first; overflow is shared among the rest. Splitters still configure themselves.
+- **Lift readout:** the inspector shows items per second and how congested the lift is.
+- Sorter item mode and splitter priority come from one research idea, *Smart routing*.
+
+### 3.4 Partitions
+Some wall blocks in the Mill, Foundry and Hangar become partitions. Tapping one offers to blast it open for
+money (about 5% of the room's price per block), turning it into floor. Room sizes don't change.
+
+### 3.5 Stall badges
+Stalled machines show a small badge on the floor: **STARVED** (waiting for inputs), **BLOCKED** (output backed
+up), **CHOKED** (byproduct has nowhere to go), **IMPURE** (rejecting goods below its minimum purity).
+
+### 3.6 Purity path
+The endgame stays reachable through contract grades, Better suppliers and Assayer staff. The Flux washer (4.3)
+adds a second path, fuelled by slag.
+
+## 4. Added
+
+### 4.1 Multi-tile machines
+- The anchor (top-left) cell holds the machine; each covered cell is `{ t: 'sub', at: anchor }`, so taps,
+  belts, staff and demolition resolve to the anchor in one step.
+- A `FOOT` table gives sizes; ports are listed for facing East and rotated with the facing. Odd rotations swap
+  width and height. Any input port takes any of the recipe's inputs, as today.
+- Staff next to any covered tile boost the machine.
+
+| Building | Footprint |
+|---|---|
+| Engine works, Computer plant | 2×1 |
+| Drone hangar, Robot foundry, Satellite bay | 2×2 |
+| Stress lab | 2×1 |
+| Analytics lab, Research Center | 2×2 |
+
+### 4.2 New goods (values provisional, balanced by tests)
+
+| Good | Value | Research |
+|---|---|---|
+| Flux | 6 | from value |
+| Assay report | 30 | set high |
+| Stress report | 250 | set high |
+| Systems dossier | 1500 | set high |
+
+### 4.3 New buildings
+
+| Building | Size | Recipe |
+|---|---|---|
+| Flux mill | 1×1 | slag + coal → flux |
+| Flux washer | 1×1 | any ore + flux → the same ore at +12 purity (max 100) |
+| Assay lab | 1×1 | steel + glass → assay report |
+| Stress lab | 2×1 | beam + foil + assay report → stress report (min 40%) |
+| Analytics lab | 2×2 | computer + engine + stress report → systems dossier (min 55%) |
+| Research Center | 2×2 | takes reports only, at 2.5× their research points |
+
+### 4.4 Research and milestones
+About six new ideas, each found through a clue: *Smart routing*, *Operating modes*, *Fluxing*,
+*Assay reports*, *Stress testing*, *Systems analytics*. One or two milestones for the new layer.
+
+### 4.5 Building tools
+- **Filtered erase:** an `All | Belts | Buildings` toggle while erasing. Staff are never erased in Belts mode.
+- **Marquee select** with a 4-way nudge that moves a selection one tile, keeping state, tuning and staff.
+- **Copy-stamp** with rotate and mirror. It pays current prices and doesn't copy staff.
+- **Blueprints:** 8 named slots kept on the device.
+- Every control is at least 44×44 px.
+
+### 4.6 Backups
+- A ring of three automatic backups on the device, rotated every 10 minutes and at start-up, under
+  Menu → Restore backup.
+- Download and Import a `.json` save file. The Android app gets a JavaScript bridge to save the file and a
+  file chooser to import, because downloads fail silently in its built-in browser otherwise.
+
+### 4.7 Save version 4
+Resizing machines changes the save format. Saves only need to keep loading, not to keep every machine:
+a version 3 save loads with resized assemblers removed and refunded, and walls that became partitions
+converted. The version 1 → 3 conversion stays.
+
+## 5. Phases
+
+1. **Quality of life:** filtered erase, stall badges, backups with JSON export and import (including the
+   Android bridge), Shift Bank and the speed button.
+2. **Logistics and modes:** sorter item mode, splitter priority, lift readout, Clean and Overdrive,
+   the *Smart routing* and *Operating modes* research.
+3. **Multi-tile engine:** footprint and port tables, anchor resolution, place, remove, move and refund, staff
+   reach, 2×1 and 2×2 art and placement ghost, the five resized assemblers, save version 4.
+4. **Late layer and partitions:** flux, reports, labs, Research Center, their research and milestones,
+   partition blasting.
+5. **Building tools:** marquee select, nudge, stamp with rotate and mirror, blueprints. After Phase 3 so they
+   handle footprints.
+
+Each phase adds engine tests to `test/engine.test.js`, passes `node test/engine.test.js` and `node build.js`,
+and gets a phone-sized browser check of `dist/factory-idle.html`.
+
+---
+
+## 6. As built
+
+All five phases are in. Where the build settled something this spec left open, or differs from it:
+
+| Area | As built |
+|---|---|
+| Warp | Away time over 5 minutes waits in the save (`owed`) until the player picks Collect or Bank, so closing the game first loses nothing. The speed button appears once warp is banked. The cap is 4 h per level of Night shift plus one (no separate upgrade). |
+| Stall badges | New: an amber "…" tag for starved machines and an orange striped flag for a choked byproduct port. Blocked (red flag) and impure (red cross) are the existing marks. |
+| Smart routing | Research for 250 RP after Assaying, clue: sell 2,500 goods. In item mode, goods that match go ahead and the rest aside, the same rule as purity mode. "Waste" means slag and scrap. |
+| Operating modes | Research for 1,200 RP after Lubrication. Overdrive's byproduct comes from counting two cycles per cycle. |
+| Big buildings | No port table: the output leaves the front-right corner (facing East: the bottom-right tile) and every other outside edge takes goods in. A 2×1 always has room to turn, because opposite facings share a footprint. Placing one picks the first facing whose output leads onto open floor. |
+| Save version 4 | Loading lays big buildings out again; one that has no room is removed and refunded. Partition tiles that were blasted are kept in `open`. |
+| Goods | Flux $6; Assay report $50 / 15 RP; Stress report $300 / 90 RP; Systems dossier $3,000 / 600 RP (prices raised so every recipe at least doubles its inputs' value). |
+| Buildings | Flux mill $600; Flux washer $900 (takes ore and flux from its sides); Assay lab $1,200; Stress lab $6,000 (2×1); Analytics lab $20,000 (2×2); Research center $25,000 (2×2, in the Sell menu). |
+| Research | Fluxing 400 RP (after Recycling and Alloys); Assay reports 500 RP (Alloys, Glassworks); Stress testing 3,000 RP (Assay reports, Rolled steel, Aluminium) also unlocks the Research center; Systems analytics 12,000 RP (Stress testing, Computing, Assembly). |
+| Milestones | Clean ore (wash 200 ores, +5% sale value); Peer review (labs study 50 reports, +10% research). |
+| Partitions | The Mill's top-right block and one bar of its dividing wall, the Foundry's centre and right blocks, and the Hangar's dividing wall. A connected stretch blasts open at 2% of the room's price per tile. |
+| Building tools | No separate tool: with Move, a tap moves one building and a drag selects an area. Blueprints are named "Blueprint N" when saved and renamed in the Menu. Mirroring a 2×2 puts its output on the matching corner for its new facing, which is not always the mirror image. |
+| Android | The app has a JavaScript bridge to save a file and a file chooser to import one. It compiles against Android 7 (API 24); the APK itself was not built here. |
+
+### Staff wages and the bench (added after v2)
+
+- **Wages are paid every tick.** A worker costs `hire price ÷ 2,400 × (0.5 + total perk strength) × (1 + ¼ per extra tile of reach)` a second, so a common costs roughly their hire price every 50 minutes and a Legendary about 2.5 times that. Benched staff are on half pay. Promoted staff inherit the hire prices of the three they replace, so their pay does too.
+- **No debt.** If a tick's wages can't be met, nobody is paid that tick and every staff bonus stops until there is money again. The money shows red, unpaid staff fade on the floor, and the Staff tab flags it.
+- **Earnings are after wages.** The HUD rate, the ledger, away pay and warp all count wages. Away pay can be a loss, but never takes money below $0.
+- **The bench holds 3.** Up to 3 more seats can be bought for $2.5K, $10K and $40K. With the bench full you can't recruit, hire, or send anyone back from the floor. Saves already over the limit keep everyone.
