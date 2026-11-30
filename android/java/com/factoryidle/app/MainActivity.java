@@ -26,15 +26,19 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface
         public void saveFile(final String name, final String text) {
-            runOnUiThread(() -> {
-                pendingSave = text;
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
-                try {
-                    startActivityForResult(intent, SAVE_FILE);
-                } catch (Exception e) {
-                    pendingSave = null;
-                    tellPage(false);
+            // An anonymous class, not a lambda: the build compiles against android.jar alone, which has no LambdaMetafactory.
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    pendingSave = text;
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+                    try {
+                        startActivityForResult(intent, SAVE_FILE);
+                    } catch (Exception e) {
+                        pendingSave = null;
+                        tellPage(false);
+                    }
                 }
             });
         }
