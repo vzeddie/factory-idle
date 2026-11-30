@@ -4,13 +4,16 @@ const [N_, E, S, Wd] = [0, 1, 2, 3];
 const at = (x, y, r = 0) => y * F.ROOMS[r].w + x;
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('ok -', name); }
+/* Everything unlocked, but none of the research or milestones that add a bonus, so rates stay at their base. */
 function rich(rooms = 1) {
   const s = F.newState();
   s.money = 1e9; s.rooms = [F.emptyRoom(0)];
-  for (const t of F.RESEARCH) s.research[t.id] = true;
+  for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true;
+  for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
   while (s.rooms.length < rooms) assert(F.buyRoom(s).ok);
   return s;
 }
+const flat = o => Object.values(o).every(v => !v);
 const put = (s, x, y, t, d, extra = {}, r = 0) => {
   const res = F.place(s, r, at(x, y, r), Object.assign({ t, d }, extra));
   assert(res.ok, `${t}@${x},${y} in room ${r}: ${res.err}`);
@@ -474,33 +477,176 @@ test('away earnings are capped and scaled', () => {
   const s = F.newState(), rate = F.project(s).money, r = F.applyAway(s, 100 * 3600);
   assert.strictEqual(r.used, 8 * 3600); near(r.money, 8 * 3600 * 0.5 * rate, 1);
 });
-test('machines are locked until researched, the lift until a second room', () => {
+test('machines are locked until researched, labs until the first milestone, the lift until a second room', () => {
   const s = F.newState(); s.money = 1e9;
   assert(!F.place(s, 0, 0, { t: 'press', d: 1 }).ok); assert(!F.place(s, 0, 0, { t: 'buyer', d: 1, ore: 'coal' }).ok);
-  for (const t of ['belt', 'buyer', 'smelter', 'seller', 'lab']) assert(F.unlocked(s, t), t);
+  for (const t of ['belt', 'buyer', 'smelter', 'seller']) assert(F.unlocked(s, t), t);
+  assert(!F.unlocked(s, 'lab'), 'labs are a discovery');
   assert(!F.unlocked(s, 'lift')); F.buyRoom(s); assert(F.unlocked(s, 'lift'));
 });
-const closure = id => {
+/* Research id and everything before it, and the goods that buildings could then make from bought ore. */
+const closure = (id, self = true) => {
   const s = F.newState(), need = k => { s.research[k] = true; F.RESEARCH.find(x => x.id === k).req.forEach(need); };
-  need(id); return s;
+  if (self) need(id); else F.RESEARCH.find(x => x.id === id).req.forEach(need);
+  return s;
 };
+function makeable(have) {
+  const made = new Set(F.oreList(have));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [k, m] of Object.entries(F.MACHINES)) {
+      if (!F.unlocked(have, k) || !m.in.every(x => made.has(x))) continue;
+      for (const out of [m.out, m.by]) if (out && !made.has(out)) { made.add(out); grew = true; }
+    }
+  }
+  return made;
+}
+const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
-  const s = F.newState(); s.rp = 1e9;
+  const s = F.newState(); s.rp = 1e9; everywhere(s);
   let progress = true;
   while (progress) { progress = false; for (const t of F.RESEARCH) if (F.buyResearch(s, t.id).ok) progress = true; }
   assert(F.RESEARCH.every(t => s.research[t.id]));
   for (const t of F.RESEARCH) {
-    const have = closure(t.id), made = new Set(F.oreList(have));
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const [k, m] of Object.entries(F.MACHINES)) {
-        if (!F.unlocked(have, k) || !m.in.every(x => made.has(x))) continue;
-        for (const out of [m.out, m.by]) if (out && !made.has(out)) { made.add(out); grew = true; }
-      }
-    }
+    const made = makeable(closure(t.id));
     for (const k of t.machines) if (F.isMachine(k)) for (const i of F.MACHINES[k].in) assert(made.has(i), `${t.id}: ${k} needs ${i}, not available from its prerequisites`);
   }
+});
+test('every clue can be met with what the earlier research makes available', () => {
+  for (const t of F.RESEARCH) {
+    assert(t.clue.length, t.id + ' has no clue');
+    const made = makeable(closure(t.id, false));
+    for (const [kind, item, n] of t.clue) {
+      assert(['study', 'make', 'sell'].includes(kind) && n > 0, t.id);
+      assert(item === '*' || made.has(item), `${t.id}: its clue needs ${item}, which nothing before it makes`);
+    }
+  }
+  const ids = F.RESEARCH.map(t => t.id);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  for (const t of F.RESEARCH) assert(t.req.every(q => ids.indexOf(q) >= 0 && ids.indexOf(q) < ids.indexOf(t.id)), t.id + ' lists a prerequisite after it');
+});
+
+/* ---------- discovery ---------- */
+test('ideas stay hidden, then show as clues, then open once the clue is met', () => {
+  const s = F.newState(); s.rp = 1e6;
+  const state = id => F.ideaState(s, F.RESEARCH.find(t => t.id === id));
+  assert.strictEqual(state('shaping'), 'clue'); assert.strictEqual(state('gears'), 'hidden');
+  assert(!F.buyResearch(s, 'shaping').ok, 'nobody has had the idea yet');
+  s.study.iron_ingot = 9; assert.strictEqual(state('shaping'), 'clue');
+  s.study.iron_ingot = 10; assert.strictEqual(state('shaping'), 'open');
+  assert(F.buyResearch(s, 'shaping').ok); assert.strictEqual(state('shaping'), 'done');
+  assert.strictEqual(state('gears'), 'clue');
+  s.study.plate = 10; assert.strictEqual(state('gears'), 'open');
+  s.made.scrap = 50; s.made.slag = 50; // recycling's clue, before gears and copper are done
+  assert.strictEqual(state('recycling'), 'known');
+  assert(!F.buyResearch(s, 'recycling').ok);
+});
+test('labs record what they study, and studying reveals ideas', () => {
+  const s = rich(); s.research = {}; s.rp = 0;
+  dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'lab', 0);
+  const sim = F.createSim(s); sim.run(30);
+  assert(s.study.iron_ingot >= 10, JSON.stringify(s.study));
+  assert(s.made.iron_ore >= 15 && s.made.iron_ingot >= 10, JSON.stringify(s.made));
+  assert.strictEqual(s.runs.smelter, s.made.iron_ingot);
+  const news = F.discover(s);
+  assert(news.some(n => n.k === 'idea' && n.id === 'shaping'), JSON.stringify(news));
+  assert.deepStrictEqual(F.discover(s), [], 'each thing is announced once');
+});
+test('sales are tallied with the purest good sold, byproducts count as made', () => {
+  const s = rich(); put(s, 1, 1, 'crucible', E, { side: 1 }); put(s, 2, 1, 'seller', 0); put(s, 1, 2, 'seller', 0);
+  cell(s, 1, 1).inv = { copper_ore: [70, 70, 70] };
+  F.createSim(s).run(15);
+  assert.strictEqual(s.sales.copper_ingot, 3); assert.strictEqual(s.made.slag, 1); assert.strictEqual(s.sales.slag, 1);
+  assert.strictEqual(s.best, 70);
+  assert(F.seen(s, 'slag') && !F.seen(s, 'gear'));
+});
+test('the first milestone discovers labs, and new items are announced', () => {
+  const s = F.newState();
+  let news = F.discover(s);
+  assert.deepStrictEqual(news, [], 'nothing new at the start');
+  const sim = F.createSim(s);
+  for (let n = 0; n < 200 && !s.mile.black; n++) { sim.run(5); news = news.concat(F.discover(s)); }
+  assert(s.mile.black && F.unlocked(s, 'lab'), 'earned ' + s.earned);
+  assert(s.earned < 300, 'reached as soon as it was due');
+  assert(news.some(n => n.k === 'mile' && n.id === 'black'));
+  assert(!news.some(n => n.k === 'item'), 'iron ore and ingots are already known');
+  s.made.scrap = 1;
+  assert.deepStrictEqual(F.discover(s), [{ k: 'item', id: 'scrap' }]);
+});
+test('upgrades, staff and night shifts are hidden until discovered', () => {
+  const s = F.newState(); s.rp = 1e6; s.money = 1e9;
+  for (const u of F.REPEAT) assert(!F.upOpen(s, u.id) && !F.buyRepeat(s, u.id).ok, u.id);
+  assert(!F.recruit(s).ok); assert(!F.buyAway(s, 'cap').ok);
+  s.research.logistics = true; assert(F.buyRepeat(s, 'belt').ok);
+  s.earned = 2000; F.discover(s);
+  assert(s.mile.black && s.mile.payroll && F.recruit(s).ok);
+  for (let k = 0; k < 3; k++) put(s, k, 5, 'buyer', E);
+  assert(F.discover(s).some(n => n.id === 'supply')); assert(F.buyRepeat(s, 'buy').ok);
+  assert(F.buyRoom(s).ok); F.discover(s); assert(F.buyAway(s, 'cap').ok);
+  const reachable = new Set(F.RESEARCH.flatMap(t => t.ups).concat(F.MILESTONES.map(m => m.gives.up)));
+  for (const u of F.REPEAT) assert(reachable.has(u.id), u.id + ' can never be found');
+});
+test('rooms come up for sale once a quarter of their price has been earned', () => {
+  const s = F.newState();
+  assert(!F.roomShown(s)); s.earned = F.ROOMS[1].cost / 4; assert(F.roomShown(s));
+});
+test('milestones are well formed, each shows its goal and none is unreachable', () => {
+  const ids = new Set();
+  for (const m of F.MILESTONES) {
+    assert(!ids.has(m.id), m.id); ids.add(m.id);
+    assert(m.n && m.goal && ['', '$', '%'].includes(m.unit), m.id);
+    const g = m.gives, keys = Object.keys(g);
+    assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
+    if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp'].includes(k)), m.id);
+    const [have, need] = m.progress(F.newState());
+    assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
+  }
+});
+test('a room kept busy earns Clockwork and its speed bonus', () => {
+  const s = rich(); s.mile = { line: 1 };
+  for (let y = 0; y < 8; y++) { dig(s, 0, y, E); put(s, 1, y, 'smelter', E); put(s, 2, y, 'seller', 0); }
+  const before = F.craftRate(s, 'smelter', null);
+  F.createSim(s).run(60);
+  assert(F.roomLoad(s, 8) >= 95, 'load ' + F.roomLoad(s, 8)); assert.strictEqual(F.roomLoad(s, 9), 0);
+  assert(F.discover(s).some(n => n.id === 'clock'));
+  near(F.craftRate(s, 'smelter', null) / before, 1.05, 1e-9);
+  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless')));
+});
+test('a starved room does not count as busy', () => {
+  const s = rich();
+  for (let y = 0; y < 8; y++) { put(s, 1, y, 'smelter', E); put(s, 2, y, 'seller', 0); }
+  F.createSim(s).run(60);
+  assert(F.roomLoad(s, 8) < 10, 'load ' + F.roomLoad(s, 8));
+});
+test('tuning opens after a machine kind has run a while and speeds up every one of that kind', () => {
+  const s = rich();
+  assert(!F.tuneOpen(s, 'smelter') && !F.buyTune(s, 'smelter').ok);
+  s.runs.smelter = F.TUNE.after;
+  const before = F.craftRate(s, 'smelter', null), cost = F.tuneCost(s, 'smelter'), m = s.money;
+  assert(F.buyTune(s, 'smelter').ok); assert.strictEqual(s.money, m - cost);
+  near(F.craftRate(s, 'smelter', null) / before, 1 + F.TUNE.step, 1e-9);
+  assert.strictEqual(F.craftRate(s, 'press', null), 1 / F.MACHINES.press.t, 'other kinds are untouched');
+  assert(F.tuneCost(s, 'smelter') > cost);
+  dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0);
+  near(F.project(s).sold.iron_ingot, 0.5 * (1 + F.TUNE.step), 0.03);
+  s.tune.smelter = F.TUNE.max; assert(!F.buyTune(s, 'smelter').ok);
+});
+test('research and milestone bonuses apply to sales, speed and research', () => {
+  const s = rich();
+  assert(flat(F.bonuses(s)));
+  const v = F.saleValue(s, 'gear', 50, null), r = F.labValue(s, 'gear', 50, null);
+  s.research.appraisal = true; s.mile.fine = 1; s.mile.scholar = 1; s.research.lube = true;
+  near(F.saleValue(s, 'gear', 50, null) / v, 1.15, 1e-9);
+  near(F.labValue(s, 'gear', 50, null) / r, 1.1, 1e-9);
+  near(F.craftRate(s, 'press', null) * F.MACHINES.press.t, 1.1, 1e-9);
+});
+test('the ledger measures where the money and research come from', () => {
+  const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0);
+  dig(s, 0, 2, E, 'copper_ore'); put(s, 1, 2, 'lab', 0);
+  const p = F.project(s);
+  near(p.value.iron_ingot, p.money, 1e-9); near(p.rpBy.copper_ore, p.rp, 1e-9);
 });
 test('every building is unlocked somewhere, and each product has its own', () => {
   const gated = new Set(F.RESEARCH.flatMap(t => t.machines));
@@ -579,15 +725,29 @@ test('save round trip, junk rejected', () => {
   bad(c => { c.rooms[0][0].g = 9; }); bad(c => { c.rooms[0][0].ore = 'nope'; }); bad(c => { c.rooms[0][1].min = 3; });
   bad(c => { c.rooms[0][3].at = 0; }); bad(c => { c.rooms[1].pop(); }); bad(c => { c.rooms[0][2].by = 2; });
   bad(c => { c.rooms[0][1].q = [{ i: 'nope', p: 0, f: 0, pu: 1 }]; }); bad(c => { c.money = 'lots'; });
+  bad(c => { c.study = [1]; }); bad(c => { c.made.gear = -1; }); bad(c => { c.tune.smelter = 99; }); bad(c => { c.tune.nope = 1; });
+  bad(c => { c.best = null; });
   const walls = copy(); walls.rooms[2][at(11, 0, 2)] = null;
   assert(F.isFixed(F.revive(walls).rooms[2][at(11, 0, 2)]), 'walls come back from the layout');
+});
+test('a save from before discoveries keeps its unlocks without announcing them again', () => {
+  const s = F.newState(); s.earned = 5000; s.research.shaping = true; s.made.plate = 30;
+  dig(s, 0, 3, E); dig(s, 1, 3, E); dig(s, 2, 3, E);
+  const raw = JSON.parse(JSON.stringify(s));
+  for (const k of ['sales', 'study', 'runs', 'tune', 'mile', 'told', 'best']) delete raw[k];
+  raw.v = 2;
+  const back = F.revive(raw);
+  assert(back && back.v === 3);
+  assert(back.mile.black && back.mile.payroll && back.mile.supply, JSON.stringify(back.mile));
+  assert(F.unlocked(back, 'lab') && F.feature(back, 'staff'));
+  assert.deepStrictEqual(F.discover(back), [], 'already told');
 });
 const v1 = () => require('./fixtures/v1-save.json');
 test('a save from the last release converts and keeps running', () => {
   const raw = JSON.parse(JSON.stringify(v1())), s = F.revive(raw);
   assert(s, 'converted');
   assert.deepStrictEqual(raw, v1(), 'the original is not modified');
-  assert.strictEqual(s.v, 2); assert.strictEqual(s.money, raw.money); assert.strictEqual(s.rp, raw.rp);
+  assert.strictEqual(s.v, 3); assert.strictEqual(s.money, raw.money); assert.strictEqual(s.rp, raw.rp);
   assert.strictEqual(s.rooms.length, raw.rooms.length); assert.strictEqual(s.rep.buy, raw.rep.drill); assert.strictEqual(s.rep.belt, raw.rep.belt);
   assert(s.research.assaying, 'circuits now sit behind assaying');
   const count = cells => cells.filter(c => c && c.t !== 'pillar' && c.t !== 'wall').length;
@@ -622,7 +782,7 @@ test('every item has a well formed 10 x 10 sprite', () => {
     for (const row of rows) { assert.strictEqual(row.length, 10, `${item.shape}: "${row}"`); for (const ch of row) assert(known.has(ch), `${item.shape}: unknown pixel ${ch}`); }
     assert(/^#[0-9a-f]{6}$/i.test(item.c), `${k}: colour must be #rrggbb`);
   }
-  for (const rows of [A.COIN, A.FLASK]) { assert.strictEqual(rows.length, 10); rows.forEach(r => assert.strictEqual(r.length, 10, r)); }
+  for (const rows of [A.COIN, A.FLASK, A.UNKNOWN]) { assert.strictEqual(rows.length, 10); rows.forEach(r => assert.strictEqual(r.length, 10, r)); }
   for (const rows of Object.values(A.ICONS)) { assert.strictEqual(rows.length, 12); rows.forEach(r => assert.strictEqual(r.length, 12, r)); }
   A.PERSON.forEach(r => assert.strictEqual(r.length, 14, r));
   A.GEM.forEach(r => assert.strictEqual(r.length, 7, r));
