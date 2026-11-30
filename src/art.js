@@ -3,14 +3,14 @@
 (function (root) {
 'use strict';
 const F = root.FF || require('./engine.js');
-const { W, H, ITEMS, DX, DY, RARITY, opp } = F;
+const { ITEMS, MACHINES, ROOMS, TIERS, DX, DY, RARITY, opp } = F;
 const T = 24, MID = T / 2, LINE = '#241410', GOLD = '#ffd23f';
 const SURFACE = '#4b465c', CHEVRON = '#b6acd8', RAIL = '#a7b0c2', RAIL_HI = '#dde3ee';
 const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f';
 // Arrowheads on the edges of fixtures: [fill, outline, shine]
 const PORT = {
   in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
-  coal: ['#2a2c35', '#ff8a3d', '#6b6f7e'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
+  by: ['#2a2c35', '#ff8a3d', '#6b6f7e'], low: ['#8d899c', LINE, '#c9c6d6'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
 };
 
 /* ---------- sprites: one character per art pixel, "." is clear ---------- */
@@ -34,7 +34,10 @@ const SHAPES = {
   drone: ['ssss..ssss', '.oo....oo.', '.oo....oo.', '..oooooo..', '..ommmmo..', '..omkkmo..', '..oooooo..', '.oo....oo.', '.oo....oo.', 'ssss..ssss'],
   robot: ['....yy....', '....oo....', '.oooooooo.', '.ommmmmmo.', '.ombmmbmo.', '.ommmmmmo.', '.omkkkkmo.', '.oddddddo.', '.oooooooo.', '..oo..oo..'],
   sat: ['..........', '....yy....', '....oo....', 'oooommoooo', 'obbomlobbo', 'obbommobbo', 'obbomdobbo', 'oooommoooo', '....ss....', '..........'],
+  slag: ['..........', '..........', '...ooo....', '..olmmoo..', '.olmkmmmo.', '.ommmmkmdo', 'ommkmmmmdo', 'omdmmmddo.', '.ooooooo..', '..........'],
+  scrap: ['..........', '.oo....o..', '.olo..olo.', '..omo.omdo', '..ommoomo.', '.oommmmo..', 'olmmkmmoo.', 'ommoommmdo', '.oo..oooo.', '..........'],
 };
+const GEM = ['...o...', '..oco..', '.owcco.', 'occccco', '.occco.', '..oco..', '...o...'];
 const COIN = ['...oooo...', '.ooykyyoo.', '.oykkkkyo.', 'oykykyyyyo', 'oyykkkyyyo', 'oyyykykyyo', 'oykkkkyyyo', '.oyykyyyo.', '.ooyyyyoo.', '...oooo...'];
 const FLASK = ['...oooo...', '....ww....', '...owwo...', '...owwo...', '..owwwwo..', '..obbbbo..', '.obbwbbbo.', 'obbbbbbbbo', 'obbbbbwbbo', 'oooooooooo'];
 const ICONS = {
@@ -73,10 +76,14 @@ function rows(g, art, pal, x, y, k) {
   art.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (col) px(g, x + i * k, y + j * k, k, k, col); } });
 }
 const basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: GOLD, s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43' };
-function item(g, id, x, y) { // centred on (x, y)
-  const it = ITEMS[id];
-  g.drawImage(cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))), Math.round(x) - 5, Math.round(y) - 5);
+function item(g, id, x, y, pu) { // centred on (x, y); a corner pip shows the purity tier of a real good
+  const it = ITEMS[id], X = Math.round(x), Y = Math.round(y);
+  g.drawImage(cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))), X - 5, Y - 5);
+  if (pu === undefined) return;
+  px(g, X + 1, Y + 1, 4, 4, LINE); px(g, X + 2, Y + 2, 2, 2, TIERS[F.tierOf(pu)].c);
 }
+/* A 7x7 diamond in a tier's colour, used wherever a purity requirement is shown. */
+function gem(g, x, y, tier, color) { rows(g, GEM, { o: LINE, c: color || TIERS[tier].c, w: '#ffffff' }, x, y); }
 const textWidth = (str, k) => [...str].reduce((n, ch) => n + (FONT[ch][0].length + 1) * k, -k);
 function text(g, str, x, y, color, k) {
   for (const ch of str) { rows(g, FONT[ch], { 1: color }, x, y, k); x += (FONT[ch][0].length + 1) * k; }
@@ -161,11 +168,12 @@ function ports(g, c, o) {
   o = o || {};
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab' || c.t === 'lift') { for (const k of o.fed || []) port(g, k, 'in', true); return; }
-  if (c.t === 'drill' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
-  if (!F.isProc(c.t)) return;
-  for (const k of c.t === 'assembler' ? [1, 2, 3] : c.t === 'mixer' ? [1, 3] : [2]) port(g, (c.d + k) & 3, 'in', true);
+  if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
+  if (c.t !== 'sorter' && !F.isMachine(c.t)) return;
+  for (let k = 0; k < 4; k++) if (F.takesFrom(c, k)) port(g, k, 'in', true);
   port(g, c.d, bad('out') ? 'stuck' : 'out', false);
-  if (c.t === 'blast') port(g, F.byDir(c), bad('coal') ? 'stuck' : 'coal', false);
+  if (c.t === 'sorter') return port(g, F.sideDir(c), 'low', false);
+  if (MACHINES[c.t].by) port(g, F.byDir(c), bad('by') ? 'stuck' : 'by', false);
 }
 function body(g, c) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)'); px(g, 23, 3, 1, 20, 'rgba(0,0,0,.3)');
@@ -175,68 +183,210 @@ function body(g, c) {
   px(g, 21, 3, 1, 15, dark(c, .22)); px(g, 2, 18, 20, 1, dark(c, .15)); px(g, 2, 19, 20, 3, dark(c, .35));
 }
 function hatch(g, c) { px(g, 5, 4, 14, 14, LINE); px(g, 6, 5, 12, 12, c); px(g, 6, 5, 12, 1, dark(c, .3)); }
-const COLORS = { drill: '#a4714a', furnace: '#c2503c', blast: '#6d6478', shaper: '#4779bd', mixer: '#8a58b0', assembler: '#2f9a7f', seller: '#e0a21c', lab: '#2f9cb8' };
-const DETAIL = {
-  blast(g, time, on) { // twin stacks, hazard collar and a white-hot mouth
-    const f = Math.floor(time * 11) % 3;
-    for (const x of [1, 18]) {
-      px(g, x, 0, 5, 7, LINE); px(g, x + 1, 1, 3, 5, '#3a3440'); px(g, x + 1, 1, 3, 1, '#a79db5'); px(g, x + 1, 3, 3, 1, GOLD);
-      if (on) px(g, x + 1 + (f === 1), f === 2 ? 0 : 1, 2, 2, 'rgba(60,52,62,.9)');
-    }
+const step = (time, rate, n) => Math.floor(time * rate) % n;
+const corners = fn => [[2, 2], [18, 2], [2, 17], [18, 17]].forEach(([x, y], k) => fn(x, y, k)); // 4 x 4 spots
+function wheel(g, x, y, at, rim, spoke) { // a small spinning disc
+  px(g, x + 1, y, 2, 4, LINE); px(g, x, y + 1, 4, 2, LINE); px(g, x + 1, y + 1, 2, 2, rim);
+  const [a, b] = [[1, 0], [3, 1], [2, 3], [0, 2]][at]; px(g, x + a, y + b, 1, 1, spoke);
+}
+function leds(g, x, y, on, k, time) {
+  for (let j = 0; j < 3; j++) { px(g, x, y + j * 2, 4, 1, LINE); px(g, x + 1 + ((j + k) % 2), y + j * 2, 1, 1, on && (step(time, 7, 3) + j + k) % 3 ? '#7dffb0' : '#3f6a60'); }
+}
+function stack(g, x, brick, on, f) {
+  px(g, x, 0, 5, 7, LINE); px(g, x + 1, 1, 3, 5, brick); px(g, x + 1, 1, 3, 1, light(brick, .45));
+  if (on) px(g, x + 1 + (f === 1), f === 2 ? 0 : 1, 2, 2, 'rgba(250,244,236,.85)');
+}
+/* Every product has its own building: a body colour, the inside of its hatch, and moving parts. */
+const LOOK = {
+  smelter: ['#c2503c', '#3d2b30', (g, t, on) => {
+    const f = step(t, 7, 3); stack(g, 1, '#6d5a55', on, f);
+    for (const y of [8, 13]) { px(g, 2, y, 3, 1, '#8c3427'); px(g, 19, y, 3, 1, '#8c3427'); }
+    if (on) for (const x of [2, 19]) { px(g, x, 18, 3, 3, '#ff7a1a'); px(g, x + (f % 2), 16 + (f === 1), 2, 3, GOLD); }
+    else for (const x of [3, 20]) px(g, x, 19, 1, 1, '#ff7a1a');
+  }],
+  blast: ['#6d6478', '#7a2c12', (g, t, on) => { // twin stacks, hazard collar and a white-hot mouth
+    const f = step(t, 11, 3);
+    stack(g, 1, '#3a3440', false, f); stack(g, 18, '#3a3440', false, f);
+    for (const x of [2, 19]) { px(g, x, 3, 3, 1, GOLD); if (on) px(g, x + (f === 1), f === 2 ? 0 : 1, 2, 2, '#3c343e'); }
     for (let x = 2; x < 22; x++) for (let y = 18; y < 21; y++) px(g, x, y, 1, 1, (x + y) % 6 < 3 ? '#ff8a3d' : '#2a2226');
     for (const x of [2, 19]) {
-      if (on) { px(g, x, 12, 3, 6, '#ff5a1a'); px(g, x + (f % 2), 10 + (f === 1), 2, 6, GOLD); px(g, x + 1, 14, 1, 3, '#ffffff'); }
-      else px(g, x, 15, 3, 2, '#7a3a24');
+      if (on) { px(g, x, 11, 3, 6, '#ff5a1a'); px(g, x + (f % 2), 9 + (f === 1), 2, 6, GOLD); px(g, x + 1, 13, 1, 3, '#ffffff'); }
+      else px(g, x, 14, 3, 2, '#7a3a24');
     }
-  },
-  furnace(g, time, on) {
-    for (const y of [8, 13]) { px(g, 2, y, 3, 1, '#8c3427'); px(g, 19, y, 3, 1, '#8c3427'); }
-    px(g, 3, 9, 1, 4, '#8c3427'); px(g, 20, 9, 1, 4, '#8c3427');
-    px(g, 1, 0, 5, 7, LINE); px(g, 2, 1, 3, 5, '#6d5a55'); px(g, 2, 1, 3, 1, '#a8948c');
-    const f = Math.floor(time * 7) % 3;
-    if (on) {
-      px(g, 5 + f, f === 2 ? 0 : 1, 2, 2, 'rgba(250,244,236,.85)');
-      for (const x of [2, 19]) { px(g, x, 15, 3, 3, '#ff7a1a'); px(g, x + (f % 2), 13 + (f === 1), 2, 3, GOLD); }
-    } else for (const x of [3, 20]) px(g, x, 16, 1, 1, '#ff7a1a');
-  },
-  shaper(g, time, on) {
-    const s = on ? [0, 1, 2, 1][Math.floor(time * 9) % 4] : 0;
+  }],
+  crucible: ['#b9662c', '#4a2414', (g, t, on) => {
+    for (const x of [1, 17]) {
+      px(g, x, 16, 6, 6, LINE); px(g, x + 1, 17, 4, 4, '#5a4a50'); px(g, x + 1, 17, 4, 2, on ? '#ffb02e' : '#a1531f');
+      if (on) px(g, x + 1 + step(t + x, 6, 4), 17, 1, 1, '#fff3b0');
+    }
+    px(g, 2, 2, 3, 3, '#e8975a'); px(g, 19, 2, 3, 3, '#e8975a'); if (on) px(g, 3, 5 + step(t, 8, 8), 1, 2, '#ffd23f');
+  }],
+  kiln: ['#d39a62', '#6b3416', (g, t, on) => { // a domed brick oven
+    for (const [x, y, w] of [[1, 1, 5], [1, 2, 3], [1, 3, 2], [1, 4, 1], [18, 1, 5], [20, 2, 3], [21, 3, 2], [22, 4, 1]]) px(g, x, y, w, 1, LINE);
+    for (let y = 6; y < 22; y += 4) for (const x of [2, 19]) { px(g, x, y, 3, 1, '#a76c3e'); px(g, x + ((y / 2) % 3 | 0), y - 3, 1, 3, '#a76c3e'); }
+    if (on) { const f = step(t, 6, 3); for (const x of [3, 20]) px(g, x - (f === 1), 3 + f, 2, 1, '#fff3d0'); }
+  }],
+  refinery: ['#a98a1e', '#4a3a10', (g, t, on) => {
+    for (const x of [2, 20]) { px(g, x - 1, 2, 4, 20, LINE); px(g, x, 2, 2, 20, '#e8c547'); px(g, x, 2, 1, 20, '#fff0a0'); }
+    for (const y of [3, 18]) for (const x of [1, 18]) { px(g, x, y, 5, 3, LINE); px(g, x + 1, y + 1, 3, 1, '#c2503c'); }
+    if (on) for (const x of [20, 2]) px(g, x, 6 + step(t + x / 7, 9, 11), 2, 2, '#ffffff');
+  }],
+  electro: ['#4a68b0', '#101c44', (g, t, on) => {
+    corners((x, y) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#c8d8ff'); });
+    const f = step(t, 14, 4);
+    for (const x of [3, 19]) for (let k = 0; k < 11; k++) {
+      if (!on && k % 4) continue;
+      px(g, x + (on ? [0, 1, 2, 1][(k + f) % 4] : 1), 6 + k, 1, 1, on ? (f % 2 ? '#ffffff' : '#7fe8ff') : '#8fa4d8');
+    }
+  }],
+  crusher: ['#837b6e', '#2c2824', (g, t, on) => {
+    const s = on ? step(t, 10, 2) : 0;
+    for (const x of [2, 6, 15, 19]) {
+      px(g, x, 2, 3, 2 + s, '#e8e2d4'); px(g, x + 1, 4 + s, 1, 2, '#e8e2d4');
+      px(g, x, 20 - s, 3, 2 + s, '#e8e2d4'); px(g, x + 1, 18 - s, 1, 2, '#e8e2d4');
+    }
+    for (const x of [2, 19]) { px(g, x, 9, 3, 6, LINE); px(g, x + 1, 10 + s, 1, 4, '#c9a24a'); }
+  }],
+  recycler: ['#4c8c4a', '#173a1c', (g, t, on) => {
+    const at = on ? step(t, 6, 4) : 0;
+    corners((x, y, k) => {
+      const turn = (k + at) % 4;
+      px(g, x, y, 4, 4, '#2f6a30');
+      [[[0, 0, 4, 1], [3, 1, 1, 2]], [[3, 0, 1, 4], [1, 3, 2, 1]], [[0, 3, 4, 1], [0, 1, 1, 2]], [[0, 0, 1, 4], [1, 0, 2, 1]]][turn]
+        .forEach(([a, b, w, h]) => px(g, x + a, y + b, w, h, '#b6ffa8'));
+    });
+  }],
+  press: ['#4779bd', '#17283f', (g, t, on) => {
+    const s = on ? [0, 1, 2, 1][step(t, 9, 4)] : 0;
     for (const x of [2, 19]) {
       px(g, x + 1, 2, 1, 2 + s, '#aab6c8'); px(g, x, 4 + s, 3, 2, '#e6ecf4'); px(g, x, 6 + s, 3, 1, LINE);
-      for (let y = 13; y < 17; y++) for (let k = 0; k < 3; k++) px(g, x + k, y, 1, 1, (x + k + y) % 4 < 2 ? GOLD : '#2a2226');
+      for (let y = 17; y < 21; y++) for (let k = 0; k < 3; k++) px(g, x + k, y, 1, 1, (x + k + y) % 4 < 2 ? GOLD : '#2a2226');
     }
-  },
-  mixer(g, time, on) {
-    for (const [x, y] of [[5, 4], [18, 4], [5, 17], [18, 17]]) px(g, x, y, 1, 1, COLORS.mixer);
+  }],
+  drawer: ['#2f7f9e', '#0f2c38', (g, t, on) => {
+    const at = on ? step(t, 12, 4) : 0;
+    corners((x, y, k) => wheel(g, x, y, (at + k) % 4, '#ff9a52', '#fff0d8'));
+    for (const x of [3, 20]) { px(g, x, 6, 1, 11, '#ff9a52'); if (on) px(g, x, 6 + step(t, 16, 11), 1, 1, '#ffffff'); }
+  }],
+  cutter: ['#8f97aa', '#2a2e3a', (g, t, on) => {
+    const at = on ? step(t, 14, 2) : 0;
+    corners((x, y) => {
+      px(g, x, y, 4, 4, '#5f6678'); px(g, x + 1, y + 1, 2, 2, '#f4f7fb');
+      (at ? [[0, 0], [3, 0], [0, 3], [3, 3]] : [[1, -1], [3, 1], [2, 3], [-1, 2]]).forEach(([a, b]) => px(g, x + a, y + b, 1, 1, '#ffffff'));
+    });
+    for (const x of [2, 20]) for (let y = 7; y < 17; y += 3) px(g, x, y, 2, 1, '#59607a');
+  }],
+  grinder: ['#35a3a0', '#0d3534', (g, t, on) => {
+    const at = on ? step(t, 18, 4) : 0;
+    wheel(g, 2, 2, at, '#d9d2c0', '#6a5f4a'); wheel(g, 18, 17, at, '#d9d2c0', '#6a5f4a');
+    for (const [x, y] of [[20, 3], [3, 19]]) { px(g, x - 1, y, 3, 1, '#bff8f2'); px(g, x, y - 1, 1, 3, '#bff8f2'); }
+    if (on) { const f = step(t, 11, 3); px(g, 6 + f, 2 + f, 1, 1, GOLD); px(g, 17 - f, 21 - f, 1, 1, GOLD); }
+  }],
+  roller: ['#93a7bd', '#2b3848', (g, t, on) => {
+    const at = on ? step(t, 12, 4) : 0;
+    for (const y of [2, 18]) for (const x of [2, 15]) {
+      px(g, x, y, 7, 4, LINE); px(g, x, y + 1, 7, 2, '#e8f0f8');
+      for (let k = at; k < 7; k += 4) px(g, x + k, y + 1, 1, 2, '#5d7089');
+    }
+  }],
+  beammill: ['#55677f', '#1c2533', (g, t, on) => {
+    const at = on ? step(t, 9, 4) : 0;
+    for (const x of [2, 20]) {
+      for (let y = 2 + at; y < 21; y += 4) px(g, x - 1, y, 4, 1, '#8c5a34');
+      px(g, x, 2, 1, 20, '#dfe8f2'); px(g, x + 1, 2, 1, 20, '#8ea4b5');
+    }
+    if (on) for (const x of [6, 17]) px(g, x, 20, 1, 2, '#ff7a1a');
+  }],
+  converter: ['#8a58b0', '#2c1a40', (g, t, on) => {
     for (const x of [2, 19]) { px(g, x, 3, 3, 2, '#d9c2ee'); px(g, x + 1, 5, 1, 2, '#d9c2ee'); }
     for (let k = 0; k < 4; k++) {
-      const y = on ? 16 - (Math.floor(time * 9) + k * 3) % 8 : 12 + k;
+      const y = on ? 20 - (Math.floor(t * 9) + k * 3) % 12 : 14 + k * 2;
       if (on || k % 3 === 0) px(g, (k < 2 ? 2 : 20) + (k % 2 ? 1 : 0), y, on ? 2 - (k % 2) : 1, on ? 2 - (k % 2) : 1, '#f2ddff');
     }
-  },
-  assembler(g, time, on) {
-    const led = ['#7dff8a', GOLD, '#ff6b5a'];
-    [[2, 3], [19, 3], [2, 14], [19, 14]].forEach(([x, y], k) => {
-      px(g, x, y, 3, 3, LINE); px(g, x + 1, y + 1, 1, 1, on ? led[(Math.floor(time * 5) + k) % 3] : '#5d8f80');
+  }],
+  winder: ['#3f8f78', '#10342b', (g, t, on) => {
+    const at = on ? step(t, 12, 4) : 0;
+    corners((x, y, k) => {
+      px(g, x, y, 4, 4, '#d9772f'); px(g, x + 1, y + 1, 2, 2, LINE);
+      const [a, b] = [[0, 0], [3, 0], [3, 3], [0, 3]][(at + k) % 4]; px(g, x + a, y + b, 1, 1, '#ffe0b8');
     });
-    const s = on ? Math.floor(time * 6) % 3 : 0;
-    px(g, 2, 7 + s, 3, 1, '#e6ecf4'); px(g, 19, 12 - s, 3, 1, '#e6ecf4');
-  },
-  drill(g, time, on) {
-    for (let k = 0; k < 3; k++) for (const [x, y] of [[2 + k, 3 + k], [21 - k, 3 + k], [2 + k, 16 - k], [21 - k, 16 - k]]) px(g, x, y, 1, 1, '#e2cba8');
-  },
-  lab(g, time) {
+    for (const x of [2, 19]) for (let y = 8; y < 16; y += 2) px(g, x, y, 3, 1, '#ff9a52');
+  }],
+  etcher: ['#2f8f48', '#0c2e17', (g, t, on) => {
+    for (const [x, y, w, h] of [[2, 3, 4, 1], [5, 3, 1, 2], [18, 2, 1, 4], [19, 5, 3, 1], [3, 15, 1, 6], [4, 20, 3, 1], [20, 14, 1, 7], [17, 20, 3, 1], [2, 9, 3, 1], [19, 11, 3, 1]]) px(g, x, y, w, h, '#e8c547');
+    const f = on ? step(t, 8, 4) : -1;
+    [[2, 3], [21, 5], [3, 15], [17, 20]].forEach(([x, y], k) => px(g, x, y, 1, 1, f === k ? '#ffffff' : '#fff0a0'));
+  }],
+  chipfab: ['#ccd5e4', '#1c2f52', (g, t, on) => {
+    corners((x, y) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#4fb4ff'); });
+    for (const x of [2, 19]) { px(g, x, 7, 3, 10, '#7f8ca8'); px(g, x, on ? 7 + step(t, 14, 10) : 11, 3, 1, '#6ff2ff'); }
+  }],
+  cellplant: ['#7460c4', '#22174a', (g, t, on) => {
+    const level = on ? step(t, 4, 5) : 1;
+    for (const x of [2, 18]) for (const y of [2, 15]) {
+      px(g, x, y, 4, 7, LINE); px(g, x + 1, y - 1, 2, 1, '#e6ecf4');
+      for (let k = 0; k < 4; k++) px(g, x + 1, y + 5 - k, 2, 1, k < level ? '#8dff96' : '#4a3d80');
+    }
+  }],
+  bench: ['#33589a', '#0c1830', (g, t, on) => {
+    for (const x of [1, 18]) { px(g, x + 1, 1, 3, 5, LINE); px(g, x, 2, 5, 3, LINE); px(g, x + 1, 2, 3, 3, '#8fd8ff'); px(g, x + 1, 2, 1, 1, '#ffffff'); }
+    for (const x of [3, 20]) { px(g, x, 15, 1, 7, '#cfe4ff'); px(g, x - 1, 18, 3, 1, '#cfe4ff'); }
+    if (on) px(g, step(t, 3, 2) ? 3 : 20, 3, 1, 1, '#ff6b5a');
+  }],
+  motorshop: ['#a8453a', '#3a1512', (g, t, on) => {
+    const s = on ? step(t, 6, 3) : 0;
+    corners((x, y) => { px(g, x, y, 3, 3, LINE); px(g, x + 1, y + 1, 1, 1, GOLD); });
+    px(g, 2, 7 + s, 4, 2, '#e6ecf4'); px(g, 18, 13 - s, 4, 2, '#e6ecf4'); px(g, 2, 6 + s, 1, 4, '#8a95a8'); px(g, 21, 12 - s, 1, 4, '#8a95a8');
+  }],
+  compute: ['#2e5568', '#071820', (g, t, on) => { corners((x, y, k) => leds(g, x, y, on, k, t)); }],
+  dronebay: ['#c98d1f', '#3c2706', (g, t, on) => {
+    const a = on ? step(t, 16, 2) : 0;
+    corners((x, y) => {
+      px(g, x + 1, y + 1, 2, 2, LINE);
+      if (a) { px(g, x, y, 1, 1, '#fff6dc'); px(g, x + 3, y + 3, 1, 1, '#fff6dc'); px(g, x + 3, y, 1, 1, '#fff6dc'); px(g, x, y + 3, 1, 1, '#fff6dc'); }
+      else { px(g, x - 1, y + 1, 6, 1, '#fff6dc'); px(g, x + 1, y - 1, 1, 2, '#fff6dc'); }
+    });
+    for (const x of [2, 20]) for (let y = 8; y < 16; y += 3) px(g, x, y, 2, 2, '#2a2226');
+  }],
+  robotshop: ['#8d9098', '#26282e', (g, t, on) => {
+    const s = on ? step(t, 5, 2) : 1;
+    for (const x of [2, 19]) {
+      px(g, x + 1, 2, 1, 5, '#ffd23f'); px(g, x - s + 1, 7, 1 + s * 2, 1, '#ffd23f'); px(g, x - s + 1, 8, 1, 2, '#ffd23f'); px(g, x + s + 1, 8, 1, 2, '#ffd23f');
+      px(g, x, 15, 3, 6, LINE); px(g, x + 1, 16 + (on ? step(t + x, 7, 4) : 0), 1, 1, '#ff6b5a');
+    }
+  }],
+  satbay: ['#7a3f8c', '#220c2e', (g, t, on) => {
+    for (const [x, y, w] of [[2, 2, 2], [2, 3, 3], [2, 4, 4], [3, 5, 4], [4, 6, 3]]) px(g, x, y, w, 1, '#e8ecf6');
+    px(g, 5, 2, 2, 2, GOLD); px(g, 2, 7, 1, 2, '#e8ecf6');
+    const f = on ? step(t, 5, 3) : 0;
+    for (let k = 0; k <= f; k++) { px(g, 18 + k, 2 + k, 1, 1, '#ffb8f0'); px(g, 19 + k, 1 + k, 1, 1, '#ffb8f0'); }
+    corners((x, y, k) => { if (k > 1) { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#d7a8ff'); } });
+  }],
+  lab: ['#2f9cb8', '#17586b', (g, t) => {
     for (const x of [3, 20]) { px(g, x, 4, 1, 5, '#d8f7ff'); px(g, x, 7, 1, 2, x < 12 ? '#7dff8a' : '#ff9ad0'); }
-    if (Math.floor(time * 3) % 2) px(g, 20, 13, 1, 1, '#ffffff'); else px(g, 3, 15, 1, 1, '#ffffff');
-  },
+    if (step(t, 3, 2)) px(g, 20, 13, 1, 1, '#ffffff'); else px(g, 3, 15, 1, 1, '#ffffff');
+  }],
 };
-function drillBit(g, time, on) { // four teeth chasing each other around the shaft
-  const at = on ? Math.floor(time * 28) : 0;
-  for (let k = 0; k < 4; k++) {
-    const s = (at + k * 13) % 52, side = Math.floor(s / 13), t = s % 13;
-    const [x, y] = side === 0 ? [4 + t, 3] : side === 1 ? [18, 3 + t] : side === 2 ? [18 - t, 17] : [4, 17 - t];
-    px(g, x, y, 2, 2, '#f4f7fb'); px(g, x + 1, y + 1, 1, 1, '#9aa7b8');
-  }
+/* A purchaser is a delivery hatch. Its trim and gold studs show how good its contract is. */
+const TRIM = ['#e2cba8', '#e39a5c', '#dfe8f2', '#ffd23f', '#9ff6ff'];
+function buyer(g, c, time, on) {
+  body(g, '#8d6440');
+  const trim = TRIM[c.g || 0];
+  for (let k = 0; k < 4; k++) { px(g, 2 + k, 2 + k, 1, 1, trim); px(g, 21 - k, 2 + k, 1, 1, trim); }
+  for (const x of [2, 20]) px(g, x, 6, 2, 12, dark(trim, .25));
+  px(g, 2, 2, 20, 1, trim);
+  hatch(g, '#2b1b14');
+  for (const x of [7, 10, 13, 16]) px(g, x, 5, 1, 12, '#4a3226'); // chute slats
+  const drop = on ? step(time, 10, 6) : 5;
+  item(g, c.ore, 12, 6 + drop);
+  px(g, 5, 4, 14, 2, LINE); px(g, 6, 4, 12, 1, trim);
+  for (let k = 0; k < (c.g || 0); k++) { const x = [2, 19, 2, 19][k], y = [19, 19, 15, 15][k]; px(g, x, y, 3, 3, LINE); px(g, x + 1, y + 1, 1, 1, '#fff3b0'); px(g, x, y + 1, 1, 1, GOLD); px(g, x + 1, y, 1, 1, GOLD); }
+}
+function sorter(g, c) {
+  px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
+  px(g, 7, 7, 10, 10, LINE); px(g, 8, 8, 8, 8, '#2c3044');
+  const k = F.tierOf(c.min);
+  rows(g, GEM, { o: LINE, c: TIERS[k].c, w: '#ffffff' }, 9, 9);
 }
 function crate(g) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
@@ -267,6 +417,7 @@ function portrait(g, a, time) { mat(g, a.rar); person(g, a, 5, 4, time); }
 function tile(g, c, o) {
   o = o || {};
   const time = o.time || 0, on = !!o.working;
+  if (c.t === 'wall') return;
   if (c.t === 'pillar') return crate(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (c.t === 'split') {
@@ -276,16 +427,15 @@ function tile(g, c, o) {
     px(g, 11, 11, 2, 2, LINE);
     return;
   }
-  if (c.t === 'lift' || c.t === 'exit') {
+  if (c.t === 'sorter') sorter(g, c);
+  else if (c.t === 'buyer') buyer(g, c, time, on);
+  else if (c.t === 'lift' || c.t === 'exit') {
     const up = c.t === 'lift', base = up ? '#e58a25' : '#5f9a3e', label = String((up ? c.to : c.from) + 1);
     body(g, base);
     const mark = up ? '^' : 'v';
     for (const [dx, col] of [[1, LINE], [0, '#fff6dc']]) { text(g, mark, 5 + dx, 9 + dx, col, 1); text(g, label, 12 + dx, 6 + dx, col, 2); } // clear of the edge arrows
-    if (o.ports !== false) ports(g, c, o);
-    return;
-  }
-  body(g, COLORS[c.t]);
-  if (c.t === 'seller') {
+  } else if (c.t === 'seller') {
+    body(g, '#e0a21c');
     for (let x = 2; x < 22; x++) {
       const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e';
       px(g, x, 2, 1, 4, col); if ((x - 2) % 4 === 1 || (x - 2) % 4 === 2) px(g, x, 6, 1, 1, col);
@@ -293,17 +443,20 @@ function tile(g, c, o) {
     px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
     rows(g, COIN, basePalette, 7, 8);
     if (Math.floor(time * 2) % 4 === 0) px(g, 9, 10, 1, 2, '#ffffff');
-    if (o.ports !== false) ports(g, c, o);
-    return;
-  }
-  if (DETAIL[c.t]) DETAIL[c.t](g, time, on);
-  if (c.t === 'lab') { hatch(g, '#17586b'); rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6); }
-  else {
-    hatch(g, c.t === 'drill' ? '#4a3226' : c.t === 'blast' ? '#7a2c12' : '#3d2b30');
-    if (c.t === 'drill') drillBit(g, time, on);
-    item(g, c.t === 'drill' ? c.ore : c.r, 12, c.t === 'drill' ? 11 : 10);
-    if (c.t !== 'drill' && c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
-      px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
+  } else {
+    const look = LOOK[c.t];
+    if (!look) return;
+    body(g, look[0]);
+    look[2](g, time, on);
+    hatch(g, look[1]);
+    if (c.t === 'lab') rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
+    else {
+      const rec = MACHINES[c.t];
+      item(g, rec.out, 12, 10);
+      if (c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
+        px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
+      }
+      if (rec.min) gem(g, 17, 17, F.tierOf(rec.min));
     }
   }
   if (o.ports !== false) ports(g, c, o);
@@ -323,6 +476,13 @@ function warn(g, time) { // a red flag on anything that has stopped because its 
   const lit = Math.floor(time * 3) % 2 === 0;
   px(g, 0, 0, 7, 9, LINE); px(g, 1, 1, 5, 7, lit ? '#ff4f3d' : '#b3261a');
   px(g, 3, 2, 1, 3, '#ffffff'); px(g, 3, 6, 1, 1, '#ffffff');
+}
+/* A machine turning goods away for being too impure: a red cross beside a flashing requirement. */
+function reject(g, need, time) {
+  const lit = Math.floor(time * 4) % 2 === 0;
+  gem(g, 17, 17, F.tierOf(need), lit ? '#ff4f3d' : undefined);
+  px(g, 0, 15, 9, 9, LINE); px(g, 1, 16, 7, 7, lit ? '#ff4f3d' : '#b3261a');
+  for (let k = 0; k < 5; k++) { px(g, 2 + k, 17 + k, 1, 1, '#ffffff'); px(g, 6 - k, 17 + k, 1, 1, '#ffffff'); }
 }
 function brackets(g, color) {
   for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
@@ -379,12 +539,29 @@ const FLOORS = [
     for (let y = 0; y < h; y += T) for (let x = 0; x < w; x += T) for (const [a, b] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) px(g, x + a, y + b, 2, 2, '#4f6385');
   },
 ];
+/* The floor of one room at art size, with its walls built from the room's plan. */
 function floor(room) {
-  const w = W * T, h = H * T;
+  const def = ROOMS[room], w = def.w * T, h = def.h * T;
   return cached('floor:' + room, w, h, g => {
     FLOORS[room % FLOORS.length](g, w, h, random(41 + room * 97));
     for (let x = 0; x < w; x += T) { px(g, x + T - 1, 0, 1, h, 'rgba(30,14,8,.2)'); px(g, x, 0, 1, h, 'rgba(255,255,255,.09)'); }
     for (let y = 0; y < h; y += T) { px(g, 0, y + T - 1, w, 1, 'rgba(30,14,8,.2)'); px(g, 0, y, w, 1, 'rgba(255,255,255,.09)'); }
+    const solid = (x, y) => x >= 0 && y >= 0 && x < def.w && y < def.h && def.plan[y][x] === '#';
+    const open = (x, y) => x >= 0 && y >= 0 && x < def.w && y < def.h && !solid(x, y);
+    for (let y = 0; y < def.h; y++) for (let x = 0; x < def.w; x++) {
+      if (!solid(x, y)) continue;
+      const X = x * T, Y = y * T;
+      px(g, X, Y, T, T, '#2a1611');
+      for (let row = 0; row < T; row += 6) for (let bx = (row % 12 ? -6 : 0); bx < T; bx += 12) px(g, X + Math.max(0, bx), Y + row, Math.min(11, T - Math.max(0, bx), 11 + bx), 5, '#4a281f');
+      // A wooden lip wherever the wall meets floor.
+      for (let side = 0; side < 4; side++) {
+        if (!open(x + DX[side], y + DY[side])) continue;
+        [LINE, '#e0a560', '#ad6f3a', LINE].forEach((col, k) => {
+          if (side === 0) px(g, X, Y + k, T, 1, col); else if (side === 2) px(g, X, Y + T - 1 - k, T, 1, col);
+          else if (side === 3) px(g, X + k, Y, 1, T, col); else px(g, X + T - 1 - k, Y, 1, T, col);
+        });
+      }
+    }
   });
 }
 
@@ -420,7 +597,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, item, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, LOOK, item, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, reject, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

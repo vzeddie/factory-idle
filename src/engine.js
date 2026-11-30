@@ -2,18 +2,104 @@
 (function (root) {
 'use strict';
 
-const W = 7, H = 9, N = W * H, DT = 0.1, EPS = 1e-9;
+const DT = 0.1, EPS = 1e-9;
 // A belt tile queues this many goods, spaced evenly. Goods only advance into free space, so a jam backs up.
 const SLOTS = 3, GAP = 1 / SLOTS;
-const TURBO = 2.5; // how much faster the turbo smelter is than the basic one
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // N E S W
 const opp = d => (d + 2) & 3;
-const nb = (i, d) => {
-  const x = (i % W) + DX[d], y = ((i / W) | 0) + DY[d];
-  return x < 0 || y < 0 || x >= W || y >= H ? -1 : y * W + x;
-};
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-/* ---------- items and recipes ---------- */
+/* ---------- rooms ---------- */
+// "#" is wall, "o" is a pillar. `old` is where a room's former 7x9 floor sits, for converting earlier saves.
+const room = (n, cost, plan) => ({ n, cost, plan, w: plan[0].length, h: plan.length, old: [0, 0] });
+const ROOMS = [
+  room('Garage', 0, [
+    '.......',
+    '.......',
+    '.......',
+    '.......',
+    '.......',
+    '.......',
+    '.......',
+    '.......',
+    '.......',
+  ]),
+  room('Annex', 3000, [
+    '...........',
+    '...........',
+    '...........',
+    '........o..',
+    '...........',
+    '...........',
+    '...........',
+    '...........',
+    '...........',
+    '........o..',
+    '..o........',
+    '...........',
+    '...........',
+  ]),
+  room('Mill', 40000, [
+    '........####',
+    '........####',
+    '........####',
+    '........####',
+    '............',
+    '............',
+    '.........o..',
+    '............',
+    '.........o..',
+    '............',
+    '####....####',
+    '............',
+    '..o......o..',
+    '............',
+    '............',
+  ]),
+  room('Foundry', 400000, [
+    '###.......###',
+    '##.........##',
+    '.............',
+    '.....###.....',
+    '.....###.....',
+    '.....###.....',
+    '.............',
+    '.............',
+    '.............',
+    '..........###',
+    '..........###',
+    '.............',
+    '.......o.....',
+    '...........##',
+    '..........###',
+  ]),
+  room('Hangar', 3000000, [
+    '..............',
+    '..............',
+    '.........o....',
+    '..............',
+    '..........##..',
+    '..........##..',
+    '..............',
+    '..............',
+    '..............',
+    '#####..####.##',
+    '..............',
+    '....##........',
+    '....##....##..',
+    '..........##..',
+    '..............',
+    '.......o......',
+  ]),
+];
+ROOMS[3].old = [0, 6];
+const nb = (r, i, d) => {
+  const w = ROOMS[r].w, x = (i % w) + DX[d], y = ((i / w) | 0) + DY[d];
+  return x < 0 || y < 0 || x >= w || y >= ROOMS[r].h ? -1 : y * w + x;
+};
+const isFixed = c => !!c && (c.t === 'pillar' || c.t === 'wall');
+
+/* ---------- items ---------- */
 const I = (n, v, shape, c) => ({ n, v, shape, c, rp: Math.max(0.3, Math.round(Math.pow(v, 0.7) / 2.5 * 100) / 100) });
 const ITEMS = {
   iron_ore:    I('Iron ore', 1, 'ore', '#c08566'),
@@ -23,6 +109,8 @@ const ITEMS = {
   gold_ore:    I('Gold ore', 6, 'ore', '#e8c547'),
   bauxite:     I('Bauxite', 5, 'ore', '#b8584a'),
   lithium:     I('Lithium', 10, 'ore', '#d6b8e8'),
+  slag:        I('Slag', 0.5, 'slag', '#8d7466'),
+  scrap:       I('Scrap', 1.5, 'scrap', '#a5a3b4'),
   iron_ingot:  I('Iron ingot', 4, 'ingot', '#b9c3c9'),
   copper_ingot:I('Copper ingot', 4, 'ingot', '#f09a5c'),
   glass:       I('Glass', 7, 'pane', '#a8e4ee'),
@@ -47,95 +135,131 @@ const ITEMS = {
   satellite:   I('Satellite', 4500, 'sat', '#ffd1f0'),
 };
 
-const R = (m, inp, t) => ({ m, in: inp, t });
-const RECIPES = {
-  iron_ingot:   R('furnace', ['iron_ore'], 2),
-  copper_ingot: R('furnace', ['copper_ore'], 2),
-  glass:        R('furnace', ['sand'], 2),
-  gold_ingot:   R('furnace', ['gold_ore'], 3),
-  aluminium:    R('furnace', ['bauxite'], 3),
-  plate:        R('shaper', ['iron_ingot'], 1.5),
-  wire:         R('shaper', ['copper_ingot'], 1.5),
-  gear:         R('shaper', ['plate'], 1.5),
-  lens:         R('shaper', ['glass'], 2),
-  foil:         R('shaper', ['aluminium'], 2),
-  beam:         R('shaper', ['steel'], 2),
-  steel:        R('mixer', ['iron_ingot', 'coal'], 2),
-  motor:        R('mixer', ['gear', 'wire'], 3),
-  circuit:      R('mixer', ['wire', 'glass'], 2.5),
-  chip:         R('mixer', ['circuit', 'gold_ingot'], 4),
-  cell:         R('mixer', ['lithium', 'foil'], 3),
-  sensor:       R('mixer', ['lens', 'chip'], 4),
-  engine:       R('assembler', ['motor', 'beam', 'gear'], 5),
-  computer:     R('assembler', ['chip', 'circuit', 'foil'], 5),
-  drone:        R('assembler', ['motor', 'cell', 'sensor'], 8),
-  robot:        R('assembler', ['engine', 'computer', 'cell'], 10),
-  satellite:    R('assembler', ['computer', 'sensor', 'cell'], 10),
-};
+/* ---------- purity ---------- */
+// Every good carries a purity from 0 to 100. It scales what the good is worth and what advanced machines accept.
+const TIERS = [
+  { min: 0, n: 'Crude', c: '#8d899c' },
+  { min: 40, n: 'Common', c: '#f6f2e6' },
+  { min: 55, n: 'Fine', c: '#4fdc66' },
+  { min: 70, n: 'Pure', c: '#45a6ff' },
+  { min: 85, n: 'Pristine', c: '#ff9f1c' },
+];
+const THRESHOLDS = TIERS.slice(1).map(t => t.min); // what a sorter can be set to
+const tierOf = pu => { let k = TIERS.length - 1; while (k && pu < TIERS[k].min) k--; return k; };
+const worth = pu => 0.3 + pu / 50; // 35% pure is par; 100% is worth 2.3 times as much
+const BYPRODUCT = 0.6; // byproducts come out dirtier than what went in
 
-const PROCESSORS = ['furnace', 'blast', 'shaper', 'mixer', 'assembler'];
-const isProc = t => PROCESSORS.indexOf(t) >= 0;
-const family = t => t === 'blast' ? 'furnace' : t; // both smelters share recipes and staff
-const byDir = c => (c.d + c.side) & 3; // where a turbo smelter pushes its coal
+/* ---------- ore purchasers ---------- */
+const BUY_COST = { iron_ore: 25, copper_ore: 40, coal: 60, sand: 80, gold_ore: 600, bauxite: 1500, lithium: 5000 };
+const UPGRADE = [6, 20, 70, 240]; // contract upgrade prices, as multiples of the purchaser's base price
+const MAX_GRADE = UPGRADE.length;
+function purityRange(s, g) {
+  const bonus = 2 * s.rep.assay;
+  return [Math.min(100, 20 + 14 * g + bonus), Math.min(100, 50 + 12 * g + bonus)];
+}
+const upgradeCost = (ore, g) => BUY_COST[ore] * UPGRADE[g];
+
+/* ---------- machines: one building per product ---------- */
+// `by` is a byproduct made every `every` cycles; `min` is the lowest input purity a machine will take.
+const M = (n, group, cost, inp, out, t, extra) => Object.assign({ n, group, cost, in: inp, out, t, by: null, every: 1, min: 0 }, extra);
+const MACHINES = {
+  smelter:   M('Iron smelter', 'smelt', 40, ['iron_ore'], 'iron_ingot', 2),
+  blast:     M('Blast furnace', 'smelt', 220, ['iron_ore'], 'iron_ingot', 0.8, { by: 'coal' }),
+  crucible:  M('Copper crucible', 'smelt', 60, ['copper_ore'], 'copper_ingot', 2, { by: 'slag', every: 2 }),
+  kiln:      M('Glass kiln', 'smelt', 150, ['sand'], 'glass', 2),
+  refinery:  M('Gold refinery', 'smelt', 900, ['gold_ore'], 'gold_ingot', 3, { by: 'sand' }),
+  electro:   M('Electrolyzer', 'smelt', 2000, ['bauxite'], 'aluminium', 3, { by: 'slag' }),
+  crusher:   M('Slag crusher', 'smelt', 200, ['slag'], 'sand', 1.5),
+  recycler:  M('Recycler', 'smelt', 180, ['scrap'], 'iron_ingot', 2.5),
+  press:     M('Plate press', 'parts', 150, ['iron_ingot'], 'plate', 1.5),
+  drawer:    M('Wire drawer', 'parts', 180, ['copper_ingot'], 'wire', 1.5),
+  cutter:    M('Gear cutter', 'parts', 250, ['plate'], 'gear', 1.5, { by: 'scrap', every: 2 }),
+  grinder:   M('Lens grinder', 'parts', 300, ['glass'], 'lens', 2, { by: 'sand', every: 2 }),
+  roller:    M('Foil roller', 'parts', 1500, ['aluminium'], 'foil', 2),
+  beammill:  M('Beam mill', 'parts', 600, ['steel'], 'beam', 2, { by: 'scrap', every: 2 }),
+  converter: M('Steel converter', 'combine', 500, ['iron_ingot', 'coal'], 'steel', 2, { by: 'slag', every: 2 }),
+  winder:    M('Motor winder', 'combine', 800, ['gear', 'wire'], 'motor', 3),
+  etcher:    M('Circuit etcher', 'combine', 900, ['wire', 'glass'], 'circuit', 2.5, { min: 40 }),
+  chipfab:   M('Chip fab', 'combine', 2500, ['circuit', 'gold_ingot'], 'chip', 4, { min: 55, by: 'scrap', every: 2 }),
+  cellplant: M('Cell plant', 'combine', 4000, ['lithium', 'foil'], 'cell', 3, { min: 40 }),
+  bench:     M('Sensor bench', 'combine', 5000, ['lens', 'chip'], 'sensor', 4, { min: 55 }),
+  motorshop: M('Engine works', 'assemble', 3000, ['motor', 'beam', 'gear'], 'engine', 5, { min: 40 }),
+  compute:   M('Computer plant', 'assemble', 8000, ['chip', 'circuit', 'foil'], 'computer', 5, { min: 55 }),
+  dronebay:  M('Drone hangar', 'assemble', 15000, ['motor', 'cell', 'sensor'], 'drone', 8, { min: 55 }),
+  robotshop: M('Robot foundry', 'assemble', 30000, ['engine', 'computer', 'cell'], 'robot', 10, { min: 70 }),
+  satbay:    M('Satellite bay', 'assemble', 50000, ['computer', 'sensor', 'cell'], 'satellite', 10, { min: 70 }),
+};
+const GROUPS = [['smelt', 'Smelt'], ['parts', 'Shape'], ['combine', 'Combine'], ['assemble', 'Assemble']];
+const isMachine = t => own(MACHINES, t);
+const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
+const family = t => isMachine(t) ? MACHINES[t].group : t;
+const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
+const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : MACHINES[c.t].in.length === 1 ? sideDir(c) : opp(c.d);
+const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && MACHINES[t].in.length === 1);
+/* One input comes from behind, two from the sides, three from the sides and behind. */
+function takesFrom(c, from) {
+  if (c.t === 'split' || c.t === 'sorter') return from === opp(c.d);
+  if (!isMachine(c.t)) return false;
+  const rel = (from - c.d + 4) & 3, n = MACHINES[c.t].in.length;
+  return n === 1 ? rel === 2 : n === 2 ? (rel & 1) === 1 : rel !== 0;
+}
+function outDirs(c) {
+  if (c.t === 'belt' || c.t === 'exit' || c.t === 'buyer') return [c.d];
+  if (isMachine(c.t)) return MACHINES[c.t].by ? [c.d, byDir(c)] : [c.d];
+  if (c.t === 'split') return [c.d, (c.d + 1) & 3, (c.d + 3) & 3];
+  if (c.t === 'sorter') return [c.d, sideDir(c)];
+  return [];
+}
 
 const BUILD = {
-  belt:      { n: 'Belt', cost: 1 },
-  drill:     { n: 'Drill', cost: 25 },
-  furnace:   { n: 'Smelter', cost: 40 },
-  blast:     { n: 'Turbo smelter', cost: 220 },
-  shaper:    { n: 'Shaper', cost: 150 },
-  mixer:     { n: 'Mixer', cost: 500 },
-  assembler: { n: 'Assembler', cost: 3000 },
-  seller:    { n: 'Seller', cost: 15 },
-  lab:       { n: 'Lab', cost: 100 },
-  split:     { n: 'Splitter', cost: 10 },
-  bridge:    { n: 'Bridge', cost: 25 },
-  lift:      { n: 'Lift', cost: 500 },
+  belt:   { n: 'Belt', cost: 1 },
+  buyer:  { n: 'Ore purchaser', cost: 25 },
+  seller: { n: 'Seller', cost: 15 },
+  lab:    { n: 'Lab', cost: 100 },
+  split:  { n: 'Splitter', cost: 10 },
+  bridge: { n: 'Bridge', cost: 25 },
+  sorter: { n: 'Sorter', cost: 60 },
+  lift:   { n: 'Lift', cost: 500 },
 };
-const DRILL_COST = { iron_ore: 25, copper_ore: 40, coal: 60, sand: 80, gold_ore: 600, bauxite: 1500, lithium: 5000 };
-
-const ROOMS = [
-  { n: 'Garage',  cost: 0,       pillars: [] },
-  { n: 'Annex',   cost: 3000,    pillars: [[3, 4]] },
-  { n: 'Mill',    cost: 40000,   pillars: [[2, 2], [4, 6]] },
-  { n: 'Foundry', cost: 400000,  pillars: [[3, 3], [3, 4], [3, 5]] },
-  { n: 'Hangar',  cost: 3000000, pillars: [[1, 2], [5, 2], [1, 6], [5, 6]] },
-];
+for (const k in MACHINES) BUILD[k] = { n: MACHINES[k].n, cost: MACHINES[k].cost };
 
 /* ---------- research ---------- */
-const T = (id, n, cost, req, u) => Object.assign({ id, n, cost, req, machines: [], ores: [], recipes: [] }, u);
+const T = (id, n, cost, req, u) => Object.assign({ id, n, cost, req, machines: [], ores: [] }, u);
 const RESEARCH = [
-  T('shaping', 'Shaping', 15, [], { machines: ['shaper'], recipes: ['plate'] }),
-  T('copper', 'Copper', 25, [], { ores: ['copper_ore'], recipes: ['copper_ingot'] }),
+  T('shaping', 'Shaping', 15, [], { machines: ['press'] }),
+  T('copper', 'Copper', 25, [], { ores: ['copper_ore'], machines: ['crucible'] }),
   T('logistics', 'Logistics', 30, [], { machines: ['split', 'bridge'] }),
-  T('turbo', 'Turbo smelting', 80, ['logistics'], { machines: ['blast'] }),
-  T('wire', 'Wire drawing', 40, ['copper', 'shaping'], { recipes: ['wire'] }),
-  T('gears', 'Gear cutting', 60, ['shaping'], { recipes: ['gear'] }),
-  T('alloys', 'Alloys', 100, ['shaping'], { machines: ['mixer'], ores: ['coal'], recipes: ['steel'] }),
-  T('glass', 'Glassworks', 150, ['alloys'], { ores: ['sand'], recipes: ['glass', 'lens'] }),
-  T('motors', 'Motors', 220, ['gears', 'wire', 'alloys'], { recipes: ['motor'] }),
-  T('beams', 'Rolled steel', 250, ['alloys'], { recipes: ['beam'] }),
-  T('circuits', 'Circuits', 350, ['wire', 'glass'], { recipes: ['circuit'] }),
-  T('gold', 'Gold and chips', 700, ['circuits'], { ores: ['gold_ore'], recipes: ['gold_ingot', 'chip'] }),
-  T('assembly', 'Assembly', 900, ['motors', 'beams'], { machines: ['assembler'], recipes: ['engine'] }),
-  T('aluminium', 'Aluminium', 1500, ['gold'], { ores: ['bauxite'], recipes: ['aluminium', 'foil'] }),
-  T('computing', 'Computing', 2800, ['aluminium', 'assembly'], { recipes: ['computer'] }),
-  T('batteries', 'Batteries', 4000, ['aluminium'], { ores: ['lithium'], recipes: ['cell'] }),
-  T('optics', 'Optics', 4500, ['gold'], { recipes: ['sensor'] }),
-  T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], { recipes: ['drone'] }),
-  T('robotics', 'Robotics', 15000, ['computing', 'batteries'], { recipes: ['robot'] }),
-  T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], { recipes: ['satellite'] }),
+  T('assaying', 'Assaying', 50, ['logistics'], { machines: ['sorter'] }),
+  T('turbo', 'Blast smelting', 80, ['logistics'], { machines: ['blast'] }),
+  T('wire', 'Wire drawing', 40, ['copper', 'shaping'], { machines: ['drawer'] }),
+  T('gears', 'Gear cutting', 60, ['shaping'], { machines: ['cutter'] }),
+  T('recycling', 'Recycling', 90, ['gears', 'copper'], { machines: ['recycler', 'crusher'] }),
+  T('alloys', 'Alloys', 100, ['shaping'], { ores: ['coal'], machines: ['converter'] }),
+  T('glass', 'Glassworks', 150, ['alloys'], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
+  T('motors', 'Motors', 220, ['gears', 'wire', 'alloys'], { machines: ['winder'] }),
+  T('beams', 'Rolled steel', 250, ['alloys'], { machines: ['beammill'] }),
+  T('circuits', 'Circuits', 350, ['wire', 'glass', 'assaying'], { machines: ['etcher'] }),
+  T('gold', 'Gold and chips', 700, ['circuits'], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
+  T('assembly', 'Assembly', 900, ['motors', 'beams'], { machines: ['motorshop'] }),
+  T('aluminium', 'Aluminium', 1500, ['gold'], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
+  T('computing', 'Computing', 2800, ['aluminium', 'assembly'], { machines: ['compute'] }),
+  T('batteries', 'Batteries', 4000, ['aluminium'], { ores: ['lithium'], machines: ['cellplant'] }),
+  T('optics', 'Optics', 4500, ['gold'], { machines: ['bench'] }),
+  T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], { machines: ['dronebay'] }),
+  T('robotics', 'Robotics', 15000, ['computing', 'batteries'], { machines: ['robotshop'] }),
+  T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], { machines: ['satbay'] }),
 ];
 const REPEAT = [
-  { id: 'belt', n: 'Faster belts', d: 'Belts carry 25% more', base: 80, mult: 3.5, max: 4 },
-  { id: 'drill', n: 'Harder drill bits', d: 'Drill speed +10%', base: 120, mult: 2.2, max: 20 },
-  { id: 'mach', n: 'Machine tuning', d: 'Machine speed +8%', base: 300, mult: 2.4, max: 20 },
-  { id: 'market', n: 'Better contracts', d: 'Sale value +10%', base: 150, mult: 2.2, max: 30 },
-  { id: 'labs', n: 'Lab methods', d: 'Research output +15%', base: 200, mult: 2.3, max: 20 },
+  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 80, mult: 3.5, max: 4 },
+  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.2, max: 20 },
+  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 150, mult: 2.4, max: 8 },
+  { id: 'mach', n: 'Machine tuning', d: '+8% machine speed', base: 300, mult: 2.4, max: 20 },
+  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 150, mult: 2.2, max: 30 },
+  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 200, mult: 2.3, max: 20 },
 ];
 const AWAY = [
-  { id: 'cap', n: 'Night shift', d: 'Away earnings last 4 hours longer', base: 5000, mult: 6, max: 4 },
-  { id: 'eff', n: 'Remote monitoring', d: 'Away earnings rate +12.5 points', base: 10000, mult: 7, max: 4 },
+  { id: 'cap', n: 'Night shift', d: '+4 hours away', base: 5000, mult: 6, max: 4 },
+  { id: 'eff', n: 'Remote monitoring', d: '+12.5% away rate', base: 10000, mult: 7, max: 4 },
 ];
 
 /* ---------- staff ---------- */
@@ -148,18 +272,19 @@ const RARITY = [
 ];
 // stat, target, strength multiplier, roll weight, job title
 const PERKS = [
-  ['speed', 'drill', 1, 10, 'Driller'], ['speed', 'furnace', 1.2, 10, 'Smelter'],
-  ['speed', 'shaper', 1.2, 10, 'Machinist'], ['speed', 'mixer', 1.2, 9, 'Chemist'],
-  ['speed', 'assembler', 1.2, 7, 'Fitter'], ['speed', 'any', 0.7, 4, 'Foreman'],
-  ['yield', 'drill', 0.6, 4, 'Prospector'], ['yield', 'furnace', 0.6, 4, 'Metallurgist'],
-  ['yield', 'shaper', 0.6, 4, 'Toolmaker'], ['yield', 'mixer', 0.6, 3, 'Blender'],
-  ['yield', 'assembler', 0.5, 2, 'Inspector'], ['value', 'seller', 0.8, 9, 'Broker'],
-  ['rp', 'lab', 1.4, 9, 'Scientist'],
+  ['speed', 'buyer', 1, 9, 'Buyer'], ['speed', 'smelt', 1.2, 10, 'Smelter'],
+  ['speed', 'parts', 1.2, 10, 'Machinist'], ['speed', 'combine', 1.2, 9, 'Chemist'],
+  ['speed', 'assemble', 1.2, 7, 'Fitter'], ['speed', 'any', 0.7, 4, 'Foreman'],
+  ['yield', 'buyer', 0.6, 4, 'Haggler'], ['yield', 'smelt', 0.6, 4, 'Metallurgist'],
+  ['yield', 'parts', 0.6, 4, 'Toolmaker'], ['yield', 'combine', 0.6, 3, 'Blender'],
+  ['yield', 'assemble', 0.5, 2, 'Inspector'], ['value', 'seller', 0.8, 9, 'Broker'],
+  ['rp', 'lab', 1.4, 9, 'Scientist'], ['purity', 'buyer', 0.8, 7, 'Assayer'],
 ];
 const NAMES = ['Ada', 'Bram', 'Cleo', 'Dario', 'Edie', 'Faisal', 'Greta', 'Hollis', 'Ines', 'Juno', 'Kofi', 'Lupe',
   'Milo', 'Nia', 'Otto', 'Pilar', 'Quinn', 'Rafi', 'Sunny', 'Teo', 'Uma', 'Vera', 'Wren', 'Yusuf', 'Zed', 'Mags',
   'Hiro', 'Noor', 'Bex', 'Cato', 'Dell', 'Fern', 'Gil', 'Ivo', 'Lark', 'Moss', 'Opal', 'Pax', 'Sol', 'Tove'];
-const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5 };
+const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5 };
+const PURITY_POINTS = 50; // a purity perk of 0.2 adds 10 points
 
 function weighted(list, weight, rng) {
   let total = 0; for (const x of list) total += weight(x);
@@ -224,8 +349,8 @@ function promote(s, rar, rng = Math.random) {
   s.staff.push(a);
   return { ok: true, staff: a };
 }
-function reachCells(i, reach) {
-  const out = [], x = i % W, y = (i / W) | 0;
+function reachCells(r, i, reach) {
+  const out = [], w = ROOMS[r].w, h = ROOMS[r].h, x = i % w, y = (i / w) | 0;
   for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
     const man = Math.abs(dx) + Math.abs(dy), che = Math.max(Math.abs(dx), Math.abs(dy));
     if (!man) continue;
@@ -233,22 +358,22 @@ function reachCells(i, reach) {
     if (reach === 2 && che !== 1) continue;
     if (reach === 3 && man > 2) continue;
     const X = x + dx, Y = y + dy;
-    if (X >= 0 && Y >= 0 && X < W && Y < H) out.push(Y * W + X);
+    if (X >= 0 && Y >= 0 && X < w && Y < h) out.push(Y * w + X);
   }
   return out;
 }
 function computeMods(s) {
-  const mods = s.rooms.map(() => new Array(N).fill(null));
+  const mods = s.rooms.map(cells => new Array(cells.length).fill(null));
   s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
     if (!c || c.t !== 'staff') return;
     const a = s.staff.find(x => x.id === c.sid);
     if (!a) return;
-    for (const j of reachCells(i, RARITY[a.rar].reach)) {
+    for (const j of reachCells(r, i, RARITY[a.rar].reach)) {
       const t = cells[j] && cells[j].t;
       if (!t) continue;
       for (const p of a.perks) {
-        if (!(p.t === family(t) || (p.t === 'any' && (isProc(t) || t === 'drill')))) continue;
-        const m = mods[r][j] || (mods[r][j] = { speed: 0, yield: 0, value: 0, rp: 0, by: [] });
+        if (!(p.t === family(t) || (p.t === 'any' && isMaker(t)))) continue;
+        const m = mods[r][j] || (mods[r][j] = { speed: 0, yield: 0, value: 0, rp: 0, purity: 0, by: [] });
         m[p.k] = Math.min(CAPS[p.k], m[p.k] + p.m);
         m.by.push({ name: a.name, k: p.k, m: p.m });
       }
@@ -259,22 +384,22 @@ function computeMods(s) {
 
 /* ---------- state ---------- */
 function emptyRoom(k) {
-  const cells = new Array(N).fill(null);
-  for (const [x, y] of ROOMS[k].pillars) cells[y * W + x] = { t: 'pillar' };
-  return cells;
+  const out = [];
+  for (const row of ROOMS[k].plan) for (const ch of row) out.push(ch === '#' ? { t: 'wall' } : ch === 'o' ? { t: 'pillar' } : null);
+  return out;
 }
 function newState() {
   const s = {
-    v: 1, money: 120, rp: 0, tick: 0, rooms: [emptyRoom(0)], research: {},
-    rep: { belt: 0, drill: 0, mach: 0, market: 0, labs: 0 }, away: { cap: 0, eff: 0 },
+    v: 2, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
+    rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0, made: {},
-    pick: { drill: 'iron_ore', furnace: 'iron_ingot', blast: 'iron_ingot', shaper: 'plate', mixer: 'steel', assembler: 'engine' },
+    pick: { buyer: 'iron_ore', sorter: 40 },
     lastSeen: 0,
   };
-  const c = s.rooms[0], at = (x, y) => y * W + x;
-  c[at(1, 1)] = newCell('drill', 1, { ore: 'iron_ore' });
+  const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
+  c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
   c[at(2, 1)] = newCell('belt', 1);
-  c[at(3, 1)] = newCell('furnace', 1, { r: 'iron_ingot' });
+  c[at(3, 1)] = newCell('smelter', 1);
   c[at(4, 1)] = newCell('belt', 1);
   c[at(5, 1)] = newCell('seller', 1);
   return s;
@@ -283,148 +408,159 @@ function newCell(t, d, extra) {
   const c = { t, d: d || 0 };
   if (t === 'belt' || t === 'exit' || t === 'lift') c.q = []; // goods on board, front first
   if (t === 'split') { c.q = []; c.rr = 0; }
+  if (t === 'sorter') Object.assign(c, { q: [], min: THRESHOLDS[0], side: 1 });
   if (t === 'bridge') c.lanes = [[], []];
-  if (t === 'drill') Object.assign(c, { p: 0, out: 0, acc: 0, u: 0, w: 0 });
-  if (isProc(t)) Object.assign(c, { inv: {}, out: [], p: null, acc: 0, u: 0, w: 0 });
-  if (t === 'blast') Object.assign(c, { by: 0, side: 1 }); // coal waiting to leave; 1 = right of the output, 3 = left
+  // `out` and `by` hold the purity of each finished good waiting to leave; `inv` does the same per input.
+  if (t === 'buyer') Object.assign(c, { g: 0, p: 0, out: [], acc: 0, u: 0, w: 0 });
+  if (isMachine(t)) Object.assign(c, { inv: {}, out: [], by: [], n: 0, cur: 0, side: 1, p: null, acc: 0, u: 0, w: 0 });
   return Object.assign(c, extra || {});
 }
 
 /* ---------- unlocks and prices ---------- */
 const has = (s, kind, x) => RESEARCH.some(t => s.research[t.id] && t[kind].includes(x));
 function unlocked(s, t) {
-  if (['belt', 'drill', 'furnace', 'seller', 'lab'].includes(t)) return true;
+  if (['belt', 'buyer', 'smelter', 'seller', 'lab'].includes(t)) return true;
   if (t === 'lift') return s.rooms.length > 1;
   return has(s, 'machines', t);
 }
-const oreList = s => Object.keys(DRILL_COST).filter(o => o === 'iron_ore' || has(s, 'ores', o));
-const recipeList = (s, m) => Object.keys(RECIPES).filter(r => RECIPES[r].m === family(m) && (r === 'iron_ingot' || has(s, 'recipes', r)));
-function drillCount(s, ore) {
+const oreList = s => Object.keys(BUY_COST).filter(o => o === 'iron_ore' || has(s, 'ores', o));
+function buyerCount(s, ore) {
   let n = 0;
-  for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'drill' && c.ore === ore) n++;
+  for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'buyer' && c.ore === ore) n++;
   return n;
 }
-const drillPrice = (ore, n) => Math.round(DRILL_COST[ore] * Math.pow(1.15, n));
-const price = (s, t, ore) => t === 'drill' ? drillPrice(ore, drillCount(s, ore)) : BUILD[t].cost;
+const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
+const price = (s, t, ore) => t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : BUILD[t].cost;
 function refundOf(s, c) {
-  if (c.t === 'drill') return drillPrice(c.ore, drillCount(s, c.ore) - 1);
+  if (c.t === 'buyer') {
+    let total = buyerPrice(c.ore, buyerCount(s, c.ore) - 1);
+    for (let g = 0; g < c.g; g++) total += upgradeCost(c.ore, g);
+    return total;
+  }
+  if (c.paid !== undefined) return c.paid; // converted from an earlier save at a different price
   if (c.t === 'exit') return BUILD.lift.cost;
-  return BUILD[c.t] ? BUILD[c.t].cost : 0;
+  return own(BUILD, c.t) ? BUILD[c.t].cost : 0;
 }
 
 /* ---------- editing ---------- */
+const no = err => ({ ok: false, err });
+/* The free tile in room `to` closest to the same spot as tile i of room r. */
+function nearestFree(s, to, r, i) {
+  const x = i % ROOMS[r].w, y = (i / ROOMS[r].w) | 0, w = ROOMS[to].w;
+  let best = -1, far = Infinity;
+  s.rooms[to].forEach((c, j) => {
+    const d = Math.abs(j % w - x) + Math.abs(((j / w) | 0) - y);
+    if (!c && d < far) { far = d; best = j; }
+  });
+  return best;
+}
 function place(s, r, i, spec) {
   const cells = s.rooms[r];
-  if (!cells || i < 0 || i >= N) return { ok: false, err: 'Off the floor' };
-  if (cells[i]) return { ok: false, err: 'That tile is taken' };
+  if (!cells || i < 0 || i >= cells.length) return no('Off the floor');
+  if (cells[i]) return no('That tile is taken');
   const t = spec.t;
   if (t === 'staff') {
-    if (!s.staff.some(a => a.id === spec.sid)) return { ok: false, err: 'Unknown staff' };
+    if (!s.staff.some(a => a.id === spec.sid)) return no('Unknown staff');
     const old = staffPos(s, spec.sid);
     if (old) s.rooms[old.r][old.i] = null;
     cells[i] = { t: 'staff', sid: spec.sid, d: 0 };
     return { ok: true };
   }
-  if (!BUILD[t] || !unlocked(s, t)) return { ok: false, err: 'Not unlocked yet' };
+  if (!own(BUILD, t) || !unlocked(s, t)) return no('Not unlocked yet');
   const extra = {};
-  if (t === 'drill') {
-    extra.ore = spec.ore || s.pick.drill;
-    if (!oreList(s).includes(extra.ore)) return { ok: false, err: 'Ore not unlocked' };
+  if (t === 'buyer') {
+    extra.ore = spec.ore || s.pick.buyer;
+    if (!oreList(s).includes(extra.ore)) return no('Ore not unlocked');
   }
-  if (isProc(t)) {
-    const list = recipeList(s, t);
-    extra.r = spec.r || s.pick[t];
-    if (!list.includes(extra.r)) extra.r = list[0];
-    if (!extra.r) return { ok: false, err: 'No recipe unlocked' };
-  }
-  if (t === 'blast') extra.side = spec.side === 3 ? 3 : 1;
+  if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 ? 3 : 1;
+  if (t === 'sorter') extra.min = THRESHOLDS.includes(spec.min) ? spec.min : s.pick.sorter;
   if (t === 'lift') {
     const to = spec.to;
-    if (to === r || !s.rooms[to]) return { ok: false, err: 'Choose another room for the lift' };
-    if (s.rooms[to][i]) return { ok: false, err: 'The matching tile in ' + ROOMS[to].n + ' is taken' };
-    extra.to = to;
+    if (to === r || !s.rooms[to]) return no('Choose another room for the lift');
+    const at = spec.at === undefined ? nearestFree(s, to, r, i) : spec.at;
+    if (at < 0 || at >= s.rooms[to].length || s.rooms[to][at]) return no('No free tile there');
+    Object.assign(extra, { to, at });
   }
   const cost = price(s, t, extra.ore);
-  if (s.money < cost) return { ok: false, err: 'Need $' + cost };
+  if (s.money < cost) return no('Need $' + cost);
   s.money -= cost;
   cells[i] = newCell(t, spec.d, extra);
-  if (t === 'lift') s.rooms[spec.to][i] = newCell('exit', spec.d, { from: r });
+  if (t === 'lift') s.rooms[extra.to][extra.at] = newCell('exit', spec.d, { from: r, at: i });
   return { ok: true, cost };
 }
 function remove(s, r, i) {
   const c = s.rooms[r][i];
-  if (!c || c.t === 'pillar') return { ok: false, err: 'Nothing to remove' };
+  if (!c || isFixed(c)) return no('Nothing to remove');
   if (c.t === 'staff') { s.rooms[r][i] = null; return { ok: true, refund: 0 }; }
   const refund = refundOf(s, c);
   s.money += refund;
   s.rooms[r][i] = null;
-  if (c.t === 'lift') s.rooms[c.to][i] = null;
-  if (c.t === 'exit') s.rooms[c.from][i] = null;
+  if (c.t === 'lift') s.rooms[c.to][c.at] = null;
+  if (c.t === 'exit') s.rooms[c.from][c.at] = null;
   return { ok: true, refund };
 }
-function setRecipe(s, r, i, rec) {
+function upgradeBuyer(s, r, i) {
   const c = s.rooms[r][i];
-  if (!c || !isProc(c.t) || !recipeList(s, c.t).includes(rec)) return { ok: false, err: 'Not available' };
-  if (c.r !== rec) Object.assign(c, { r: rec, inv: {}, out: [], p: null });
-  s.pick[c.t] = rec;
+  if (!c || c.t !== 'buyer') return no('Not a purchaser');
+  if (c.g >= MAX_GRADE) return no('Best contract already');
+  const cost = upgradeCost(c.ore, c.g);
+  if (s.money < cost) return no('Need $' + cost);
+  s.money -= cost; c.g++;
+  return { ok: true, cost };
+}
+function setMin(s, r, i, min) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'sorter' || !THRESHOLDS.includes(min)) return no('Not available');
+  c.min = min; s.pick.sorter = min;
   return { ok: true };
 }
 function flip(s, r, i) {
   const c = s.rooms[r][i];
-  if (!c || c.t !== 'blast') return { ok: false, err: 'No coal port there' };
+  if (!c || !hasSide(c.t)) return no('No side port there');
   c.side = 4 - c.side;
-  return { ok: true };
-}
-function setOre(s, r, i, ore) {
-  const c = s.rooms[r][i];
-  if (!c || c.t !== 'drill' || !oreList(s).includes(ore)) return { ok: false, err: 'Not available' };
-  if (c.ore === ore) return { ok: true };
-  const back = refundOf(s, c), cost = drillPrice(ore, drillCount(s, ore));
-  if (s.money + back < cost) return { ok: false, err: 'Need $' + (cost - back) + ' more' };
-  s.money += back - cost;
-  Object.assign(c, { ore, p: 0, out: 0 });
-  s.pick.drill = ore;
   return { ok: true };
 }
 function move(s, r, i, r2, i2) {
   const c = s.rooms[r][i];
-  if (!c || c.t === 'pillar') return { ok: false, err: 'Nothing to move' };
+  if (!c || isFixed(c)) return no('Nothing to move');
   if (r === r2 && i === i2) return { ok: true };
-  if (s.rooms[r2][i2]) return { ok: false, err: 'That tile is taken' };
-  if (c.t === 'lift' || c.t === 'exit') return { ok: false, err: 'Lifts can’t move. Remove it and place a new one.' };
+  if (s.rooms[r2][i2]) return no('That tile is taken');
+  if ((c.t === 'lift' && r2 === c.to) || (c.t === 'exit' && r2 === c.from)) return no('Both ends can’t share a room');
+  const mate = c.t === 'lift' ? s.rooms[c.to][c.at] : c.t === 'exit' ? s.rooms[c.from][c.at] : null;
   s.rooms[r2][i2] = c; s.rooms[r][i] = null;
+  if (mate) { mate[c.t === 'lift' ? 'from' : 'to'] = r2; mate.at = i2; }
   return { ok: true };
 }
 function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
-  if (!def) return { ok: false, err: 'You own every room' };
-  if (s.money < def.cost) return { ok: false, err: 'Need $' + def.cost };
+  if (!def) return no('You own every room');
+  if (s.money < def.cost) return no('Need $' + def.cost);
   s.money -= def.cost; s.rooms.push(emptyRoom(k));
   return { ok: true };
 }
 function buyResearch(s, id) {
   const t = RESEARCH.find(x => x.id === id);
-  if (!t || s.research[id]) return { ok: false, err: 'Already done' };
-  if (!t.req.every(q => s.research[q])) return { ok: false, err: 'Research the earlier steps first' };
-  if (s.rp < t.cost) return { ok: false, err: 'Need more research points' };
+  if (!t || s.research[id]) return no('Already done');
+  if (!t.req.every(q => s.research[q])) return no('Research the earlier steps first');
+  if (s.rp < t.cost) return no('Need more research points');
   s.rp -= t.cost; s.research[id] = true;
   return { ok: true };
 }
 const repeatCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.rep[u.id]));
 function buyRepeat(s, id) {
   const u = REPEAT.find(x => x.id === id);
-  if (!u || s.rep[id] >= u.max) return { ok: false, err: 'Maxed out' };
+  if (!u || s.rep[id] >= u.max) return no('Maxed out');
   const cost = repeatCost(s, u);
-  if (s.rp < cost) return { ok: false, err: 'Need more research points' };
+  if (s.rp < cost) return no('Need more research points');
   s.rp -= cost; s.rep[id]++;
   return { ok: true };
 }
 const awayCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.away[u.id]));
 function buyAway(s, id) {
   const u = AWAY.find(x => x.id === id);
-  if (!u || s.away[id] >= u.max) return { ok: false, err: 'Maxed out' };
+  if (!u || s.away[id] >= u.max) return no('Maxed out');
   const cost = awayCost(s, u);
-  if (s.money < cost) return { ok: false, err: 'Need $' + cost };
+  if (s.money < cost) return no('Need $' + cost);
   s.money -= cost; s.away[id]++;
   return { ok: true };
 }
@@ -432,8 +568,17 @@ function buyAway(s, id) {
 /* ---------- simulation ---------- */
 const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt); // tiles per second
 const beltRate = s => beltSpeed(s) * SLOTS; // the most goods per second one belt can carry
-const drillRate = (s, m) => (1 + 0.1 * s.rep.drill) * (1 + (m ? m.speed : 0));
-const craftRate = (s, c, m) => (c.t === 'blast' ? TURBO : 1) * (1 + 0.08 * s.rep.mach) * (1 + (m ? m.speed : 0)) / RECIPES[c.r].t;
+const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * (1 + (m ? m.speed : 0));
+const craftRate = (s, t, m) => (1 + 0.08 * s.rep.mach) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
+const saleValue = (s, it, pu, m) => ITEMS[it].v * worth(pu) * (1 + 0.1 * s.rep.market) * (1 + (m ? m.value : 0));
+const labValue = (s, it, pu, m) => ITEMS[it].rp * worth(pu) * (1 + 0.15 * s.rep.labs) * (1 + (m ? m.rp : 0));
+/* Seeded, so a saved factory replays the same way and tests are repeatable. */
+function random(s) {
+  s.rng = (s.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(s.rng ^ (s.rng >>> 15), s.rng | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 
 /* ---- belt queues ---- */
 const hasRoom = q => q.length < SLOTS && (!q.length || q[q.length - 1].p >= GAP - 1e-6);
@@ -456,11 +601,11 @@ function enqueue(q, g, step) {
   q.push(g);
 }
 
-/* Why a drill or machine has stopped for lack of space: 'out', 'coal', or null. */
+/* Why a purchaser or machine has stopped for lack of space: 'out', 'by' (byproduct), or null. */
 function blocked(c) {
-  if (c.t === 'drill') return c.out >= 2 ? 'out' : null;
-  if (!isProc(c.t) || c.p !== null) return null;
-  if (c.t === 'blast' && c.by >= 2) return 'coal';
+  if (c.t === 'buyer') return c.out.length >= 2 ? 'out' : null;
+  if (!isMachine(c.t) || c.p !== null) return null;
+  if (c.by.length >= 2) return 'by';
   return c.out.length >= 2 ? 'out' : null;
 }
 /* `jam` is the share of the last few seconds a tile spent blocked. `clogged` switches on and off at
@@ -469,137 +614,145 @@ function track(c, stuck, on, off) {
   c.jam = (c.jam || 0) + ((stuck ? 1 : 0) - (c.jam || 0)) * DT / 4;
   c.clogged = c.jam > (c.clogged ? off : on);
 }
-/* Share of recent time a drill or machine spent working. `w` corrects for ones that were only just built. */
+/* Share of recent time a purchaser or machine spent working. `w` corrects for ones that were only just built. */
 const load = c => c.w === undefined ? c.u : c.w ? Math.min(1, c.u / c.w) : 0;
-/* Average load of the drills and machines in a room, or null if none has run yet. */
+/* Average load of the purchasers and machines in a room, or null if none has run yet. */
 function efficiency(cells) {
   let total = 0, n = 0;
-  for (const c of cells) if (c && (c.t === 'drill' || isProc(c.t)) && c.w !== 0) { total += load(c); n++; }
+  for (const c of cells) if (c && isMaker(c.t) && c.w !== 0) { total += load(c); n++; }
   return n ? total / n : null;
 }
 
-function canTake(c, from, it) {
+/* Would this machine take the item here, purity aside? */
+const wants = (c, from, it) => isMachine(c.t) && takesFrom(c, from) && MACHINES[c.t].in.includes(it) && !(c.inv[it] && c.inv[it].length >= 2);
+function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
     case 'belt': return from !== c.d && hasRoom(c.q);
-    case 'split': return from === opp(c.d) && hasRoom(c.q);
+    case 'split': case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
     case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
     case 'lift': return hasRoom(c.q);
     case 'seller': case 'lab': return true;
-    case 'furnace': case 'blast': case 'shaper': if (from !== opp(c.d)) return false; break;
-    case 'mixer': if (from === c.d || from === opp(c.d)) return false; break;
-    case 'assembler': if (from === c.d) return false; break;
-    default: return false;
+    default: return wants(c, from, it) && pu >= MACHINES[c.t].min;
   }
-  return RECIPES[c.r].in.includes(it) && (c.inv[it] || 0) < 2;
 }
 
-/* What a tile is ready to hand to its neighbor in direction d, or null. */
+/* Is a tile ready to hand something to its neighbor in direction d? */
 function offering(c, d, tick) {
-  if (!c) return null;
-  const ready = g => g && g.p >= 1 - EPS && g.m !== tick ? g.i : null;
-  if (c.t === 'belt' || c.t === 'exit') return c.d === d ? ready(c.q[0]) : null;
+  if (!c) return false;
+  const ready = g => !!g && g.p >= 1 - EPS && g.m !== tick;
+  if (c.t === 'belt' || c.t === 'exit') return c.d === d && ready(c.q[0]);
   if (c.t === 'bridge') {
     const g = c.lanes[opp(d) & 1][0];
-    return g && opp(g.f) === d ? ready(g) : null;
+    return !!g && opp(g.f) === d && ready(g);
   }
-  if (c.t === 'split') return d !== opp(c.d) ? ready(c.q[0]) : null;
-  if (c.t === 'drill') return c.d === d && c.out > 0 && c.m !== tick ? c.ore : null;
-  if (c.t === 'blast' && byDir(c) === d) return c.by > 0 && c.m2 !== tick ? 'coal' : null;
-  if (isProc(c.t)) return c.d === d && c.out.length && c.m !== tick ? c.out[0] : null;
-  return null;
+  if (c.t === 'split') return d !== opp(c.d) && ready(c.q[0]);
+  if (c.t === 'sorter') return ready(c.q[0]) && d === (c.q[0].pu >= c.min ? c.d : sideDir(c));
+  if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
+  if (!isMachine(c.t)) return false;
+  if (byDir(c) === d) return c.by.length > 0 && c.m2 !== tick;
+  return c.d === d && c.out.length > 0 && c.m !== tick;
 }
 
 function createSim(s) {
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {} };
   sim.refresh = () => { sim.mods = computeMods(s); };
 
-  function give(r, j, from, it, carry) {
+  function give(r, j, from, it, pu, carry) {
     const c = s.rooms[r][j];
-    const g = { i: it, p: carry, f: from, m: s.tick };
+    const g = { i: it, pu, p: carry, f: from, m: s.tick };
     switch (c.t) {
-      case 'belt': case 'split': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
+      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
       case 'seller': {
-        const m = sim.mods[r][j];
-        const v = ITEMS[it].v * (1 + 0.1 * s.rep.market) * (1 + (m ? m.value : 0));
+        const v = saleValue(s, it, pu, sim.mods[r][j]);
         s.money += v; s.earned += v; sim.earned += v; sim.sold[it] = (sim.sold[it] || 0) + 1;
         if (sim.onSale) sim.onSale(r, j);
         break;
       }
       case 'lab': {
-        const m = sim.mods[r][j];
-        const v = ITEMS[it].rp * (1 + 0.15 * s.rep.labs) * (1 + (m ? m.rp : 0));
+        const v = labValue(s, it, pu, sim.mods[r][j]);
         s.rp += v; sim.rp += v; break;
       }
-      default: c.inv[it] = (c.inv[it] || 0) + 1;
+      default: (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
   }
-  function push(r, i, d, it, carry) {
-    const j = nb(i, d);
+  function push(r, i, d, it, pu, carry) {
+    const j = nb(r, i, d);
     if (j < 0) return false;
     const c = s.rooms[r][j], from = opp(d);
-    if (!canTake(c, from, it)) return false;
+    if (!canTake(c, from, it, pu)) {
+      // A machine turning something away only for its purity says so on the floor.
+      if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
+      return false;
+    }
     // Merges take turns: of the waiting feeders, the next side clockwise from the last one served wins.
     if ((c.t === 'belt' || c.t === 'lift') && c.last !== undefined) {
       const rank = side => (side - c.last + 3) & 3;
       for (let side = 0; side < 4; side++) {
         if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && side === c.d)) continue;
-        const k = nb(j, side);
+        const k = nb(r, j, side);
         if (k < 0) continue;
         const t = s.rooms[r][k];
-        if (offering(t, opp(side), s.tick) === null) continue;
+        if (!offering(t, opp(side), s.tick)) continue;
         if (t.t === 'split' && c.t === 'belt' && opp(side) !== t.d && c.d !== opp(side)) continue;
         return false;
       }
     }
-    give(r, j, from, it, carry);
+    give(r, j, from, it, pu, carry);
     return true;
+  }
+  function buy(c, m) {
+    const range = purityRange(s, c.g);
+    const pu = Math.min(100, Math.round(range[0] + random(s) * (range[1] - range[0]) + (m ? m.purity * PURITY_POINTS : 0)));
+    c.out.push(pu);
+    c.acc += m ? m.yield : 0;
+    if (c.acc >= 1) { c.acc -= 1; c.out.push(pu); }
   }
 
   sim.step = function () {
+    if (sim.mods.length !== s.rooms.length) sim.refresh();
     s.tick++;
     const tick = s.tick, step = beltSpeed(s) * DT, src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
-      for (let i = 0; i < N; i++) {
+      for (let i = 0; i < cells.length; i++) {
         const c = cells[i];
         if (!c) continue;
         const m = sim.mods[r][i];
-        if (c.t === 'drill') {
-          const busy = c.out < 2;
+        if (c.t === 'buyer') {
+          const busy = c.out.length < 2;
           if (busy) {
-            c.p += DT * drillRate(s, m);
-            if (c.p >= 1 - EPS) {
-              c.p = Math.max(0, c.p - 1); c.out++;
-              c.acc += m ? m.yield : 0;
-              if (c.acc >= 1) { c.acc -= 1; c.out++; }
-            }
+            c.p += DT * buyRate(s, m);
+            if (c.p >= 1 - EPS) { c.p = Math.max(0, c.p - 1); buy(c, m); }
           }
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
-          if (c.out > 0) src.push(r, i, 0);
-        } else if (isProc(c.t)) {
-          const rec = RECIPES[c.r], turbo = c.t === 'blast';
-          const ready = () => c.out.length < 2 && !(turbo && c.by >= 2) && rec.in.every(x => c.inv[x] > 0);
-          const start = p => { for (const x of rec.in) c.inv[x]--; c.p = p; };
+          if (c.out.length) src.push(r, i, 0);
+        } else if (isMachine(c.t)) {
+          const rec = MACHINES[c.t];
+          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length);
+          const start = p => { // what comes out is as pure as the average of what went in
+            let sum = 0; for (const x of rec.in) sum += c.inv[x].shift();
+            c.cur = Math.round(sum / rec.in.length); c.p = p;
+          };
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
           if (busy) {
-            const inc = DT * craftRate(s, c, m);
+            const inc = DT * craftRate(s, c.t, m);
             c.p += inc;
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
-              c.out.push(c.r); s.made[c.r] = (s.made[c.r] || 0) + 1;
+              c.out.push(c.cur); s.made[rec.out] = (s.made[rec.out] || 0) + 1;
               c.acc += m ? m.yield : 0;
-              if (c.acc >= 1) { c.acc -= 1; c.out.push(c.r); }
-              if (turbo) c.by++; // every turbo melt leaves a lump of coal behind
+              if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); }
+              if (rec.by && ++c.n >= rec.every) { c.n = 0; c.by.push(Math.round(c.cur * BYPRODUCT)); }
               c.p = null;
               if (ready()) start(carry);
             }
           }
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
           if (c.out.length) src.push(r, i, 0);
-          if (turbo && c.by > 0) src.push(r, i, 1);
+          if (c.by.length) src.push(r, i, 1);
         } else if (c.t === 'bridge') {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
@@ -622,31 +775,32 @@ function createSim(s) {
         if (r < 0) continue;
         const c = s.rooms[r][i];
         let ok = false;
-        if (c.t === 'drill') {
-          if (c.out > 0 && c.m !== tick && push(r, i, c.d, c.ore, 0)) { c.out--; c.m = tick; ok = true; }
-        } else if (c.t === 'blast' && k === 1) {
-          if (c.by > 0 && c.m2 !== tick && push(r, i, byDir(c), 'coal', 0)) { c.by--; c.m2 = tick; ok = true; }
-        } else if (isProc(c.t)) {
-          if (c.out.length && c.m !== tick && push(r, i, c.d, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+        if (c.t === 'buyer') {
+          if (c.out.length && c.m !== tick && push(r, i, c.d, c.ore, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+        } else if (isMachine(c.t) && k === 1) {
+          if (c.by.length && c.m2 !== tick && push(r, i, byDir(c), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
+        } else if (isMachine(c.t)) {
+          if (c.out.length && c.m !== tick && push(r, i, c.d, MACHINES[c.t].out, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
         } else {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
-          if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, carryOf(g));
-          else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, carryOf(g));
+          if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, g.pu, carryOf(g));
+          else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g));
+          else if (c.t === 'sorter') ok = push(r, i, g.pu >= c.min ? c.d : sideDir(c), g.i, g.pu, carryOf(g));
           else if (c.t === 'split') {
             const outs = [c.d, (c.d + 1) & 3, (c.d + 3) & 3];
             for (let a = 0; a < 3 && !ok; a++) {
-              const idx = (c.rr + a) % 3, d = outs[idx], j = nb(i, d);
+              const idx = (c.rr + a) % 3, d = outs[idx], j = nb(r, i, d);
               if (j < 0) continue;
               const t = s.rooms[r][j];
               // Side outputs only feed belts that lead away from the splitter.
               if (idx > 0 && t && t.t === 'belt' && t.d !== d) continue;
-              if (push(r, i, d, g.i, carryOf(g))) { c.rr = (idx + 1) % 3; ok = true; }
+              if (push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (idx + 1) % 3; ok = true; }
             }
           } else if (c.t === 'lift') {
-            const e = s.rooms[c.to] && s.rooms[c.to][i];
+            const e = s.rooms[c.to] && s.rooms[c.to][c.at];
             if (e && e.t === 'exit' && hasRoom(e.q)) {
-              enqueue(e.q, { i: g.i, p: carryOf(g), f: opp(e.d), m: tick }, step); ok = true;
+              enqueue(e.q, { i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, step); ok = true;
             }
           }
           if (ok) q.shift();
@@ -655,15 +809,14 @@ function createSim(s) {
       }
     }
     // Whatever is still waiting queues up, and each tile keeps track of how blocked it has been.
-    for (const cells of s.rooms) for (let i = 0; i < N; i++) {
-      const c = cells[i];
+    for (const cells of s.rooms) for (const c of cells) {
       if (!c) continue;
       if (c.t === 'bridge') { for (const q of c.lanes) if (q.length && q[0].p >= 1 - EPS) settle(q); }
       else if (c.q) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
         if (stuck) settle(c.q);
         track(c, stuck, .4, .25);
-      } else if (c.t === 'drill' || isProc(c.t)) {
+      } else if (isMaker(c.t)) {
         const why = blocked(c);
         if (why) c.why = why;
         track(c, why, .3, .15);
@@ -675,17 +828,23 @@ function createSim(s) {
   return sim;
 }
 
-/* Steady-state earnings, measured on a copy so the real floor is untouched. */
-function project(s, warm = 150, measure = 180) {
+/* Steady-state earnings, measured on a copy so the real floor is untouched. Returns a function that
+   does up to `ticks` of the work per call, so a big factory can be measured without freezing the page. */
+function projector(s, warm = 150, measure = 180) {
   const copy = JSON.parse(JSON.stringify(s));
+  copy.rng = 1; // the same layout always measures the same
   const sim = createSim(copy);
-  sim.run(warm);
-  sim.earned = 0; sim.rp = 0; sim.sold = {};
-  sim.run(measure);
-  const sold = {};
-  for (const k in sim.sold) sold[k] = sim.sold[k] / measure;
-  return { money: sim.earned / measure, rp: sim.rp / measure, sold };
+  let before = Math.round(warm / DT), during = Math.round(measure / DT);
+  return ticks => {
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { sim.earned = 0; sim.rp = 0; sim.sold = {}; } }
+    while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
+    if (before || during) return null;
+    const sold = {};
+    for (const k in sim.sold) sold[k] = sim.sold[k] / measure;
+    return { money: sim.earned / measure, rp: sim.rp / measure, sold };
+  };
 }
+const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
 const awayHours = s => 8 + 4 * s.away.cap;
 const awayRate = s => 0.5 + 0.125 * s.away.eff;
 function applyAway(s, seconds) {
@@ -695,46 +854,121 @@ function applyAway(s, seconds) {
   return { seconds, used, eff, money, rp };
 }
 
+/* ---------- saves ---------- */
+const int = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
+const list = x => Array.isArray(x) ? x : x ? [x] : [];
+
+/* Version 1 saves had drills, four general-purpose machines, 7x9 rooms and no purity. */
+const OLD_PRICE = { furnace: 40, blast: 220, shaper: 150, mixer: 500, assembler: 3000 };
+const OLD_TARGET = { drill: 'buyer', furnace: 'smelt', shaper: 'parts', mixer: 'combine', assembler: 'assemble' };
+const OLD_TITLE = { Driller: 'Buyer', Prospector: 'Haggler' };
+function upgradeSave(raw) {
+  if (!Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
+  if (!raw.rooms.every(c => Array.isArray(c) && c.length === 63)) return null;
+  const s = JSON.parse(JSON.stringify(raw));
+  const maker = c => c.t === 'blast' && c.r === 'iron_ingot' ? 'blast' : Object.keys(MACHINES).find(k => k !== 'blast' && k !== 'recycler' && k !== 'crusher' && MACHINES[k].out === c.r);
+  // An old factory must keep running, so its purchasers start on a contract good enough for its machines.
+  let need = 0;
+  for (const cells of s.rooms) for (const c of cells) if (c && own(OLD_PRICE, c.t) && maker(c)) need = Math.max(need, MACHINES[maker(c)].min);
+  let grade = 0;
+  while (grade < MAX_GRADE && 20 + 14 * grade < need) grade++;
+  const pu = Math.round((20 + 14 * grade + 50 + 12 * grade) / 2);
+  const goods = q => list(q).map(g => g && Object.assign({}, g, { pu }));
+  const filled = n => new Array(int(n, 4) ? n : 0).fill(pu);
+  const remap = (r, i) => (ROOMS[r].old[1] + ((i / 7) | 0)) * ROOMS[r].w + ROOMS[r].old[0] + i % 7;
+  const convert = (c, r, i) => {
+    if (c.t === 'drill') return newCell('buyer', c.d, { ore: c.ore, g: grade, out: filled(c.out) });
+    if (own(OLD_PRICE, c.t)) {
+      const t = maker(c);
+      if (!t) return null;
+      const next = newCell(t, c.d, { paid: OLD_PRICE[c.t], side: c.side === 3 ? 3 : 1 });
+      for (const x of MACHINES[t].in) if (c.inv && c.inv[x]) next.inv[x] = filled(c.inv[x]);
+      next.out = filled(list(c.out).length);
+      if (t === 'blast') next.by = filled(c.by);
+      return next;
+    }
+    if (['belt', 'exit', 'lift', 'split'].includes(c.t)) {
+      const next = Object.assign({}, c, { q: goods(c.q || c.item) });
+      delete next.item;
+      if (c.t === 'lift' || c.t === 'exit') {
+        const mate = c.t === 'lift' ? c.to : c.from;
+        if (!int(mate, s.rooms.length - 1)) return null;
+        next.at = remap(mate, i);
+      }
+      return next;
+    }
+    if (c.t === 'bridge') return Object.assign({}, c, { lanes: [0, 1].map(k => goods(c.lanes && c.lanes[k])) });
+    return c;
+  };
+  try {
+    s.rooms = s.rooms.map((cells, r) => {
+      const fresh = emptyRoom(r);
+      cells.forEach((c, i) => { if (c && c.t !== 'pillar') fresh[remap(r, i)] = convert(c, r, i); });
+      return fresh;
+    });
+    for (const a of list(s.staff).concat(list(s.applicants))) {
+      for (const p of a.perks) p.t = OLD_TARGET[p.t] || p.t;
+      a.title = OLD_TITLE[a.title] || a.title;
+    }
+  } catch (e) { return null; }
+  const rep = s.rep || {};
+  s.rep = { belt: rep.belt || 0, buy: rep.drill || 0, assay: 0, mach: rep.mach || 0, market: rep.market || 0, labs: rep.labs || 0 };
+  s.pick = { buyer: (s.pick && BUY_COST[s.pick.drill]) ? s.pick.drill : 'iron_ore', sorter: THRESHOLDS[0] };
+  s.research = Object.assign({}, s.research);
+  if (s.research.circuits) s.research.assaying = true;
+  s.v = 2; s.rng = 7;
+  return s;
+}
+
 function revive(raw) {
-  if (!raw || raw.v !== 1 || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
-  if (!raw.rooms.every(c => Array.isArray(c) && c.length === N)) return null;
-  const base = newState(), pick = Object.assign({}, base.pick, raw.pick);
-  const s = Object.assign(base, raw, { pick });
-  s.rep = Object.assign({ belt: 0, drill: 0, mach: 0, market: 0, labs: 0 }, raw.rep);
+  if (!raw) return null;
+  if (raw.v === 1) raw = upgradeSave(raw);
+  if (!raw || raw.v !== 2 || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
+  if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
+  const base = newState();
+  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick) });
+  s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, raw.rep);
   s.away = Object.assign({ cap: 0, eff: 0 }, raw.away);
   if (!Number.isFinite(s.money) || !Number.isFinite(s.rp) || !Array.isArray(s.staff)) return null;
-  const int = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
-  const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && CAPS[p.k] && Number.isFinite(p.m));
+  if (!Number.isInteger(s.rng)) s.rng = 7;
+  if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
+  if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
+  const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m));
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
-  // Saves from before belts held queues kept a single item per tile.
-  const list = x => Array.isArray(x) ? x : x ? [x] : [];
-  const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && ITEMS[g.i] && Number.isFinite(g.p) && int(g.f, 3));
-  for (const cells of s.rooms) for (const c of cells) {
-    if (!c) continue;
-    if (['belt', 'exit', 'lift', 'split'].includes(c.t)) {
-      if (!c.q) { c.q = list(c.item); delete c.item; }
-      if (!okQueue(c.q)) return null;
+  const okPure = a => Array.isArray(a) && a.length <= 4 && a.every(x => int(x, 100));
+  const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100));
+  for (let r = 0; r < s.rooms.length; r++) {
+    const cells = s.rooms[r], plan = emptyRoom(r);
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      if (plan[i]) { cells[i] = plan[i]; continue; } // walls and pillars come from the room's layout
+      if (!c) continue;
+      if (c.t === 'staff') continue;
+      if (c.t !== 'exit' && !own(BUILD, c.t)) return null;
+      if (!int(c.d, 3)) return null;
+      if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q)) return null;
+      if (c.t === 'bridge' && !(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(okQueue))) return null;
+      if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 3))) return null;
+      if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
+      if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 3))) return null;
+      if (c.t === 'lift' || c.t === 'exit') {
+        const to = c.t === 'lift' ? c.to : c.from;
+        const mate = int(to, s.rooms.length - 1) && s.rooms[to][c.at];
+        if (!mate || mate.t !== (c.t === 'lift' ? 'exit' : 'lift') || mate.at !== i) return null;
+      }
     }
-    if (c.t === 'bridge') {
-      c.lanes = [0, 1].map(k => list(c.lanes && c.lanes[k]));
-      if (!c.lanes.every(okQueue)) return null;
-    }
-    if (c.t === 'blast') { c.side = c.side === 3 ? 3 : 1; c.by = int(c.by, 2) ? c.by : 0; }
-    if (c.t === 'lift' && !(int(c.to, s.rooms.length - 1) && s.rooms[c.to])) return null;
-    if (c.t === 'drill' && !DRILL_COST[c.ore]) return null;
-    if (isProc(c.t) && !(RECIPES[c.r] && c.inv && Array.isArray(c.out))) return null;
-    if (c.t !== 'staff' && c.t !== 'pillar' && c.t !== 'exit' && !BUILD[c.t]) return null;
   }
   return s;
 }
 
 const api = {
-  W, H, N, DT, DX, DY, opp, nb, ITEMS, RECIPES, BUILD, DRILL_COST, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY,
-  isProc, newState, newCell, revive, unlocked, oreList, recipeList, price, refundOf, place, remove, setRecipe, setOre, move,
+  DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
+  isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, tierOf, worth, purityRange, upgradeCost,
+  newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,
-  createSim, project, canTake, beltSpeed, beltRate, drillRate, craftRate,
-  SLOTS, GAP, TURBO, family, byDir, flip, blocked, load, efficiency,
+  createSim, project, projector, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  SLOTS, GAP, blocked, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FF = api;
