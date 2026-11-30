@@ -481,11 +481,39 @@ function makeStaff(state, rar, rng) {
   }
   return { id: state.nextId++, name: NAMES[(rng() * NAMES.length) | 0], title, rar, perks, look: (rng() * 100000) | 0, paid: 0 };
 }
+/* Wages. Staff are paid every tick: a worker costs about their hire price every 40 minutes, more for strong
+   perks and wide reach, and half that while benched. When the money can't cover a tick's wages nobody is
+   paid and every staff bonus stops, until there is money again: the factory slows down, it never goes into debt. */
+const WAGE = { every: 2400, base: 0.5, bench: 0.5 };
+const wageOf = a => (a.paid || 0) / WAGE.every * (WAGE.base + a.perks.reduce((t, p) => t + p.m, 0)) * (1 + (RARITY[a.rar].reach - 1) / 4);
+function onFloor(s) {
+  const on = new Set();
+  for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'staff') on.add(c.sid);
+  return on;
+}
+function payroll(s) {
+  const on = onFloor(s);
+  return s.staff.reduce((t, a) => t + wageOf(a) * (on.has(a.id) ? 1 : WAGE.bench), 0);
+}
+/* The bench holds staff who aren't on the floor: three seats, and up to three more to buy. */
+const BENCH = 3, SEATS = { base: 2500, mult: 4, max: 3 };
+const benchCap = s => BENCH + s.seats;
+const benchCount = s => { const on = onFloor(s); return s.staff.filter(a => !on.has(a.id)).length; };
+const benchFull = s => benchCount(s) >= benchCap(s);
+const seatCost = s => Math.round(SEATS.base * Math.pow(SEATS.mult, s.seats));
+function buySeat(s) {
+  if (s.seats >= SEATS.max) return { ok: false, err: 'The bench is as long as it gets' };
+  const cost = seatCost(s);
+  if (s.money < cost) return { ok: false, err: 'Not enough money' };
+  s.money -= cost; s.seats++;
+  return { ok: true, cost };
+}
 const recruitCost = s => Math.round(150 * Math.pow(1.35, s.hires));
 const PITY = 8;
 function recruit(s, rng = Math.random) {
   if (!feature(s, 'staff')) return { ok: false, err: 'Nobody is hiring yet' };
   if (s.applicants) return { ok: false, err: 'Pick one of the current applicants first' };
+  if (benchFull(s)) return { ok: false, err: 'The bench is full: put someone to work, promote or let someone go' };
   const cost = recruitCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
   s.money -= cost;
@@ -499,6 +527,7 @@ function recruit(s, rng = Math.random) {
 }
 function hire(s, k) {
   if (!s.applicants || !s.applicants[k]) return { ok: false, err: 'No applicant there' };
+  if (benchFull(s)) return { ok: false, err: 'The bench is full: put someone to work, promote or let someone go' };
   s.staff.push(s.applicants[k]); s.applicants = null;
   return { ok: true };
 }
@@ -606,6 +635,7 @@ function newState() {
     lastSeen: 0,
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
     open: [], // per room, the partition tiles blasted away
+    seats: 0, // bench seats bought beyond the first three
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -799,7 +829,10 @@ function remove(s, r, i) {
   const c = s.rooms[r][i];
   if (!c || isFixed(c)) return no('Nothing to remove');
   if (isBig(c.t)) clearFoot(s.rooms[r], r, i);
-  if (c.t === 'staff') { s.rooms[r][i] = null; return { ok: true, refund: 0 }; }
+  if (c.t === 'staff') {
+    if (benchFull(s)) return no('The bench is full');
+    s.rooms[r][i] = null; return { ok: true, refund: 0 };
+  }
   const refund = refundOf(s, c);
   s.money += refund;
   s.rooms[r][i] = null;
@@ -1161,8 +1194,10 @@ function offering(c, d, tick) {
 
 function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
-  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s) };
-  sim.refresh = () => { sim.mods = computeMods(s); };
+  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, unpaid: false };
+  sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; };
+  sim.pay = payroll(s); sim.payN = s.staff.length;
+  const modAt = (r, i) => sim.unpaid ? null : sim.mods[r][i]; // unpaid staff give nothing
 
   function give(r, j, from, it, pu, carry) {
     const c = s.rooms[r][j];
@@ -1171,14 +1206,14 @@ function createSim(s) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
       case 'seller': {
-        const v = saleValue(s, it, pu, sim.mods[r][j], sim.B);
+        const v = saleValue(s, it, pu, modAt(r, j), sim.B);
         s.money += v; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
         bump(s.sales, it); if (pu > s.best) s.best = pu;
         if (sim.onSale) sim.onSale(r, j);
         break;
       }
       case 'lab': case 'center': {
-        const v = labValue(s, it, pu, sim.mods[r][j], sim.B) * (c.t === 'center' ? CENTER_RP : 1);
+        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : 1);
         s.rp += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
       }
       default: (c.inv[it] || (c.inv[it] = [])).push(pu);
@@ -1226,15 +1261,19 @@ function createSim(s) {
 
   sim.step = function () {
     if (sim.mods.length !== s.rooms.length) sim.refresh();
+    if (sim.payN !== s.staff.length) { sim.pay = payroll(s); sim.payN = s.staff.length; }
     sim.B = bonuses(s);
     s.tick++;
+    const due = sim.pay * DT;
+    if (due > 0 && s.money >= due) { s.money -= due; sim.wages += due; sim.unpaid = false; }
+    else sim.unpaid = due > 0;
     const tick = s.tick, step = beltSpeed(s) * DT, src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
       for (let i = 0; i < cells.length; i++) {
         const c = cells[i];
         if (!c) continue;
-        const m = sim.mods[r][i];
+        const m = modAt(r, i);
         if (c.t === 'buyer') {
           const busy = c.out.length < 2;
           if (busy) {
@@ -1367,11 +1406,12 @@ function projector(s, warm = 150, measure = 180) {
   const sim = createSim(copy);
   let before = Math.round(warm / DT), during = Math.round(measure / DT);
   return ticks => {
-    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {} }); }
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0 }); }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
     const rate = o => { const out = {}; for (const k in o) out[k] = o[k] / measure; return out; };
-    return { money: sim.earned / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy) };
+    // Money is what is left after wages; it can be negative when staff cost more than the floor earns.
+    return { money: (sim.earned - sim.wages) / measure, wages: sim.wages / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy) };
   };
 }
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
@@ -1385,7 +1425,8 @@ function awayGain(s, seconds, p = project(s)) {
 }
 function applyAway(s, seconds, p) {
   const r = awayGain(s, seconds, p);
-  s.money += r.money; s.earned += r.money; s.rp += r.rp;
+  r.money = Math.max(-s.money, r.money); // wages can eat savings, but never past nothing
+  s.money += r.money; s.earned += Math.max(0, r.money); s.rp += r.rp;
   return r;
 }
 const warpCap = s => 4 * 3600 * (1 + s.away.cap); // each Night shift adds four hours more
@@ -1487,6 +1528,7 @@ function revive(raw) {
   if (!Object.entries(s.tune).every(([t, n]) => isMachine(t) && int(n, TUNE.max))) return null;
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
+  if (!int(s.seats, SEATS.max)) s.seats = 0;
   if (!Array.isArray(s.open)) s.open = [];
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpCap(s));
@@ -1544,7 +1586,7 @@ const api = {
   setSort, setPrio, setOp, turn, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
-  recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,
+  recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };

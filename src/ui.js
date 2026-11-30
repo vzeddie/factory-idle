@@ -145,10 +145,12 @@ function draw(alpha, time) {
           for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, c.clogged));
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, c.clogged));
         }
+        if (c.t === 'staff' && sim.unpaid) sg.globalAlpha = .45; // off work until paid
         A.tile(sg, c, {
           ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.isMachine(c.t) && c.p !== null,
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
         });
+        sg.globalAlpha = 1;
       }
     });
   });
@@ -190,7 +192,7 @@ function draw(alpha, time) {
     }
     at(i, () => {
       if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
-      if (mods[i]) A.boost(sg);
+      if (mods[i] && !sim.unpaid) A.boost(sg);
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
       else if (c.starved && !rejecting(c)) A.starve(sg);
@@ -424,7 +426,8 @@ const erasable = c => ui.eraseFilter === 'all' || (ui.eraseFilter === 'belts') =
 function eraseAt(i) {
   const c = S.rooms[ui.room][F.anchorOf(S.rooms[ui.room], i)];
   if (!c || F.isFixed(c) || !erasable(c)) return;
-  F.remove(S, ui.room, i); buzz();
+  if (!result(F.remove(S, ui.room, i))) return;
+  buzz();
   ui.sel = null;
   changed();
 }
@@ -587,6 +590,13 @@ function hud() {
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
+  if (!!sim.unpaid !== !!ui.unpaid) {
+    ui.unpaid = !!sim.unpaid;
+    if (ui.unpaid) toast('Not enough money for wages: staff have stopped work');
+  }
+  $('money').classList.toggle('unpaid', !!sim.unpaid);
+  const crew = $('tabs').querySelector('[data-tab="staff"]');
+  if (crew) crew.classList.toggle('ping', !!sim.unpaid);
   $('speed').hidden = S.warp < 1 && ui.speed === 1;
   $('speedx').textContent = ui.speed + '×';
   $('warpleft').textContent = warpText(S.warp);
@@ -832,6 +842,7 @@ function renderContext() {
 }
 
 /* ================= inspector ================= */
+const pay = n => n < 1 ? '$' + n.toFixed(2) : money(n); // wages are cents a second early on
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: 'research', purity: 'purity' };
 const TARGET_NAME = { buyer: 'purchasers', smelt: 'smelting', parts: 'shaping', combine: 'combining', assemble: 'assembly', any: 'purchasers and machines', seller: 'sellers', lab: 'labs' };
@@ -877,7 +888,8 @@ function renderInspector() {
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
-  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p)))));
+  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))),
+    el('p', { class: sim.unpaid ? 'bad' : 'dim' }, sim.unpaid ? 'Unpaid: not working until wages can be met' : `Paid ${pay(F.wageOf(staff))} /s`)));
   else {
     if (c.t === 'buyer') {
       const now = F.purityRange(S, c.g);
@@ -934,7 +946,7 @@ function renderInspector() {
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));
-  actions.push(staff ? btn('Send to bench', () => { F.remove(S, r, i); ui.sel = null; changed(); })
+  actions.push(staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
     : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
   kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
   const scroll = box.querySelector('.actions'), left = scroll ? scroll.scrollLeft : 0, top = box.scrollTop;
@@ -1077,7 +1089,7 @@ function ledgerBody() {
       itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts ? ` · ${per(counts[k] || 0)}/s` : '')),
       el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
   };
-  return [el('p', { class: 'dim' }, `$${per(p.money)} /s and ${per(p.rp)} RP /s at full speed, measured over three minutes.`),
+  return [el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
     ...table('Sales', p.value, p.sold, v => '$' + per(v)), ...table('Research', p.rpBy, null, v => per(v) + ' RP')];
 }
 function staffCard(a, ...actions) {
@@ -1089,13 +1101,19 @@ function staffCard(a, ...actions) {
 }
 function staffBody() {
   const out = [], cost = F.recruitCost(S), refresh = () => { changed(); renderPanel(); };
+  const full = F.benchFull(S), seat = F.seatCost(S), more = S.seats < F.SEATS.max;
+  out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('div', { class: 'grow' }, el('h3', {}, `Bench ${F.benchCount(S)} of ${F.benchCap(S)}`),
+      el('p', { class: sim.unpaid ? 'bad' : 'dim' }, `Wages ${pay(F.payroll(S))} /s${sim.unpaid ? '. Unpaid: staff have stopped work' : ''}. Benched staff get half pay.`)),
+    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat, disabled: S.money < seat }))));
   if (S.applicants) {
-    out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary' }))));
+    out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
+      el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
   } else {
     const until = F.PITY - (S.hires % F.PITY);
     out.push(el('div', { class: 'card' },
-      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: S.money < cost }),
-      el('p', { class: 'dim' }, `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
+      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: S.money < cost || full }),
+      el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
       el('p', { class: 'dim' }, RARITY.map(r => `${r.n} ${r.w}%`).join(' · '))));
   }
   for (let rar = 0; rar < RARITY.length - 1; rar++) {
@@ -1110,9 +1128,9 @@ function staffBody() {
   for (const a of S.staff.slice().sort((x, y) => y.rar - x.rar || x.id - y.id)) {
     const pos = F.staffPos(S, a.id);
     const put = btn(pos ? 'Move' : 'Place on floor', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
-    const second = pos ? btn('Send to bench', () => { F.remove(S, pos.r, pos.i); refresh(); })
+    const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); }, { disabled: full })
       : btn(ui.arm === 'fire' + a.id ? 'Tap again to dismiss' : `Dismiss, +${money(a.paid * .25)}`, () => { if (!armed('fire' + a.id)) return renderPanel(); if (result(F.dismiss(S, a.id))) refresh(); }, { class: 'danger' });
-    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, pos ? 'In ' + ROOMS[pos.r].n : 'Benched')));
+    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${pay(F.wageOf(a) * (pos ? 1 : F.WAGE.bench))} /s`)));
   }
   return out;
 }
@@ -1341,7 +1359,7 @@ function awayCard() {
   };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
     el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
-    el('p', { class: 'big' }, '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
+    el('p', { class: 'big' }, r.money < 0 ? '−' + money(-r.money) + ' after wages' : '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
     btn('Collect now', () => take(false), { class: 'primary' }),
     el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of warp, to play at 2× or 4× later.` : 'Your warp bank is full.'),
     bank >= 1 && btn(`Bank ${warpText(bank)} of warp`, () => take(true))));

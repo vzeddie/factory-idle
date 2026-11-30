@@ -464,7 +464,7 @@ test('recruit, pity, promote, dismiss', () => {
   for (let k = 1; k <= 16; k++) {
     assert(F.recruit(s).ok); assert(!F.recruit(s).ok, 'must choose first');
     if (k % F.PITY === 0) assert(s.applicants.some(a => a.rar >= 2), 'pity');
-    F.hire(s, 0);
+    F.hire(s, 0); F.dismiss(s, s.staff[s.staff.length - 1].id); // keep the bench clear
   }
   for (let k = 0; k < 3; k++) s.staff.push(F.makeStaff(s, 0, Math.random));
   const n = s.staff.length, r = F.promote(s, 0);
@@ -1095,6 +1095,66 @@ test('stored blueprints are checked before use', () => {
   assert.deepStrictEqual(F.cleanBp(JSON.parse(JSON.stringify(ok))), ok);
   for (const bad of [null, {}, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'nuke', d: 1 }] }, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'lift', d: 1 }] },
     { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'gold' }] }, { w: 1, h: 1, cells: [{ dx: -1, dy: 0, t: 'belt', d: 1 }] }]) assert.strictEqual(F.cleanBp(bad), null, JSON.stringify(bad));
+});
+
+/* ---------- wages and the bench ---------- */
+const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
+test('wages follow the hire price, perk strength and reach', () => {
+  const a = { paid: 2400, rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.5 }] };
+  near(F.wageOf(a), 1, 1e-9);
+  near(F.wageOf(Object.assign({}, a, { paid: 4800 })), 2, 1e-9);
+  near(F.wageOf(Object.assign({}, a, { perks: [{ m: 0.5 }, { m: 0.5 }] })), 1.5, 1e-9);
+  near(F.wageOf(Object.assign({}, a, { rar: 4 })), 1.5, 1e-9, 'reach 3');
+  assert.strictEqual(F.wageOf({ rar: 0, perks: [] }), 0, 'nothing paid, nothing owed');
+});
+test('staff are paid every tick, half while benched', () => {
+  const s = rich(); s.money = 1000;
+  worker(s, 1, 0, 0.5, 2400); worker(s, 2, 0, 0.5, 2400);
+  assert(F.place(s, 0, at(6, 8), { t: 'staff', sid: 1 }).ok);
+  near(F.payroll(s), 1.5, 1e-9);
+  F.createSim(s).run(10);
+  near(s.money, 1000 - 15, 1e-6);
+});
+test('when wages cannot be paid, staff bonuses stop and money never goes below zero', () => {
+  const build = money => {
+    const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0);
+    worker(s, 1, 0, 1, 2400 * 100);
+    F.place(s, 0, at(1, 1), { t: 'staff', sid: 1 });
+    s.money = money; return s;
+  };
+  const paid = build(1e9), broke = build(0), simA = F.createSim(paid), simB = F.createSim(broke);
+  simA.run(20); simB.run(20);
+  assert(!simA.unpaid && simB.unpaid);
+  assert(broke.money >= 0 && broke.money < F.payroll(broke) * F.DT, 'savings stay short of a tick of wages: ' + broke.money);
+  assert(paid.made.iron_ingot > broke.made.iron_ingot * 1.5, `${paid.made.iron_ingot} vs ${broke.made.iron_ingot}`);
+});
+test('measured earnings are after wages, and time away never takes money below zero', () => {
+  const s = F.newState(), before = F.project(s).money;
+  worker(s, 1, 0, 0.5, 2400 * 10); F.place(s, 0, at(6, 8), { t: 'staff', sid: 1 }); s.money = 1e6;
+  const p = F.project(s);
+  near(p.wages, 10, 1e-6); near(p.money, before - 10, 0.2);
+  s.money = 50; const r = F.applyAway(s, 3600, p);
+  assert(r.money < 0); assert.strictEqual(s.money, 0);
+});
+test('the bench holds three, more seats can be bought, and full means no hiring', () => {
+  const s = rich(); s.money = 1e7;
+  for (let k = 0; k < 3; k++) { assert(F.recruit(s).ok); assert(F.hire(s, 0).ok); }
+  assert.strictEqual(F.benchCount(s), 3); assert(F.benchFull(s));
+  assert(!F.recruit(s).ok, 'nowhere to sit');
+  const a = s.staff[0]; assert(F.place(s, 0, at(6, 8), { t: 'staff', sid: a.id }).ok);
+  assert(!F.benchFull(s)); assert(F.recruit(s).ok); assert(F.hire(s, 0).ok);
+  assert(!F.remove(s, 0, at(6, 8)).ok, 'cannot send anyone back to a full bench');
+  const m = s.money; assert(F.buySeat(s).ok); assert.strictEqual(m - s.money, F.SEATS.base);
+  assert(F.remove(s, 0, at(6, 8)).ok); assert.strictEqual(F.benchCount(s), 4);
+  assert.strictEqual(F.seatCost(s), F.SEATS.base * F.SEATS.mult);
+  F.buySeat(s); F.buySeat(s); assert(!F.buySeat(s).ok, 'at most six seats'); assert.strictEqual(F.benchCap(s), 6);
+});
+test('a save over the bench limit keeps everyone, and seats survive saving', () => {
+  const s = rich(); for (let k = 0; k < 5; k++) s.staff.push(F.makeStaff(s, 0, Math.random));
+  s.seats = 1; const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.staff.length, 5); assert.strictEqual(back.seats, 1); assert(F.benchFull(back));
+  s.seats = 9; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).seats, 0);
+  assert(F.promote(back, 0).ok, 'promoting frees seats'); assert.strictEqual(F.benchCount(back), 3);
 });
 
 /* ---------- stalls and warp ---------- */

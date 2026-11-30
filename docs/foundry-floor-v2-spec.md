@@ -178,3 +178,10 @@ All five phases are in. Where the build settled something this spec left open, o
 | Partitions | The Mill's top-right block and one bar of its dividing wall, the Foundry's centre and right blocks, and the Hangar's dividing wall. A connected stretch blasts open at 2% of the room's price per tile. |
 | Building tools | No separate tool: with Move, a tap moves one building and a drag selects an area. Blueprints are named "Blueprint N" when saved and renamed in the Menu. Mirroring a 2×2 puts its output on the matching corner for its new facing, which is not always the mirror image. |
 | Android | The app has a JavaScript bridge to save a file and a file chooser to import one. It compiles against Android 7 (API 24); the APK itself was not built here. |
+
+### Staff wages and the bench (added after v2)
+
+- **Wages are paid every tick.** A worker costs `hire price ÷ 2,400 × (0.5 + total perk strength) × (1 + ¼ per extra tile of reach)` a second, so a common costs roughly their hire price every 50 minutes and a Legendary about 2.5 times that. Benched staff are on half pay. Promoted staff inherit the hire prices of the three they replace, so their pay does too.
+- **No debt.** If a tick's wages can't be met, nobody is paid that tick and every staff bonus stops until there is money again. The money shows red, unpaid staff fade on the floor, and the Staff tab flags it.
+- **Earnings are after wages.** The HUD rate, the ledger, away pay and warp all count wages. Away pay can be a loss, but never takes money below $0.
+- **The bench holds 3.** Up to 3 more seats can be bought for $2.5K, $10K and $40K. With the bench full you can't recruit, hire, or send anyone back from the floor. Saves already over the limit keep everyone.
