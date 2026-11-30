@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all tags, so the next version can be worked out
+
+      - name: Test
+        run: node test/engine.test.js
+
+      - name: Claim the next version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/next-version.sh
+
+      - name: Build the single HTML file
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node build.js "$VERSION"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          file="dist/factory-idle-$VERSION.html"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$file" --clobber
+          else
+            gh release create "$VERSION" "$file" --title "$VERSION" --verify-tag --generate-notes
+          fi
