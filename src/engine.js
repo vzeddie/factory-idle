@@ -475,6 +475,7 @@ function newState() {
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
     pick: { buyer: 'iron_ore', sorter: 40 },
     lastSeen: 0,
+    owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -797,6 +798,14 @@ function track(c, stuck, on, off) {
 }
 /* Share of recent time a purchaser or machine spent working. `w` corrects for ones that were only just built. */
 const load = c => c.w === undefined ? c.u : c.w ? Math.min(1, c.u / c.w) : 0;
+/* Why a purchaser or machine is not working, for the floor's warning badges, or null. A machine turned
+   goods away for being too impure within the last few ticks; it is choked when its byproduct can't leave. */
+function stall(s, c) {
+  if (!c || !isMaker(c.t)) return null;
+  if (isMachine(c.t) && c.rej !== undefined && s.tick - c.rej >= 0 && s.tick - c.rej < 6) return 'impure';
+  if (c.clogged) return c.why === 'by' ? 'choked' : 'blocked';
+  return c.starved ? 'starved' : null;
+}
 /* Average load of the purchasers and machines in a room, or null if none has run yet. */
 function efficiency(cells) {
   let total = 0, n = 0;
@@ -1001,6 +1010,11 @@ function createSim(s) {
         const why = blocked(c);
         if (why) c.why = why;
         track(c, why, .3, .15);
+        if (isMachine(c.t)) { // idle with something missing: the same slow average, so a steady trickle never flags
+          const empty = !why && c.p === null && MACHINES[c.t].in.some(x => !(c.inv[x] && c.inv[x].length));
+          c.hun = (c.hun || 0) + ((empty ? 1 : 0) - (c.hun || 0)) * DT / 4;
+          c.starved = c.hun > (c.starved ? .5 : .7);
+        }
         if (c.w !== undefined) c.w += (1 - c.w) * DT / 12;
       }
     }
@@ -1027,11 +1041,33 @@ function projector(s, warm = 150, measure = 180) {
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
 const awayHours = s => 8 + 4 * s.away.cap;
 const awayRate = s => 0.5 + 0.125 * s.away.eff;
-function applyAway(s, seconds) {
-  const used = Math.min(seconds, awayHours(s) * 3600), p = project(s), eff = awayRate(s);
-  const money = p.money * used * eff, rp = p.rp * used * eff;
-  s.money += money; s.earned += money; s.rp += rp;
-  return { seconds, used, eff, money, rp };
+/* Time away pays once, either way: as money and research now, or banked as warp time to play through at
+   2x or 4x later. Both count the same hours at the same rate. Banking needs no measuring. */
+function awayGain(s, seconds, p = project(s)) {
+  const used = Math.min(seconds, awayHours(s) * 3600), eff = awayRate(s);
+  return { seconds, used, eff, money: p.money * used * eff, rp: p.rp * used * eff, warp: used * eff };
+}
+function applyAway(s, seconds, p) {
+  const r = awayGain(s, seconds, p);
+  s.money += r.money; s.earned += r.money; s.rp += r.rp;
+  return r;
+}
+const warpCap = s => 4 * 3600 * (1 + s.away.cap); // each Night shift adds four hours more
+function bankAway(s, seconds) {
+  const used = Math.min(seconds, awayHours(s) * 3600), eff = awayRate(s), before = s.warp;
+  s.warp = Math.min(warpCap(s), s.warp + used * eff);
+  return { seconds, used, eff, warp: s.warp - before };
+}
+/* Away time waits in `owed` until the player picks, so closing the game before choosing loses nothing. */
+function collectOwed(s, bank, p) {
+  const seconds = s.owed; s.owed = 0;
+  return bank ? bankAway(s, seconds) : applyAway(s, seconds, p);
+}
+/* Playing faster spends warp: at 4x, each real second uses three banked ones. */
+function spendWarp(s, seconds, speed) {
+  if (speed <= 1 || s.warp <= 0) return 1;
+  s.warp = Math.max(0, s.warp - seconds * (speed - 1));
+  return speed;
 }
 
 /* ---------- saves ---------- */
@@ -1114,6 +1150,8 @@ function revive(raw) {
   if (![...TALLIES, 'mile', 'told'].every(k => counts(s[k])) || !Number.isFinite(s.best)) return null;
   if (!Object.entries(s.tune).every(([t, n]) => isMachine(t) && int(n, TUNE.max))) return null;
   if (!Number.isInteger(s.rng)) s.rng = 7;
+  for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
+  s.warp = Math.min(s.warp, warpCap(s));
   if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m));
@@ -1152,10 +1190,11 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway,
+  buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
+  bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  SLOTS, GAP, blocked, load, efficiency,
+  SLOTS, GAP, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FF = api;

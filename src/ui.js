@@ -11,6 +11,8 @@ const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
+  speed: 1, // 1, 2 or 4: faster than 1 spends banked warp time
+  eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
 };
 
 /* ================= formatting and DOM ================= */
@@ -181,7 +183,8 @@ function draw(alpha, time) {
     at(i, () => {
       A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (mods[i]) A.boost(sg);
-      if (why) A.warn(sg, time);
+      if (why) A.warn(sg, time, why === 'by');
+      else if (c.starved && !rejecting(c)) A.starve(sg);
       if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
       if (ui.loads && maker) A.loadBadge(sg, F.load(c), F.load(c) >= .85 ? '#8dff96' : why ? '#ff8066' : '#ffd23f');
     });
@@ -374,9 +377,11 @@ function strokeEnd() {
   }
   changed();
 }
+const BELTWORK = new Set(['belt', 'bridge', 'split', 'sorter']); // what the "Belts" eraser takes; the rest are buildings
+const erasable = c => ui.eraseFilter === 'all' || (ui.eraseFilter === 'belts') === BELTWORK.has(c.t);
 function eraseAt(i) {
   const c = S.rooms[ui.room][i];
-  if (!c || F.isFixed(c)) return;
+  if (!c || F.isFixed(c) || !erasable(c)) return;
   F.remove(S, ui.room, i); buzz();
   ui.sel = null;
   changed();
@@ -517,11 +522,21 @@ function hud() {
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
+  $('speed').hidden = S.warp < 1 && ui.speed === 1;
+  $('speedx').textContent = ui.speed + '×';
+  $('warpleft').textContent = warpText(S.warp);
+  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times. ${warpText(S.warp)} of warp banked`);
   const ready = F.RESEARCH.some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
   const log = $('tabs').querySelector('[data-tab="journal"]');
   if (log) log.classList.toggle('ping', ui.jping);
+}
+const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+function cycleSpeed() {
+  if (S.warp <= 0) { ui.speed = 1; toast('No warp time banked. Bank time away to play faster.'); }
+  else ui.speed = ui.speed === 1 ? 2 : ui.speed === 2 ? 4 : 1;
+  buzz(); hud();
 }
 const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
@@ -680,6 +695,11 @@ function renderContext() {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
     kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.BUILD.lift.cost))));
+  } else if (t === 'erase') {
+    kids.push(...[['all', 'Everything'], ['belts', 'Belts only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
+      ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
+      renderContext();
+    }, { 'aria-pressed': String(ui.eraseFilter === k) })));
   } else if (F.BUILD[t] && t !== 'belt') kids.push(info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   const keep = $('context').scrollLeft;
   $('context').replaceChildren(...kids.filter(Boolean)); $('context').scrollLeft = keep;
@@ -701,6 +721,7 @@ function status(c) {
   if (F.isMachine(c.t)) {
     if (c.p !== null) return ['Working', 'good'];
     const short = MACHINES[c.t].in.filter(k => !(c.inv[k] && c.inv[k].length));
+    if (short.length && c.starved) return ['Starved: no ' + short.map(lower).join(' or ') + ' arriving', 'accent'];
     return short.length ? ['Waiting for ' + short.map(lower).join(' and '), 'accent'] : ['Waiting', 'accent'];
   }
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
@@ -970,10 +991,66 @@ function menuBody() {
     btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
       if (!armed('reset')) return renderPanel();
       const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    }, { class: 'danger' })),
-    el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION));
+    }, { class: 'danger' })));
+  out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
+    btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
+  const baks = backups();
+  out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current factory first.'));
+  if (!baks.length) out.push(el('p', { class: 'dim' }, 'No backups yet.'));
+  baks.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('div', { class: 'grow' }, el('h3', {}, ago(b.at)), el('p', { class: 'dim' }, `${money(b.money)} · ${b.rooms} room${b.rooms > 1 ? 's' : ''}`)),
+    btn(ui.arm === 'restore' + k ? 'Tap again' : 'Restore', () => {
+      if (!armed('restore' + k)) return renderPanel();
+      const next = parse(b.text);
+      if (!next) return toast('That backup can’t be read');
+      backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor'); toast('Backup restored');
+    })))));
+  out.push(el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION));
   return out;
 }
+/* ---- backups and save files ---- */
+const BACKUPS = 3, BACKUP_EVERY = 10 * 60 * 1000;
+function backups() {
+  const out = [];
+  for (let k = 0; k < BACKUPS; k++) {
+    try { const b = JSON.parse(localStorage.getItem(`${LOCAL}-bak${k}`)); if (b && b.text) out.push(b); } catch (e) { /* skip a damaged slot */ }
+  }
+  return out;
+}
+let backedUp = 0;
+function backup() { // newest first: each slot moves down one and the oldest drops off
+  if (!S) return;
+  try {
+    for (let k = BACKUPS - 1; k > 0; k--) {
+      const prev = localStorage.getItem(`${LOCAL}-bak${k - 1}`);
+      if (prev) localStorage.setItem(`${LOCAL}-bak${k}`, prev);
+    }
+    localStorage.setItem(`${LOCAL}-bak0`, JSON.stringify({ at: Date.now(), money: S.money, rooms: S.rooms.length, text: JSON.stringify(S) }));
+    backedUp = Date.now();
+  } catch (e) { /* storage full or blocked: the main save still stands */ }
+}
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'Just now' : m < 60 ? m + 'm ago' : span(m * 60) + ' ago'; };
+function downloadSave() {
+  const name = `foundry-floor-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`, text = JSON.stringify(S);
+  if (window.FFAndroid && window.FFAndroid.saveFile) { window.FFAndroid.saveFile(name, text); return; } // the app asks where to put it
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Save downloaded');
+}
+window.FFSaved = ok => toast(ok ? 'Save file written' : 'The save file could not be written');
+$('importsave').addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  file.text().then(text => {
+    const next = decode(text) || parse(text);
+    if (!next) return toast('That file isn’t a Foundry Floor save');
+    backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
+    toast('Save imported. The factory it replaced is in Backups.');
+  }, () => toast('That file couldn’t be read'));
+});
 let panelSig = '';
 /* Anything that would change what a panel shows; it is rebuilt when this differs. Progress bars update in place. */
 function panelSignature() {
@@ -1076,22 +1153,34 @@ function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
-  if (withAway) catchUp(); else S.lastSeen = Date.now();
+  ui.speed = 1;
+  if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
   renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); scheduleProject(50);
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
+/* A short absence is simply played through. A long one is owed until the player picks how to take it. */
 function catchUp() {
   const now = Date.now(), gap = S.lastSeen ? (now - S.lastSeen) / 1000 : 0;
   S.lastSeen = now;
-  if (gap <= 0.5) return;
-  if (gap <= 300) { sim.run(gap); return; }
-  const r = F.applyAway(S, gap);
-  if (r.money < 1 && r.rp < 1) return;
-  const m = $('modal');
+  if (gap > 300) S.owed += gap;
+  else if (gap > 0.5) sim.run(gap);
+  if (S.owed > 0) awayCard();
+}
+function awayCard() {
+  const p = F.project(S), r = F.awayGain(S, S.owed, p), m = $('modal');
+  if (r.money < 1 && r.rp < 1) { F.collectOwed(S, false, p); return; } // nothing running worth a choice
+  const room = Math.max(0, F.warpCap(S) - S.warp), bank = Math.min(room, r.warp);
+  const take = asWarp => {
+    const got = F.collectOwed(S, asWarp, p);
+    m.hidden = true; persist(true); hud();
+    if (asWarp) toast(`${warpText(got.warp)} of warp banked. Tap the speed button to use it.`);
+  };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
     el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
     el('p', { class: 'big' }, '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
-    btn('Back to the floor', () => { m.hidden = true; }, { class: 'primary' })));
+    btn('Collect now', () => take(false), { class: 'primary' }),
+    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of warp, to play at 2× or 4× later.` : 'Your warp bank is full.'),
+    bank >= 1 && btn(`Bank ${warpText(bank)} of warp`, () => take(true))));
   m.hidden = false;
 }
 
@@ -1128,15 +1217,21 @@ function noticed(news) {
 }
 
 /* ================= loop and boot ================= */
-let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false;
+let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false, lag = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S || syncing) { last = now; return; }
   const dt = Math.max(0, (now - last) / 1000); last = now;
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
   else {
-    acc = Math.min(acc + dt, 2);
+    const speed = F.spendWarp(S, dt, ui.speed);
+    if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
+    acc = Math.min(acc + dt * speed, 2);
+    const began = performance.now();
     while (acc >= DT) { sim.step(); acc -= DT; }
+    // A device that can't keep up at this speed drops a notch rather than stutter.
+    if (speed > 1 && performance.now() - began > 12 && ++lag > 20) { lag = 0; ui.speed = speed / 2; toast(`Slowed to ${ui.speed}× to keep up`); hud(); }
+    else if (speed > 1) lag = Math.max(0, lag - 1);
     S.lastSeen = Date.now();
   }
   draw(acc / DT, now / 1000);
@@ -1146,7 +1241,7 @@ function frame(now) {
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
     if (ui.panel) liveMeters();
   }
-  if (now - saveAt > 5000) { saveAt = now; persist(false); }
+  if (now - saveAt > 5000) { saveAt = now; persist(false); if (Date.now() - backedUp > BACKUP_EVERY) backup(); }
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
@@ -1160,6 +1255,7 @@ document.addEventListener('visibilitychange', async () => {
   syncing = false;
 });
 window.addEventListener('pagehide', () => persist(true));
+$('speed').addEventListener('click', cycleSpeed);
 $('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
 new ResizeObserver(() => resize()).observe(stageEl);
 
@@ -1172,7 +1268,8 @@ async function start(hot) {
   const remote = await Promise.race([pending, new Promise(res => setTimeout(() => res(null), 2500))]);
   const booted = local ? local.lastSeen : 0; // read before catching up moves it to now
   adopt(remote && (!local || remote.lastSeen > local.lastSeen) ? remote : local || fresh(), true);
-  persist(false);
+  persist(false); backup(); // a backup of the factory as it opened, before anything changes
+
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   // A slow account read still wins if it is newer than the copy this session started from.
   if (!settled) pending.then(late => { if (late && late.lastSeen > booted + 5000) adopt(late, true); });

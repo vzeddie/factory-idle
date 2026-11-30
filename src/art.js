@@ -483,10 +483,21 @@ function loadBadge(g, share, color) {
   const str = Math.round(share * 100) + '%', w = textWidth(str, 1), x = Math.floor((T - w) / 2);
   px(g, x - 2, 8, w + 4, 9, LINE); text(g, str, x, 10, color, 1);
 }
-function warn(g, time) { // a red flag on anything that has stopped because its output is full
+/* A flag on anything that has stopped for lack of space: red when its output is full, and striped in the
+   byproduct port's orange when it is the byproduct that has nowhere to go. */
+function warn(g, time, choked) {
   const lit = Math.floor(time * 3) % 2 === 0;
-  px(g, 0, 0, 7, 9, LINE); px(g, 1, 1, 5, 7, lit ? '#ff4f3d' : '#b3261a');
+  px(g, 0, 0, 7, 9, LINE);
+  if (choked) {
+    px(g, 1, 1, 5, 7, lit ? PORT.by[1] : '#b35a1f');
+    for (let y = 0; y < 7; y++) for (let x = 0; x < 5; x++) if ((x + y) % 3 === 0) px(g, 1 + x, 1 + y, 1, 1, PORT.by[0]);
+  } else px(g, 1, 1, 5, 7, lit ? '#ff4f3d' : '#b3261a');
   px(g, 3, 2, 1, 3, '#ffffff'); px(g, 3, 6, 1, 1, '#ffffff');
+}
+/* A machine idle for want of inputs: a steady amber tag with three dots. It isn't an emergency, so it doesn't flash. */
+function starve(g) {
+  px(g, 0, 0, 9, 7, LINE); px(g, 1, 1, 7, 5, '#ffb327');
+  for (const x of [2, 4, 6]) px(g, x, 3, 1, 1, LINE);
 }
 /* A machine turning goods away for being too impure: a red cross beside a flashing requirement. */
 function reject(g, need, time) {
@@ -608,7 +619,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, reject, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, starve, reject, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

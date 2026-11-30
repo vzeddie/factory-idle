@@ -804,4 +804,70 @@ test('goods follow the drawn belt from edge to edge', () => {
     for (let p = 0; p <= 1; p += .1) { const [x, y] = A.pathPoint(f, o, p); assert(A.measure(f, o, x, y)[0] < 1e-6, `${f}>${o} leaves the belt`); }
   }
 });
+/* ---------- stalls and warp ---------- */
+test('a machine with nothing coming in is starved, and stops being once supplied', () => {
+  const s = rich(); put(s, 1, 0, 'smelter', E);
+  const sim = F.createSim(s); sim.run(3);
+  assert.strictEqual(F.stall(s, cell(s, 1, 0)), null, 'not flagged at once');
+  sim.run(4);
+  assert.strictEqual(F.stall(s, cell(s, 1, 0)), 'starved');
+  dig(s, 0, 0, E); put(s, 2, 0, 'seller', E); sim.refresh(); sim.run(8);
+  assert.strictEqual(F.stall(s, cell(s, 1, 0)), null);
+});
+test('a full output is blocked, a full byproduct port is choked, an impure feed is flagged', () => {
+  const s = rich();
+  dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); // nowhere for ingots to go
+  dig(s, 0, 2, E, 'copper_ore'); put(s, 1, 2, 'crucible', E); put(s, 2, 2, 'seller', E); // slag port left open
+  const sim = F.createSim(s); sim.run(40);
+  assert.strictEqual(F.stall(s, cell(s, 1, 0)), 'blocked');
+  assert.strictEqual(F.stall(s, cell(s, 1, 2)), 'choked');
+  assert.strictEqual(F.stall(s, cell(s, 0, 0)), 'blocked', 'the purchaser behind it backs up too');
+  const t = rich(); put(t, 1, 0, 'belt', S); put(t, 1, 1, 'etcher', E);
+  cell(t, 1, 0).q = [goods('wire', 20)]; cell(t, 1, 0).q[0].f = N_;
+  F.createSim(t).run(1);
+  assert.strictEqual(F.stall(t, cell(t, 1, 1)), 'impure');
+  assert.strictEqual(F.stall(t, cell(t, 1, 0)), null, 'belts have no badge');
+});
+test('away time pays once: banking it as warp gives the same hours and no money', () => {
+  const s = F.newState(), p = F.project(s), cash = F.awayGain(s, 2 * 3600, p);
+  const money = s.money, banked = F.bankAway(s, 2 * 3600);
+  assert.strictEqual(s.money, money);
+  near(banked.warp, cash.used * cash.eff, 1e-9); near(s.warp, 3600, 1e-9);
+  assert(cash.money > 0);
+});
+test('warp is capped, and each Night shift raises the cap', () => {
+  const s = F.newState(); s.away.eff = 4; // full rate
+  F.bankAway(s, 100 * 3600);
+  assert.strictEqual(s.warp, 4 * 3600);
+  s.away.cap = 1; F.bankAway(s, 100 * 3600);
+  assert.strictEqual(s.warp, 8 * 3600);
+});
+test('owed away time waits for a choice, then pays one way only', () => {
+  const s = F.newState(); s.owed = 3600;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.owed, 3600, 'survives a save');
+  F.collectOwed(s, true);
+  assert.strictEqual(s.owed, 0); near(s.warp, 1800, 1e-9);
+  const t = F.newState(); t.owed = 3600; const m = t.money;
+  F.collectOwed(t, false);
+  assert.strictEqual(t.owed, 0); assert.strictEqual(t.warp, 0); assert(t.money > m);
+});
+test('playing faster spends warp, and stops when it runs out', () => {
+  const s = F.newState(); s.warp = 10;
+  assert.strictEqual(F.spendWarp(s, 1, 4), 4); assert.strictEqual(s.warp, 7);
+  assert.strictEqual(F.spendWarp(s, 1, 2), 2); assert.strictEqual(s.warp, 6);
+  assert.strictEqual(F.spendWarp(s, 10, 4), 4); assert.strictEqual(s.warp, 0);
+  assert.strictEqual(F.spendWarp(s, 1, 4), 1, 'back to normal speed');
+  assert.strictEqual(F.spendWarp(s, 1, 1), 1); assert.strictEqual(s.warp, 0);
+});
+test('a save keeps its warp, and bad warp values are cleared', () => {
+  const round = (warp, owed) => { const s = F.newState(); Object.assign(s, { warp, owed }); return F.revive(JSON.parse(JSON.stringify(s))); };
+  assert.strictEqual(round(100, 5).warp, 100);
+  assert.strictEqual(round(-5, 0).warp, 0);
+  assert.strictEqual(round('lots', 'x').warp, 0);
+  assert.strictEqual(round(1e9, 0).warp, F.warpCap(F.newState()));
+  const old = F.newState(); delete old.warp; delete old.owed;
+  const back = F.revive(JSON.parse(JSON.stringify(old)));
+  assert.strictEqual(back.warp, 0); assert.strictEqual(back.owed, 0);
+});
 console.log(passed, 'tests passed');

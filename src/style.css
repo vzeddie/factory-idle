@@ -35,6 +35,10 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 #loads b { font-size: 17px; font-variant-numeric: tabular-nums; }
 #loads span { font-size: 12px; }
 #loads.jam b { color: var(--bad); }
+#speed { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
+#speed[hidden] { display: none; }
+#speed b { font-size: 17px; color: #94e6ff; }
+#speed span { font-size: 12px; font-variant-numeric: tabular-nums; }
 #delta { font-style: normal; }
 #delta.up { color: #a6f58c; } #delta.down { color: #ffab96; }
 
