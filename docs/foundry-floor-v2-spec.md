@@ -156,3 +156,25 @@ converted. The version 1 → 3 conversion stays.
 
 Each phase adds engine tests to `test/engine.test.js`, passes `node test/engine.test.js` and `node build.js`,
 and gets a phone-sized browser check of `dist/factory-idle.html`.
+
+---
+
+## 6. As built
+
+All five phases are in. Where the build settled something this spec left open, or differs from it:
+
+| Area | As built |
+|---|---|
+| Warp | Away time over 5 minutes waits in the save (`owed`) until the player picks Collect or Bank, so closing the game first loses nothing. The speed button appears once warp is banked. The cap is 4 h per level of Night shift plus one (no separate upgrade). |
+| Stall badges | New: an amber "…" tag for starved machines and an orange striped flag for a choked byproduct port. Blocked (red flag) and impure (red cross) are the existing marks. |
+| Smart routing | Research for 250 RP after Assaying, clue: sell 2,500 goods. In item mode, goods that match go ahead and the rest aside, the same rule as purity mode. "Waste" means slag and scrap. |
+| Operating modes | Research for 1,200 RP after Lubrication. Overdrive's byproduct comes from counting two cycles per cycle. |
+| Big buildings | No port table: the output leaves the front-right corner (facing East: the bottom-right tile) and every other outside edge takes goods in. A 2×1 always has room to turn, because opposite facings share a footprint. Placing one picks the first facing whose output leads onto open floor. |
+| Save version 4 | Loading lays big buildings out again; one that has no room is removed and refunded. Partition tiles that were blasted are kept in `open`. |
+| Goods | Flux $6; Assay report $50 / 15 RP; Stress report $300 / 90 RP; Systems dossier $3,000 / 600 RP (prices raised so every recipe at least doubles its inputs' value). |
+| Buildings | Flux mill $600; Flux washer $900 (takes ore and flux from its sides); Assay lab $1,200; Stress lab $6,000 (2×1); Analytics lab $20,000 (2×2); Research center $25,000 (2×2, in the Sell menu). |
+| Research | Fluxing 400 RP (after Recycling and Alloys); Assay reports 500 RP (Alloys, Glassworks); Stress testing 3,000 RP (Assay reports, Rolled steel, Aluminium) also unlocks the Research center; Systems analytics 12,000 RP (Stress testing, Computing, Assembly). |
+| Milestones | Clean ore (wash 200 ores, +5% sale value); Peer review (labs study 50 reports, +10% research). |
+| Partitions | The Mill's top-right block and one bar of its dividing wall, the Foundry's centre and right blocks, and the Hangar's dividing wall. A connected stretch blasts open at 2% of the room's price per tile. |
+| Building tools | No separate tool: with Move, a tap moves one building and a drag selects an area. Blueprints are named "Blueprint N" when saved and renamed in the Menu. Mirroring a 2×2 puts its output on the matching corner for its new facing, which is not always the mirror image. |
+| Android | The app has a JavaScript bridge to save a file and a file chooser to import one. It compiles against Android 7 (API 24); the APK itself was not built here. |
