@@ -167,3 +167,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 
 .row.picks { flex-wrap: wrap; gap: 4px; }
 .row.picks .chip { min-height: 36px; min-width: 36px; justify-content: center; padding: 0 4px 2px; }
+#context.tall { height: 54px; }
+.chip.big { min-height: 44px; min-width: 44px; justify-content: center; font-size: 17px; }
+.chip.primary { background: var(--gold); box-shadow: inset 0 2px 0 #fff3b0, inset 0 -3px 0 var(--gold-lo); }
+.chip.danger { background: #ee8d74; box-shadow: inset 0 2px 0 #ffbfae, inset 0 -3px 0 #b84a32; }
+#pbody input.grow { min-width: 0; font: inherit; font-size: 16px; padding: 6px 8px; border: 2px solid var(--line); background: #fffaf0; }

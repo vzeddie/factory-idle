@@ -1019,6 +1019,84 @@ test('partitions block building until blasted open, and stay open in the save', 
   const poor = rich(3); poor.money = 10; assert(!F.blast(poor, r, tile).ok);
 });
 
+/* ---------- areas and blueprints ---------- */
+test('a copied line stamps elsewhere, paying current prices, and runs the same', () => {
+  const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0);
+  const one = F.project(s).money;
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 2, y1: 0 });
+  assert.deepStrictEqual([bp.w, bp.h, bp.cells.length], [3, 1, 3]);
+  const m = s.money, cost = F.stampCost(s, bp);
+  assert.strictEqual(cost, F.price(s, 'buyer', 'iron_ore') + F.BUILD.smelter.cost + F.BUILD.seller.cost);
+  const res = F.stamp(s, 0, 0, 4, bp);
+  assert(res.ok, res.err); assert.strictEqual(s.money, m - cost);
+  assert.deepStrictEqual([cell(s, 0, 4).t, cell(s, 1, 4).t, cell(s, 2, 4).t], ['buyer', 'smelter', 'seller']);
+  near(F.project(s).money, 2 * one, 0.2);
+});
+test('stamping is all or nothing', () => {
+  const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E);
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 1, y1: 0 });
+  put(s, 6, 3, 'belt', E); const blocked = JSON.stringify(s);
+  assert(!F.stamp(s, 0, 5, 3, bp).ok); assert.strictEqual(JSON.stringify(s), blocked, 'in the way');
+  assert(!F.stamp(s, 0, 6, 5, bp).ok, 'off the floor');
+  s.money = 1; assert(!F.stamp(s, 0, 0, 6, bp).ok, 'too poor');
+  const t = F.newState(); t.money = 1e6;
+  assert(!F.stamp(t, 0, 0, 6, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'chipfab', d: E }] }).ok, 'locked');
+});
+test('a blueprint keeps its settings, and big buildings stretch it to fit', () => {
+  const s = rich(); put(s, 0, 0, 'sorter', E); F.setSort(s, 0, at(0, 0), 'item', 'wire'); put(s, 1, 0, 'split', E); F.setPrio(s, 0, at(1, 0), S);
+  put(s, 2, 0, 'crucible', E); F.setOp(s, 0, at(2, 0), 'clean'); put(s, 3, 0, 'dronebay', E);
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 3, y1: 0 });
+  assert.deepStrictEqual([bp.w, bp.h], [5, 2], 'the hangar reaches past the area');
+  assert(F.stamp(s, 0, 0, 5, bp).ok);
+  assert.strictEqual(cell(s, 0, 5).item, 'wire'); assert.strictEqual(cell(s, 1, 5).prio, S); assert.strictEqual(cell(s, 2, 5).op, 'clean');
+  assert(subOf(s, 4, 6, 3, 5));
+});
+test('turning a blueprint four times, or mirroring it twice, gives it back', () => {
+  const s = rich(); line(s, [[0, 0, E], [1, 0, S]]); put(s, 1, 1, 'sorter', S, { side: 1 }); put(s, 2, 0, 'motorshop', E); put(s, 0, 2, 'split', E); F.setPrio(s, 0, at(0, 2), N_);
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 3, y1: 2 }), norm = b => JSON.stringify(b.cells.slice().sort((p, q) => p.dy - q.dy || p.dx - q.dx));
+  let b = bp; for (let k = 0; k < 4; k++) b = F.rotateBp(b);
+  assert.strictEqual(norm(b), norm(bp)); assert.deepStrictEqual([b.w, b.h], [bp.w, bp.h]);
+  assert.strictEqual(norm(F.mirrorBp(F.mirrorBp(bp))), norm(bp));
+});
+test('a turned blueprint builds the line turned, and a mirrored one runs the other way', () => {
+  const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0); put(s, 3, 0, 'motorshop', E);
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 4, y1: 0 });
+  const t = rich(), turned = F.rotateBp(bp);
+  assert.deepStrictEqual([turned.w, turned.h], [1, 5]);
+  assert(F.stamp(t, 0, 3, 2, turned).ok);
+  assert.deepStrictEqual([cell(t, 3, 2).t, cell(t, 3, 2).d, cell(t, 3, 3).t, cell(t, 3, 3).d], ['buyer', S, 'smelter', S]);
+  assert.strictEqual(cell(t, 3, 5).t, 'motorshop'); assert.strictEqual(cell(t, 3, 5).d, S); assert(subOf(t, 3, 6, 3, 5));
+  near(F.project(t).sold.iron_ingot, 0.5, 0.05);
+  const u = rich(), mirrored = F.mirrorBp(bp);
+  assert(F.stamp(u, 0, 0, 0, mirrored).ok);
+  assert.deepStrictEqual([cell(u, 4, 0).t, cell(u, 4, 0).d, cell(u, 3, 0).t, cell(u, 0, 0).t], ['buyer', Wd, 'smelter', 'motorshop']);
+  near(F.project(u).sold.iron_ingot, 0.5, 0.05);
+});
+test('nudging an area moves everything in it, state and all, or nothing', () => {
+  const s = rich(2); dig(s, 0, 0, E); put(s, 1, 0, 'crucible', E); put(s, 2, 0, 'dronebay', E);
+  put(s, 0, 1, 'lift', E, { to: 1, at: at(0, 0, 1) });
+  s.staff.push({ id: 7, name: 'Ivo', title: 'Fitter', rar: 0, perks: [{ k: 'speed', t: 'any', m: .1 }], look: 1, paid: 0 });
+  F.place(s, 0, at(1, 1), { t: 'staff', sid: 7 });
+  cell(s, 1, 0).inv.copper_ore = [44]; F.setOp(s, 0, at(1, 0), 'clean');
+  const res = F.shift(s, 0, { x0: 0, y0: 0, x1: 2, y1: 1 }, S);
+  assert(res.ok, res.err); assert.deepStrictEqual(res.area, { x0: 0, y0: 1, x1: 2, y1: 2 });
+  assert.strictEqual(cell(s, 0, 0), null);
+  assert.deepStrictEqual(cell(s, 1, 1).inv.copper_ore, [44]); assert.strictEqual(cell(s, 1, 1).op, 'clean');
+  assert(subOf(s, 3, 1, 2, 1) && subOf(s, 2, 2, 2, 1) && subOf(s, 3, 2, 2, 1));
+  assert.strictEqual(cell(s, 1, 2).t, 'staff'); assert.strictEqual(cell(s, 0, 2).t, 'lift');
+  assert.strictEqual(s.rooms[1][at(0, 0, 1)].at, at(0, 2), 'the lift exit still knows where it is');
+  assert(F.revive(JSON.parse(JSON.stringify(s))), 'still a valid factory');
+  put(s, 4, 1, 'belt', E); const before = JSON.stringify(s);
+  assert(!F.shift(s, 0, { x0: 0, y0: 1, x1: 3, y1: 2 }, E).ok); assert.strictEqual(JSON.stringify(s), before);
+  assert(!F.shift(s, 0, { x0: 0, y0: 1, x1: 3, y1: 2 }, Wd).ok, 'off the floor');
+});
+test('stored blueprints are checked before use', () => {
+  const ok = { w: 2, h: 1, cells: [{ dx: 0, dy: 0, t: 'belt', d: 1 }, { dx: 1, dy: 0, t: 'buyer', d: 1, ore: 'iron_ore' }] };
+  assert.deepStrictEqual(F.cleanBp(JSON.parse(JSON.stringify(ok))), ok);
+  for (const bad of [null, {}, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'nuke', d: 1 }] }, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'lift', d: 1 }] },
+    { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'gold' }] }, { w: 1, h: 1, cells: [{ dx: -1, dy: 0, t: 'belt', d: 1 }] }]) assert.strictEqual(F.cleanBp(bad), null, JSON.stringify(bad));
+});
+
 /* ---------- stalls and warp ---------- */
 test('a machine with nothing coming in is starved, and stops being once supplied', () => {
   const s = rich(); put(s, 1, 0, 'smelter', E);

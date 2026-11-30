@@ -12,6 +12,7 @@ const ui = {
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 1, 2 or 4: faster than 1 spends banked warp time
+  area: null, stamp: null, // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
 };
 
@@ -208,6 +209,28 @@ function draw(alpha, time) {
   const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
   if (sel !== null) frameOf(sel, '#ffffff');
   for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) frameOf(mark.i, '#ffd23f');
+  if (ui.area && ui.area.r === r && ui.tool === 'move') { // the selected area: a tint and a dashed gold edge
+    const a = ui.area, X = a.x0 * T, Y = a.y0 * T, Wd = (a.x1 - a.x0 + 1) * T, Ht = (a.y1 - a.y0 + 1) * T;
+    sg.fillStyle = 'rgba(255,210,63,.16)'; sg.fillRect(X, Y, Wd, Ht);
+    sg.fillStyle = '#ffd23f';
+    for (let k = 0; k < Wd; k += 6) { sg.fillRect(X + k, Y, 3, 2); sg.fillRect(X + k, Y + Ht - 2, 3, 2); }
+    for (let k = 0; k < Ht; k += 6) { sg.fillRect(X, Y + k, 2, 3); sg.fillRect(X + Wd - 2, Y + k, 2, 3); }
+  }
+  if (ui.stamp && ui.stamp.x !== undefined && ui.tool === 'move') { // a ghost of the blueprint, red where it won't fit
+    const st = ui.stamp;
+    for (const e of st.bp.cells) {
+      const x = st.x + e.dx, y = st.y + e.dy;
+      sg.save(); sg.globalAlpha = .6; sg.translate(x * T, y * T);
+      if (e.t === 'belt') sg.drawImage(A.track([opp(e.d)], [e.d], 0), 0, 0);
+      else if (e.t === 'bridge') A.bridge(sg, 0, 3, 0);
+      else A.tile(sg, F.newCell(e.t, e.d, { side: e.side, ore: e.ore, min: e.min === undefined ? S.pick.sorter : e.min, mode: e.mode, item: e.item }), { ports: false });
+      sg.restore();
+      for (const [tx, ty] of F.bpTiles(e)) {
+        const X = st.x + tx, Y = st.y + ty, inside = X >= 0 && Y >= 0 && X < def.w && Y < def.h;
+        if (!inside || cells[Y * def.w + X]) { sg.fillStyle = 'rgba(255,60,40,.45)'; sg.fillRect(X * T, Y * T, T, T); }
+      }
+    }
+  }
   coins = coins.filter(c => c.r === r && time - c.born < .7);
   for (const c of coins) {
     const age = Math.max(0, time - c.born);
@@ -429,6 +452,10 @@ function tap(i) {
   }
   if (c && c.t === 'partition') return blastTap(r, i);
   if (ui.tool === 'select') return select(r, i);
+  if (ui.tool === 'move' && ui.stamp) { // where the blueprint's top-left corner goes
+    const W = ROOMS[r].w; ui.stamp.x = i % W; ui.stamp.y = (i / W) | 0; renderContext(); return;
+  }
+  if (ui.tool === 'move' && ui.area) { ui.area = null; renderContext(); return; }
   if (ui.tool === 'move') {
     if (!ui.moveFrom) { if (c && !F.isFixed(c)) ui.moveFrom = { r, i: F.anchorOf(S.rooms[r], i) }; renderContext(); return; }
     const m = ui.moveFrom;
@@ -495,6 +522,11 @@ stageEl.addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < DRAG) return;
     const building = !ui.lift && (ui.tool === 'belt' || ui.tool === 'erase');
     gesture.mode = building && gesture.cell >= 0 ? 'draw' : 'pan';
+    // With the Move tool, a drag marks out an area (unless a blueprint is being placed: then it looks around).
+    if (!ui.lift && ui.tool === 'move' && !ui.stamp && gesture.cell >= 0) {
+      gesture.mode = 'area'; ui.moveFrom = null; ui.sel = null; renderInspector();
+      ui.area = areaOf(gesture.cell, gesture.cell); renderContext();
+    }
     if (gesture.mode === 'draw') {
       if (ui.tool === 'belt') { ui.sel = null; renderInspector(); strokeStart(gesture.cell); }
       else { ui.erasing = true; eraseAt(gesture.cell); }
@@ -505,6 +537,9 @@ stageEl.addEventListener('pointermove', e => {
     c.v.x -= (e.clientX - gesture.x) / c.k; c.v.y -= (e.clientY - gesture.y) / c.k;
     gesture.x = e.clientX; gesture.y = e.clientY;
     camera();
+  } else if (gesture.mode === 'area') {
+    const n = cellAt(e);
+    if (n >= 0) { const next = areaOf(gesture.cell, n); if (JSON.stringify(next) !== JSON.stringify(ui.area)) { ui.area = next; renderContext(); } }
   } else if (gesture.mode === 'draw') {
     const n = cellAt(e, true);
     if (n < 0) return;
@@ -518,6 +553,7 @@ const release = e => {
   if (e.pointerId !== gesture.id) return;
   const done = gesture; gesture = null;
   if (done.mode === 'draw') { strokeEnd(); ui.erasing = false; return; }
+  if (done.mode === 'area') { buzz(); renderContext(); return; }
   if (done.mode !== 'pending' || e.type !== 'pointerup' || done.cell < 0 || cellAt(e) !== done.cell) return;
   if (!ui.lift && ui.tool === 'belt') { ui.sel = null; renderInspector(); strokeStart(done.cell); strokeEnd(); }
   else if (!ui.lift && ui.tool === 'erase') eraseAt(done.cell);
@@ -574,7 +610,8 @@ function armed(key) { // two-tap confirmation for anything that can't be undone
   return false;
 }
 function goRoom(k) {
-  ui.room = k; ui.sel = null; ui.stroke = null; ui.lift = null;
+  ui.room = k; ui.sel = null; ui.stroke = null; ui.lift = null; ui.area = null;
+  if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
 function renderRooms() {
@@ -668,7 +705,7 @@ const MENUS = [
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
-  ui.tool = t; ui.moveFrom = null; ui.sel = null; ui.lift = null; ui.dir = -1; ui.menu = null;
+  ui.tool = t; ui.moveFrom = null; ui.area = null; ui.stamp = null; ui.sel = null; ui.lift = null; ui.dir = -1; ui.menu = null;
   if (t !== 'staff') ui.staffId = null;
   renderTools(); renderSheet(); renderContext(); renderInspector(); hud();
 }
@@ -707,13 +744,66 @@ function renderSheet() {
   const top = box.scrollTop;
   box.replaceChildren(...kids); box.scrollTop = top;
 }
+/* ---- areas, stamps and blueprints ---- */
+function areaOf(a, b) {
+  const W = ROOMS[ui.room].w, [ax, ay, bx, by] = [a % W, (a / W) | 0, b % W, (b / W) | 0];
+  return { r: ui.room, x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
+}
+function nudge(d) {
+  const res = F.shift(S, ui.area.r, ui.area, d);
+  if (result(res)) { ui.area = Object.assign({ r: ui.area.r }, res.area); buzz(); changed(); }
+}
+function copyArea() {
+  const bp = F.capture(S, ui.area.r, ui.area);
+  if (!bp.cells.length) return toast('Nothing to copy here. Staff and lifts are never copied.');
+  ui.stamp = { bp }; ui.area = null; toast('Tap where the copy goes'); renderContext();
+}
+const BP_KEY = LOCAL + '-bp', BP_MAX = 8;
+function loadBps() {
+  try { return (JSON.parse(localStorage.getItem(BP_KEY)) || []).map(b => b && { name: String(b.name || 'Blueprint').slice(0, 24), bp: F.cleanBp(b.bp) }).filter(b => b && b.bp); }
+  catch (e) { return []; }
+}
+function saveBps(list) { try { localStorage.setItem(BP_KEY, JSON.stringify(list)); return true; } catch (e) { toast('Blueprints couldn’t be saved on this device'); return false; } }
+function saveArea() {
+  const bp = F.capture(S, ui.area.r, ui.area), list = loadBps();
+  if (!bp.cells.length) return toast('Nothing to save here');
+  if (list.length >= BP_MAX) return toast(`All ${BP_MAX} blueprint slots are full. Delete one in the Menu.`);
+  let n = list.length + 1;
+  while (list.some(b => b.name === 'Blueprint ' + n)) n++;
+  list.push({ name: 'Blueprint ' + n, bp });
+  if (saveBps(list)) { toast(`Saved as Blueprint ${n}. Rename it in the Menu.`); buzz(); }
+}
+function deleteArea() {
+  if (!armed('area')) return renderContext();
+  let refund = 0, n = 0;
+  for (const i of F.inArea(S, ui.area.r, ui.area)) { const res = F.remove(S, ui.area.r, i); if (res.ok) { refund += res.refund; n++; } }
+  toast(n ? `Removed ${n} for +${money(refund)}` : 'Nothing to remove'); buzz();
+  ui.area = null; changed();
+}
 function renderContext() {
   const t = ui.tool, kids = [];
   const chip = (content, onclick, props) => btn(content, onclick, Object.assign({ class: 'chip' }, props));
   const info = (...content) => el('div', { class: 'info' }, content);
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
   if (ui.lift) kids.push(chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => { const back = ui.lift.r; ui.lift = null; goRoom(back); }));
-  else if (t === 'move' && ui.moveFrom) {
+  else if (t === 'move' && ui.stamp) {
+    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined;
+    kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
+      chip('⇋', () => { st.bp = F.mirrorBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Mirror blueprint' }),
+      placed ? chip(`Build ${money(cost)}`, () => {
+        const res = F.stamp(S, ui.room, st.x, st.y, st.bp);
+        if (result(res)) { buzz(); toast(`Built ${res.n} for ${money(res.cost)}`); st.x = undefined; changed(); }
+      }, { class: 'chip big primary', 'data-cost': cost }) : info(el('span', {}, `Tap where its top-left goes · ${money(cost)}`)),
+      chip('✕', () => { ui.stamp = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Stop placing' }));
+  } else if (t === 'move' && ui.area) {
+    kids.push(...[3, 0, 2, 1].map(d => chip(ARROWS[d], () => nudge(d), { class: 'chip big', 'aria-label': 'Nudge ' + DIRS[d] })),
+      chip('Copy', copyArea, { class: 'chip big' }), chip('Save', saveArea, { class: 'chip big' }),
+      chip(ui.arm === 'area' ? 'Tap again' : 'Delete', deleteArea, { class: 'chip big danger' }),
+      chip('✕', () => { ui.area = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Clear selection' }));
+  } else if (t === 'move' && !ui.moveFrom) {
+    kids.push(info(el('span', {}, 'Tap one to move it, or drag an area')),
+      ...loadBps().map(b => chip('▦ ' + b.name, () => { ui.stamp = { bp: b.bp }; renderContext(); })));
+  } else if (t === 'move' && ui.moveFrom) {
     const c = S.rooms[ui.moveFrom.r][ui.moveFrom.i];
     const name = !c ? '' : c.t === 'staff' ? (S.staff.find(a => a.id === c.sid) || {}).name : c.t === 'exit' ? 'Lift exit' : F.BUILD[c.t].n;
     kids.push(chip(`Moving ${name}  ✕`, () => { ui.moveFrom = null; renderContext(); }));
@@ -737,6 +827,7 @@ function renderContext() {
     }, { 'aria-pressed': String(ui.eraseFilter === k) })));
   } else if (F.BUILD[t] && t !== 'belt') kids.push(info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   const keep = $('context').scrollLeft;
+  $('context').classList.toggle('tall', t === 'move' && !!(ui.stamp || ui.area));
   $('context').replaceChildren(...kids.filter(Boolean)); $('context').scrollLeft = keep;
 }
 
@@ -1068,6 +1159,16 @@ function menuBody() {
       if (!next) return toast('That backup can’t be read');
       backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor'); toast('Backup restored');
     })))));
+  const bps = loadBps();
+  out.push(el('h3', {}, 'Blueprints'), el('p', { class: 'dim' }, `${bps.length} of ${BP_MAX}. Drag an area with the Move tool to save one.`));
+  bps.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('input', { class: 'grow', value: b.name, maxlength: 24, 'aria-label': 'Blueprint name', onchange: e => { const l = loadBps(); if (l[k]) { l[k].name = e.target.value.trim() || l[k].name; saveBps(l); } } }),
+    el('span', { class: 'dim' }, `${b.bp.cells.length} · ${b.bp.w}×${b.bp.h}`),
+    btn('Place', () => { setTool('move'); ui.stamp = { bp: b.bp }; openPanel('floor'); renderContext(); toast('Tap where it goes'); }, { class: 'primary' }),
+    btn(ui.arm === 'bp' + k ? 'Tap again' : '✕', () => {
+      if (!armed('bp' + k)) return renderPanel();
+      const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
+    }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
   out.push(el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION));
   return out;
 }
@@ -1214,7 +1315,7 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }

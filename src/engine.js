@@ -889,6 +889,128 @@ function turn(s, r, i) {
   }
   return no('No room to turn it');
 }
+/* ---------- areas and blueprints ---------- */
+// An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
+// tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op']; // settings a blueprint carries
+function inArea(s, r, a) {
+  const W = ROOMS[r].w, out = [];
+  s.rooms[r].forEach((c, i) => {
+    const x = i % W, y = (i / W) | 0;
+    if (c && !isFixed(c) && c.t !== 'sub' && x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1) out.push(i);
+  });
+  return out;
+}
+const tilesOf = (r, i, c) => isBig(c.t) ? footTiles(r, i, c.t, c.d) || [i] : [i];
+function capture(s, r, a) {
+  const W = ROOMS[r].w, cells = [];
+  let w = a.x1 - a.x0 + 1, h = a.y1 - a.y0 + 1;
+  for (const i of inArea(s, r, a)) {
+    const c = s.rooms[r][i];
+    if (c.t === 'staff' || c.t === 'lift' || c.t === 'exit') continue;
+    const e = { dx: i % W - a.x0, dy: ((i / W) | 0) - a.y0, t: c.t, d: c.d };
+    for (const k of KEEP) if (c[k] !== undefined) e[k] = c[k];
+    if (isBig(c.t)) { const [fw, fh] = footSize(c.t, c.d); w = Math.max(w, e.dx + fw); h = Math.max(h, e.dy + fh); }
+    cells.push(e);
+  }
+  return { w, h, cells };
+}
+/* The tiles a blueprint entry covers, relative to the blueprint's corner. */
+function bpTiles(e) { const [fw, fh] = footSize(e.t, e.d), out = []; for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) out.push([e.dx + x, e.dy + y]); return out; }
+/* Turn a blueprint a quarter clockwise, or mirror it left to right. Facings, side ports and priorities follow. */
+function rotateBp(bp) {
+  const cells = bp.cells.map(e => {
+    const pts = bpTiles(e).map(([x, y]) => [bp.h - 1 - y, x]);
+    const n = Object.assign({}, e, { dx: Math.min(...pts.map(p => p[0])), dy: Math.min(...pts.map(p => p[1])), d: (e.d + 1) & 3 });
+    if (e.prio !== undefined) n.prio = (e.prio + 1) & 3;
+    return n;
+  });
+  return { w: bp.h, h: bp.w, cells };
+}
+const flipX = d => d & 1 ? opp(d) : d;
+function mirrorBp(bp) {
+  const cells = bp.cells.map(e => {
+    const n = Object.assign({}, e, { d: flipX(e.d) });
+    n.dx = Math.min(...bpTiles(e).map(([x]) => bp.w - 1 - x)); // flipping East and West keeps the footprint's shape
+    if (e.side !== undefined) n.side = 4 - e.side;
+    if (e.prio !== undefined) n.prio = flipX(e.prio);
+    return n;
+  });
+  return { w: bp.w, h: bp.h, cells };
+}
+/* What stamping a blueprint costs: purchasers get dearer one by one, as when they are built singly. */
+function stampCost(s, bp) {
+  const extra = {};
+  let total = 0;
+  for (const e of bp.cells) {
+    if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
+    else total += BUILD[e.t].cost;
+  }
+  return total;
+}
+/* Can the blueprint go here with its corner at (x, y)? Returns the tiles in the way (empty when it fits). */
+function stampClash(s, r, x, y, bp) {
+  const W = ROOMS[r].w, H = ROOMS[r].h, cells = s.rooms[r], clash = [];
+  for (const e of bp.cells) for (const [tx, ty] of bpTiles(e)) {
+    const X = x + tx, Y = y + ty;
+    if (X < 0 || Y < 0 || X >= W || Y >= H) clash.push(-1);
+    else if (cells[Y * W + X]) clash.push(Y * W + X);
+  }
+  return clash;
+}
+function stamp(s, r, x, y, bp) {
+  if (!bp.cells.length) return no('Nothing to build');
+  const locked = bp.cells.find(e => !own(BUILD, e.t) || !unlocked(s, e.t) || (e.t === 'buyer' && !oreList(s).includes(e.ore)));
+  if (locked) return no(`${locked.t === 'buyer' ? 'That ore' : BUILD[locked.t] ? BUILD[locked.t].n : 'Something'} isn't unlocked yet`);
+  if (stampClash(s, r, x, y, bp).length) return no('Something is in the way');
+  const cost = stampCost(s, bp);
+  if (s.money < cost) return no('Need $' + cost);
+  const W = ROOMS[r].w;
+  for (const e of bp.cells) {
+    const i = (y + e.dy) * W + x + e.dx, res = place(s, r, i, { t: e.t, d: e.d, side: e.side, ore: e.ore, min: e.min });
+    if (!res.ok) return res; // cannot happen once the checks above pass
+    const c = s.rooms[r][i];
+    if (e.t === 'sorter' && e.mode === 'item' && (e.item === WASTE || own(ITEMS, e.item)) && feature(s, 'routing')) Object.assign(c, { mode: 'item', item: e.item });
+    if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
+    if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
+  }
+  return { ok: true, cost, n: bp.cells.length };
+}
+/* A blueprint from storage, checked and cleaned, or null. */
+function cleanBp(bp) {
+  if (!bp || !Array.isArray(bp.cells) || !int(bp.w, 40) || !int(bp.h, 40)) return null;
+  const cells = [];
+  for (const e of bp.cells) {
+    if (!e || !own(BUILD, e.t) || e.t === 'lift' || !int(e.d, 3) || !int(e.dx, 39) || !int(e.dy, 39)) return null;
+    const n = { dx: e.dx, dy: e.dy, t: e.t, d: e.d };
+    for (const k of KEEP) if (e[k] !== undefined) n[k] = e[k];
+    if (n.t === 'buyer' && !own(BUY_COST, n.ore)) return null;
+    cells.push(n);
+  }
+  return { w: bp.w, h: bp.h, cells };
+}
+/* Slide everything in an area one tile in direction d, keeping each building's state, tuning and staff. */
+function shift(s, r, a, d) {
+  const cells = s.rooms[r], W = ROOMS[r].w, H = ROOMS[r].h, moving = inArea(s, r, a);
+  if (!moving.length) return no('Nothing there to move');
+  const mine = new Set(moving.flatMap(i => tilesOf(r, i, cells[i])));
+  for (const k of mine) {
+    const x = k % W + DX[d], y = ((k / W) | 0) + DY[d];
+    if (x < 0 || y < 0 || x >= W || y >= H) return no('That would go off the floor');
+    const j = y * W + x;
+    if (cells[j] && !mine.has(j)) return no('Something is in the way');
+  }
+  const step = DY[d] * W + DX[d], lifted = moving.map(i => [i, cells[i]]);
+  for (const k of mine) cells[k] = null;
+  for (const [i, c] of lifted) {
+    const j = i + step;
+    cells[j] = c;
+    if (isBig(c.t)) setFoot(cells, j, footTiles(r, j, c.t, c.d));
+    if (c.t === 'lift') s.rooms[c.to][c.at].at = j;
+    if (c.t === 'exit') s.rooms[c.from][c.at].at = j;
+  }
+  return { ok: true, area: { x0: a.x0 + DX[d], x1: a.x1 + DX[d], y0: a.y0 + DY[d], y1: a.y1 + DY[d] } };
+}
 function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
   if (!def) return no('You own every room');
@@ -1419,7 +1541,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, turn, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, turn, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,
