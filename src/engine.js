@@ -281,7 +281,7 @@ function splitLinks(cells, r, i) {
     const m = beyond(cells, r, j, d), c = m >= 0 && cells[m];
     if (!c || c.t === 'split' || delivers(cells, r, j, d)) return false;
     // A belt counts if it leads away, or if it turns here and nothing else feeds it.
-    if (c.t === 'belt') return c.d === d || !SIDES.some(k => k !== opp(d) && delivers(cells, r, m, k));
+    if (c.t === 'belt') return (c.from === undefined || c.from === opp(d)) && (c.d === d || !SIDES.some(k => k !== opp(d) && delivers(cells, r, m, k)));
     return takesAt(cells, r, m, opp(d));
   };
   const places = j => SIDES.filter(d => {
@@ -855,6 +855,17 @@ function setMin(s, r, i, min) {
   c.min = min; s.pick.sorter = min;
   return { ok: true };
 }
+/* Fix a belt's piece: the way it sends goods, and optionally the one side it takes them from (a straight
+   or a corner). With no `from` it takes from any side but its front, and its bend is drawn from its neighbours. */
+function setBelt(s, r, i, d, from) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'belt') return no('Not a belt');
+  if (!int(d, 3)) return no('No such direction');
+  if (from !== undefined && from !== null && (!int(from, 3) || from === d)) return no('A belt cannot take goods in where they leave');
+  c.d = d;
+  if (from === undefined || from === null) delete c.from; else c.from = from;
+  return { ok: true };
+}
 function setSort(s, r, i, mode, item) {
   const c = s.rooms[r][i];
   if (!c || c.t !== 'sorter') return no('Not a sorter');
@@ -913,7 +924,7 @@ function turn(s, r, i) {
   i = anchorOf(cells, i);
   const c = cells[i];
   if (!c || isFixed(c) || c.d === undefined) return no('Nothing to turn');
-  if (!isBig(c.t)) { c.d = (c.d + 1) & 3; return { ok: true }; }
+  if (!isBig(c.t)) { c.d = (c.d + 1) & 3; if (c.from !== undefined) c.from = (c.from + 1) & 3; return { ok: true }; }
   for (let k = 1; k < 4; k++) {
     const d = (c.d + k) & 3, tiles = fits(cells, r, i, c.t, d, i);
     if (!tiles) continue;
@@ -925,7 +936,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'from']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -956,6 +967,7 @@ function rotateBp(bp) {
     const pts = bpTiles(e).map(([x, y]) => [bp.h - 1 - y, x]);
     const n = Object.assign({}, e, { dx: Math.min(...pts.map(p => p[0])), dy: Math.min(...pts.map(p => p[1])), d: (e.d + 1) & 3 });
     if (e.prio !== undefined) n.prio = (e.prio + 1) & 3;
+    if (e.from !== undefined) n.from = (e.from + 1) & 3;
     return n;
   });
   return { w: bp.h, h: bp.w, cells };
@@ -967,6 +979,7 @@ function mirrorBp(bp) {
     n.dx = Math.min(...bpTiles(e).map(([x]) => bp.w - 1 - x)); // flipping East and West keeps the footprint's shape
     if (e.side !== undefined) n.side = 4 - e.side;
     if (e.prio !== undefined) n.prio = flipX(e.prio);
+    if (e.from !== undefined) n.from = flipX(e.from);
     return n;
   });
   return { w: bp.w, h: bp.h, cells };
@@ -1005,6 +1018,7 @@ function stamp(s, r, x, y, bp) {
     const c = s.rooms[r][i];
     if (e.t === 'sorter' && e.mode === 'item' && (e.item === WASTE || own(ITEMS, e.item)) && feature(s, 'routing')) Object.assign(c, { mode: 'item', item: e.item });
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
+    if (e.t === 'belt' && int(e.from, 3) && e.from !== e.d) c.from = e.from;
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
   }
   return { ok: true, cost, n: bp.cells.length };
@@ -1164,7 +1178,7 @@ const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)
 function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
-    case 'belt': return from !== c.d && hasRoom(c.q);
+    case 'belt': return from !== c.d && (c.from === undefined || from === c.from) && hasRoom(c.q);
     case 'split': return hasRoom(c.q);
     case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
     case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
@@ -1235,7 +1249,7 @@ function createSim(s) {
     if ((c.t === 'belt' || c.t === 'lift' || c.t === 'split') && c.last !== undefined) {
       const rank = side => (side - c.last + 3) & 3;
       for (let side = 0; side < 4; side++) {
-        if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && side === c.d)) continue;
+        if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && (side === c.d || (c.from !== undefined && side !== c.from)))) continue;
         const k = nb(r, j, side);
         if (k < 0) continue;
         let t = cells[k];
@@ -1553,6 +1567,7 @@ function revive(raw) {
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
+      if (c.t === 'belt' && c.from !== undefined && !(int(c.from, 3) && c.from !== c.d)) delete c.from;
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
@@ -1583,7 +1598,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, turn, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, setBelt, turn, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
