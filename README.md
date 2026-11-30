@@ -8,6 +8,8 @@ Download `factory-idle-vX.Y.html` from the latest release and open it in a brows
 
 Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
 
+On Android you can install `factory-idle-vX.Y.apk` from the same release instead (allow installs from your browser or file manager when asked). It’s the same game in a bare WebView, with no permissions. Unless the repository has a signing key set up (see below), each release is signed with a different key, so uninstall the old version before installing a new one, and copy your save code first.
+
 ## What's in it
 
 - **Hidden research:** an idea shows up as a "???" clue once the research before it is done, such as "Iron ingot, lab study 0/10". Meet the clue by feeding goods to a lab, making them or selling them, and the idea opens for research points. The tree has 27 ideas, a few of them side discoveries that give bonuses or tools.
@@ -33,6 +35,7 @@ Needs Node. No dependencies.
 ```sh
 node test/engine.test.js   # simulation tests
 node build.js              # dist/factory-idle.html
+bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
 ```
 
 | Path | Contents |
@@ -42,6 +45,7 @@ node build.js              # dist/factory-idle.html
 | `src/ui.js` | Canvas rendering, camera, touch gestures, build menu, panels, saving |
 | `src/index.html`, `src/style.css` | Page shell and styles |
 | `build.js` | Inlines everything, fonts included, into one file |
+| `android/` | The APK wrapper: manifest, one WebView activity, icon, and `build-apk.sh`, which uses the SDK's build tools directly (no Gradle) |
 
 Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`. So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
 
@@ -52,3 +56,12 @@ Every push to `main` runs the tests, builds the single file and publishes a rele
 ## Credits
 
 All pixel art is drawn in code. Font: Jersey 15, SIL Open Font License 1.1 (see `src/fonts/`).
+
+Each release also gets `factory-idle-vX.Y.apk`, built after the HTML is published. To sign every APK with the same key, so a new version installs over the old one and keeps its save, add two repository secrets: `ANDROID_KEYSTORE_BASE64` (a keystore, base64-encoded) and `ANDROID_KEYSTORE_PASSWORD` (its password, also used for the key). For example:
+
+```sh
+keytool -genkeypair -keystore release.jks -alias game -keyalg RSA -keysize 2048 -validity 10000 -dname CN=FactoryIdle
+base64 -w0 release.jks   # paste as ANDROID_KEYSTORE_BASE64
+```
+
+Keep `release.jks` somewhere safe: an APK signed with a different key can't update one that's installed.
