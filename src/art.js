@@ -169,6 +169,13 @@ function ports(g, c, o) {
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab' || c.t === 'lift') { for (const k of o.fed || []) port(g, k, 'in', true); return; }
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
+  if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
+    const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
+    if (!ins.length && !outs.length) for (let k = 0; k < 4; k++) port(g, k, 'low', false);
+    for (const k of ins) port(g, k, 'in', true);
+    for (const k of outs) port(g, k, 'out', false);
+    return;
+  }
   if (c.t !== 'sorter' && !F.isMachine(c.t)) return;
   for (let k = 0; k < 4; k++) if (F.takesFrom(c, k)) port(g, k, 'in', true);
   port(g, c.d, bad('out') ? 'stuck' : 'out', false);
@@ -422,9 +429,8 @@ function tile(g, c, o) {
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (c.t === 'split') {
     px(g, 4, 4, 16, 16, LINE); px(g, 5, 5, 14, 14, '#5f7688'); px(g, 5, 5, 14, 1, '#c5d5e0'); px(g, 5, 17, 14, 2, '#3f5363');
-    for (const k of [c.d, (c.d + 1) & 3, (c.d + 3) & 3]) [2, 4, 6].forEach((w, y) => sideRect(g, k, MID - w / 2, 5 + y, w, 1, PORT.out[0]));
-    [6, 4, 2].forEach((w, y) => sideRect(g, opp(c.d), MID - w / 2, 5 + y, w, 1, PORT.in[0]));
-    px(g, 11, 11, 2, 2, LINE);
+    px(g, 9, 9, 6, 6, LINE); px(g, 10, 10, 4, 4, '#c5d5e0'); // the hub; its arrows are ports
+    if (o.ports !== false) ports(g, c, o);
     return;
   }
   if (c.t === 'sorter') sorter(g, c);

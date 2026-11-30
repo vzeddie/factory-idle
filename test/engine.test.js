@@ -161,10 +161,138 @@ test('splitter divides between outputs', () => {
   const p = F.project(s);
   near(p.sold.iron_ore, 0.5, 0.05); assert(p.rp > 0.1);
 });
-test('splitter ignores a belt that does not lead away', () => {
-  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'belt', E);
+/* One purchaser into a splitter at (2,4), with a smelter and seller on a branch above and below.
+   Each branch turns on the very first tile, the way a quick drag out of the splitter draws it. */
+function twin(s, facing = E) {
+  dig(s, 0, 4, E); line(s, [[1, 4, E]]); put(s, 2, 4, 'split', facing);
+  for (const y of [3, 5]) { line(s, [[2, y, E], [3, y, E]]); put(s, 4, y, 'smelter', E); line(s, [[5, y, E]]); put(s, 6, y, 'seller', 0); }
+}
+const outs = (s, x, y) => F.splitLinks(s.rooms[0], 0, at(x, y)).outs;
+const ins = (s, x, y) => F.splitLinks(s.rooms[0], 0, at(x, y)).ins;
+test('one purchaser feeds two smelters through a splitter, whichever way it was placed', () => {
+  for (const facing of [N_, E, S, Wd]) {
+    const s = rich(); twin(s, facing);
+    assert.deepStrictEqual(ins(s, 2, 4), [Wd]);
+    assert.deepStrictEqual(outs(s, 2, 4), [N_, S]);
+    const p = F.project(s);
+    near(p.sold.iron_ingot, 1, 0.03, 'both smelters flat out');
+    const sim = F.createSim(s); sim.run(60);
+    for (const y of [3, 5]) assert(F.load(cell(s, 4, y)) > 0.9, `smelter ${y} load ${F.load(cell(s, 4, y))}`);
+  }
+});
+test('a splitter takes its supply from any side and ignores sides with nothing on them', () => {
+  const s = rich(); dig(s, 3, 0, S); line(s, [[3, 1, S]]); put(s, 3, 2, 'split', E);
+  line(s, [[2, 2, Wd]]); put(s, 1, 2, 'seller', 0); line(s, [[4, 2, E]]); put(s, 5, 2, 'lab', 0);
+  assert.deepStrictEqual(ins(s, 3, 2), [N_]);
+  assert.deepStrictEqual(outs(s, 3, 2), [E, Wd]);
+  const p = F.project(s);
+  near(p.sold.iron_ore, 0.5, 0.02, 'half each, nothing held for the empty side'); assert(p.rp > 0.1);
+});
+test('a splitter shares between three connected sides, and feeds fixtures right beside it', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E);
+  put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'seller', 0); put(s, 1, 3, 'lab', 0);
+  assert.deepStrictEqual(outs(s, 1, 2), [N_, E, S]);
+  const sim = F.createSim(s), sales = [];
+  sim.onSale = (r, i) => sales.push(i);
+  sim.run(120);
+  const up = sales.filter(i => i === at(1, 1)).length, on = sales.filter(i => i === at(2, 2)).length;
+  assert(Math.abs(up - on) <= 1 && up > 35, `${up} and ${on}`);
+});
+test('a full branch passes its share to the others', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E);
+  line(s, [[1, 1, N_]]); // leads nowhere, so it fills up
+  put(s, 2, 2, 'seller', 0);
+  near(F.project(s).sold.iron_ore, 1, 0.02);
   F.createSim(s).run(20);
-  assert.deepStrictEqual(cell(s, 1, 1).q, []);
+  assert.strictEqual(cell(s, 1, 1).q.length, F.SLOTS);
+});
+test('a splitter leaves alone a belt that is only passing by', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0);
+  dig(s, 0, 1, E, 'copper_ore'); line(s, [[1, 1, E]]); put(s, 2, 1, 'lab', 0); // runs past the splitter's top
+  assert.deepStrictEqual(outs(s, 1, 2), [E]);
+  const p = F.project(s);
+  near(p.sold.iron_ore, 1, 0.02); assert(!p.sold.copper_ore);
+});
+test('a belt or purchaser pointing into a splitter is an input, and two inputs take turns', () => {
+  const s = rich(); dig(s, 0, 2, E); dig(s, 1, 0, S, 'copper_ore'); line(s, [[1, 1, S]]); put(s, 1, 2, 'split', E);
+  dig(s, 1, 3, N_); line(s, [[2, 2, E]]); put(s, 3, 2, 'seller', 0);
+  assert.deepStrictEqual(ins(s, 1, 2), [N_, S, Wd]);
+  assert.deepStrictEqual(outs(s, 1, 2), [E]);
+  const sold = F.project(s).sold;
+  near(sold.iron_ore + sold.copper_ore, F.beltRate(s), 0.05, 'outlet is full');
+  assert(sold.copper_ore > 0.6, 'copper starved: ' + sold.copper_ore);
+});
+test('splitters in a row pass goods onward and never back', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'split', E); put(s, 3, 2, 'split', E);
+  for (const x of [1, 2, 3]) put(s, x, 1, 'seller', 0);
+  assert.deepStrictEqual(outs(s, 1, 2), [N_, E]);
+  assert.deepStrictEqual(outs(s, 2, 2), [N_, E]);
+  assert.deepStrictEqual(outs(s, 3, 2), [N_]);
+  assert.deepStrictEqual(ins(s, 2, 2), [Wd]);
+  const sim = F.createSim(s), sales = [0, 0, 0, 0];
+  sim.onSale = (r, i) => sales[i % 7]++;
+  sim.run(120);
+  assert(sales[1] > sales[2] && sales[2] >= sales[3] && sales[3] > 20, sales.join(' '));
+  near(sales[1] + sales[2] + sales[3], 120, 4);
+});
+test('a splitter hands its supply to a neighbour that has its own, if only the neighbour has branches', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'split', E); dig(s, 2, 3, N_, 'copper_ore');
+  put(s, 2, 1, 'seller', 0); put(s, 3, 2, 'seller', 0);
+  assert.deepStrictEqual(outs(s, 1, 2), [E]); assert.deepStrictEqual(outs(s, 2, 2), [N_, E]);
+  assert.deepStrictEqual(ins(s, 2, 2), [S, Wd]);
+  const p = F.project(s);
+  near(p.sold.iron_ore, 1, 0.03); near(p.sold.copper_ore, 1, 0.03);
+});
+test('two supplied splitters with a branch each keep to themselves', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'split', E); dig(s, 3, 2, Wd, 'copper_ore');
+  put(s, 1, 1, 'seller', 0); put(s, 2, 1, 'seller', 0);
+  assert.deepStrictEqual(outs(s, 1, 2), [N_]); assert.deepStrictEqual(outs(s, 2, 2), [N_]);
+  near(F.project(s).sold.iron_ore, 1, 0.03);
+});
+test('no arrangement of splitters passes goods round in a circle', () => {
+  let seed = 7; const roll = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  for (let trial = 0; trial < 400; trial++) {
+    const s = rich(), cells = s.rooms[0], w = F.ROOMS[0].w;
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
+      const pick = roll(10);
+      if (pick < 5) cells[at(x, y)] = F.newCell('split', 0);
+      else if (pick === 5) cells[at(x, y)] = F.newCell('buyer', roll(4), { ore: 'iron_ore' });
+      else if (pick === 6) cells[at(x, y)] = F.newCell('belt', roll(4));
+      else if (pick === 7) cells[at(x, y)] = F.newCell('seller', 0);
+      else if (pick === 8) cells[at(x, y)] = F.newCell('bridge', 0);
+    }
+    const next = i => F.splitLinks(cells, 0, i).outs.map(d => {
+      let j = F.nb(0, i, d); while (j >= 0 && cells[j] && cells[j].t === 'bridge') j = F.nb(0, j, d);
+      return j;
+    }).filter(j => cells[j] && cells[j].t === 'split');
+    const state = new Map(), walk = i => {
+      assert(state.get(i) !== 1, `circle in trial ${trial} at ${i % w},${(i / w) | 0}`);
+      if (state.get(i)) return;
+      state.set(i, 1); next(i).forEach(walk); state.set(i, 2);
+    };
+    cells.forEach((c, i) => { if (c && c.t === 'split') walk(i); });
+    F.createSim(s).run(5);
+  }
+});
+test('a floor packed with splitters is still quick to measure', () => {
+  const s = rich(5), cells = s.rooms[4];
+  cells.forEach((c, i) => { if (!c) cells[i] = F.newCell('split', 0); });
+  const first = cells.findIndex(c => c.t === 'split'); cells[first] = F.newCell('buyer', 1, { ore: 'iron_ore' });
+  const t = Date.now(), sim = F.createSim(s); sim.run(10);
+  console.log(`   10 s of ${cells.filter(c => c.t === 'split').length} touching splitters: ${Date.now() - t} ms`);
+  assert(Date.now() - t < 5000);
+});
+test('splitters with no supply do nothing', () => {
+  const s = rich(); put(s, 1, 2, 'split', E); put(s, 2, 2, 'split', E);
+  assert.deepStrictEqual(outs(s, 1, 2), []); assert.deepStrictEqual(outs(s, 2, 2), []);
+  F.createSim(s).run(5);
+});
+test('a splitter connects through bridges in both directions', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'bridge', 0); put(s, 2, 2, 'split', E);
+  put(s, 3, 2, 'bridge', 0); put(s, 4, 2, 'seller', 0); put(s, 2, 1, 'seller', 0);
+  assert.deepStrictEqual(ins(s, 2, 2), [Wd]);
+  assert.deepStrictEqual(outs(s, 2, 2), [N_, E]);
+  near(F.project(s).sold.iron_ore, 1, 0.03);
 });
 test('bridge crosses two lines without mixing', () => {
   const s = rich();

@@ -50,7 +50,7 @@ function feeds(r, i, d) {
   const c = i >= 0 && S.rooms[r][i];
   if (!c) return false;
   if (c.t === 'bridge') return feeds(r, F.nb(r, i, opp(d)), d);
-  return F.outDirs(c).includes(d);
+  return (c.t === 'split' ? F.splitLinks(S.rooms[r], r, i).outs : F.outDirs(c)).includes(d);
 }
 const fedSides = (r, i) => [0, 1, 2, 3].filter(k => feeds(r, F.nb(r, i, k), opp(k)));
 // Which end of a bridge lane the goods come in from, so its chevrons point the right way.
@@ -106,6 +106,11 @@ function present() {
 }
 
 /* ================= drawing ================= */
+// The half of a belt picture nearest side k.
+function stub(k, art) {
+  const h = T / 2, [x, y, w, tall] = [[0, 0, T, h], [h, 0, h, T], [0, h, T, h], [0, 0, h, T]][k];
+  sg.drawImage(art, x, y, w, tall, x, y, w, tall);
+}
 let coins = [];
 function sold(r, i) {
   const now = performance.now() / 1000;
@@ -130,7 +135,12 @@ function draw(alpha, time) {
         sg.drawImage(A.track(ins, [c.d], frame, c.clogged), 0, 0);
       } else if (c.t === 'bridge') A.bridge(sg, laneFrom(r, i, 0, 2), laneFrom(r, i, 3, 1), frame);
       else {
-        if (c.t === 'split' || c.t === 'sorter') sg.drawImage(A.track([opp(c.d)], F.outDirs(c), frame, c.clogged), 0, 0);
+        const links = c.t === 'split' ? F.splitLinks(cells, r, i) : null;
+        if (c.t === 'sorter') sg.drawImage(A.track([opp(c.d)], F.outDirs(c), frame, c.clogged), 0, 0);
+        if (links) { // a stub of belt toward each connected side, running the way the goods go
+          for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, c.clogged));
+          for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, c.clogged));
+        }
         A.tile(sg, c, {
           ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.isMachine(c.t) && c.p !== null,
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
@@ -155,7 +165,10 @@ function draw(alpha, time) {
       }
     };
     if (c.t === 'belt' || c.t === 'exit') queue(c.q, () => c.d);
-    else if (c.t === 'split') queue(c.q, () => [c.d, (c.d + 1) & 3, (c.d + 3) & 3][c.rr], .5);
+    else if (c.t === 'split') {
+      const outs = F.splitLinks(cells, r, i).outs, next = [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
+      queue(c.q, () => next === undefined ? null : next, .5);
+    }
     else if (c.t === 'sorter') queue(c.q, it => it.pu >= c.min ? c.d : F.sideDir(c), .5);
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
@@ -165,7 +178,7 @@ function draw(alpha, time) {
     if (!c || F.isFixed(c)) return;
     const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null;
     at(i, () => {
-      A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null });
+      A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (mods[i]) A.boost(sg);
       if (why) A.warn(sg, time);
       if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
@@ -227,6 +240,11 @@ const anySide = t => t === 'seller' || t === 'lab' || t === 'lift';
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
   const cells = S.rooms[r], ins = fedSides(r, i);
+  // A splitter that has a supply will feed whatever is built beside it. A purchaser only ever supplies.
+  if (t !== 'split' && t !== 'buyer') for (let k = 0; k < 4; k++) {
+    const j = F.nb(r, i, k);
+    if (!ins.includes(k) && j >= 0 && cells[j] && cells[j].t === 'split' && F.splitLinks(cells, r, j).ins.length) ins.push(k);
+  }
   let best = 1, top = -1e9;
   for (const d of [1, 2, 3, 0]) {
     let score = 0;
@@ -539,7 +557,8 @@ function buildIcon(t, size, ore) {
     else if (t === 'lift') A.tile(x, { t: 'lift', to: 1, d: 0 });
     else {
       const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? { min: S.pick.sorter } : {});
-      if (t === 'split' || t === 'sorter') x.drawImage(A.track([3], F.outDirs(c), 0), 0, 0);
+      if (t === 'split') x.drawImage(A.track([3], [0, 1, 2], 0), 0, 0);
+      if (t === 'sorter') x.drawImage(A.track([3], F.outDirs(c), 0), 0, 0);
       A.tile(x, c);
     }
   });
@@ -631,7 +650,7 @@ function renderContext() {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
     kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.BUILD.lift.cost))));
-  } else if (F.BUILD[t] && t !== 'belt') kids.push(t === 'split' ? facing() : null, info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
+  } else if (F.BUILD[t] && t !== 'belt') kids.push(info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   const keep = $('context').scrollLeft;
   $('context').replaceChildren(...kids.filter(Boolean)); $('context').scrollLeft = keep;
 }
@@ -698,7 +717,7 @@ function renderInspector() {
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));
-    if (c.t === 'belt' || c.t === 'split' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { c.d = (c.d + 1) & 3; changed(); }));
+    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { c.d = (c.d + 1) & 3; changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));

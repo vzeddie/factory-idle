@@ -10,7 +10,7 @@ Saves from earlier versions are converted on load, and a copy of the old save st
 
 ## What's in it
 
-- **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms.
+- **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms. A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
 - **Five rooms:** a small first floor, a much bigger second one, then larger and oddly shaped floors with walls and pillars. Pinch to zoom, drag to pan.
 - **Ore purchasers:** each buys one ore at a steady rate, at a random purity within its contract's range. Contract upgrades raise the range.
 - **Purity:** purer goods sell for more, and advanced machines refuse inputs below their minimum. A sorter splits a line at a chosen purity.

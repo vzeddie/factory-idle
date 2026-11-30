@@ -198,7 +198,8 @@ const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : MACHINES[c.t].in.
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && MACHINES[t].in.length === 1);
 /* One input comes from behind, two from the sides, three from the sides and behind. */
 function takesFrom(c, from) {
-  if (c.t === 'split' || c.t === 'sorter') return from === opp(c.d);
+  if (c.t === 'split') return true;
+  if (c.t === 'sorter') return from === opp(c.d);
   if (!isMachine(c.t)) return false;
   const rel = (from - c.d + 4) & 3, n = MACHINES[c.t].in.length;
   return n === 1 ? rel === 2 : n === 2 ? (rel & 1) === 1 : rel !== 0;
@@ -206,9 +207,71 @@ function takesFrom(c, from) {
 function outDirs(c) {
   if (c.t === 'belt' || c.t === 'exit' || c.t === 'buyer') return [c.d];
   if (isMachine(c.t)) return MACHINES[c.t].by ? [c.d, byDir(c)] : [c.d];
-  if (c.t === 'split') return [c.d, (c.d + 1) & 3, (c.d + 3) & 3];
   if (c.t === 'sorter') return [c.d, sideDir(c)];
-  return [];
+  return []; // a splitter's outputs depend on its neighbours: see splitLinks
+}
+
+/* ---------- splitters ---------- */
+// A splitter has no facing. Whatever leads into it feeds it, and it shares the goods among its other connected sides.
+const SIDES = [0, 1, 2, 3];
+/* The first tile in direction d that isn't a bridge, or -1. A bridge only carries a connection through. */
+function beyond(cells, r, i, d) {
+  let j = nb(r, i, d);
+  while (j >= 0 && cells[j] && cells[j].t === 'bridge') j = nb(r, j, d);
+  return j;
+}
+const splitterAt = (cells, j) => j >= 0 && !!cells[j] && cells[j].t === 'split';
+/* Does whatever is connected on side k of tile i deliver into it? Splitters are judged separately. */
+function delivers(cells, r, i, k) {
+  const j = beyond(cells, r, i, k);
+  return j >= 0 && !!cells[j] && outDirs(cells[j]).includes(opp(k));
+}
+/* The splitters touching tile i, directly or through each other, each numbered by how far it is from a supply. */
+function groupDepth(cells, r, i) {
+  const group = [i], seen = new Set(group);
+  for (let n = 0; n < group.length; n++) for (const k of SIDES) {
+    const m = beyond(cells, r, group[n], k);
+    if (splitterAt(cells, m) && !seen.has(m)) { seen.add(m); group.push(m); }
+  }
+  const depth = new Map();
+  let ring = group.filter(j => SIDES.some(k => delivers(cells, r, j, k)));
+  for (let n = 0; ring.length; n++) {
+    for (const j of ring) depth.set(j, n);
+    const next = new Set();
+    for (const j of ring) for (const k of SIDES) {
+      const m = beyond(cells, r, j, k);
+      if (splitterAt(cells, m) && !depth.has(m)) next.add(m);
+    }
+    ring = [...next];
+  }
+  return j => depth.has(j) ? depth.get(j) : Infinity;
+}
+/* The sides of the splitter at i that bring goods in, and the sides it sends them out of. */
+function splitLinks(cells, r, i) {
+  const depth = groupDepth(cells, r, i);
+  const takes = (j, d) => { // is there something other than a splitter that side d of j can send to?
+    const m = beyond(cells, r, j, d), c = m >= 0 && cells[m];
+    if (!c || c.t === 'split' || delivers(cells, r, j, d)) return false;
+    // A belt counts if it leads away, or if it turns here and nothing else feeds it.
+    if (c.t === 'belt') return c.d === d || !SIDES.some(k => k !== opp(d) && delivers(cells, r, m, k));
+    return c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || takesFrom(c, opp(d));
+  };
+  const places = j => SIDES.filter(d => {
+    const m = beyond(cells, r, j, d);
+    return splitterAt(cells, m) ? depth(m) > depth(j) : takes(j, d);
+  }).length;
+  // Between splitters goods move away from the supply, or, level with each other, to the one with
+  // more places to put them. The order only runs one way, so goods can never bounce between two.
+  const passes = (a, b) => depth(a) !== depth(b) ? depth(a) < depth(b) : places(a) < places(b);
+  const ins = [], outs = [];
+  for (const d of SIDES) {
+    const m = beyond(cells, r, i, d);
+    if (splitterAt(cells, m)) {
+      if (passes(i, m)) outs.push(d); else if (passes(m, i)) ins.push(d);
+    } else if (delivers(cells, r, i, d)) ins.push(d);
+    else if (takes(i, d)) outs.push(d);
+  }
+  return { ins, outs };
 }
 
 const BUILD = {
@@ -629,7 +692,8 @@ function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
     case 'belt': return from !== c.d && hasRoom(c.q);
-    case 'split': case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
+    case 'split': return hasRoom(c.q);
+    case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
     case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
     case 'lift': return hasRoom(c.q);
     case 'seller': case 'lab': return true;
@@ -646,7 +710,7 @@ function offering(c, d, tick) {
     const g = c.lanes[opp(d) & 1][0];
     return !!g && opp(g.f) === d && ready(g);
   }
-  if (c.t === 'split') return d !== opp(c.d) && ready(c.q[0]);
+  if (c.t === 'split') return ready(c.q[0]); // which sides it can use is up to splitLinks
   if (c.t === 'sorter') return ready(c.q[0]) && d === (c.q[0].pu >= c.min ? c.d : sideDir(c));
   if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
   if (!isMachine(c.t)) return false;
@@ -687,7 +751,7 @@ function createSim(s) {
       return false;
     }
     // Merges take turns: of the waiting feeders, the next side clockwise from the last one served wins.
-    if ((c.t === 'belt' || c.t === 'lift') && c.last !== undefined) {
+    if ((c.t === 'belt' || c.t === 'lift' || c.t === 'split') && c.last !== undefined) {
       const rank = side => (side - c.last + 3) & 3;
       for (let side = 0; side < 4; side++) {
         if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && side === c.d)) continue;
@@ -695,7 +759,7 @@ function createSim(s) {
         if (k < 0) continue;
         const t = s.rooms[r][k];
         if (!offering(t, opp(side), s.tick)) continue;
-        if (t.t === 'split' && c.t === 'belt' && opp(side) !== t.d && c.d !== opp(side)) continue;
+        if (t.t === 'split' && !splitLinks(s.rooms[r], r, k).outs.includes(opp(side))) continue;
         return false;
       }
     }
@@ -788,14 +852,10 @@ function createSim(s) {
           else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g));
           else if (c.t === 'sorter') ok = push(r, i, g.pu >= c.min ? c.d : sideDir(c), g.i, g.pu, carryOf(g));
           else if (c.t === 'split') {
-            const outs = [c.d, (c.d + 1) & 3, (c.d + 3) & 3];
-            for (let a = 0; a < 3 && !ok; a++) {
-              const idx = (c.rr + a) % 3, d = outs[idx], j = nb(r, i, d);
-              if (j < 0) continue;
-              const t = s.rooms[r][j];
-              // Side outputs only feed belts that lead away from the splitter.
-              if (idx > 0 && t && t.t === 'belt' && t.d !== d) continue;
-              if (push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (idx + 1) % 3; ok = true; }
+            const outs = splitLinks(s.rooms[r], r, i).outs;
+            for (let a = 0; a < 4 && !ok; a++) { // take turns, skipping any side that is full
+              const d = (c.rr + a) & 3;
+              if (outs.includes(d) && push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (d + 1) & 3; ok = true; }
             }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
@@ -963,7 +1023,7 @@ function revive(raw) {
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
-  isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, tierOf, worth, purityRange, upgradeCost,
+  isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,
