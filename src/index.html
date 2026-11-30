@@ -26,13 +26,14 @@
     <section id="inspector" aria-label="Selected tile" hidden></section>
   </div>
   <section id="panel" hidden>
-    <header><h2 id="ptitle"></h2><div id="ptabs"></div></header>
+    <header><h2 id="ptitle"></h2><div id="ptabs"></div><button id="pclose" type="button" aria-label="Close">✕</button></header>
     <div id="pbody"></div>
   </section>
   <nav id="tabs" aria-label="Screens"></nav>
   <div id="news" role="status" aria-live="polite"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="modal" hidden></div>
+  <div id="tip" role="tooltip" hidden></div>
   <input id="importsave" type="file" accept=".json,application/json,text/plain" hidden>
 </div>
 <script>

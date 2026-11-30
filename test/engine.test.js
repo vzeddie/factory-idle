@@ -1157,6 +1157,37 @@ test('a save over the bench limit keeps everyone, and seats survive saving', () 
   assert(F.promote(back, 0).ok, 'promoting frees seats'); assert.strictEqual(F.benchCount(back), 3);
 });
 
+/* ---------- belt pieces ---------- */
+test('a belt set to a piece takes goods from that one side only', () => {
+  const run = from => {
+    const s = rich(); line(s, [[1, 2, E], [2, 2, E], [3, 2, E], [4, 2, E], [2, 1, S]]);
+    if (from !== undefined) assert(F.setBelt(s, 0, at(2, 2), E, from).ok);
+    const sim = F.createSim(s);
+    feed(s, sim, [[1, 2, 'plate', 50, Wd], [2, 1, 'wire', 50, N_]], 30);
+    return [3, 4].flatMap(x => cell(s, x, 2).q).map(g => g.i);
+  };
+  const free = run(), straight = run(Wd), corner = run(N_);
+  assert(free.includes('plate') && free.includes('wire'), 'merges when free: ' + free);
+  assert(straight.length && straight.every(i => i === 'plate'), 'straight: ' + straight);
+  assert(corner.length && corner.every(i => i === 'wire'), 'corner from the top: ' + corner);
+});
+test('belt pieces are checked, turn with the belt, and survive saves and blueprints', () => {
+  const s = rich(); put(s, 2, 2, 'belt', E);
+  assert(!F.setBelt(s, 0, at(2, 2), E, E).ok, 'in where it leaves');
+  assert(!F.setBelt(s, 0, at(2, 2), 7).ok);
+  assert(F.setBelt(s, 0, at(2, 2), N_, Wd).ok);
+  assert(F.turn(s, 0, at(2, 2)).ok); assert.deepStrictEqual([cell(s, 2, 2).d, cell(s, 2, 2).from], [E, N_]);
+  assert(F.setBelt(s, 0, at(2, 2), S, null).ok); assert.strictEqual(cell(s, 2, 2).from, undefined);
+  F.setBelt(s, 0, at(2, 2), E, Wd);
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].from, Wd);
+  cell(s, 2, 2).from = E; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].from, undefined, 'nonsense dropped');
+  cell(s, 2, 2).from = Wd;
+  const bp = F.capture(s, 0, { x0: 2, y0: 2, x1: 2, y1: 2 });
+  assert.deepStrictEqual([F.rotateBp(bp).cells[0].d, F.rotateBp(bp).cells[0].from], [S, N_]);
+  assert.deepStrictEqual([F.mirrorBp(bp).cells[0].d, F.mirrorBp(bp).cells[0].from], [Wd, E]);
+  assert(F.stamp(s, 0, 4, 4, bp).ok); assert.strictEqual(cell(s, 4, 4).from, Wd);
+});
+
 /* ---------- stalls and warp ---------- */
 test('a machine with nothing coming in is starved, and stops being once supplied', () => {
   const s = rich(); put(s, 1, 0, 'smelter', E);
