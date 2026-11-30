@@ -83,4 +83,4 @@ textarea { width: 100%; height: 72px; background: var(--bg); border: 1px solid v
 #modal .card { width: 100%; max-width: 340px; padding: 18px; gap: 10px; }
 #modal .big { font: 800 40px/1 var(--display); color: var(--accent); }
 [hidden] { display: none !important; }
-@media (max-height: 640px) { .tool { height: 56px; } .tool canvas { width: 26px; height: 26px; } #context { height: 50px; } .stat b { font-size: 22px; } #inspector { gap: 5px; } }
+@media (max-height: 640px) { .tool { height: 56px; } .tool canvas { width: 26px !important; height: 26px !important; } #context { height: 50px; } .stat b { font-size: 22px; } #inspector { gap: 5px; } }

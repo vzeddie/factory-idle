@@ -100,9 +100,11 @@ function drawStaff(g, a, x, y, s) {
   g.restore();
 }
 
-/* Does the tile at c send items toward direction d? */
-function feeds(c, d) {
+/* Does tile i send items toward direction d? A bridge passes on whatever enters from the opposite side. */
+function feeds(cells, i, d) {
+  const c = i >= 0 && cells[i];
   if (!c) return false;
+  if (c.t === 'bridge') return feeds(cells, nb(i, opp(d)), d);
   if (c.t === 'split') return d !== opp(c.d);
   return (c.t === 'belt' || c.t === 'exit' || c.t === 'drill' || F.isProc(c.t)) && c.d === d;
 }
@@ -115,7 +117,7 @@ function incomingSides(cells, i) {
   const out = [];
   for (let k = 0; k < 4; k++) {
     const j = nb(i, k);
-    if (j >= 0 && k !== cells[i].d && feeds(cells[j], opp(k))) out.push(k);
+    if (k !== cells[i].d && feeds(cells, j, opp(k))) out.push(k);
   }
   return out;
 }
@@ -313,7 +315,7 @@ function validPort(t, d, side) {
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
   const cells = S.rooms[r], ins = [];
-  for (let k = 0; k < 4; k++) { const j = nb(i, k); if (j >= 0 && feeds(cells[j], opp(k))) ins.push(k); }
+  for (let k = 0; k < 4; k++) { if (feeds(cells, nb(i, k), opp(k))) ins.push(k); }
   let best = 1, top = -1e9;
   for (const d of [1, 2, 3, 0]) {
     let score = 0;
@@ -328,7 +330,7 @@ function autoDir(r, i, t) {
       const n = cells[j];
       if (!n) score += .5;
       else if (n.t === 'seller' || n.t === 'lab' || n.t === 'lift') score += 3;
-      else if (n.t === 'belt' && !feeds(n, opp(d))) score += 2.5;
+      else if (n.t === 'belt' && !feeds(cells, j, opp(d))) score += 2.5;
       else if ((F.isProc(n.t) || n.t === 'split') && validPort(n.t, n.d, opp(d))) score += 3;
       else if (n.t === 'bridge') score += 1;
       else score -= 1;
@@ -529,7 +531,7 @@ function toolArt(x, s, id) {
   if (id === 'select') { path(x, [[.28, .15], [.76, .55], [.52, .58], [.64, .83], [.52, .88], [.41, .63], [.26, .78]].map(([a, b]) => [a * s, b * s])); x.fillStyle = '#edf4f0'; x.fill(); }
   else if (id === 'erase') { x.strokeStyle = '#f08268'; x.lineWidth = 4; line([[.25, .25], [.75, .75]]); line([[.75, .25], [.25, .75]]); }
   else if (id === 'move') { line([[.5, .12], [.5, .88]]); line([[.12, .5], [.88, .5]]); line([[.38, .24], [.5, .12], [.62, .24]]); line([[.38, .76], [.5, .88], [.62, .76]]); line([[.24, .38], [.12, .5], [.24, .62]]); line([[.76, .38], [.88, .5], [.76, .62]]); }
-  else if (id === 'belt') drawTrack(x, s, 3, 0, .2);
+  else if (id === 'belt') drawTrack(x, s, 3, 1, .2);
   else if (id === 'bridge') { drawTrack(x, s, 0, 2, .2); drawTrack(x, s, 3, 1, .2); x.fillStyle = '#f2c230'; x.fillRect(s * .1, s * .15, s * .8, 2); x.fillRect(s * .1, s * .82, s * .8, 2); }
   else if (id === 'lift') drawTile(x, { t: 'lift', to: 1, d: 0 }, s);
   else {
