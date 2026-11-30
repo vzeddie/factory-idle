@@ -236,7 +236,7 @@ const splitterAt = (cells, j) => j >= 0 && !!cells[j] && cells[j].t === 'split';
 /* Does whatever is connected on side k of tile i deliver into it? Splitters are judged separately. */
 function delivers(cells, r, i, k) {
   const j = beyond(cells, r, i, k);
-  return j >= 0 && !!cells[j] && outDirs(cells[j]).includes(opp(k));
+  return j >= 0 && !!cells[j] && outsAt(cells, r, j).includes(opp(k));
 }
 /* The splitters touching tile i, directly or through each other, each numbered by how far it is from a supply. */
 function groupDepth(cells, r, i) {
@@ -266,7 +266,7 @@ function splitLinks(cells, r, i) {
     if (!c || c.t === 'split' || delivers(cells, r, j, d)) return false;
     // A belt counts if it leads away, or if it turns here and nothing else feeds it.
     if (c.t === 'belt') return c.d === d || !SIDES.some(k => k !== opp(d) && delivers(cells, r, m, k));
-    return c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || takesFrom(c, opp(d));
+    return takesAt(cells, r, m, opp(d));
   };
   const places = j => SIDES.filter(d => {
     const m = beyond(cells, r, j, d);
@@ -284,6 +284,74 @@ function splitLinks(cells, r, i) {
     else if (takes(i, d)) outs.push(d);
   }
   return { ins, outs };
+}
+
+/* ---------- big buildings ---------- */
+// A big building covers several tiles. Its top-left tile holds the building; each other tile holds
+// { t: 'sub', at } pointing back to it, so a tap, a belt or a staff member on any part finds the whole.
+// Sizes are given facing East. Turning swaps width and height. The output leaves from the front-right
+// corner; every other outside edge takes goods in.
+const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2] };
+const isBig = t => own(FOOT, t);
+const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
+/* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
+function footTiles(r, i, t, d) {
+  const W = ROOMS[r].w, x = i % W, y = (i / W) | 0, [w, h] = footSize(t, d), out = [];
+  if (x + w > W || y + h > ROOMS[r].h) return null;
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) out.push(i + dy * W + dx);
+  return out;
+}
+function outTile(r, i, c) {
+  const [w, h] = FOOT[c.t];
+  let x = w - 1, y = h - 1, bh = h, bw = w;
+  for (let k = (c.d + 3) & 3; k > 0; k--) { [x, y] = [bh - 1 - y, x]; [bw, bh] = [bh, bw]; } // a quarter turn clockwise
+  return i + y * ROOMS[r].w + x;
+}
+const anchorOf = (cells, j) => j >= 0 && cells[j] && cells[j].t === 'sub' ? cells[j].at : j;
+const partOf = (cells, k, a) => k >= 0 && (k === a || (!!cells[k] && cells[k].t === 'sub' && cells[k].at === a));
+/* What side `side` of tile j is for the big building at a: 'out', 'in', or null for an edge inside it. */
+function portAt(cells, r, a, j, side) {
+  const c = cells[a];
+  if (partOf(cells, nb(r, j, side), a)) return null;
+  return isMachine(c.t) && side === c.d && j === outTile(r, a, c) ? 'out' : 'in';
+}
+/* Every outside edge of the big building at a, for drawing its arrows. */
+function footPorts(cells, r, a) {
+  const c = cells[a], list = [];
+  for (const j of footTiles(r, a, c.t, c.d) || []) for (const side of SIDES) {
+    if (nb(r, j, side) < 0) continue;
+    const kind = portAt(cells, r, a, j, side);
+    if (kind) list.push({ j, side, kind });
+  }
+  return list;
+}
+/* The tiles the building would cover, if they are all free (or already its own, for `self`), else null. */
+function fits(cells, r, i, t, d, self) {
+  const tiles = footTiles(r, i, t, d);
+  if (!tiles) return null;
+  return tiles.every(k => !cells[k] || (self !== undefined && anchorOf(cells, k) === self && !isFixed(cells[k]))) ? tiles : null;
+}
+function setFoot(cells, a, tiles) { for (const k of tiles) if (k !== a) cells[k] = { t: 'sub', at: a }; }
+function clearFoot(cells, r, a) {
+  const c = cells[a];
+  for (const k of footTiles(r, a, c.t, c.d) || []) if (k !== a && partOf(cells, k, a)) cells[k] = null;
+}
+/* The sides tile j sends goods out of, for any part of any building. */
+function outsAt(cells, r, j) {
+  const c = j >= 0 && cells[j];
+  if (!c) return [];
+  if (c.t === 'sub' || isBig(c.t)) {
+    const a = anchorOf(cells, j), m = cells[a];
+    return m && isMachine(m.t) && outTile(r, a, m) === j ? [m.d] : [];
+  }
+  return outDirs(c);
+}
+/* Does tile j take goods arriving from side `from`? Splitters are judged by splitLinks. */
+function takesAt(cells, r, j, from) {
+  const c = j >= 0 && cells[j];
+  if (!c) return false;
+  if (c.t === 'sub' || isBig(c.t)) { const a = anchorOf(cells, j); return !!cells[a] && portAt(cells, r, a, j, from) === 'in'; }
+  return c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || (c.t !== 'split' && takesFrom(c, from));
 }
 
 const BUILD = {
@@ -457,9 +525,11 @@ function computeMods(s) {
     if (!c || c.t !== 'staff') return;
     const a = s.staff.find(x => x.id === c.sid);
     if (!a) return;
-    for (const j of reachCells(r, i, RARITY[a.rar].reach)) {
-      const t = cells[j] && cells[j].t;
-      if (!t) continue;
+    const done = new Set();
+    for (const k of reachCells(r, i, RARITY[a.rar].reach)) {
+      const j = anchorOf(cells, k), t = cells[j] && cells[j].t;
+      if (!t || done.has(j)) continue;
+      done.add(j);
       for (const p of a.perks) {
         if (!(p.t === family(t) || (p.t === 'any' && isMaker(t)))) continue;
         const m = mods[r][j] || (mods[r][j] = { speed: 0, yield: 0, value: 0, rp: 0, purity: 0, by: [] });
@@ -482,7 +552,7 @@ function emptyRoom(k) {
 const TALLIES = ['made', 'sales', 'study', 'runs'];
 function newState() {
   const s = {
-    v: 3, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
+    v: 4, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
     made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
@@ -662,16 +732,24 @@ function place(s, r, i, spec) {
     if (at < 0 || at >= s.rooms[to].length || s.rooms[to][at]) return no('No free tile there');
     Object.assign(extra, { to, at });
   }
+  let tiles = null;
+  if (isBig(t)) {
+    tiles = fits(cells, r, i, t, spec.d || 0);
+    if (!tiles) { const [w, h] = footSize(t, spec.d || 0); return no(`Needs a clear ${w}×${h} space from here`); }
+  }
   const cost = price(s, t, extra.ore);
   if (s.money < cost) return no('Need $' + cost);
   s.money -= cost;
   cells[i] = newCell(t, spec.d, extra);
+  if (tiles) setFoot(cells, i, tiles);
   if (t === 'lift') s.rooms[extra.to][extra.at] = newCell('exit', spec.d, { from: r, at: i });
   return { ok: true, cost };
 }
 function remove(s, r, i) {
+  i = anchorOf(s.rooms[r], i);
   const c = s.rooms[r][i];
   if (!c || isFixed(c)) return no('Nothing to remove');
+  if (isBig(c.t)) clearFoot(s.rooms[r], r, i);
   if (c.t === 'staff') { s.rooms[r][i] = null; return { ok: true, refund: 0 }; }
   const refund = refundOf(s, c);
   s.money += refund;
@@ -729,15 +807,38 @@ function flip(s, r, i) {
   return { ok: true };
 }
 function move(s, r, i, r2, i2) {
+  i = anchorOf(s.rooms[r], i);
   const c = s.rooms[r][i];
   if (!c || isFixed(c)) return no('Nothing to move');
   if (r === r2 && i === i2) return { ok: true };
+  if (isBig(c.t)) {
+    const tiles = fits(s.rooms[r2], r2, i2, c.t, c.d, r === r2 ? i : undefined);
+    if (!tiles) return no('Not enough room there');
+    clearFoot(s.rooms[r], r, i); s.rooms[r][i] = null;
+    s.rooms[r2][i2] = c; setFoot(s.rooms[r2], i2, tiles);
+    return { ok: true };
+  }
   if (s.rooms[r2][i2]) return no('That tile is taken');
   if ((c.t === 'lift' && r2 === c.to) || (c.t === 'exit' && r2 === c.from)) return no('Both ends can’t share a room');
   const mate = c.t === 'lift' ? s.rooms[c.to][c.at] : c.t === 'exit' ? s.rooms[c.from][c.at] : null;
   s.rooms[r2][i2] = c; s.rooms[r][i] = null;
   if (mate) { mate[c.t === 'lift' ? 'from' : 'to'] = r2; mate.at = i2; }
   return { ok: true };
+}
+/* Turn a building a quarter clockwise. A big one keeps its top-left tile, and skips facings it has no room for. */
+function turn(s, r, i) {
+  const cells = s.rooms[r];
+  i = anchorOf(cells, i);
+  const c = cells[i];
+  if (!c || isFixed(c) || c.d === undefined) return no('Nothing to turn');
+  if (!isBig(c.t)) { c.d = (c.d + 1) & 3; return { ok: true }; }
+  for (let k = 1; k < 4; k++) {
+    const d = (c.d + k) & 3, tiles = fits(cells, r, i, c.t, d, i);
+    if (!tiles) continue;
+    clearFoot(cells, r, i); c.d = d; setFoot(cells, i, tiles);
+    return { ok: true };
+  }
+  return no('No room to turn it');
 }
 function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
@@ -855,7 +956,7 @@ function efficiency(cells) {
 }
 
 /* Would this machine take the item here, purity aside? */
-const wants = (c, from, it) => isMachine(c.t) && takesFrom(c, from) && MACHINES[c.t].in.includes(it) && !(c.inv[it] && c.inv[it].length >= 2);
+const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && MACHINES[c.t].in.includes(it) && !(c.inv[it] && c.inv[it].length >= 2);
 function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
@@ -879,7 +980,7 @@ function offering(c, d, tick) {
     return !!g && opp(g.f) === d && ready(g);
   }
   if (c.t === 'split') return ready(c.q[0]); // which sides it can use is up to splitLinks
-  if (c.t === 'sorter') return ready(c.q[0]) && d === (c.q[0].pu >= c.min ? c.d : sideDir(c));
+  if (c.t === 'sorter') return ready(c.q[0]) && d === (sortsAhead(c, c.q[0].i, c.q[0].pu) ? c.d : sideDir(c));
   if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
   if (!isMachine(c.t)) return false;
   if (byDir(c) === d) return c.by.length > 0 && c.m2 !== tick;
@@ -912,9 +1013,12 @@ function createSim(s) {
     }
   }
   function push(r, i, d, it, pu, carry) {
-    const j = nb(r, i, d);
-    if (j < 0) return false;
-    const c = s.rooms[r][j], from = opp(d);
+    const cells = s.rooms[r], k0 = nb(r, i, d);
+    if (k0 < 0) return false;
+    // Any part of a big building counts as the building, through one of its input edges.
+    const j = anchorOf(cells, k0), c = cells[j];
+    let from = opp(d);
+    if (c && isBig(c.t)) { if (portAt(cells, r, j, k0, from) !== 'in') return false; from = -1; }
     if (!canTake(c, from, it, pu)) {
       // A machine turning something away only for its purity says so on the floor.
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
@@ -927,7 +1031,11 @@ function createSim(s) {
         if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && side === c.d)) continue;
         const k = nb(r, j, side);
         if (k < 0) continue;
-        const t = s.rooms[r][k];
+        let t = cells[k];
+        if (t && (t.t === 'sub' || isBig(t.t))) { // a big building offers only from its output tile
+          const a = anchorOf(cells, k), m = cells[a];
+          t = m && isMachine(m.t) && outTile(r, a, m) === k ? m : null;
+        }
         if (!offering(t, opp(side), s.tick)) continue;
         if (t.t === 'split' && !splitLinks(s.rooms[r], r, k).outs.includes(opp(side))) continue;
         return false;
@@ -1018,7 +1126,7 @@ function createSim(s) {
         } else if (isMachine(c.t) && k === 1) {
           if (c.by.length && c.m2 !== tick && push(r, i, byDir(c), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
         } else if (isMachine(c.t)) {
-          if (c.out.length && c.m !== tick && push(r, i, c.d, MACHINES[c.t].out, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+          if (c.out.length && c.m !== tick && push(r, isBig(c.t) ? outTile(r, i, c) : i, c.d, MACHINES[c.t].out, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
         } else {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
@@ -1187,10 +1295,10 @@ function upgradeSave(raw) {
 function revive(raw) {
   if (!raw) return null;
   if (raw.v === 1) raw = upgradeSave(raw);
-  if (!raw || (raw.v !== 2 && raw.v !== 3) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
+  if (!raw || (raw.v !== 2 && raw.v !== 3 && raw.v !== 4) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
   if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
   const old = raw.v === 2, base = newState();
-  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 3 });
+  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 4 });
   s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, raw.rep);
   s.away = Object.assign({ cap: 0, eff: 0 }, raw.away);
   if (!Number.isFinite(s.money) || !Number.isFinite(s.rp) || !Array.isArray(s.staff)) return null;
@@ -1212,6 +1320,7 @@ function revive(raw) {
       const c = cells[i];
       if (plan[i]) { cells[i] = plan[i]; continue; } // walls and pillars come from the room's layout
       if (!c) continue;
+      if (c.t === 'sub') { cells[i] = null; continue; } // the parts of big buildings are laid out again below
       if (c.t === 'staff') continue;
       if (c.t !== 'exit' && !own(BUILD, c.t)) return null;
       if (!int(c.d, 3)) return null;
@@ -1230,6 +1339,14 @@ function revive(raw) {
       }
     }
   }
+  // Big buildings spread over their footprint again. One that has no room (from a save where it took one
+  // tile, say) is taken out and paid back in full.
+  s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
+    if (!c || !isBig(c.t)) return;
+    const tiles = fits(cells, r, i, c.t, c.d, i);
+    if (tiles) setFoot(cells, i, tiles);
+    else { s.money += refundOf(s, c); cells[i] = null; }
+  }));
   // A factory from before discoveries keeps what it had already found, without a flood of announcements.
   if (old) discover(s);
   return s;
@@ -1241,7 +1358,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, turn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,

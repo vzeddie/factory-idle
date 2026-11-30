@@ -53,7 +53,7 @@ function feeds(r, i, d) {
   const c = i >= 0 && S.rooms[r][i];
   if (!c) return false;
   if (c.t === 'bridge') return feeds(r, F.nb(r, i, opp(d)), d);
-  return (c.t === 'split' ? F.splitLinks(S.rooms[r], r, i).outs : F.outDirs(c)).includes(d);
+  return (c.t === 'split' ? F.splitLinks(S.rooms[r], r, i).outs : F.outsAt(S.rooms[r], r, i)).includes(d);
 }
 const fedSides = (r, i) => [0, 1, 2, 3].filter(k => feeds(r, F.nb(r, i, k), opp(k)));
 // Which end of a bridge lane the goods come in from, so its chevrons point the right way.
@@ -178,11 +178,17 @@ function draw(alpha, time) {
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
   const mods = sim.mods[r];
+  const flash = Math.floor(time * 3) % 2 === 0;
   cells.forEach((c, i) => {
-    if (!c || F.isFixed(c)) return;
-    const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null;
+    if (!c || F.isFixed(c) || c.t === 'sub') return;
+    const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
+    if (big) for (const p of F.footPorts(cells, r, i)) {
+      // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
+      if (!F.isMachine(c.t) && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
+      at(p.j, () => A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'));
+    }
     at(i, () => {
-      A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (mods[i]) A.boost(sg);
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
@@ -199,8 +205,9 @@ function draw(alpha, time) {
       sg.fillStyle = '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
     });
   }
-  if (sel !== null) at(sel, () => A.brackets(sg, '#ffffff'));
-  for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) at(mark.i, () => A.brackets(sg, '#ffd23f'));
+  const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
+  if (sel !== null) frameOf(sel, '#ffffff');
+  for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) frameOf(mark.i, '#ffd23f');
   coins = coins.filter(c => c.r === r && time - c.born < .7);
   for (const c of coins) {
     const age = Math.max(0, time - c.born);
@@ -241,7 +248,8 @@ function changed() {
 }
 function result(res) { if (!res.ok) toast(res.err); return res.ok; }
 
-const takes = (c, side) => (F.isMachine(c.t) || c.t === 'split' || c.t === 'sorter') && F.takesFrom(c, side);
+// Does tile j (any part of any building) take goods arriving from `side`? Splitters count as taking from anywhere.
+const takes = (r, j, side) => { const c = S.rooms[r][j]; return !!c && (c.t === 'split' || F.takesAt(S.rooms[r], r, j, side)); };
 const anySide = t => t === 'seller' || t === 'lab' || t === 'lift';
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
@@ -264,7 +272,7 @@ function autoDir(r, i, t) {
     else if (!n) score += .5;
     else if (anySide(n.t)) score += 3;
     else if (n.t === 'belt' && !feeds(r, j, opp(d))) score += 2.5;
-    else if (takes(n, opp(d))) score += 3;
+    else if (takes(r, j, opp(d))) score += 3;
     else if (n.t === 'bridge') score += 1;
     else score -= 1;
     if (score > top) { top = score; best = d; }
@@ -279,11 +287,20 @@ function autoSide(r, i, d) {
     if (j < 0 || F.isFixed(n)) return -3;
     if (!n) return 1;
     if (feeds(r, j, opp(k))) return -2;
-    return anySide(n.t) || n.t === 'belt' || n.t === 'bridge' || takes(n, opp(k)) ? 3 : -1;
+    return anySide(n.t) || n.t === 'belt' || n.t === 'bridge' || takes(r, j, opp(k)) ? 3 : -1;
   };
   return score(3) > score(1) ? 3 : 1;
 }
 function buildSpec(r, i, t) {
+  if (F.isBig(t)) { // the tapped tile is the top-left; prefer a facing that fits with its output onto open floor
+    const cells = S.rooms[r], order = ui.dir < 0 ? [1, 2, 3, 0] : [ui.dir];
+    const score = d => {
+      if (!F.fits(cells, r, i, t, d)) return 0;
+      const j = F.nb(r, F.outTile(r, i, { t, d }), d);
+      return j >= 0 && !F.isFixed(cells[j]) && !F.fits(cells, r, i, t, d).includes(j) ? 2 : 1;
+    };
+    return { t, d: order.reduce((best, d) => score(d) > score(best) ? d : best, order[0]) };
+  }
   const d = ui.dir < 0 ? autoDir(r, i, t) : ui.dir;
   return { t, d, side: F.hasSide(t) ? autoSide(r, i, d) : undefined, ore: S.pick.buyer, min: S.pick.sorter };
 }
@@ -326,7 +343,7 @@ function strokeStep(n) {
       if (goods.length) cells[a].lanes[goods[0].f & 1] = goods;
     } else src.d = dir;
   } else if (src && src.t === 'exit') src.d = dir;
-  else if (src && st.path.length === 1 && (F.isMaker(src.t) || src.t === 'sorter')) {
+  else if (src && st.path.length === 1 && (F.isMaker(src.t) || src.t === 'sorter') && !F.isBig(src.t)) {
     // Once the main output leads somewhere, dragging out of another side aims the second one.
     const turn = (dir - src.d + 4) & 3, front = F.nb(r, a, src.d), served = front >= 0 && cells[front] && !F.isFixed(cells[front]);
     if (served && F.hasSide(src.t) && (turn & 1)) src.side = turn;
@@ -372,7 +389,7 @@ function strokeEnd() {
       const from = st.path[st.path.length - 2].i;
       const sinks = [0, 1, 2, 3].filter(d => {
         const k = F.nb(r, last.i, d), t = k >= 0 && k !== from && cells[k];
-        return t && (anySide(t.t) || takes(t, opp(d)));
+        return t && (anySide(t.t) || takes(r, k, opp(d)));
       });
       if (sinks.length === 1) c.d = sinks[0];
     }
@@ -382,13 +399,14 @@ function strokeEnd() {
 const BELTWORK = new Set(['belt', 'bridge', 'split', 'sorter']); // what the "Belts" eraser takes; the rest are buildings
 const erasable = c => ui.eraseFilter === 'all' || (ui.eraseFilter === 'belts') === BELTWORK.has(c.t);
 function eraseAt(i) {
-  const c = S.rooms[ui.room][i];
+  const c = S.rooms[ui.room][F.anchorOf(S.rooms[ui.room], i)];
   if (!c || F.isFixed(c) || !erasable(c)) return;
   F.remove(S, ui.room, i); buzz();
   ui.sel = null;
   changed();
 }
 function select(r, i) {
+  i = F.anchorOf(S.rooms[r], i);
   const c = S.rooms[r][i];
   ui.sel = c && !F.isFixed(c) ? { r, i } : null;
   renderInspector();
@@ -403,7 +421,7 @@ function tap(i) {
   }
   if (ui.tool === 'select') return select(r, i);
   if (ui.tool === 'move') {
-    if (!ui.moveFrom) { if (c && !F.isFixed(c)) ui.moveFrom = { r, i }; renderContext(); return; }
+    if (!ui.moveFrom) { if (c && !F.isFixed(c)) ui.moveFrom = { r, i: F.anchorOf(S.rooms[r], i) }; renderContext(); return; }
     const m = ui.moveFrom;
     if (m.r === r && m.i === i) ui.moveFrom = null;
     else if (result(F.move(S, m.r, m.i, r, i))) ui.moveFrom = null;
@@ -579,6 +597,10 @@ const gemIcon = (min, size) => icon(size || 14, x => A.gem(x, 0, 0, F.tierOf(min
 /* The picture of something you can build. */
 function buildIcon(t, size, ore) {
   if (A.ICONS[t]) return icon(size, x => { x.translate(2, 2); A.glyph(x, t); }, 16);
+  if (F.isBig(t)) { // drawn whole and shrunk to fit, centred
+    const [w, h] = F.footSize(t, 1), n = Math.max(w, h);
+    return icon(size, x => { x.translate((n - w) * T / 2, (n - h) * T / 2); A.tile(x, F.newCell(t, 1)); }, n * T);
+  }
   return icon(size, x => {
     if (t === 'belt') x.drawImage(A.track([3], [1], 0), 0, 0);
     else if (t === 'bridge') A.bridge(x, 0, 3, 0);
@@ -805,7 +827,7 @@ function renderInspector() {
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));
-    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { c.d = (c.d + 1) & 3; changed(); }));
+    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));

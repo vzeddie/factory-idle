@@ -737,7 +737,7 @@ test('a save from before discoveries keeps its unlocks without announcing them a
   for (const k of ['sales', 'study', 'runs', 'tune', 'mile', 'told', 'best']) delete raw[k];
   raw.v = 2;
   const back = F.revive(raw);
-  assert(back && back.v === 3);
+  assert(back && back.v === 4);
   assert(back.mile.black && back.mile.payroll && back.mile.supply, JSON.stringify(back.mile));
   assert(F.unlocked(back, 'lab') && F.feature(back, 'staff'));
   assert.deepStrictEqual(F.discover(back), [], 'already told');
@@ -747,12 +747,15 @@ test('a save from the last release converts and keeps running', () => {
   const raw = JSON.parse(JSON.stringify(v1())), s = F.revive(raw);
   assert(s, 'converted');
   assert.deepStrictEqual(raw, v1(), 'the original is not modified');
-  assert.strictEqual(s.v, 3); assert.strictEqual(s.money, raw.money); assert.strictEqual(s.rp, raw.rp);
+  assert.strictEqual(s.v, 4); assert.strictEqual(s.rp, raw.rp);
   assert.strictEqual(s.rooms.length, raw.rooms.length); assert.strictEqual(s.rep.buy, raw.rep.drill); assert.strictEqual(s.rep.belt, raw.rep.belt);
   assert(s.research.assaying, 'circuits now sit behind assaying');
-  const count = cells => cells.filter(c => c && c.t !== 'pillar' && c.t !== 'wall').length;
-  s.rooms.forEach((cells, r) => assert.strictEqual(count(cells), count(raw.rooms[r]), 'nothing lost in room ' + r));
-  for (const cells of s.rooms) for (const c of cells) if (c && c.t !== 'staff' && !F.isFixed(c)) assert(c.t === 'exit' || F.BUILD[c.t], c.t);
+  // Only big buildings that no longer fit go, and each is paid back.
+  const count = cells => cells.filter(c => c && c.t !== 'pillar' && c.t !== 'wall' && c.t !== 'sub').length;
+  const lost = s.rooms.reduce((n, cells, r) => n + count(raw.rooms[r]) - count(cells), 0);
+  assert(lost >= 0 && lost <= 5, 'lost ' + lost); // the fixture's five assemblers sit in a tight block
+  assert(lost ? s.money > raw.money : s.money === raw.money, 'refunds only for what was taken out');
+  for (const cells of s.rooms) for (const c of cells) if (c && c.t !== 'staff' && c.t !== 'sub' && !F.isFixed(c)) assert(c.t === 'exit' || F.BUILD[c.t], c.t);
   const needed = Math.max(...s.rooms.flat().filter(c => c && F.isMachine(c.t)).map(c => F.MACHINES[c.t].min));
   assert(needed > 0);
   for (const c of s.rooms.flat()) if (c && c.t === 'buyer') assert(F.purityRange(s, c.g)[0] >= needed, 'old lines keep feeding picky machines');
@@ -866,6 +869,91 @@ test('operating modes need research, and clean mode a machine with a byproduct',
   cell(s, 1, 2).op = 'clean'; cell(s, 1, 0).op = 'bogus';
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.strictEqual(back.rooms[0][at(1, 2)].op, undefined); assert.strictEqual(back.rooms[0][at(1, 0)].op, undefined);
+});
+
+/* ---------- big buildings ---------- */
+const subOf = (s, x, y, ax, ay) => { const c = cell(s, x, y); return !!c && c.t === 'sub' && c.at === at(ax, ay); };
+test('big buildings cover their footprint and turn about their top-left tile', () => {
+  const xy = j => [j % 7, (j / 7) | 0];
+  const outAt = (t, d) => xy(F.outTile(0, at(2, 2), { t, d }));
+  assert.deepStrictEqual([1, 2, 3, 0].map(d => outAt('motorshop', d)), [[3, 2], [2, 3], [2, 2], [2, 2]]);
+  assert.deepStrictEqual([1, 2, 3, 0].map(d => outAt('dronebay', d)), [[3, 3], [2, 3], [2, 2], [3, 2]]);
+  assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 2).map(xy), [[2, 2], [2, 3]]);
+  assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 1).map(xy), [[2, 2], [3, 2]]);
+  assert.strictEqual(F.footTiles(0, at(6, 0), 'motorshop', 1), null, 'runs off the floor');
+  for (const t of Object.keys(F.FOOT)) assert(!F.MACHINES[t].by, t + ': big buildings have no byproduct port');
+});
+test('a big building takes its whole footprint, and goes as one from any part', () => {
+  const s = rich(), m = s.money;
+  put(s, 2, 2, 'dronebay', E);
+  assert(subOf(s, 3, 2, 2, 2) && subOf(s, 2, 3, 2, 2) && subOf(s, 3, 3, 2, 2));
+  assert(!F.place(s, 0, at(3, 3), { t: 'belt', d: E }).ok, 'its tiles are taken');
+  assert(!F.place(s, 0, at(1, 2), { t: 'motorshop', d: E }).ok, 'no overlapping');
+  assert(!F.place(s, 0, at(6, 5), { t: 'motorshop', d: E }).ok, 'no running off the floor');
+  put(s, 0, 1, 'motorshop', E);
+  const res = F.remove(s, 0, at(3, 3));
+  assert(res.ok); assert.strictEqual(res.refund, F.BUILD.dronebay.cost);
+  for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3]]) assert.strictEqual(cell(s, x, y), null);
+  assert(cell(s, 0, 1).t === 'motorshop' && subOf(s, 1, 1, 0, 1));
+  assert.strictEqual(s.money, m - F.BUILD.motorshop.cost);
+});
+test('goods go into a big building through any outside edge but its output', () => {
+  const s = rich();
+  put(s, 2, 2, 'motorshop', E); put(s, 4, 2, 'seller', 0); // output leaves (3,2) to the East
+  const feeds = [[1, 2, E, 'motor', Wd], [2, 1, S, 'beam', N_], [3, 3, N_, 'gear', S]];
+  for (const [x, y, d] of feeds) put(s, x, y, 'belt', d);
+  const sim = F.createSim(s);
+  for (let n = 0; n < 600; n++) {
+    for (const [x, y, , item, f] of feeds) if (!cell(s, x, y).q.length) cell(s, x, y).q.push(Object.assign(goods(item, 60), { f }));
+    sim.step();
+  }
+  assert(sim.sold.engine >= 9, 'engines ' + sim.sold.engine);
+  assert.strictEqual(F.portAt(s.rooms[0], 0, at(2, 2), at(3, 2), E), 'out');
+  assert.strictEqual(F.portAt(s.rooms[0], 0, at(2, 2), at(2, 2), E), null, 'the seam inside');
+  assert.strictEqual(F.portAt(s.rooms[0], 0, at(2, 2), at(3, 2), N_), 'in');
+  assert.deepStrictEqual(F.outsAt(s.rooms[0], 0, at(3, 2)), [E]); assert.deepStrictEqual(F.outsAt(s.rooms[0], 0, at(2, 2)), []);
+});
+test('turning a big building skips facings it has no room for', () => {
+  const s = rich();
+  put(s, 5, 0, 'motorshop', E); put(s, 5, 1, 'belt', E);
+  assert(F.turn(s, 0, at(6, 0)).ok);
+  assert.strictEqual(cell(s, 5, 0).d, Wd, 'South would hit the belt, so West');
+  assert(subOf(s, 6, 0, 5, 0));
+  assert(F.turn(s, 0, at(5, 0)).ok);
+  assert.strictEqual(cell(s, 5, 0).d, E, 'North would hit the belt too, so round to East');
+  const t = rich(); put(t, 0, 0, 'motorshop', S); put(t, 1, 0, 'belt', E); put(t, 1, 1, 'belt', E);
+  assert(F.turn(t, 0, at(0, 1)).ok); assert.strictEqual(cell(t, 0, 0).d, N_, 'West is blocked, so it turns right round');
+});
+test('a big building moves whole, even one tile over its old spot', () => {
+  const s = rich(); put(s, 0, 0, 'dronebay', E);
+  assert(F.move(s, 0, at(1, 1), 0, at(1, 0)).ok);
+  assert.strictEqual(cell(s, 1, 0).t, 'dronebay'); assert.strictEqual(cell(s, 0, 0), null); assert.strictEqual(cell(s, 0, 1), null);
+  assert(subOf(s, 2, 0, 1, 0) && subOf(s, 1, 1, 1, 0) && subOf(s, 2, 1, 1, 0));
+  put(s, 5, 5, 'belt', E);
+  assert(!F.move(s, 0, at(1, 0), 0, at(4, 4)).ok, 'the belt is in the way');
+});
+test('staff next to any part of a big building boost it once', () => {
+  const s = rich(); put(s, 2, 2, 'dronebay', E);
+  s.staff.push({ id: 99, name: 'Wren', title: 'Fitter', rar: 4, perks: [{ k: 'speed', t: 'assemble', m: 0.3 }], look: 1, paid: 0 });
+  assert(F.place(s, 0, at(4, 3), { t: 'staff', sid: 99 }).ok);
+  const mods = F.computeMods(s)[0];
+  assert.strictEqual(mods[at(2, 2)].speed, 0.3); assert.strictEqual(mods[at(3, 3)], null);
+});
+test('a splitter beside a big building feeds it', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'dronebay', E);
+  assert.deepStrictEqual(outs(s, 1, 2), [E]);
+});
+test('saves lay big buildings out again, and pay back any that no longer fit', () => {
+  const s = rich(); put(s, 2, 2, 'dronebay', E);
+  const raw = JSON.parse(JSON.stringify(s));
+  raw.rooms[0][at(3, 3)] = null;
+  let back = F.revive(JSON.parse(JSON.stringify(raw)));
+  assert(subOf(back, 3, 3, 2, 2), 'parts rebuilt');
+  raw.rooms[0][at(3, 3)] = F.newCell('belt', E);
+  back = F.revive(raw);
+  assert.strictEqual(back.rooms[0][at(2, 2)], null); assert.strictEqual(back.rooms[0][at(3, 2)], null);
+  assert.strictEqual(back.rooms[0][at(3, 3)].t, 'belt');
+  assert.strictEqual(back.money, s.money + F.BUILD.dronebay.cost);
 });
 
 /* ---------- stalls and warp ---------- */

@@ -79,9 +79,10 @@ function rows(g, art, pal, x, y, k) {
   art.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (col) px(g, x + i * k, y + j * k, k, k, col); } });
 }
 const basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: GOLD, s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43' };
-function item(g, id, x, y, pu) { // centred on (x, y); a corner pip shows the purity tier of a real good
-  const it = ITEMS[id], X = Math.round(x), Y = Math.round(y);
-  g.drawImage(cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))), X - 5, Y - 5);
+const sprite = id => { const it = ITEMS[id]; return cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))); };
+function item(g, id, x, y, pu, k = 1) { // centred on (x, y); a corner pip shows the purity tier of a real good
+  const X = Math.round(x), Y = Math.round(y);
+  g.drawImage(sprite(id), X - 5 * k, Y - 5 * k, 10 * k, 10 * k);
   if (pu === undefined) return;
   px(g, X + 1, Y + 1, 4, 4, LINE); px(g, X + 2, Y + 2, 2, 2, TIERS[F.tierOf(pu)].c);
 }
@@ -194,6 +195,32 @@ function body(g, c) {
   px(g, 2, 2, 20, 20, c);
   px(g, 2, 2, 20, 1, light(c, .45)); px(g, 2, 3, 1, 15, light(c, .25));
   px(g, 21, 3, 1, 15, dark(c, .22)); px(g, 2, 18, 20, 1, dark(c, .15)); px(g, 2, 19, 20, 3, dark(c, .35));
+}
+/* The same frame as body(), stretched over a big building's whole footprint. */
+function bigBody(g, c, W, H) {
+  px(g, 3, H - 1, W - 4, 1, 'rgba(0,0,0,.3)'); px(g, W - 1, 3, 1, H - 4, 'rgba(0,0,0,.3)');
+  px(g, 2, 1, W - 4, H - 2, LINE); px(g, 1, 2, W - 2, H - 4, LINE);
+  px(g, 2, 2, W - 4, H - 4, c);
+  px(g, 2, 2, W - 4, 1, light(c, .45)); px(g, 2, 3, 1, H - 9, light(c, .25));
+  px(g, W - 3, 3, 1, H - 9, dark(c, .22)); px(g, 2, H - 6, W - 4, 1, dark(c, .15)); px(g, 2, H - 5, W - 4, 3, dark(c, .35));
+}
+/* A big building: its machinery repeated on every tile, and a wide hatch showing the product in the middle. */
+function bigTile(g, c, o, fw, fh) {
+  const look = LOOK[c.t], W = fw * T, H = fh * T, time = o.time || 0, on = !!o.working;
+  bigBody(g, look[0], W, H);
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) { g.save(); g.translate(x * T, y * T); look[2](g, time + (x + y) * .37, on); g.restore(); }
+  const k = fw > 1 && fh > 1 ? 2 : 1, hs = 14 * k, x0 = Math.round(W / 2 - hs / 2), y0 = Math.round(H / 2 - hs / 2) - k;
+  px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
+  const rec = MACHINES[c.t];
+  if (!rec) rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
+  else {
+    item(g, rec.out, W / 2, y0 + hs / 2, undefined, k);
+    if (c.p !== null && c.p !== undefined) {
+      const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = y0 + hs + 1;
+      px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
+    }
+    if (rec.min) gem(g, W - 7, H - 7, F.tierOf(rec.min));
+  }
 }
 function hatch(g, c) { px(g, 5, 4, 14, 14, LINE); px(g, 6, 5, 12, 12, c); px(g, 6, 5, 12, 1, dark(c, .3)); }
 const step = (time, rate, n) => Math.floor(time * rate) % n;
@@ -434,6 +461,7 @@ function tile(g, c, o) {
   if (c.t === 'wall') return;
   if (c.t === 'pillar') return crate(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
+  if (F.isBig(c.t)) { const [fw, fh] = F.footSize(c.t, c.d); return bigTile(g, c, o, fw, fh); } // its arrows are drawn by the floor
   if (c.t === 'split') {
     px(g, 4, 4, 16, 16, LINE); px(g, 5, 5, 14, 14, '#5f7688'); px(g, 5, 5, 14, 1, '#c5d5e0'); px(g, 5, 17, 14, 2, '#3f5363');
     px(g, 9, 9, 6, 6, LINE); px(g, 10, 10, 4, 4, '#c5d5e0'); // the hub; its arrows are ports
@@ -518,9 +546,9 @@ function mode(g, op) {
     for (const x of [9, 13]) for (let k = 0; k < 3; k++) { px(g, x + k, 1 + k, 1, 1, '#ff7a1a'); px(g, x + k, 5 - k, 1, 1, '#ff7a1a'); }
   }
 }
-function brackets(g, color) {
+function brackets(g, color, W = T, H = T) {
   for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-    const x = sx ? T - 8 : 0, y = sy ? T - 3 : 0, x2 = sx ? T - 3 : 0, y2 = sy ? T - 8 : 0;
+    const x = sx ? W - 8 : 0, y = sy ? H - 3 : 0, x2 = sx ? W - 3 : 0, y2 = sy ? H - 8 : 0;
     px(g, x, y, 8, 3, LINE); px(g, x2, y2, 3, 8, LINE);
     px(g, x + (sx ? 0 : 1), y + 1, 7, 1, color); px(g, x2 + 1, y2 + (sy ? 0 : 1), 1, 7, color);
   }
@@ -631,7 +659,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, starve, reject, mode, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, mode, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
