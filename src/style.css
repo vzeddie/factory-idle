@@ -174,3 +174,5 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #pbody input.grow { min-width: 0; font: inherit; font-size: 16px; padding: 6px 8px; border: 2px solid var(--line); background: #fffaf0; }
 #money.unpaid { color: var(--bad); }
 #pbody p.bad, #inspector p.bad { color: var(--bad); }
+.pick .help { font-size: 12px; line-height: 1.1; color: #6b4423; text-align: center; padding: 0 3px; }
+#inspector p.help { margin: 2px 0 4px; font-size: 14px; line-height: 1.2; }

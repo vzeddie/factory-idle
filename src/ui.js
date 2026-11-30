@@ -742,7 +742,8 @@ function renderSheet() {
   box.hidden = !menu;
   if (!menu) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
-  const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null, F.isMachine(t) ? recipe(t, 18) : null);
+  const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
+    F.isMachine(t) ? recipe(t, 18) : HELP[t] && HELP[t][0] && el('span', { class: 'help' }, HELP[t][0]));
   const kids = [];
   if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
   else if (menu.id === 'make') {
@@ -829,13 +830,14 @@ function renderContext() {
   } else if (t === 'lift') {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
-    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.BUILD.lift.cost))));
+    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, `${TOOL_HINT.lift} · ${money(F.BUILD.lift.cost)}`)));
   } else if (t === 'erase') {
     kids.push(...[['all', 'Everything'], ['belts', 'Belts only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
       ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
       renderContext();
     }, { 'aria-pressed': String(ui.eraseFilter === k) })));
-  } else if (F.BUILD[t] && t !== 'belt') kids.push(info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
+  } else if (F.BUILD[t] && t !== 'belt') kids.push(info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}${HELP[t] && HELP[t][0] ? ' · ' + HELP[t][0] : ''}`)));
+  else if (TOOL_HINT[t]) kids.push(info(el('span', {}, TOOL_HINT[t])));
   const keep = $('context').scrollLeft;
   $('context').classList.toggle('tall', t === 'move' && !!(ui.stamp || ui.area));
   $('context').replaceChildren(...kids.filter(Boolean)); $('context').scrollLeft = keep;
@@ -851,6 +853,21 @@ const perkText = p => `${amount(p)} ${BOOST_NAME[p.k]} for ${TARGET_NAME[p.t]}`;
 const reachText = rar => ['', 'Reaches 4 tiles', 'Reaches 8 tiles', 'Reaches 12 tiles'][RARITY[rar].reach];
 const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
+/* What the buildings without a recipe do: a few words for the build menu, a sentence for the inspector.
+   {room} is the room at the other end of a lift. Machines explain themselves with their recipe. */
+const HELP = {
+  belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap a belt to turn it.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to.'],
+  sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
+  bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
+  lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
+  exit: [null, 'Goods sent up the lift in the {room} come out here, heading the way it faces. Turn it to aim.'],
+  seller: ['Sells anything', 'Sells anything fed into it from any side. Purer goods fetch more.'],
+  lab: ['Turns goods into research', 'Studies anything fed into it from any side, for research points. Valuable, pure goods teach more.'],
+  center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
+  buyer: [null, 'Buys ore and sends it out of the front. Upgrading its contract buys purer ore.'],
+};
+const TOOL_HINT = { select: 'Tap anything to see what it does', belt: 'Drag to lay belts · tap one to turn it', lift: 'Tap a tile for the entry, then where the exit goes' };
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
 function status(c) {
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
@@ -886,6 +903,8 @@ function renderInspector() {
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
+  const help = HELP[c.t] && HELP[c.t][1];
+  if (help) kids.push(el('p', { class: 'dim help' }, help.replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))),
