@@ -40,3 +40,25 @@ jobs:
           else
             gh release create "$VERSION" "$file" --title "$VERSION" --verify-tag --generate-notes
           fi
+
+      # The APK comes last, so if its steps fail the HTML release is already out.
+      - name: Set up the Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Build the APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ANDROID_PLATFORM: '36'
+          BUILD_TOOLS: 36.0.0
+          # Optional. Without them every release is signed with a different throwaway key.
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash android/build-apk.sh "dist/factory-idle-$VERSION.html" "$VERSION" "dist/factory-idle-$VERSION.apk"
+
+      - name: Attach the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release upload "$VERSION" "dist/factory-idle-$VERSION.apk" --clobber
