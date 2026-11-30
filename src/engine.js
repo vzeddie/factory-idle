@@ -287,39 +287,50 @@ const BUILD = {
 for (const k in MACHINES) BUILD[k] = { n: MACHINES[k].n, cost: MACHINES[k].cost };
 
 /* ---------- research ---------- */
-const T = (id, n, cost, req, u) => Object.assign({ id, n, cost, req, machines: [], ores: [] }, u);
+// Ideas are hidden. One shows up as a clue once its prerequisites are researched, and becomes researchable once
+// the clue is met. A clue is [kind, item, count]: 'study' counts goods a lab has taken in, 'make' goods produced
+// (byproducts and bought ore included) and 'sell' goods sold. An item of '*' means any good.
+const T = (id, n, cost, req, clue, u) => Object.assign({ id, n, cost, req, clue, machines: [], ores: [], ups: [], bonus: null, feature: null }, u);
 const RESEARCH = [
-  T('shaping', 'Shaping', 15, [], { machines: ['press'] }),
-  T('copper', 'Copper', 25, [], { ores: ['copper_ore'], machines: ['crucible'] }),
-  T('logistics', 'Logistics', 30, [], { machines: ['split', 'bridge'] }),
-  T('assaying', 'Assaying', 50, ['logistics'], { machines: ['sorter'] }),
-  T('turbo', 'Blast smelting', 80, ['logistics'], { machines: ['blast'] }),
-  T('wire', 'Wire drawing', 40, ['copper', 'shaping'], { machines: ['drawer'] }),
-  T('gears', 'Gear cutting', 60, ['shaping'], { machines: ['cutter'] }),
-  T('recycling', 'Recycling', 90, ['gears', 'copper'], { machines: ['recycler', 'crusher'] }),
-  T('alloys', 'Alloys', 100, ['shaping'], { ores: ['coal'], machines: ['converter'] }),
-  T('glass', 'Glassworks', 150, ['alloys'], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
-  T('motors', 'Motors', 220, ['gears', 'wire', 'alloys'], { machines: ['winder'] }),
-  T('beams', 'Rolled steel', 250, ['alloys'], { machines: ['beammill'] }),
-  T('circuits', 'Circuits', 350, ['wire', 'glass', 'assaying'], { machines: ['etcher'] }),
-  T('gold', 'Gold and chips', 700, ['circuits'], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
-  T('assembly', 'Assembly', 900, ['motors', 'beams'], { machines: ['motorshop'] }),
-  T('aluminium', 'Aluminium', 1500, ['gold'], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
-  T('computing', 'Computing', 2800, ['aluminium', 'assembly'], { machines: ['compute'] }),
-  T('batteries', 'Batteries', 4000, ['aluminium'], { ores: ['lithium'], machines: ['cellplant'] }),
-  T('optics', 'Optics', 4500, ['gold'], { machines: ['bench'] }),
-  T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], { machines: ['dronebay'] }),
-  T('robotics', 'Robotics', 15000, ['computing', 'batteries'], { machines: ['robotshop'] }),
-  T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], { machines: ['satbay'] }),
+  T('shaping', 'Shaping', 15, [], [['study', 'iron_ingot', 10]], { machines: ['press'] }),
+  T('copper', 'Copper', 25, [], [['study', 'iron_ore', 15]], { ores: ['copper_ore'], machines: ['crucible'] }),
+  T('logistics', 'Logistics', 30, [], [['make', 'iron_ingot', 60]], { machines: ['split', 'bridge'], ups: ['belt'] }),
+  T('assaying', 'Assaying', 50, ['logistics', 'copper'], [['study', 'copper_ore', 20]], { machines: ['sorter'], ups: ['assay'] }),
+  T('turbo', 'Blast smelting', 80, ['logistics'], [['make', 'iron_ingot', 250]], { machines: ['blast'] }),
+  T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
+  T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
+  T('timing', 'Time and motion', 120, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
+  T('recycling', 'Recycling', 90, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
+  T('alloys', 'Alloys', 100, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
+  T('lube', 'Lubrication', 300, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
+  T('glass', 'Glassworks', 150, ['alloys'], [['study', 'slag', 10]], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
+  T('motors', 'Motors', 220, ['gears', 'wire', 'alloys'], [['study', 'gear', 15], ['study', 'wire', 15]], { machines: ['winder'] }),
+  T('beams', 'Rolled steel', 250, ['alloys'], [['study', 'steel', 15]], { machines: ['beammill'] }),
+  T('ledger', 'Bookkeeping', 400, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
+  T('circuits', 'Circuits', 350, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
+  T('gold', 'Gold and chips', 700, ['circuits'], [['study', 'circuit', 10]], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
+  T('assembly', 'Assembly', 900, ['motors', 'beams'], [['study', 'motor', 10], ['study', 'beam', 10]], { machines: ['motorshop'] }),
+  T('appraisal', 'Appraisal', 2000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
+  T('aluminium', 'Aluminium', 1500, ['gold'], [['study', 'gold_ingot', 15]], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
+  T('computing', 'Computing', 2800, ['aluminium', 'assembly'], [['study', 'chip', 10], ['study', 'foil', 10]], { machines: ['compute'] }),
+  T('batteries', 'Batteries', 4000, ['aluminium'], [['study', 'foil', 25]], { ores: ['lithium'], machines: ['cellplant'] }),
+  T('optics', 'Optics', 4500, ['gold'], [['study', 'lens', 20], ['study', 'chip', 5]], { machines: ['bench'] }),
+  T('precision', 'Precision tooling', 6000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 } }),
+  T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
+  T('robotics', 'Robotics', 15000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
+  T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
 ];
+// Upgrades bought with research points. Each stays hidden until a research or milestone opens it (see upOpen).
 const REPEAT = [
   { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 80, mult: 3.5, max: 4 },
   { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.2, max: 20 },
   { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 150, mult: 2.4, max: 8 },
-  { id: 'mach', n: 'Machine tuning', d: '+8% machine speed', base: 300, mult: 2.4, max: 20 },
+  { id: 'mach', n: 'Process methods', d: '+8% speed for every machine', base: 300, mult: 2.4, max: 20 },
   { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 150, mult: 2.2, max: 30 },
   { id: 'labs', n: 'Lab methods', d: '+15% research', base: 200, mult: 2.3, max: 20 },
 ];
+// Tuning one kind of machine, bought with money. It opens once that kind has run `after` cycles.
+const TUNE = { step: 0.12, max: 10, after: 50 };
 const AWAY = [
   { id: 'cap', n: 'Night shift', d: '+4 hours away', base: 5000, mult: 6, max: 4 },
   { id: 'eff', n: 'Remote monitoring', d: '+12.5% away rate', base: 10000, mult: 7, max: 4 },
@@ -370,6 +381,7 @@ function makeStaff(state, rar, rng) {
 const recruitCost = s => Math.round(150 * Math.pow(1.35, s.hires));
 const PITY = 8;
 function recruit(s, rng = Math.random) {
+  if (!feature(s, 'staff')) return { ok: false, err: 'Nobody is hiring yet' };
   if (s.applicants) return { ok: false, err: 'Pick one of the current applicants first' };
   const cost = recruitCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
@@ -451,11 +463,16 @@ function emptyRoom(k) {
   for (const row of ROOMS[k].plan) for (const ch of row) out.push(ch === '#' ? { t: 'wall' } : ch === 'o' ? { t: 'pillar' } : null);
   return out;
 }
+/* Tallies by item: `made` (produced or bought), `sales`, `study` (taken in by labs). `runs` counts machine
+   cycles by kind, `tune` holds tuning levels, `mile` the milestones reached, `told` what has been announced. */
+const TALLIES = ['made', 'sales', 'study', 'runs'];
 function newState() {
   const s = {
-    v: 2, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
+    v: 3, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, away: { cap: 0, eff: 0 },
-    staff: [], applicants: null, hires: 0, nextId: 1, earned: 0, made: {},
+    staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
+    made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
+    told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
     pick: { buyer: 'iron_ore', sorter: 40 },
     lastSeen: 0,
   };
@@ -479,10 +496,96 @@ function newCell(t, d, extra) {
   return Object.assign(c, extra || {});
 }
 
+/* ---------- discovery ---------- */
+const total = o => { let n = 0; for (const k in o) n += o[k]; return n; };
+const BOOKS = { study: 'study', make: 'made', sell: 'sales' };
+const tally = (s, kind, item) => item === '*' ? total(s[BOOKS[kind]]) : s[BOOKS[kind]][item] || 0;
+const clueMet = (s, t) => t.clue.every(([kind, item, n]) => tally(s, kind, item) >= n);
+/* 'done', 'open' (researchable), 'known' (clue met, earlier research missing), 'clue' (prerequisites done,
+   clue not met yet) or 'hidden'. */
+function ideaState(s, t) {
+  if (s.research[t.id]) return 'done';
+  const ready = t.req.every(q => s.research[q]), known = clueMet(s, t);
+  return known ? (ready ? 'open' : 'known') : ready ? 'clue' : 'hidden';
+}
+const seen = (s, it) => !!(s.told['item:' + it] || s.made[it] || s.sales[it] || s.study[it]);
+const goodsMade = s => { let n = 0; for (const k in s.made) if (!own(BUY_COST, k)) n += s.made[k]; return n; };
+function owned(s, t) {
+  let n = 0;
+  for (const cells of s.rooms) for (const c of cells) if (c && c.t === t) n++;
+  return n;
+}
+/* The busiest room with at least `min` machines: their average load as a whole percentage. Purchasers don't count. */
+function roomLoad(s, min) {
+  let best = 0;
+  for (const cells of s.rooms) {
+    let sum = 0, n = 0;
+    for (const c of cells) if (c && isMachine(c.t)) { sum += load(c); n++; }
+    if (n >= min) best = Math.max(best, sum / n * 100);
+  }
+  return Math.floor(best + 1e-6);
+}
+const researched = s => RESEARCH.filter(t => s.research[t.id]).length;
+const tuneOpen = (s, t) => (s.runs[t] || 0) >= TUNE.after;
+const maxTune = s => Math.max(0, ...Object.values(s.tune));
+
+/* Milestones. Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
+   shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
+const Mi = (id, n, goal, unit, progress, show, gives) => ({ id, n, goal, unit, progress, show, gives });
+const after = id => s => !!s.mile[id];
+const MILESTONES = [
+  Mi('black', 'In the black', 'Earn $250 in total', '$', s => [s.earned, 250], null, { feature: 'labs' }),
+  Mi('supply', 'Supply chain', 'Own 4 ore purchasers', '', s => [owned(s, 'buyer'), 4], null, { up: 'buy' }),
+  Mi('curious', 'Curious minds', 'Have labs study 40 goods', '', s => [total(s.study), 40], after('black'), { up: 'labs' }),
+  Mi('payroll', 'Payroll', 'Earn $2,000 in total', '$', s => [s.earned, 2000], after('black'), { feature: 'staff' }),
+  Mi('line', 'Production line', 'Make 1,000 goods in machines', '', s => [goodsMade(s), 1000], after('black'), { up: 'mach' }),
+  Mi('elbow', 'Elbow room', 'Open a second room', '', s => [s.rooms.length, 2], s => roomShown(s) || s.rooms.length > 1, { feature: 'away' }),
+  Mi('fine', 'Fine work', 'Sell a good of Fine purity (55%+)', '%', s => [s.best, 55], after('black'), { bonus: { value: 0.05 } }),
+  Mi('clock', 'Clockwork', 'Keep a room of 8+ machines 90% busy', '%', s => [roomLoad(s, 8), 90], after('line'), { bonus: { speed: 0.05 } }),
+  Mi('scholar', 'Scholar', 'Complete 6 research', '', s => [researched(s), 6], after('curious'), { bonus: { rp: 0.1 } }),
+  Mi('tinker', 'Tinkerer', 'Tune one kind of machine to level 3', '', s => [maxTune(s), 3], s => Object.keys(MACHINES).some(t => tuneOpen(s, t)), { bonus: { speed: 0.03 } }),
+  Mi('trader', 'Trader', 'Earn $25,000 in total', '$', s => [s.earned, 25000], after('payroll'), { up: 'market' }),
+  Mi('pristine', 'Pristine', 'Sell a good of Pristine purity (85%+)', '%', s => [s.best, 85], after('fine'), { bonus: { value: 0.1 } }),
+  Mi('star', 'Star hire', 'Have a Legendary on staff', '', s => [s.staff.some(a => a.rar === RARITY.length - 1) ? 1 : 0, 1], after('payroll'), { bonus: { rp: 0.1 } }),
+  Mi('waste', 'Waste not', 'Run recyclers and slag crushers 300 times', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], s => !!s.research.recycling, { bonus: { speed: 0.05 } }),
+  Mi('flawless', 'Flawless', 'Keep a room of 20+ machines 95% busy', '%', s => [roomLoad(s, 20), 95], after('clock'), { bonus: { speed: 0.1 } }),
+  Mi('professor', 'Professor', 'Complete 15 research', '', s => [researched(s), 15], after('scholar'), { bonus: { rp: 0.15 } }),
+  Mi('tycoon', 'Tycoon', 'Earn $1M in total', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
+  Mi('automaton', 'Automaton', 'Make a robot', '', s => [s.made.robot || 0, 1], s => !!s.research.robotics, { bonus: { speed: 0.05 } }),
+  Mi('liftoff', 'Liftoff', 'Make a satellite', '', s => [s.made.satellite || 0, 1], s => !!s.research.orbital, { bonus: { value: 0.15 } }),
+  Mi('magnate', 'Magnate', 'Earn $100M in total', '$', s => [s.earned, 1e8], after('tycoon'), { bonus: { value: 0.2 } }),
+];
+const mileShown = (s, m) => !!s.mile[m.id] || !m.show || m.show(s);
+const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= need; };
+/* What research and milestones add on top of everything else, as fractions. */
+function bonuses(s) {
+  const b = { value: 0, speed: 0, rp: 0 };
+  const add = x => { if (x) for (const k in x) b[k] += x[k]; };
+  for (const t of RESEARCH) if (s.research[t.id]) add(t.bonus);
+  for (const m of MILESTONES) if (s.mile[m.id]) add(m.gives.bonus);
+  return b;
+}
+const feature = (s, f) => RESEARCH.some(t => s.research[t.id] && t.feature === f) || MILESTONES.some(m => s.mile[m.id] && m.gives.feature === f);
+const upOpen = (s, id) => RESEARCH.some(t => s.research[t.id] && t.ups.includes(id)) || MILESTONES.some(m => s.mile[m.id] && m.gives.up === id);
+// The next room shows up for sale once the factory has earned a quarter of its price.
+const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.length].cost / 4;
+/* Reach any milestones that are due and return what is new since the last call, each thing once:
+   {k: 'mile'|'item'|'idea'|'tune', id}. */
+function discover(s) {
+  const news = [];
+  for (const m of MILESTONES) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
+  const tell = (k, id) => { if (!s.told[k + ':' + id]) { s.told[k + ':' + id] = 1; news.push({ k, id }); } };
+  for (const it in ITEMS) if (seen(s, it)) tell('item', it);
+  for (const t of RESEARCH) if (ideaState(s, t) === 'open') tell('idea', t.id);
+  for (const t in MACHINES) if (tuneOpen(s, t)) tell('tune', t);
+  return news;
+}
+
 /* ---------- unlocks and prices ---------- */
 const has = (s, kind, x) => RESEARCH.some(t => s.research[t.id] && t[kind].includes(x));
 function unlocked(s, t) {
-  if (['belt', 'buyer', 'smelter', 'seller', 'lab'].includes(t)) return true;
+  if (['belt', 'buyer', 'smelter', 'seller'].includes(t)) return true;
+  if (t === 'lab') return feature(s, 'labs');
   if (t === 'lift') return s.rooms.length > 1;
   return has(s, 'machines', t);
 }
@@ -605,6 +708,7 @@ function buyResearch(s, id) {
   const t = RESEARCH.find(x => x.id === id);
   if (!t || s.research[id]) return no('Already done');
   if (!t.req.every(q => s.research[q])) return no('Research the earlier steps first');
+  if (!clueMet(s, t)) return no('Nobody has had that idea yet');
   if (s.rp < t.cost) return no('Need more research points');
   s.rp -= t.cost; s.research[id] = true;
   return { ok: true };
@@ -612,16 +716,27 @@ function buyResearch(s, id) {
 const repeatCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.rep[u.id]));
 function buyRepeat(s, id) {
   const u = REPEAT.find(x => x.id === id);
-  if (!u || s.rep[id] >= u.max) return no('Maxed out');
+  if (!u || !upOpen(s, id)) return no('Not discovered yet');
+  if (s.rep[id] >= u.max) return no('Maxed out');
   const cost = repeatCost(s, u);
   if (s.rp < cost) return no('Need more research points');
   s.rp -= cost; s.rep[id]++;
   return { ok: true };
 }
+const tuneCost = (s, t) => Math.round(MACHINES[t].cost * 5 * Math.pow(2, s.tune[t] || 0));
+function buyTune(s, t) {
+  if (!isMachine(t) || !tuneOpen(s, t)) return no('Your crew needs more time with it');
+  if ((s.tune[t] || 0) >= TUNE.max) return no('Fully tuned');
+  const cost = tuneCost(s, t);
+  if (s.money < cost) return no('Need $' + cost);
+  s.money -= cost; s.tune[t] = (s.tune[t] || 0) + 1;
+  return { ok: true, cost };
+}
 const awayCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.away[u.id]));
 function buyAway(s, id) {
   const u = AWAY.find(x => x.id === id);
-  if (!u || s.away[id] >= u.max) return no('Maxed out');
+  if (!u || !feature(s, 'away')) return no('Not discovered yet');
+  if (s.away[id] >= u.max) return no('Maxed out');
   const cost = awayCost(s, u);
   if (s.money < cost) return no('Need $' + cost);
   s.money -= cost; s.away[id]++;
@@ -631,10 +746,13 @@ function buyAway(s, id) {
 /* ---------- simulation ---------- */
 const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt); // tiles per second
 const beltRate = s => beltSpeed(s) * SLOTS; // the most goods per second one belt can carry
+// `m` is a tile's staff boosts and `B` the research and milestone bonuses, worked out once a tick in the simulation.
 const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * (1 + (m ? m.speed : 0));
-const craftRate = (s, t, m) => (1 + 0.08 * s.rep.mach) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
-const saleValue = (s, it, pu, m) => ITEMS[it].v * worth(pu) * (1 + 0.1 * s.rep.market) * (1 + (m ? m.value : 0));
-const labValue = (s, it, pu, m) => ITEMS[it].rp * worth(pu) * (1 + 0.15 * s.rep.labs) * (1 + (m ? m.rp : 0));
+const craftRate = (s, t, m, B = bonuses(s)) =>
+  (1 + 0.08 * s.rep.mach) * (1 + TUNE.step * (s.tune[t] || 0)) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
+const saleValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].v * worth(pu) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0));
+const labValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].rp * worth(pu) * (1 + 0.15 * s.rep.labs) * (1 + B.rp) * (1 + (m ? m.rp : 0));
+const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 /* Seeded, so a saved factory replays the same way and tests are repeatable. */
 function random(s) {
   s.rng = (s.rng + 0x6d2b79f5) | 0;
@@ -719,7 +837,8 @@ function offering(c, d, tick) {
 }
 
 function createSim(s) {
-  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {} };
+  // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
+  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s) };
   sim.refresh = () => { sim.mods = computeMods(s); };
 
   function give(r, j, from, it, pu, carry) {
@@ -729,14 +848,15 @@ function createSim(s) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
       case 'seller': {
-        const v = saleValue(s, it, pu, sim.mods[r][j]);
-        s.money += v; s.earned += v; sim.earned += v; sim.sold[it] = (sim.sold[it] || 0) + 1;
+        const v = saleValue(s, it, pu, sim.mods[r][j], sim.B);
+        s.money += v; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
+        bump(s.sales, it); if (pu > s.best) s.best = pu;
         if (sim.onSale) sim.onSale(r, j);
         break;
       }
       case 'lab': {
-        const v = labValue(s, it, pu, sim.mods[r][j]);
-        s.rp += v; sim.rp += v; break;
+        const v = labValue(s, it, pu, sim.mods[r][j], sim.B);
+        s.rp += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
       }
       default: (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
@@ -769,13 +889,14 @@ function createSim(s) {
   function buy(c, m) {
     const range = purityRange(s, c.g);
     const pu = Math.min(100, Math.round(range[0] + random(s) * (range[1] - range[0]) + (m ? m.purity * PURITY_POINTS : 0)));
-    c.out.push(pu);
+    c.out.push(pu); bump(s.made, c.ore);
     c.acc += m ? m.yield : 0;
     if (c.acc >= 1) { c.acc -= 1; c.out.push(pu); }
   }
 
   sim.step = function () {
     if (sim.mods.length !== s.rooms.length) sim.refresh();
+    sim.B = bonuses(s);
     s.tick++;
     const tick = s.tick, step = beltSpeed(s) * DT, src = [];
     for (let r = 0; r < s.rooms.length; r++) {
@@ -802,14 +923,14 @@ function createSim(s) {
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m);
+            const inc = DT * craftRate(s, c.t, m, sim.B);
             c.p += inc;
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
-              c.out.push(c.cur); s.made[rec.out] = (s.made[rec.out] || 0) + 1;
+              c.out.push(c.cur); bump(s.made, rec.out); bump(s.runs, c.t);
               c.acc += m ? m.yield : 0;
               if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); }
-              if (rec.by && ++c.n >= rec.every) { c.n = 0; c.by.push(Math.round(c.cur * BYPRODUCT)); }
+              if (rec.by && ++c.n >= rec.every) { c.n = 0; c.by.push(Math.round(c.cur * BYPRODUCT)); bump(s.made, rec.by); }
               c.p = null;
               if (ready()) start(carry);
             }
@@ -896,12 +1017,11 @@ function projector(s, warm = 150, measure = 180) {
   const sim = createSim(copy);
   let before = Math.round(warm / DT), during = Math.round(measure / DT);
   return ticks => {
-    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { sim.earned = 0; sim.rp = 0; sim.sold = {}; } }
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {} }); }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
-    const sold = {};
-    for (const k in sim.sold) sold[k] = sim.sold[k] / measure;
-    return { money: sim.earned / measure, rp: sim.rp / measure, sold };
+    const rate = o => { const out = {}; for (const k in o) out[k] = o[k] / measure; return out; };
+    return { money: sim.earned / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy) };
   };
 }
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
@@ -983,13 +1103,16 @@ function upgradeSave(raw) {
 function revive(raw) {
   if (!raw) return null;
   if (raw.v === 1) raw = upgradeSave(raw);
-  if (!raw || raw.v !== 2 || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
+  if (!raw || (raw.v !== 2 && raw.v !== 3) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
   if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
-  const base = newState();
-  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick) });
+  const old = raw.v === 2, base = newState();
+  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 3 });
   s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, raw.rep);
   s.away = Object.assign({ cap: 0, eff: 0 }, raw.away);
   if (!Number.isFinite(s.money) || !Number.isFinite(s.rp) || !Array.isArray(s.staff)) return null;
+  const counts = o => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every(n => Number.isFinite(n) && n >= 0);
+  if (![...TALLIES, 'mile', 'told'].every(k => counts(s[k])) || !Number.isFinite(s.best)) return null;
+  if (!Object.entries(s.tune).every(([t, n]) => isMachine(t) && int(n, TUNE.max))) return null;
   if (!Number.isInteger(s.rng)) s.rng = 7;
   if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
@@ -1018,11 +1141,15 @@ function revive(raw) {
       }
     }
   }
+  // A factory from before discoveries keeps what it had already found, without a flood of announcements.
+  if (old) discover(s);
   return s;
 }
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
+  MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, mileShown, roomLoad, owned,
+  tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway,

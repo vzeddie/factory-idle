@@ -1,14 +1,20 @@
 # Foundry Floor
 
-A phone-first idle factory game about layout optimization. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs turn it into research. The whole game compiles to one HTML file that runs offline.
+A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. The whole game compiles to one HTML file that runs offline.
 
 ## Play
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser.
+Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
 
 ## What's in it
+
+- **Hidden research:** an idea shows up as a "???" clue once the research before it is done, such as "Iron ingot, lab study 0/10". Meet the clue by feeding goods to a lab, making them or selling them, and the idea opens for research points. The tree has 27 ideas, a few of them side discoveries that give bonuses or tools.
+- **Milestones:** the Journal lists goals in sight, with "Reward: ???". Reaching one unlocks something: labs, the Staff screen, an upgrade, night-shift upgrades, or a lasting bonus. Some reward efficiency, such as keeping a room of 8+ machines 90% busy.
+- **Discovered goods:** byproducts and goods nobody has made yet show as question marks. The recipe book counts what has been found.
+- **Tuning:** once a kind of machine has run 50 cycles, its inspector offers tuning: +12% speed for every machine of that kind, up to ten times. Tuning one stage shifts the ratios around it.
+- **Tools you research:** Time and motion shows what each machine eats per second and how many suppliers feed it. Bookkeeping adds a ledger of money and research by product.
 
 - **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms. A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
 - **Five rooms:** a small first floor, a much bigger second one, then larger and oddly shaped floors with walls and pillars. Pinch to zoom, drag to pan.
@@ -37,7 +43,7 @@ node build.js              # dist/factory-idle.html
 | `src/index.html`, `src/style.css` | Page shell and styles |
 | `build.js` | Inlines everything, fonts included, into one file |
 
-Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`.
+Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`. So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
 
 ## Releases
 

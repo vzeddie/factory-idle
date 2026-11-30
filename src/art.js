@@ -37,6 +37,8 @@ const SHAPES = {
   slag: ['..........', '..........', '...ooo....', '..olmmoo..', '.olmkmmmo.', '.ommmmkmdo', 'ommkmmmmdo', 'omdmmmddo.', '.ooooooo..', '..........'],
   scrap: ['..........', '.oo....o..', '.olo..olo.', '..omo.omdo', '..ommoomo.', '.oommmmo..', 'olmmkmmoo.', 'ommoommmdo', '.oo..oooo.', '..........'],
 };
+// An undiscovered good: a dark crate with a question mark.
+const UNKNOWN = ['.oooooooo.', 'okkkkkkkko', 'okkwwwwkko', 'okwwkkwwko', 'okkkkkwwko', 'okkkkwwkko', 'okkkwwkkko', 'okkkkkkkko', 'okkkwwkkko', '.oooooooo.'];
 const GEM = ['...o...', '..oco..', '.owcco.', 'occccco', '.occco.', '..oco..', '...o...'];
 const COIN = ['...oooo...', '.ooykyyoo.', '.oykkkkyo.', 'oykykyyyyo', 'oyykkkyyyo', 'oyyykykyyo', 'oykkkkyyyo', '.oyykyyyo.', '.ooyyyyoo.', '...oooo...'];
 const FLASK = ['...oooo...', '....ww....', '...owwo...', '...owwo...', '..owwwwo..', '..obbbbo..', '.obbwbbbo.', 'obbbbbbbbo', 'obbbbbwbbo', 'oooooooooo'];
@@ -81,6 +83,9 @@ function item(g, id, x, y, pu) { // centred on (x, y); a corner pip shows the pu
   g.drawImage(cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))), X - 5, Y - 5);
   if (pu === undefined) return;
   px(g, X + 1, Y + 1, 4, 4, LINE); px(g, X + 2, Y + 2, 2, 2, TIERS[F.tierOf(pu)].c);
+}
+function unknown(g, x, y) {
+  g.drawImage(cached('unknown', 10, 10, c => rows(c, UNKNOWN, { o: LINE, k: '#5d4b6e', w: '#e2d8f0' })), Math.round(x) - 5, Math.round(y) - 5);
 }
 /* A 7x7 diamond in a tier's colour, used wherever a purity requirement is shown. */
 function gem(g, x, y, tier, color) { rows(g, GEM, { o: LINE, c: color || TIERS[tier].c, w: '#ffffff' }, x, y); }
@@ -603,7 +608,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, LOOK, item, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, reject, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, portrait, glyph, boost, warn, reject, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
