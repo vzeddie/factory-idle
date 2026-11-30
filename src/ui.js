@@ -250,7 +250,7 @@ function result(res) { if (!res.ok) toast(res.err); return res.ok; }
 
 // Does tile j (any part of any building) take goods arriving from `side`? Splitters count as taking from anywhere.
 const takes = (r, j, side) => { const c = S.rooms[r][j]; return !!c && (c.t === 'split' || F.takesAt(S.rooms[r], r, j, side)); };
-const anySide = t => t === 'seller' || t === 'lab' || t === 'lift';
+const anySide = t => t === 'seller' || t === 'lab' || t === 'lift' || t === 'center';
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
   const cells = S.rooms[r], ins = fedSides(r, i);
@@ -405,6 +405,14 @@ function eraseAt(i) {
   ui.sel = null;
   changed();
 }
+/* Partitions open with two taps: the first says how much floor it frees and for how much. */
+function blastTap(r, i) {
+  const b = F.blastArea(S, r, i);
+  if (!b) return;
+  const key = 'blast:' + r + ':' + Math.min(...b.tiles);
+  if (!armed(key)) { buzz(); return toast(`Blast open ${b.tiles.length} tiles of wall for ${money(b.cost)}? Tap it again.`); }
+  if (result(F.blast(S, r, i))) { buzz(); toast(`Blasted open ${b.tiles.length} tiles`); changed(); }
+}
 function select(r, i) {
   i = F.anchorOf(S.rooms[r], i);
   const c = S.rooms[r][i];
@@ -419,6 +427,7 @@ function tap(i) {
     if (!result(res)) return;
     S.rooms[r][i].d = autoDir(r, i, 'belt'); ui.lift = null; buzz(); return changed();
   }
+  if (c && c.t === 'partition') return blastTap(r, i);
   if (ui.tool === 'select') return select(r, i);
   if (ui.tool === 'move') {
     if (!ui.moveFrom) { if (c && !F.isFixed(c)) ui.moveFrom = { r, i: F.anchorOf(S.rooms[r], i) }; renderContext(); return; }
@@ -618,6 +627,8 @@ const minTag = min => el('span', { class: 'min' }, gemIcon(min), min + '%+');
    is a question mark: the building's name gives away its product, but not what else comes out. */
 function recipe(t, size) {
   const m = MACHINES[t], name = k => ITEMS[k].n;
+  if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and flux make the same ore ${m.wash}% purer` },
+    itemIcon('iron_ore', size), el('i', {}, '+'), itemIcon('flux', size), el('i', {}, '→'), itemIcon('iron_ore', size), el('b', {}, `+${m.wash}%`));
   const label = `${m.in.map(name).join(' and ')} makes ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
     m.in.map(k => itemIcon(k, size)), el('i', {}, '→'), itemIcon(m.out, size),
@@ -653,7 +664,7 @@ const MENUS = [
   { id: 'ores', n: 'Ores', show: 'buyer', list: () => ['buyer'] },
   { id: 'make', n: 'Make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', n: 'Route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
-  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'lab'] },
+  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'lab', 'center'] },
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -746,9 +757,10 @@ function status(c) {
   if (c.t === 'buyer') return ['Buying', 'good'];
   if (F.isMachine(c.t)) {
     if (c.p !== null) return ['Working', 'good'];
-    const short = MACHINES[c.t].in.filter(k => !(c.inv[k] && c.inv[k].length));
-    if (short.length && c.starved) return ['Starved: no ' + short.map(lower).join(' or ') + ' arriving', 'accent'];
-    return short.length ? ['Waiting for ' + short.map(lower).join(' and '), 'accent'] : ['Waiting', 'accent'];
+    const short = MACHINES[c.t].in.filter(k => !(c.inv[k] && c.inv[k].length)).map(lower);
+    if (MACHINES[c.t].wash && !Object.keys(c.inv).some(k => F.WASHABLE(k) && c.inv[k].length)) short.unshift('ore');
+    if (short.length && c.starved) return ['Starved: no ' + short.join(' or ') + ' arriving', 'accent'];
+    return short.length ? ['Waiting for ' + short.join(' and '), 'accent'] : ['Waiting', 'accent'];
   }
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   if (!q) return ['', 'dim'];
@@ -757,7 +769,7 @@ function status(c) {
 }
 /* The goods a tile is holding, as [item, purity] pairs. */
 function holding(c) {
-  if (F.isMachine(c.t)) return MACHINES[c.t].in.flatMap(k => (c.inv[k] || []).map(pu => [k, pu]));
+  if (F.isMachine(c.t)) return Object.keys(c.inv).flatMap(k => c.inv[k].map(pu => [k, pu]));
   if (c.t === 'buyer') return c.out.map(pu => [c.ore, pu]);
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   return q ? q.map(x => [x.i, x.pu]) : [];
@@ -937,7 +949,7 @@ function bookBody() {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null))} /s · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
+        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null))} /s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));

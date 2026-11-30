@@ -36,6 +36,9 @@ const SHAPES = {
   robot: ['....yy....', '....oo....', '.oooooooo.', '.ommmmmmo.', '.ombmmbmo.', '.ommmmmmo.', '.omkkkkmo.', '.oddddddo.', '.oooooooo.', '..oo..oo..'],
   sat: ['..........', '....yy....', '....oo....', 'oooommoooo', 'obbomlobbo', 'obbommobbo', 'obbomdobbo', 'oooommoooo', '....ss....', '..........'],
   slag: ['..........', '..........', '...ooo....', '..olmmoo..', '.olmkmmmo.', '.ommmmkmdo', 'ommkmmmmdo', 'omdmmmddo.', '.ooooooo..', '..........'],
+  flux: ['..........', '..........', '....oo....', '...olmo...', '..olmwmo..', '.olmmmmdo.', '.ommmwmdo.', 'olmmmmmmdo', 'oddddddddo', 'oooooooooo'],
+  paper: ['.ooooooo..', '.olllllmo.', '.olkkkkmmo', '.olllllmmo', '.olkkkklmo', '.olllllllo', '.olkkklllo', '.ollllllmo', '.ommmmmmdo', '.oooooooo.'],
+  folder: ['..........', '.oooo.....', 'olllloooo.', 'ollllllllo', 'ommmmmmmmo', 'ommmmyymmo', 'ommmmyymmo', 'ommmmmmmmo', 'oddddddddo', 'oooooooooo'],
   scrap: ['..........', '.oo....o..', '.olo..olo.', '..omo.omdo', '..ommoomo.', '.oommmmo..', 'olmmkmmoo.', 'ommoommmdo', '.oo..oooo.', '..........'],
 };
 // An undiscovered good: a dark crate with a question mark.
@@ -402,6 +405,32 @@ const LOOK = {
     for (let k = 0; k <= f; k++) { px(g, 18 + k, 2 + k, 1, 1, '#ffb8f0'); px(g, 19 + k, 1 + k, 1, 1, '#ffb8f0'); }
     corners((x, y, k) => { if (k > 1) { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#d7a8ff'); } });
   }],
+  fluxmill: ['#9c7a3c', '#3a2a14', (g, t, on) => { // two hoppers trickling powder
+    for (const x of [2, 18]) { px(g, x, 2, 4, 5, LINE); px(g, x + 1, 3, 2, 3, '#d9c27a'); }
+    if (on) { const f = step(t, 8, 4); for (const x of [3, 19]) px(g, x, 7 + f * 3, 1, 1, '#fff3b0'); }
+    for (const x of [2, 19]) px(g, x, 18, 3, 3, '#5a4a30');
+  }],
+  washer: ['#3f8fb0', '#0e2f3c', (g, t, on) => { // water tanks with rising bubbles
+    for (const x of [2, 19]) { px(g, x - 1, 3, 4, 18, LINE); px(g, x, 4, 2, 16, '#7fd4f0'); px(g, x, 4, 1, 16, '#bfeeff'); }
+    if (on) for (const x of [2, 19]) { const f = step(t + x / 9, 7, 8); px(g, x + (f % 2), 18 - f * 2, 1, 1, '#ffffff'); }
+  }],
+  assaylab: ['#d8d0b8', '#3a3a48', (g, t, on) => { // test tubes
+    for (const x of [2, 19]) { px(g, x, 3, 3, 14, LINE); px(g, x + 1, 4, 1, 12, '#ffffff'); px(g, x + 1, 10, 1, 6, on ? '#ff6fa0' : '#a04060'); }
+    if (on) px(g, 3, 9 - step(t, 5, 3), 1, 1, '#ffd6e6');
+  }],
+  stresslab: ['#7a7f8c', '#1f2230', (g, t, on) => { // load rams and a pair of gauges
+    const s = on ? [0, 1, 2, 1][step(t, 6, 4)] : 0;
+    for (const x of [2, 19]) { px(g, x + 1, 2, 1, 3 + s, '#c0c6d2'); px(g, x, 5 + s, 3, 2, '#ff8a3d'); }
+    px(g, 2, 17, 4, 4, LINE); px(g, 3, 18, 2, 2, '#fff3b0');
+    px(g, 18, 17, 4, 4, LINE); px(g, 19, 18, 2, 2, on ? '#8dff96' : '#3f6a60');
+  }],
+  analytics: ['#2f3e6b', '#0b1022', (g, t, on) => { // racks of blinking lights
+    leds(g, 2, 3, on, 0, t); leds(g, 18, 3, on, 1, t); leds(g, 2, 15, on, 2, t); leds(g, 18, 15, on, 0, t);
+  }],
+  center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
+    corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
+    const f = step(t, 3, 4); px(g, [3, 19, 3, 19][f], [3, 3, 18, 18][f], 1, 1, '#ffffff');
+  }],
   lab: ['#2f9cb8', '#17586b', (g, t) => {
     for (const x of [3, 20]) { px(g, x, 4, 1, 5, '#d8f7ff'); px(g, x, 7, 1, 2, x < 12 ? '#7dff8a' : '#ff9ad0'); }
     if (step(t, 3, 2)) px(g, 20, 13, 1, 1, '#ffffff'); else px(g, 3, 15, 1, 1, '#ffffff');
@@ -428,6 +457,12 @@ function sorter(g, c) {
   if (c.mode === 'item') return item(g, c.item === F.WASTE ? 'slag' : c.item, 12, 12); // what it picks out
   const k = F.tierOf(c.min);
   rows(g, GEM, { o: LINE, c: TIERS[k].c, w: '#ffffff' }, 9, 9);
+}
+/* A boarded-up partition with a hazard band: it can be blasted open. */
+function partition(g) {
+  px(g, 0, 0, T, T, '#24222a');
+  for (let y = 1; y < T; y += 6) { px(g, 0, y, T, 5, '#5f5a68'); px(g, 0, y, T, 1, '#8f8a9a'); px(g, (y * 7) % 19 + 2, y + 2, 1, 1, '#2e2b35'); }
+  for (let y = 10; y < 14; y++) for (let x = 0; x < T; x++) px(g, x, y, 1, 1, (x + y) % 6 < 3 ? GOLD : '#2a2226');
 }
 function crate(g) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
@@ -460,6 +495,7 @@ function tile(g, c, o) {
   const time = o.time || 0, on = !!o.working;
   if (c.t === 'wall') return;
   if (c.t === 'pillar') return crate(g);
+  if (c.t === 'partition') return partition(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (F.isBig(c.t)) { const [fw, fh] = F.footSize(c.t, c.d); return bigTile(g, c, o, fw, fh); } // its arrows are drawn by the floor
   if (c.t === 'split') {
@@ -493,7 +529,7 @@ function tile(g, c, o) {
     if (c.t === 'lab') rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
     else {
       const rec = MACHINES[c.t];
-      item(g, rec.out, 12, 10);
+      item(g, rec.out || 'flux', 12, 10);
       if (c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
         px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
       }

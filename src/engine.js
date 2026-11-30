@@ -10,7 +10,8 @@ const opp = d => (d + 2) & 3;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* ---------- rooms ---------- */
-// "#" is wall, "o" is a pillar. `old` is where a room's former 7x9 floor sits, for converting earlier saves.
+// "#" is wall, "o" is a pillar, "=" a partition wall that can be blasted open for money.
+// `old` is where a room's former 7x9 floor sits, for converting earlier saves.
 const room = (n, cost, plan) => ({ n, cost, plan, w: plan[0].length, h: plan.length, old: [0, 0] });
 const ROOMS = [
   room('Garage', 0, [
@@ -40,17 +41,17 @@ const ROOMS = [
     '...........',
   ]),
   room('Mill', 40000, [
-    '........####',
-    '........####',
-    '........####',
-    '........####',
+    '........====',
+    '........====',
+    '........====',
+    '........====',
     '............',
     '............',
     '.........o..',
     '............',
     '.........o..',
     '............',
-    '####....####',
+    '====....####',
     '............',
     '..o......o..',
     '............',
@@ -60,14 +61,14 @@ const ROOMS = [
     '###.......###',
     '##.........##',
     '.............',
-    '.....###.....',
-    '.....###.....',
-    '.....###.....',
+    '.....===.....',
+    '.....===.....',
+    '.....===.....',
     '.............',
     '.............',
     '.............',
-    '..........###',
-    '..........###',
+    '..........===',
+    '..........===',
     '.............',
     '.......o.....',
     '...........##',
@@ -83,7 +84,7 @@ const ROOMS = [
     '..............',
     '..............',
     '..............',
-    '#####..####.##',
+    '=====..====.==',
     '..............',
     '....##........',
     '....##....##..',
@@ -97,10 +98,11 @@ const nb = (r, i, d) => {
   const w = ROOMS[r].w, x = (i % w) + DX[d], y = ((i / w) | 0) + DY[d];
   return x < 0 || y < 0 || x >= w || y >= ROOMS[r].h ? -1 : y * w + x;
 };
-const isFixed = c => !!c && (c.t === 'pillar' || c.t === 'wall');
+const isFixed = c => !!c && (c.t === 'pillar' || c.t === 'wall' || c.t === 'partition');
 
 /* ---------- items ---------- */
-const I = (n, v, shape, c) => ({ n, v, shape, c, rp: Math.max(0.3, Math.round(Math.pow(v, 0.7) / 2.5 * 100) / 100) });
+// Research points follow value, unless given: reports are worth far more to a lab than to a buyer.
+const I = (n, v, shape, c, rp) => ({ n, v, shape, c, rp: rp || Math.max(0.3, Math.round(Math.pow(v, 0.7) / 2.5 * 100) / 100) });
 const ITEMS = {
   iron_ore:    I('Iron ore', 1, 'ore', '#c08566'),
   copper_ore:  I('Copper ore', 1, 'ore', '#e0904a'),
@@ -133,7 +135,13 @@ const ITEMS = {
   drone:       I('Drone', 2000, 'drone', '#ffb347'),
   robot:       I('Robot', 3800, 'robot', '#f4f1e8'),
   satellite:   I('Satellite', 4500, 'sat', '#ffd1f0'),
+  flux:        I('Flux', 6, 'flux', '#d9c27a'),
+  assay_report:I('Assay report', 50, 'paper', '#f4ecd2', 15),
+  stress_report:I('Stress report', 300, 'paper', '#ffc9a8', 90),
+  dossier:     I('Systems dossier', 3000, 'folder', '#6fa8ff', 600),
 };
+const REPORTS = ['assay_report', 'stress_report', 'dossier']; // what a Research center takes
+const CENTER_RP = 2.5;
 
 /* ---------- purity ---------- */
 // Every good carries a purity from 0 to 100. It scales what the good is worth and what advanced machines accept.
@@ -188,11 +196,19 @@ const MACHINES = {
   dronebay:  M('Drone hangar', 'assemble', 15000, ['motor', 'cell', 'sensor'], 'drone', 8, { min: 55 }),
   robotshop: M('Robot foundry', 'assemble', 30000, ['engine', 'computer', 'cell'], 'robot', 10, { min: 70 }),
   satbay:    M('Satellite bay', 'assemble', 50000, ['computer', 'sensor', 'cell'], 'satellite', 10, { min: 70 }),
+  fluxmill:  M('Flux mill', 'smelt', 600, ['slag', 'coal'], 'flux', 2),
+  // The washer takes any ore and a flux, and gives back the same ore 12 points purer (`wash`).
+  washer:    M('Flux washer', 'smelt', 900, ['flux'], null, 2, { wash: 12, ports: 2 }),
+  assaylab:  M('Assay lab', 'combine', 1200, ['steel', 'glass'], 'assay_report', 3),
+  stresslab: M('Stress lab', 'assemble', 6000, ['beam', 'foil', 'assay_report'], 'stress_report', 4, { min: 40 }),
+  analytics: M('Analytics lab', 'assemble', 20000, ['computer', 'engine', 'stress_report'], 'dossier', 6, { min: 55 }),
 };
+const WASHABLE = it => own(BUY_COST, it); // anything a purchaser sells
+const takesIn = (rec, it) => rec.in.includes(it) || (!!rec.wash && WASHABLE(it));
 const GROUPS = [['smelt', 'Smelt'], ['parts', 'Shape'], ['combine', 'Combine'], ['assemble', 'Assemble']];
 const isMachine = t => own(MACHINES, t);
 const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
-const family = t => isMachine(t) ? MACHINES[t].group : t;
+const family = t => isMachine(t) ? MACHINES[t].group : t === 'center' ? 'lab' : t;
 const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
 const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : MACHINES[c.t].in.length === 1 ? sideDir(c) : opp(c.d);
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && MACHINES[t].in.length === 1);
@@ -213,7 +229,7 @@ function takesFrom(c, from) {
   if (c.t === 'split') return true;
   if (c.t === 'sorter') return from === opp(c.d);
   if (!isMachine(c.t)) return false;
-  const rel = (from - c.d + 4) & 3, n = MACHINES[c.t].in.length;
+  const rel = (from - c.d + 4) & 3, n = MACHINES[c.t].ports || MACHINES[c.t].in.length;
   return n === 1 ? rel === 2 : n === 2 ? (rel & 1) === 1 : rel !== 0;
 }
 function outDirs(c) {
@@ -291,7 +307,7 @@ function splitLinks(cells, r, i) {
 // { t: 'sub', at } pointing back to it, so a tap, a belt or a staff member on any part finds the whole.
 // Sizes are given facing East. Turning swaps width and height. The output leaves from the front-right
 // corner; every other outside edge takes goods in.
-const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2] };
+const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2] };
 const isBig = t => own(FOOT, t);
 const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
 /* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
@@ -363,6 +379,7 @@ const BUILD = {
   bridge: { n: 'Bridge', cost: 25 },
   sorter: { n: 'Sorter', cost: 60 },
   lift:   { n: 'Lift', cost: 500 },
+  center: { n: 'Research center', cost: 25000 },
 };
 for (const k in MACHINES) BUILD[k] = { n: MACHINES[k].n, cost: MACHINES[k].cost };
 
@@ -397,6 +414,10 @@ const RESEARCH = [
   T('computing', 'Computing', 2800, ['aluminium', 'assembly'], [['study', 'chip', 10], ['study', 'foil', 10]], { machines: ['compute'] }),
   T('batteries', 'Batteries', 4000, ['aluminium'], [['study', 'foil', 25]], { ores: ['lithium'], machines: ['cellplant'] }),
   T('optics', 'Optics', 4500, ['gold'], [['study', 'lens', 20], ['study', 'chip', 5]], { machines: ['bench'] }),
+  T('fluxing', 'Fluxing', 400, ['recycling', 'alloys'], [['make', 'slag', 200]], { machines: ['fluxmill', 'washer'] }),
+  T('reports', 'Assay reports', 500, ['alloys', 'glass'], [['study', 'steel', 40], ['study', 'glass', 40]], { machines: ['assaylab'] }),
+  T('testing', 'Stress testing', 3000, ['reports', 'beams', 'aluminium'], [['study', 'assay_report', 20]], { machines: ['stresslab', 'center'] }),
+  T('analytics', 'Systems analytics', 12000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
   T('precision', 'Precision tooling', 6000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 } }),
   T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
   T('robotics', 'Robotics', 15000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
@@ -542,10 +563,34 @@ function computeMods(s) {
 }
 
 /* ---------- state ---------- */
-function emptyRoom(k) {
+/* A room's floor as built. `open` lists partition tiles already blasted away. */
+function emptyRoom(k, open) {
   const out = [];
-  for (const row of ROOMS[k].plan) for (const ch of row) out.push(ch === '#' ? { t: 'wall' } : ch === 'o' ? { t: 'pillar' } : null);
+  for (const row of ROOMS[k].plan) for (const ch of row) out.push(ch === '#' ? { t: 'wall' } : ch === 'o' ? { t: 'pillar' } : ch === '=' ? { t: 'partition' } : null);
+  for (const i of open || []) if (out[i] && out[i].t === 'partition') out[i] = null;
   return out;
+}
+/* The partition tiles joined to tile i, which blast open together, and what that costs. */
+const BLAST = 0.02; // of the room's price, per tile
+function blastArea(s, r, i) {
+  const cells = s.rooms[r];
+  if (!cells || !cells[i] || cells[i].t !== 'partition') return null;
+  const area = [i], seen = new Set(area);
+  for (let n = 0; n < area.length; n++) for (let d = 0; d < 4; d++) {
+    const j = nb(r, area[n], d);
+    if (j >= 0 && !seen.has(j) && cells[j] && cells[j].t === 'partition') { seen.add(j); area.push(j); }
+  }
+  return { tiles: area, cost: Math.round(ROOMS[r].cost * BLAST * area.length) };
+}
+function blast(s, r, i) {
+  const b = blastArea(s, r, i);
+  if (!b) return no('No partition there');
+  if (s.money < b.cost) return no('Need $' + b.cost);
+  s.money -= b.cost;
+  for (const j of b.tiles) s.rooms[r][j] = null;
+  while (s.open.length <= r) s.open.push([]);
+  s.open[r].push(...b.tiles);
+  return { ok: true, cost: b.cost, tiles: b.tiles.length };
 }
 /* Tallies by item: `made` (produced or bought), `sales`, `study` (taken in by labs). `runs` counts machine
    cycles by kind, `tune` holds tuning levels, `mile` the milestones reached, `told` what has been announced. */
@@ -560,6 +605,7 @@ function newState() {
     pick: { buyer: 'iron_ore', sorter: 40 },
     lastSeen: 0,
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
+    open: [], // per room, the partition tiles blasted away
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -578,6 +624,7 @@ function newCell(t, d, extra) {
   // `out` and `by` hold the purity of each finished good waiting to leave; `inv` does the same per input.
   if (t === 'buyer') Object.assign(c, { g: 0, p: 0, out: [], acc: 0, u: 0, w: 0 });
   if (isMachine(t)) Object.assign(c, { inv: {}, out: [], by: [], n: 0, cur: 0, side: 1, p: null, acc: 0, u: 0, w: 0 });
+  if (isMachine(t) && MACHINES[t].wash) Object.assign(c, { outIt: [], curIt: null }); // which ore each finished one is
   return Object.assign(c, extra || {});
 }
 
@@ -638,6 +685,8 @@ const MILESTONES = [
   Mi('tycoon', 'Tycoon', 'Earn $1M in total', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
   Mi('automaton', 'Automaton', 'Make a robot', '', s => [s.made.robot || 0, 1], s => !!s.research.robotics, { bonus: { speed: 0.05 } }),
   Mi('liftoff', 'Liftoff', 'Make a satellite', '', s => [s.made.satellite || 0, 1], s => !!s.research.orbital, { bonus: { value: 0.15 } }),
+  Mi('washed', 'Clean ore', 'Wash 200 ores with flux', '', s => [s.runs.washer || 0, 200], s => !!s.research.fluxing, { bonus: { value: 0.05 } }),
+  Mi('peer', 'Peer review', 'Have labs study 50 reports', '', s => [REPORTS.reduce((n, k) => n + (s.study[k] || 0), 0), 50], s => !!s.research.reports, { bonus: { rp: 0.1 } }),
   Mi('magnate', 'Magnate', 'Earn $100M in total', '$', s => [s.earned, 1e8], after('tycoon'), { bonus: { value: 0.2 } }),
 ];
 const mileShown = (s, m) => !!s.mile[m.id] || !m.show || m.show(s);
@@ -844,7 +893,7 @@ function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
   if (!def) return no('You own every room');
   if (s.money < def.cost) return no('Need $' + def.cost);
-  s.money -= def.cost; s.rooms.push(emptyRoom(k));
+  s.money -= def.cost; s.rooms.push(emptyRoom(k, s.open[k]));
   return { ok: true };
 }
 function buyResearch(s, id) {
@@ -956,7 +1005,7 @@ function efficiency(cells) {
 }
 
 /* Would this machine take the item here, purity aside? */
-const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && MACHINES[c.t].in.includes(it) && !(c.inv[it] && c.inv[it].length >= 2);
+const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= 2);
 function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
@@ -966,6 +1015,7 @@ function canTake(c, from, it, pu) {
     case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
     case 'lift': return hasRoom(c.q);
     case 'seller': case 'lab': return true;
+    case 'center': return REPORTS.includes(it);
     default: return wants(c, from, it) && pu >= MACHINES[c.t].min;
   }
 }
@@ -1005,8 +1055,8 @@ function createSim(s) {
         if (sim.onSale) sim.onSale(r, j);
         break;
       }
-      case 'lab': {
-        const v = labValue(s, it, pu, sim.mods[r][j], sim.B);
+      case 'lab': case 'center': {
+        const v = labValue(s, it, pu, sim.mods[r][j], sim.B) * (c.t === 'center' ? CENTER_RP : 1);
         s.rp += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
       }
       default: (c.inv[it] || (c.inv[it] = [])).push(pu);
@@ -1073,8 +1123,14 @@ function createSim(s) {
           if (c.out.length) src.push(r, i, 0);
         } else if (isMachine(c.t)) {
           const rec = MACHINES[c.t];
-          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length);
+          const ore = () => rec.wash ? Object.keys(c.inv).find(k => WASHABLE(k) && c.inv[k].length) : null;
+          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length) && (!rec.wash || !!ore());
           const start = p => { // what comes out is as pure as the average of what went in
+            if (rec.wash) { // a washer passes the ore on, cleaner: the flux is used up, not averaged in
+              const k = ore(); c.inv.flux.shift();
+              c.curIt = k; c.cur = Math.min(100, Math.max(0, c.inv[k].shift() + rec.wash + opOf(c).pure)); c.p = p;
+              return;
+            }
             let sum = 0; for (const x of rec.in) sum += c.inv[x].shift();
             c.cur = Math.max(0, Math.round(sum / rec.in.length) + opOf(c).pure); c.p = p;
           };
@@ -1085,9 +1141,10 @@ function createSim(s) {
             c.p += inc;
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
-              c.out.push(c.cur); bump(s.made, rec.out); bump(s.runs, c.t);
+              c.out.push(c.cur); bump(s.runs, c.t);
+              if (rec.out) bump(s.made, rec.out); else c.outIt.push(c.curIt);
               c.acc += m ? m.yield : 0;
-              if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); }
+              if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); if (!rec.out) c.outIt.push(c.curIt); }
               if (rec.by && opOf(c).by) { // Overdrive counts two cycles toward each byproduct
                 c.n += opOf(c).by;
                 while (c.n >= rec.every) { c.n -= rec.every; c.by.push(Math.round(c.cur * BYPRODUCT)); bump(s.made, rec.by); }
@@ -1126,7 +1183,8 @@ function createSim(s) {
         } else if (isMachine(c.t) && k === 1) {
           if (c.by.length && c.m2 !== tick && push(r, i, byDir(c), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
         } else if (isMachine(c.t)) {
-          if (c.out.length && c.m !== tick && push(r, isBig(c.t) ? outTile(r, i, c) : i, c.d, MACHINES[c.t].out, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+          const it = MACHINES[c.t].out || c.outIt[0];
+          if (c.out.length && c.m !== tick && push(r, isBig(c.t) ? outTile(r, i, c) : i, c.d, it, c.out[0], 0)) { c.out.shift(); if (c.outIt) c.outIt.shift(); c.m = tick; ok = true; }
         } else {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
@@ -1307,6 +1365,8 @@ function revive(raw) {
   if (!Object.entries(s.tune).every(([t, n]) => isMachine(t) && int(n, TUNE.max))) return null;
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
+  if (!Array.isArray(s.open)) s.open = [];
+  s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpCap(s));
   if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
@@ -1315,7 +1375,7 @@ function revive(raw) {
   const okPure = a => Array.isArray(a) && a.length <= 4 && a.every(x => int(x, 100));
   const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100));
   for (let r = 0; r < s.rooms.length; r++) {
-    const cells = s.rooms[r], plan = emptyRoom(r);
+    const cells = s.rooms[r], plan = emptyRoom(r, s.open[r]);
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       if (plan[i]) { cells[i] = plan[i]; continue; } // walls and pillars come from the room's layout
@@ -1329,6 +1389,7 @@ function revive(raw) {
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
+      if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 3))) return null;
@@ -1358,7 +1419,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, turn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, turn, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, benched, staffPos, reachCells, computeMods, makeStaff,

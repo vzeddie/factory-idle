@@ -651,10 +651,10 @@ test('the ledger measures where the money and research come from', () => {
 test('every building is unlocked somewhere, and each product has its own', () => {
   const gated = new Set(F.RESEARCH.flatMap(t => t.machines));
   for (const k of Object.keys(F.MACHINES)) if (k !== 'smelter') assert(gated.has(k), k + ' is never unlocked');
-  const main = Object.entries(F.MACHINES).filter(([k]) => k !== 'blast' && k !== 'recycler').map(([, m]) => m.out);
+  const main = Object.entries(F.MACHINES).filter(([k, m]) => k !== 'blast' && k !== 'recycler' && !m.wash).map(([, m]) => m.out);
   assert.strictEqual(new Set(main).size, main.length);
   for (const [k, m] of Object.entries(F.MACHINES)) {
-    assert(F.ITEMS[m.out] && m.in.every(i => F.ITEMS[i]) && (!m.by || F.ITEMS[m.by]), k);
+    assert((m.wash ? m.out === null : F.ITEMS[m.out]) && m.in.every(i => F.ITEMS[i]) && (!m.by || F.ITEMS[m.by]), k); // a washer gives back its ore
     assert(F.GROUPS.some(g => g[0] === m.group), k);
     assert(F.BUILD[k].cost > 0 && F.BUILD[k].n, k);
   }
@@ -665,6 +665,7 @@ test('the best contracts can feed the pickiest machine', () => {
 });
 test('every recipe adds value', () => {
   for (const [k, m] of Object.entries(F.MACHINES)) {
+    if (m.wash) continue; // gives back the ore it took, purer
     const cost = m.in.reduce((t, i) => t + F.ITEMS[i].v, 0);
     assert(F.ITEMS[m.out].v > cost * 2, `${k}: ${F.ITEMS[m.out].v} vs ${cost}`);
   }
@@ -674,7 +675,7 @@ test('every recipe adds value', () => {
 test('rooms grow, and every open tile in them can reach every other', () => {
   let last = 0;
   F.ROOMS.forEach((def, r) => {
-    assert(def.plan.every(row => row.length === def.w && /^[.#o]+$/.test(row)), def.n);
+    assert(def.plan.every(row => row.length === def.w && /^[.#o=]+$/.test(row)), def.n);
     const cells = F.emptyRoom(r), open = cells.map((c, i) => c ? -1 : i).filter(i => i >= 0);
     assert.strictEqual(cells.length, def.w * def.h);
     assert(open.length > last, `${def.n} should have more floor than the room before`); last = open.length;
@@ -751,7 +752,7 @@ test('a save from the last release converts and keeps running', () => {
   assert.strictEqual(s.rooms.length, raw.rooms.length); assert.strictEqual(s.rep.buy, raw.rep.drill); assert.strictEqual(s.rep.belt, raw.rep.belt);
   assert(s.research.assaying, 'circuits now sit behind assaying');
   // Only big buildings that no longer fit go, and each is paid back.
-  const count = cells => cells.filter(c => c && c.t !== 'pillar' && c.t !== 'wall' && c.t !== 'sub').length;
+  const count = cells => cells.filter(c => c && !F.isFixed(c) && c.t !== 'sub').length;
   const lost = s.rooms.reduce((n, cells, r) => n + count(raw.rooms[r]) - count(cells), 0);
   assert(lost >= 0 && lost <= 5, 'lost ' + lost); // the fixture's five assemblers sit in a tight block
   assert(lost ? s.money > raw.money : s.money === raw.money, 'refunds only for what was taken out');
@@ -881,7 +882,7 @@ test('big buildings cover their footprint and turn about their top-left tile', (
   assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 2).map(xy), [[2, 2], [2, 3]]);
   assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 1).map(xy), [[2, 2], [3, 2]]);
   assert.strictEqual(F.footTiles(0, at(6, 0), 'motorshop', 1), null, 'runs off the floor');
-  for (const t of Object.keys(F.FOOT)) assert(!F.MACHINES[t].by, t + ': big buildings have no byproduct port');
+  for (const t of Object.keys(F.FOOT)) assert(!(F.MACHINES[t] || {}).by, t + ': big buildings have no byproduct port');
 });
 test('a big building takes its whole footprint, and goes as one from any part', () => {
   const s = rich(), m = s.money;
@@ -954,6 +955,68 @@ test('saves lay big buildings out again, and pay back any that no longer fit', (
   assert.strictEqual(back.rooms[0][at(2, 2)], null); assert.strictEqual(back.rooms[0][at(3, 2)], null);
   assert.strictEqual(back.rooms[0][at(3, 3)].t, 'belt');
   assert.strictEqual(back.money, s.money + F.BUILD.dronebay.cost);
+});
+
+/* ---------- flux, reports and partitions ---------- */
+// Keep belts topped up with goods, one kind per belt, for `ticks` steps.
+function feed(s, sim, belts, ticks) {
+  for (let n = 0; n < ticks; n++) {
+    for (const [x, y, item, pu, f] of belts) if (!cell(s, x, y).q.length) cell(s, x, y).q.push(Object.assign(goods(item, pu), { f }));
+    sim.step();
+  }
+}
+test('a flux washer gives back the ore it took, 12 points purer, using one flux each', () => {
+  const s = rich(); put(s, 2, 2, 'washer', E); line(s, [[3, 2, E], [4, 2, E], [5, 2, E]]);
+  put(s, 2, 1, 'belt', S); put(s, 2, 3, 'belt', N_);
+  const sim = F.createSim(s);
+  feed(s, sim, [[2, 1, 'copper_ore', 40, N_], [2, 3, 'flux', 10, S]], 60);
+  const out = [3, 4, 5].flatMap(x => cell(s, x, 2).q);
+  assert(out.length >= 2, 'washed ' + out.length);
+  assert(out.every(g => g.i === 'copper_ore' && g.pu === 52), JSON.stringify(out));
+  assert.strictEqual(s.runs.washer, out.length + cell(s, 2, 2).out.length);
+  assert(!F.takesIn(F.MACHINES.washer, 'plate') && F.takesIn(F.MACHINES.washer, 'gold_ore') && F.takesIn(F.MACHINES.washer, 'flux'));
+});
+test('a washer never pushes purity past 100, and saves keep which ore it holds', () => {
+  const s = rich(); put(s, 2, 2, 'washer', E); put(s, 2, 1, 'belt', S); put(s, 2, 3, 'belt', N_);
+  const sim = F.createSim(s);
+  feed(s, sim, [[2, 1, 'iron_ore', 95, N_], [2, 3, 'flux', 10, S]], 40);
+  const c = cell(s, 2, 2);
+  assert(c.out.length && c.out.every(p => p === 100) && c.outIt.every(i => i === 'iron_ore'));
+  const back = F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)];
+  assert.deepStrictEqual(back.outIt, c.outIt);
+  c.outIt = ['plate']; assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].out, [], 'a bad record is dropped');
+});
+test('a flux mill turns slag and coal into flux', () => {
+  const s = rich(); put(s, 2, 2, 'fluxmill', E); put(s, 3, 2, 'seller', 0); put(s, 2, 1, 'belt', S); put(s, 2, 3, 'belt', N_);
+  const sim = F.createSim(s);
+  feed(s, sim, [[2, 1, 'slag', 30, N_], [2, 3, 'coal', 30, S]], 100);
+  assert(sim.sold.flux >= 4, 'flux ' + sim.sold.flux);
+});
+test('a research center takes only reports, from any side, at 2.5 times the research', () => {
+  const s = rich(); put(s, 2, 2, 'center', 0); put(s, 1, 2, 'belt', E); put(s, 4, 3, 'belt', Wd);
+  const sim = F.createSim(s);
+  feed(s, sim, [[1, 2, 'assay_report', 50, Wd], [4, 3, 'plate', 50, E]], 50);
+  const studied = s.study.assay_report;
+  assert(studied >= 5 && !s.study.plate, JSON.stringify(s.study));
+  near(sim.rp, studied * F.labValue(s, 'assay_report', 50, null, sim.B) * F.CENTER_RP, 1e-6);
+  assert(cell(s, 4, 3).clogged, 'plates back up');
+  assert(F.takesAt(s.rooms[0], 0, at(3, 3), S) && F.takesAt(s.rooms[0], 0, at(3, 3), E), 'every outside edge');
+  assert.strictEqual(F.family('center'), 'lab', 'scientists boost it');
+});
+test('partitions block building until blasted open, and stay open in the save', () => {
+  const s = rich(3), r = 2, tile = at(8, 0, r);
+  assert.strictEqual(cell(s, 8, 0, r).t, 'partition'); assert(F.isFixed(cell(s, 8, 0, r)));
+  assert(!F.place(s, r, tile, { t: 'belt', d: E }).ok);
+  const b = F.blastArea(s, r, at(11, 3, r));
+  assert.strictEqual(b.tiles.length, 16); assert.strictEqual(b.cost, Math.round(F.ROOMS[r].cost * F.BLAST * 16));
+  const m = s.money, res = F.blast(s, r, tile);
+  assert(res.ok); assert.strictEqual(s.money, m - b.cost);
+  assert.strictEqual(cell(s, 11, 3, r), null); assert.strictEqual(cell(s, 0, 10, r).t, 'partition', 'the other one stays');
+  put(s, 9, 1, 'belt', E, {}, r);
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.rooms[r][at(11, 3, r)], null); assert.strictEqual(back.rooms[r][at(9, 1, r)].t, 'belt');
+  assert.strictEqual(back.rooms[r][at(0, 10, r)].t, 'partition');
+  const poor = rich(3); poor.money = 10; assert(!F.blast(poor, r, tile).ok);
 });
 
 /* ---------- stalls and warp ---------- */
