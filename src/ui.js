@@ -13,6 +13,7 @@ const ui = {
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time, half speed is free
   paused: false, // only while the game is open: going to the background resumes it
+  anim: 0, // the floor's own clock, in seconds: it stands still while paused and keeps pace with the game speed
   undo: [], redo: [], pre: null, // edits that can be undone, undos that can be redone, and the floor as the current touch began
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
@@ -119,7 +120,7 @@ function stub(k, art) {
 }
 let coins = [];
 function sold(r, i) {
-  const now = performance.now() / 1000;
+  const now = ui.anim;
   if (r !== ui.room || coins.some(c => c.i === i && now - c.born < .5)) return;
   coins.push({ r, i, born: now });
   if (coins.length > 20) coins.shift();
@@ -1589,10 +1590,12 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (!S || syncing) { last = now; return; }
   const dt = Math.max(0, (now - last) / 1000); last = now;
+  let pace = 1; // how fast the floor's animations run this frame
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
-  else if (ui.paused) S.lastSeen = Date.now(); // stopped: time passing while paused is not owed later
+  else if (ui.paused) { S.lastSeen = Date.now(); pace = 0; } // stopped: time passing while paused is not owed later
   else {
     const speed = ui.speed > 1 ? F.spendWarp(S, dt, ui.speed) : ui.speed;
+    pace = speed;
     if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
@@ -1602,7 +1605,8 @@ function frame(now) {
     else if (speed > 1) lag = Math.max(0, lag - 1);
     S.lastSeen = Date.now();
   }
-  draw(acc / DT, now / 1000);
+  ui.anim += Math.min(dt, 0.25) * pace; // a long gap between frames doesn't jump the animations
+  draw(acc / DT, ui.anim);
   workProject();
   if (now - slow > 250) {
     slow = now; noticed(F.discover(S)); hud(); liveInspector();
