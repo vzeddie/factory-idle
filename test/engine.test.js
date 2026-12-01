@@ -203,7 +203,8 @@ test('a splitter shares between three connected sides, and feeds fixtures right 
   assert(Math.abs(up - on) <= 1 && up > 35, `${up} and ${on}`);
 });
 test('a full branch passes its share to the others', () => {
-  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E);
+  const s = rich(); delete s.research.sensing; delete s.research.balance; // a plain splitter, before routing research
+  dig(s, 0, 2, E); put(s, 1, 2, 'split', E);
   line(s, [[1, 1, N_]]); // leads nowhere, so it fills up
   put(s, 2, 2, 'seller', 0);
   near(F.project(s).sold.iron_ore, 1, 0.02);
@@ -1348,6 +1349,37 @@ test('blueprints carry open sides and retooling, and stamping pays for the retoo
   assert.deepStrictEqual(F.mirrorBp(bp).cells[0].inRel, [1, 2], 'left and right swap');
   assert.deepStrictEqual(F.rotateBp(bp).cells[0].inRel, [2, 3], 'turning keeps it relative');
   assert(F.stamp(s, 0, 4, 4, bp).ok); assert.deepStrictEqual(cell(s, 4, 4).inRel, [2, 3]); assert(cell(s, 4, 4).retooled);
+});
+
+/* ---------- smarter splitters ---------- */
+// A purchaser into a splitter: north a dead-end line of three belts, east a seller. How many goods end up stranded?
+function deadEnd(research) {
+  const s = rich(); delete s.research.sensing; delete s.research.balance;
+  for (const id of research) s.research[id] = true;
+  dig(s, 0, 4, E); put(s, 1, 4, 'split', E); line(s, [[1, 3, N_], [1, 2, N_], [1, 1, N_]]); put(s, 2, 4, 'seller', 0);
+  const sim = F.createSim(s); sim.run(40);
+  return { stranded: [1, 2, 3].reduce((n, y) => n + cell(s, 1, y).q.length, 0), sold: sim.sold.iron_ore || 0 };
+}
+test('with Clog sensing, a splitter stops feeding a line that has backed up', () => {
+  const plain = deadEnd([]), sensing = deadEnd(['sensing']);
+  assert.strictEqual(plain.stranded, 9, 'a plain splitter fills the dead end');
+  assert(sensing.stranded < plain.stranded && sensing.sold > plain.sold, JSON.stringify({ plain, sensing }));
+  assert.strictEqual(F.routeLevel(rich()), 2);
+});
+test('with Load balancing, each good goes down the line with the most room, and ties take turns', () => {
+  const build = research => {
+    const s = rich(); delete s.research.sensing; delete s.research.balance; for (const id of research) s.research[id] = true;
+    line(s, [[1, 2, E]]); put(s, 2, 2, 'split', E); line(s, [[2, 1, N_], [2, 0, N_], [2, 3, S], [2, 4, S]]);
+    cell(s, 2, 1).q = [Object.assign(goods('plate', 50), { p: 0.9, f: S }), Object.assign(goods('plate', 50), { p: 0.5, f: S })]; // the north line is part full
+    cell(s, 2, 2).rr = N_; cell(s, 2, 2).q = [goods('wire', 50)];
+    F.createSim(s).step();
+    return [cell(s, 2, 1).q.some(g => g.i === 'wire'), cell(s, 2, 3).q.some(g => g.i === 'wire')];
+  };
+  assert.deepStrictEqual(build([]), [true, false], 'a plain splitter takes its turn north');
+  assert.deepStrictEqual(build(['sensing', 'balance']), [false, true], 'balancing picks the emptier south line');
+  const s = rich(), ahead = d => F.branchAhead(s, 0, at(1, 2), d);
+  put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0); put(s, 0, 2, 'lab', 0);
+  assert.strictEqual(ahead(E).room, ahead(Wd).room, 'sellers and labs never fill, so they tie');
 });
 
 /* ---------- stalls and warp ---------- */

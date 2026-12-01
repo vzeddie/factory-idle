@@ -877,7 +877,7 @@ const ARROWS = ['↑', '→', '↓', '←'];
    {room} is the room at the other end of a lift. Machines explain themselves with their recipe. */
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap a belt to turn it.'],
-  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. Research teaches it to skip lines that have backed up, and later to pick the emptiest line.'],
   sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
   bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
@@ -1006,6 +1006,8 @@ function renderInspector() {
         [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
+    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' },
+      F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.isDoor(c.t)) {
       const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
@@ -1079,7 +1081,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
+const FEATURE_NAME = { sensing: 'Splitters skip lines that have backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
   intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */

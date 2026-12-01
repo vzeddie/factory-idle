@@ -421,6 +421,7 @@ const RESEARCH = [
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
   T('routing', 'Smart routing', 250, ['assaying'], [['sell', '*', 2500]], { feature: 'routing' }),
+  T('sensing', 'Clog sensing', 1500, ['routing'], [['sell', '*', 12000]], { feature: 'sensing' }),
   // Sellers and labs start with one open side. Each step opens more, at a much higher price.
   T('dock1', 'Double doors', 400, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
   T('dock2', 'Loading bays', 2500, ['dock1', 'routing'], [['sell', '*', 20000]], { feature: 'intake2' }),
@@ -438,6 +439,7 @@ const RESEARCH = [
   T('ledger', 'Bookkeeping', 400, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
   T('circuits', 'Circuits', 350, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
   T('gold', 'Gold and chips', 700, ['circuits'], [['study', 'circuit', 10]], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
+  T('balance', 'Load balancing', 9000, ['sensing', 'motors', 'beams'], [['make', '*', 60000]], { feature: 'balance' }),
   T('assembly', 'Assembly', 900, ['motors', 'beams'], [['study', 'motor', 10], ['study', 'beam', 10]], { machines: ['motorshop'] }),
   T('appraisal', 'Appraisal', 2000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
   T('aluminium', 'Aluminium', 1500, ['gold'], [['study', 'gold_ingot', 15]], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
@@ -1307,6 +1309,36 @@ function offering(c, d, tick) {
   return c.d === d && c.out.length > 0 && c.m !== tick;
 }
 
+/* What lies down side d of the splitter at i, up to ROUTE_LOOK tiles along the belts: whether the line is
+   backed up, and how many free places it has. Splitters use this once Clog sensing / Load balancing is known. */
+const ROUTE_LOOK = 6, ROUTE_CAP = SLOTS * ROUTE_LOOK;
+function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
+  const cells = s.rooms[r];
+  const key = memo && `${r}:${i}:${d}:${budget}`;
+  if (memo && memo.has(key)) return memo.get(key);
+  let at = i, dir = d, room = 0, clogged = false;
+  for (let n = 0; n < budget; n++) {
+    const j = nb(r, at, dir), c = j >= 0 && cells[anchorOf(cells, j)];
+    if (!c) break;
+    if (c.t === 'belt') { room += SLOTS - c.q.length; clogged = clogged || !!c.clogged; at = j; dir = c.d; continue; }
+    if (c.t === 'bridge') { const q = c.lanes[dir & 1]; room += SLOTS - q.length; at = j; continue; } // straight on through
+    if (c.t === 'split') { // look on through it, down its roomiest line
+      room += SLOTS - c.q.length; clogged = clogged || !!c.clogged;
+      const rest = budget - n - 1;
+      if (rest > 0) room += Math.max(0, ...splitLinks(cells, r, j).outs.map(k => branchAhead(s, r, j, k, rest, memo).room));
+    } else if (c.q) { room += SLOTS - c.q.length; clogged = clogged || !!c.clogged; } // a sorter or lift: the end of the look
+    else if (isMachine(c.t)) { // the free places left in its input buffers
+      const rec = MACHINES[c.t];
+      room += rec.in.reduce((t, x) => t + Math.max(0, 2 * need(rec, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
+      clogged = clogged || !!c.clogged;
+    } else if (!isMaker(c.t)) room = ROUTE_CAP; // sellers and labs never fill up
+    break;
+  }
+  const out = { room: Math.min(room, ROUTE_CAP), clogged }; // capped, so lines that all end in sellers count the same
+  if (memo) memo.set(key, out);
+  return out;
+}
+const routeLevel = s => feature(s, 'balance') ? 2 : feature(s, 'sensing') ? 1 : 0;
 function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, unpaid: false };
@@ -1379,7 +1411,7 @@ function createSim(s) {
   sim.step = function () {
     if (sim.mods.length !== s.rooms.length) sim.refresh();
     if (sim.payN !== s.staff.length) { sim.pay = payroll(s); sim.payN = s.staff.length; }
-    sim.B = bonuses(s);
+    sim.B = bonuses(s); sim.route = routeLevel(s); sim.ahead = sim.route ? new Map() : null;
     s.tick++;
     const due = sim.pay * DT;
     if (due > 0 && s.money >= due) { s.money -= due; sim.wages += due; sim.unpaid = false; }
@@ -1476,14 +1508,16 @@ function createSim(s) {
           else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g));
           else if (c.t === 'sorter') ok = push(r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g.i, g.pu, carryOf(g));
           else if (c.t === 'split') {
-            const outs = splitLinks(s.rooms[r], r, i).outs;
+            const outs = splitLinks(s.rooms[r], r, i).outs, L = sim.route;
+            // With Clog sensing, lines that are backed up further on are left alone while any other is moving.
+            const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, sim.ahead)])) : null;
+            const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
             // A priority side gets everything it can take; only the overflow is shared out.
-            if (c.prio !== undefined && outs.includes(c.prio)) ok = push(r, i, c.prio, g.i, g.pu, carryOf(g));
-            for (let a = 0; a < 4 && !ok; a++) { // take turns, skipping any side that is full
-              if (((c.rr + a) & 3) === c.prio) continue;
-              const d = (c.rr + a) & 3;
-              if (outs.includes(d) && push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (d + 1) & 3; ok = true; }
-            }
+            if (c.prio !== undefined && use.includes(c.prio)) ok = push(r, i, c.prio, g.i, g.pu, carryOf(g));
+            let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d)); // take turns
+            // With Load balancing, the line with the most free room goes first; ties keep taking turns.
+            if (L >= 2) order = order.sort((a, b) => ahead.get(b).room - ahead.get(a).room);
+            for (const d of order) if (!ok && push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (d + 1) & 3; ok = true; }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
             if (e && e.t === 'exit' && hasRoom(e.q)) {
@@ -1714,7 +1748,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, setBelt, turn, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, setBelt, turn, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
