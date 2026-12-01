@@ -224,7 +224,7 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 
 ### Pause and half speed (added after v2)
 
-- A **pause** button (⏸/▶) sits in the top bar from the start. While paused nothing runs, but you can still build, delete and plan. Pausing only lasts while the game is open: switching away resumes it, so away earnings work as usual.
+- A **pause** button (⏸/▶) sits in the top bar from the start. While paused nothing runs and the floor stands still (its animations keep pace with the game speed), but you can still build, delete and plan. Pausing only lasts while the game is open: switching away resumes it, so away earnings work as usual.
 - The **speed** button is there from the start and cycles ½× and 1×; once warp time is banked it cycles ½×, 1×, 2× and 4×. Half speed is free and spends no warp.
 - **Redo** (↷, beside undo): every undo banks a redo that puts the edit back exactly, money included, and a redo can itself be undone. Doing anything new on the floor clears the redos. Redos follow the same 5/10/15 cap and are refused if those tiles have changed since.
 
