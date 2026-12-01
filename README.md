@@ -6,6 +6,8 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
+Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It keeps its own save, separate from the game's, and never uses the account save.
+
 Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
 
 On Android you can install `factory-idle-vX.Y.apk` from the same release instead (allow installs from your browser or file manager when asked). It’s the same game in a bare WebView, with no permissions. Unless the repository has a signing key set up (see below), each release is signed with a different key, so uninstall the old version before installing a new one, and copy your save code first.
@@ -35,7 +37,7 @@ Needs Node. No dependencies.
 
 ```sh
 node test/engine.test.js   # simulation tests
-node build.js              # dist/factory-idle.html
+node build.js              # dist/factory-idle.html and dist/factory-idle-dev.html
 node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too)
 bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
 ```
@@ -46,7 +48,7 @@ bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # n
 | `src/art.js` | Pixel art: item sprites, machines, belts, staff, floors, page textures |
 | `src/ui.js` | Canvas rendering, camera, touch gestures, build menu, panels, saving |
 | `src/index.html`, `src/style.css` | Page shell and styles |
-| `build.js` | Inlines everything, fonts included, into one file |
+| `build.js` | Inlines everything, fonts included, into one file, plus the dev build |
 | `tools/pacing.js` | A model of a strong player, used to balance the game's length; a test keeps it at about a month |
 | `android/` | The APK wrapper: manifest, one WebView activity, icon, and `build-apk.sh`, which uses the SDK's build tools directly (no Gradle) |
 

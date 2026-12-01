@@ -3,8 +3,11 @@
 'use strict';
 const F = window.FF, A = window.FFArt, { DT, ITEMS, MACHINES, ROOMS, RARITY, TIERS, opp } = F;
 const VERSION = '@@VERSION@@';
+// The dev build (factory-idle-dev.html) plays at up to 10x for free and can skip ahead, to reach and test the late
+// game quickly. It keeps its own save on the device and never touches the account's.
+const DEV = '@@DEV@@' === 'on';
 const $ = id => document.getElementById(id);
-const LOCAL = 'foundry-floor-save';
+const LOCAL = DEV ? 'foundry-floor-dev-save' : 'foundry-floor-save';
 const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const ui = {
@@ -632,7 +635,7 @@ function hud() {
   const crew = $('tabs').querySelector('[data-tab="staff"]');
   if (crew) crew.classList.toggle('ping', !!sim.unpaid);
   $('speedx').textContent = (ui.speed === 0.5 ? '½' : ui.speed) + '×';
-  $('warpleft').textContent = S.warp >= 1 ? warpText(S.warp) : 'speed';
+  $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : 'speed';
   $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of warp banked` : ''}`);
   $('pausex').textContent = ui.paused ? '▶' : '⏸';
   $('pause').setAttribute('aria-pressed', String(ui.paused));
@@ -644,9 +647,10 @@ function hud() {
   if (log) log.classList.toggle('ping', ui.jping);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
-/* Half speed is always there; 2x and 4x join it once warp time is banked. */
+/* Half speed is always there; 2x and 4x join it once warp time is banked. The dev build goes up to 10x, free. */
+const DEV_SPEEDS = [0.5, 1, 2, 5, 10];
 function cycleSpeed() {
-  const steps = S.warp > 0 ? [0.5, 1, 2, 4] : [0.5, 1];
+  const steps = DEV ? DEV_SPEEDS : S.warp > 0 ? [0.5, 1, 2, 4] : [0.5, 1];
   ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
@@ -1389,8 +1393,19 @@ function decode(code) {
   if (!m) return null;
   try { return F.revive(JSON.parse(decodeURIComponent(escape(atob(m[1]))))); } catch (e) { return null; }
 }
+/* The dev build's tools: skip ahead at the rate the floor earns now, tallies and all, as the game would have. */
+function devBody() {
+  const skip = (sec, label) => btn(label, () => {
+    const r = F.fastForward(S, sec);
+    noticed(F.discover(S)); changed(); renderPanel(); persist(true);
+    toast(`${label}: ${r.money < 0 ? '−' + money(-r.money) : '+' + money(r.money)}${r.rp >= 1 ? `, +${fmt(r.rp)} RP` : ''}`);
+  });
+  return [el('h3', {}, 'Dev tools'),
+    el('p', { class: 'dim' }, 'This dev build saves apart from the game. The speed button goes up to 10×, no warp needed. Skipping ahead pays what the floor earns now (as measured for $/s) and counts the goods it makes, sells and studies.'),
+    el('div', { class: 'row' }, skip(3600, 'Skip 1 hour'), skip(8 * 3600, 'Skip 8 hours'), skip(86400, 'Skip 1 day'))];
+}
 function menuBody() {
-  const out = [];
+  const out = DEV ? devBody() : [];
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
@@ -1438,7 +1453,7 @@ function menuBody() {
       if (!armed('bp' + k)) return renderPanel();
       const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
     }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
-  out.push(el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION));
+  out.push(el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION + (DEV ? ' (dev build)' : '')));
   return out;
 }
 /* ---- backups and save files ---- */
@@ -1580,7 +1595,7 @@ async function readCloud() {
   return s;
 }
 async function connectCloud() {
-  if (!window.claude || !window.claude.use) return null;
+  if (DEV || !window.claude || !window.claude.use) return null; // a dev factory must never overwrite the real one
   const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
   const uid = db && user ? await user.id() : null;
   if (!uid) return null;
@@ -1691,6 +1706,7 @@ function noticed(news) {
 
 /* ================= loop and boot ================= */
 let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false, lag = 0;
+const ANIM_MAX = 3; // the fastest the floor's animations run, whatever the game speed
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S || syncing) { last = now; return; }
@@ -1699,14 +1715,19 @@ function frame(now) {
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
   else if (ui.paused) { S.lastSeen = Date.now(); pace = 0; } // stopped: time passing while paused is not owed later
   else {
-    const speed = ui.speed > 1 ? F.spendWarp(S, dt, ui.speed) : ui.speed;
-    pace = speed;
+    const speed = ui.speed > 1 && !DEV ? F.spendWarp(S, dt, ui.speed) : ui.speed;
+    // Goods, money and everything else run at full speed, but machines' flicker and the belts' chevrons top out
+    // at ANIM_MAX: much faster and they strobe at 60 frames a second instead of looking busy.
+    pace = Math.min(speed, ANIM_MAX);
     if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
     while (acc >= DT) { sim.step(); acc -= DT; }
     // A device that can't keep up at this speed drops a notch rather than stutter.
-    if (speed > 1 && performance.now() - began > 12 && ++lag > 20) { lag = 0; ui.speed = speed / 2; toast(`Slowed to ${ui.speed}× to keep up`); hud(); }
+    if (speed > 1 && performance.now() - began > 12 && ++lag > 20) {
+      lag = 0; ui.speed = DEV ? DEV_SPEEDS[DEV_SPEEDS.indexOf(speed) - 1] || 1 : speed / 2;
+      toast(`Slowed to ${ui.speed}× to keep up`); hud();
+    }
     else if (speed > 1) lag = Math.max(0, lag - 1);
     S.lastSeen = Date.now();
   }
@@ -1750,7 +1771,8 @@ $('pclose').addEventListener('click', () => openPanel('floor'));
 async function start(hot) {
   for (const [k, v] of Object.entries(A.textures())) document.documentElement.style.setProperty('--tx-' + k, v);
   resize();
-  const local = (hot && hot.v && F.revive(hot)) || readLocal();
+  if (DEV) document.title = 'Foundry Floor (dev)';
+  const local = (!DEV && hot && hot.v && F.revive(hot)) || readLocal();
   let settled = false;
   const pending = connectCloud().catch(() => null).finally(() => { settled = true; });
   const remote = await Promise.race([pending, new Promise(res => setTimeout(() => res(null), 2500))]);
@@ -1761,7 +1783,7 @@ async function start(hot) {
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
   // A slow account read still wins if it is newer than the copy this session started from.
   if (!settled) pending.then(late => { if (late && late.lastSeen > booted + 5000) adopt(late, true); });
-  if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
+  if (!DEV && window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
 }
 window.FoundryDebug = {
   get state() { return S; }, ui, camera, project: () => F.project(S),

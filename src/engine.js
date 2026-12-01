@@ -1803,14 +1803,29 @@ function projector(s, warm = 150, measure = 180) {
   copy.rng = 1; // the same layout always measures the same
   const sim = createSim(copy);
   let before = Math.round(warm / DT), during = Math.round(measure / DT);
+  // The tallies (goods made, sold and studied, machine runs) as measuring starts, to count what the floor adds.
+  const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
+  let start = before ? null : books();
   return ticks => {
-    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0 }); }
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0 }); start = books(); } }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
     const rate = o => { const out = {}; for (const k in o) out[k] = o[k] / measure; return out; };
+    const tallies = {};
+    for (const k of TALLIES) { tallies[k] = {}; for (const it in copy[k]) { const n = copy[k][it] - (start[k][it] || 0); if (n > 0) tallies[k][it] = n / measure; } }
     // Money is what is left after wages; it can be negative when staff cost more than the floor earns.
-    return { money: (sim.earned - sim.wages) / measure, wages: sim.wages / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy) };
+    return { money: (sim.earned - sim.wages) / measure, wages: sim.wages / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
+      tallies, best: copy.best };
   };
+}
+/* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
+   clues and milestones count. For the dev build, to reach the late game in minutes; the game itself never calls it. */
+function fastForward(s, seconds, p = project(s)) {
+  const money = Math.max(-s.money, p.money * seconds), rp = p.rp * seconds;
+  s.money += money; s.earned += Math.max(0, money); s.rp += rp;
+  for (const k of TALLIES) for (const it in p.tallies[k]) s[k][it] = (s[k][it] || 0) + p.tallies[k][it] * seconds;
+  s.best = Math.max(s.best, p.best);
+  return { seconds, money, rp };
 }
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
 const awayHours = s => 8 + 4 * s.away.cap;
@@ -2013,7 +2028,7 @@ const api = {
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
-  createSim, project, projector, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  createSim, project, projector, fastForward, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
