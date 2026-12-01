@@ -12,6 +12,7 @@ const ui = {
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 1, 2 or 4: faster than 1 spends banked warp time
+  undo: [], pre: null, // recent floor edits that can be undone, and the floor as it was when the current touch began
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
 };
@@ -604,6 +605,9 @@ function hud() {
   $('loads').classList.toggle('jam', jams > 0);
   $('loads').setAttribute('aria-label', `Show loads. Room efficiency ${eff === null ? 'unknown' : pct(eff)}, ${jams} blocked`);
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
+  for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
+  $('undo').hidden = !ui.undo.length; $('undon').textContent = ui.undo.length;
+  $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
   if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
@@ -766,6 +770,39 @@ function renderSheet() {
   const top = box.scrollTop;
   box.replaceChildren(...kids); box.scrollTop = top;
 }
+/* ---- undo ---- */
+// Each touch starts by noting the floor; once it has been handled, whatever tiles it changed become one undoable
+// edit, with exactly the money it cost (sales and wages during the touch are taken out of the difference).
+document.addEventListener('pointerdown', e => {
+  if (!S || !e.isPrimary) return; // a second finger is part of the same touch
+  if (ui.pre) commitEdit(); // the last touch's edit, if it is still waiting
+  if (e.target.closest('#undo')) return;
+  ui.pre = { rooms: JSON.parse(JSON.stringify(S.rooms)), money: S.money, earned: sim.earned, wages: sim.wages, sim };
+}, true);
+const settle = e => { // after the click that follows the lift of the finger, for this touch only
+  if (!e.isPrimary) return;
+  const pre = ui.pre;
+  setTimeout(() => { if (ui.pre === pre) commitEdit(); }, 0);
+};
+document.addEventListener('pointerup', settle); document.addEventListener('pointercancel', settle);
+function commitEdit() {
+  const pre = ui.pre; ui.pre = null;
+  if (!pre || !S || pre.sim !== sim) return; // a different factory was loaded meanwhile
+  const tiles = F.editDiff(pre.rooms, S);
+  if (!tiles.length) return;
+  ui.undo.push({ tiles, spent: (pre.money - S.money) + (sim.earned - pre.earned) - (sim.wages - pre.wages) });
+  while (ui.undo.length > F.undoCap(S)) ui.undo.shift();
+  hud();
+}
+function undo() {
+  ui.pre = null;
+  const last = ui.undo[ui.undo.length - 1];
+  if (!last) return;
+  const res = F.undoEdit(S, last);
+  if (!res.ok && !res.err.startsWith('Undoing that costs')) ui.undo.pop(); // that edit can't come back any more
+  if (!result(res)) return hud();
+  ui.undo.pop(); ui.sel = null; buzz(); toast('Undone'); changed();
+}
 /* ---- areas, stamps and blueprints ---- */
 function areaOf(a, b) {
   const W = ROOMS[ui.room].w, [ax, ay, bx, by] = [a % W, (a / W) | 0, b % W, (b / W) | 0];
@@ -877,7 +914,7 @@ const ARROWS = ['↑', '→', '↓', '←'];
    {room} is the room at the other end of a lift. Machines explain themselves with their recipe. */
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap a belt to turn it.'],
-  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. Research teaches it to skip lines that have backed up, and later to pick the emptiest line.'],
   sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
   bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
@@ -1006,6 +1043,8 @@ function renderInspector() {
         [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
+    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' },
+      F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.isDoor(c.t)) {
       const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
@@ -1079,7 +1118,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
+const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that have backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
   intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */
@@ -1112,7 +1151,7 @@ function treeBody() {
   const fresh = t => ui.fresh.has(t.id) ? el('span', { class: 'new' }, 'NEW') : null;
   const open = t => el('div', { class: 'card' },
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, t.n, fresh(t)),
-      btn(fmt(t.cost) + ' RP', () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); ui.fresh.delete(t.id); changed(); renderPanel(); } }, { class: 'primary', disabled: S.rp < t.cost })),
+      btn(fmt(t.cost) + ' RP', () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); ui.fresh.delete(t.id); changed(); renderPanel(); } }, { 'data-rp': t.cost, class: 'primary', disabled: S.rp < t.cost })),
     unlocks(t), el('div', { class: 'meter rp' }, el('i', { 'data-need': t.cost, style: `width:${pct(Math.min(1, S.rp / t.cost))}` })));
   const clue = t => el('div', { class: 'card clue-card' },
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, '???'), el('span', { class: 'tag' }, 'An idea is forming')), t.clue.map(clueLine));
@@ -1132,7 +1171,7 @@ function upgradesBody() {
     const lvl = S.rep[u.id], max = lvl >= u.max, cost = F.repeatCost(S, u);
     return el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
-      btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max || S.rp < cost })));
+      btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', 'data-rp': max ? 0 : cost, disabled: max || S.rp < cost })));
   }), list.length < F.REPEAT.length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${F.REPEAT.length}. Milestones and research turn up the rest.`)];
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
@@ -1197,14 +1236,14 @@ function staffBody() {
   out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
     el('div', { class: 'grow' }, el('h3', {}, `Bench ${F.benchCount(S)} of ${F.benchCap(S)}`),
       el('p', { class: sim.unpaid ? 'bad' : 'dim' }, `Wages ${pay(F.payroll(S))} /s${sim.unpaid ? '. Unpaid: staff have stopped work' : ''}. Benched staff get half pay.`)),
-    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat, disabled: S.money < seat }))));
+    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat }))));
   if (S.applicants) {
     out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
       el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
   } else {
     const until = F.PITY - (S.hires % F.PITY);
     out.push(el('div', { class: 'card' },
-      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: S.money < cost || full }),
+      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
       el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
       el('p', { class: 'dim' }, RARITY.map(r => `${r.n} ${r.w}%`).join(' · '))));
   }
@@ -1238,7 +1277,7 @@ function menuBody() {
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
     out.push(el('div', { class: 'card' }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
-      btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max || S.money < cost }))));
+      btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max, 'data-cost': max ? 0 : cost }))));
   }
   const area = el('textarea', { id: 'savecode', 'aria-label': 'Save code', placeholder: 'Save code' });
   out.push(el('h3', {}, 'Your save'), el('p', { class: 'dim', id: 'savewhere' }, saveWhere()), area, el('div', { class: 'row' },
@@ -1425,7 +1464,7 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
@@ -1530,6 +1569,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 window.addEventListener('pagehide', () => persist(true));
 $('speed').addEventListener('click', cycleSpeed);
+$('undo').addEventListener('click', undo);
 $('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
 new ResizeObserver(() => resize()).observe(stageEl);
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.

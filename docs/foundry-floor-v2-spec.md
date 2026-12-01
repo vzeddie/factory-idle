@@ -210,3 +210,14 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 - **Wholesale dock and Lab hall** (2×1, from Wide intake, $2,500 and $6,000): take goods along both long sides, up to four belts, and pay 15% more money or research.
 - **Retooling** (800 RP, after Time and motion): choose which sides of a small machine take goods in, keeping the same number. A byproduct takes a side that is left. The first re-arrangement costs 2× the machine's price, so late machines cost far more to retool; after that it is free. Blueprints carry the arrangement and stamping pays the retooling. Big buildings already take goods from every edge.
 - Saves from before open sides keep every side open on their sellers and labs.
+
+### Smarter splitters (added after v2)
+
+- **Clog sensing** (1,500 RP, after Smart routing): a splitter looks up to six tiles down each line, following belts, through bridges and on through other splitters, and skips lines that have backed up while any other is moving. A priority side that has backed up spills to the others. If every line is backed up it takes turns as before.
+- **Load balancing** (9,000 RP, after Clog sensing, Motors and Rolled steel): each good goes down the line with the most free room within those six tiles; ties take turns. Sellers and labs never fill, so lines that end in them count as equally roomy; a machine counts the free places in its input buffers.
+
+### Undo and greyed buttons (added after v2)
+
+- **Undo** (the ↶ button in the top bar, with a count): each touch that changes the floor (a placement, a delete, a whole belt or erase drag, a move, turn, retool, stamp, nudge or blast) is one undoable edit. Undo puts back only the tiles that edit changed and exactly the money it cost or refunded; money earned since stays, and so does everything else on the floor. An undo is refused if those tiles have changed since, and waits if it can't be paid for. Research, upgrades, hiring and rooms are not floor edits.
+- 5 edits can be undone; **Second thoughts** (2,000 RP, after Time and motion) raises it to 10 and **Hindsight** (15,000 RP, after Second thoughts and Motors) to 15.
+- Every button that costs money or research points is greyed while you can't afford it, and stays up to date as money comes in.

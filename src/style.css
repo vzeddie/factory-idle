@@ -187,3 +187,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
   box-shadow: 3px 3px 0 rgba(20, 8, 4, .45); font-size: 15px; line-height: 1.25; }
 .recipe b.qty { font-size: 13px; margin-right: -2px; color: var(--ink); }
 #inspector { z-index: 10; bottom: calc(-1 * var(--tabs-h, 47px)); } /* it covers the tab bar while open; Close is at its top */
+#undo { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
+#undo[hidden] { display: none; }
+#undo b { font-size: 19px; } #undo span { font-size: 12px; }
+[data-cost].poor, [data-rp].poor { filter: grayscale(.85); opacity: .55; } /* can't afford it yet */
