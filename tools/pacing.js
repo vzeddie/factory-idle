@@ -22,10 +22,9 @@ const PLAYER = {
   bigBelts: 1.5, // the same for a building bigger than one tile
   build: 8, // floor tiles laid (or relaid) a minute of play: placing, belting and fixing a line takes time
   trickle: 0.5, // goods a second sent to a lab or made on the side to meet a clue
-  staff: 0.03, // what each hire adds to a line's output, up to `staffCap`
-  staffCap: 0.6,
-  roster: 25, // staff kept on the books; the rest are let go
-  legend: 25, // hires until a Legendary turns up, promotions included
+  staff: 0.03, // what each member of staff adds to the floor's output; a Legendary adds `legendBoost`
+  legendBoost: 0.08,
+  keep: 5, // staff kept, Legendaries included: every one more makes the next recruit wait three times longer
   side: 0.05, // share of the floor given to goods only a milestone wants (robots, drones, reports for labs)
   odds: 0.1, // while saving for something, this share of income goes on odds and ends that count towards finishing
   horizon: 5 * 24 * 3600, // what doesn't pay back within this long isn't worth saving for
@@ -67,7 +66,9 @@ function pace(opts = {}) {
   const tiles = { iron_ingot: 5 };
   let free = OPEN[0] - 5, odds = 0, rpOdds = 0, lab = 0, hires = 0, legends = 0, active = 0, now = 0, labor = 0, machines = 0;
   const hirePaid = [], events = [], done = new Set();
-  let legendPaid = 0;
+  let legendPaid = 0, wait = 0, legendOdds = 0;
+  // Staff kept besides Legendaries, from the cheapest hires: the rest are let go, as their wages follow their price.
+  const regulars = () => Math.min(hires, P.keep - legends), crew = () => regulars() + legends;
   const spending = {}, spent = (what, n) => add(spending, what.split(' ')[0], n); // where the money went, by kind of purchase
   const note = (kind, id, text) => { const key = kind + ':' + id; if (!done.has(key)) { done.add(key); events.push({ t: now, kind, id, text }); } };
 
@@ -102,7 +103,7 @@ function pace(opts = {}) {
     }
     return (memo[G] = out);
   }
-  const staffBoost = () => 1 + Math.min(P.staffCap, P.staff * Math.min(hires, P.roster));
+  const staffBoost = () => 1 + P.staff * regulars() + P.legendBoost * legends;
   function measure() {
     B = F.bonuses(s);
     const memo = {}, list = {}, bulk = F.unlocked(s, 'bigsell') ? F.BULK : 1;
@@ -158,7 +159,7 @@ function pace(opts = {}) {
       add(sold, G, units * (1 - lab)); add(study, G, units * lab);
     }
     // The player keeps the cheapest hires and every Legendary, who is paid as the three promoted into one.
-    const wages = (hirePaid.slice(0, P.roster).reduce((t, x) => t + x, 0) + legendPaid) / F.WAGE.every * 0.7;
+    const wages = (hirePaid.slice(0, regulars()).reduce((t, x) => t + x, 0) + legendPaid) / F.WAGE.every * 0.7;
     return { money, rp, made, sold, runs, study, wages };
   }
 
@@ -283,11 +284,14 @@ function pace(opts = {}) {
     const out = [];
     if (F.feature(s, 'staff')) {
       if (s.seats < F.SEATS.max) out.push({ cost: F.seatCost(s), go: () => { s.seats++; } });
-      const c = F.recruitCost({ hires });
-      const bill = (hirePaid.slice(0, P.roster).reduce((t, x) => t + x, 0) + legendPaid + (hires < P.roster ? c : 0) + ((hires + 1) % P.legend === 0 ? 3 * c : 0)) / F.WAGE.every * 0.7;
-      if ((hires < P.roster || legends < 3) && bill < P.wages * income()) out.push({ cost: c, staff: true, go: () => {
-        hirePaid.push(c); hires++;
-        if (hires % P.legend === 0) { legends++; legendPaid += 3 * c; }
+      // Recruiting waits on the hiring countdown. Each recruit's best applicant counts towards a Legendary: one
+      // outright, a third of one for an Epic (three promote) and a ninth for a Rare, at the odds of the day.
+      const c = F.recruitCost({ hires }), bill = (hirePaid.slice(0, regulars()).reduce((t, x) => t + x, 0) + legendPaid + 3 * c) / F.WAGE.every * 0.7;
+      if (wait <= 0 && (hires < P.keep || legends < 3) && bill < P.wages * income()) out.push({ cost: c, staff: true, go: () => {
+        wait = F.hireWait({ staff: { length: crew() } });
+        hirePaid.push(c); hirePaid.sort((a, b) => a - b); hires++;
+        const o = F.oddsOf(s); legendOdds += Math.min(1, 3 * o[4] + o[3] + o[2] / 3);
+        if (legendOdds >= 1 && legends < 3) { legendOdds -= 1; legends++; legendPaid += 3 * c; }
         dirty();
       } });
     }
@@ -369,7 +373,7 @@ function pace(opts = {}) {
       for (const k in r.runs) add(s.runs, k, r.runs[k] * dt);
       for (const G in tiles) { const p = prod()[G]; if (p && tiles[G] && p.l.pu > s.best) s.best = Math.min(100, p.l.pu); }
       chase(dt); sideRuns(dt, r); sideGoals(dt);
-      now += dt; active += dt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
+      now += dt; active += dt; wait -= dt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
       if (n % 5 === 0) check();
       spend(r);
     }
@@ -379,7 +383,7 @@ function pace(opts = {}) {
     const r = rates(), used = Math.min(seconds, F.awayHours(s) * HOUR) * F.awayRate(s);
     const money = Math.max(-s.money, (r.money - r.wages) * used);
     s.money += money; s.earned += Math.max(0, money); s.rp += r.rp * used;
-    now += seconds;
+    now += seconds; wait -= seconds;
     check();
   }
   const sch = o.schedule, gaps = gapsOf(sch), log = [];

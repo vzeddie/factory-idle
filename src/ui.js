@@ -1333,8 +1333,8 @@ function completionCard() {
 }
 /* Where the money and research come from, measured on the same copy of the factory as the $/s figure. */
 function ledgerBody() {
-  const p = ui.proj;
-  if (!p) return [el('p', { class: 'dim' }, 'Measuring…')];
+  const p = ui.proj, past = [el('h3', {}, 'Over time'), historyCard(), el('h3', {}, 'Totals'), totalsCard()];
+  if (!p) return [...past, el('p', { class: 'dim' }, 'Measuring…')];
   const table = (title, values, counts, show) => {
     const rows = Object.entries(values).filter(([, v]) => v > 1e-6).sort((a, b) => b[1] - a[1]), sum = rows.reduce((t, [, v]) => t + v, 0);
     if (!rows.length) return [];
@@ -1342,8 +1342,64 @@ function ledgerBody() {
       itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts && counts[k] ? ` · ${per(counts[k])}/s at $${per(v / counts[k])}` : '')),
       el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
   };
-  return [el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
+  return [...past, el('h3', {}, 'Right now'), el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
     ...table('Sales a second', p.value, p.sold, v => '$' + per(v)), ...table('Research a second', p.rpBy, null, v => per(v) + ' RP')];
+}
+const signed = n => n < 0 ? '−' + money(-n) : money(n);
+const dur = sec => sec >= 86400 ? `${Math.floor(sec / 86400)}d ${Math.floor(sec % 86400 / 3600)}h` : span(sec);
+const sum = o => Object.values(o).reduce((t, n) => t + n, 0);
+/* Everything earned and spent since the factory began, and the goods and time that went into it. */
+function totalsCard() {
+  const spent = Object.entries(F.SPENT).map(([k, n]) => [n, S.spent[k] || 0]).filter(([, v]) => Math.abs(v) >= 0.5);
+  const row = (name, value, cls) => el('div', { class: 'row' + (cls ? ' ' + cls : '') }, el('span', { class: 'grow' }, name), el('b', {}, value));
+  const made = Object.entries(S.made).reduce((t, [k, n]) => t + (F.BUY_COST[k] ? 0 : n), 0);
+  return el('div', { class: 'card ledger totals' },
+    row('Money earned', money(S.earned)), row('Money spent', signed(sum(Object.fromEntries(spent)))),
+    ...spent.map(([n, v]) => row(n, signed(v), 'sub')),
+    row('Research earned', fmt(S.rpEarned) + ' RP'), row('Research spent', fmt(S.rpSpent) + ' RP'),
+    row('Goods made', fmt(made)), row('Goods sold', fmt(sum(S.sales))), row('Goods studied', fmt(sum(S.study))),
+    row('Time on the floor', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
+    S.partial && el('p', { class: 'dim' }, 'This factory began before spending was counted, so it is counted from then.'));
+}
+/* What the factory has earned a second, over its whole life, on a log scale: each step is the average over one
+   stretch of the history. The history keeps at most 120 points, thinning out as it grows. */
+function historyCard() {
+  const key = ui.graph === 'rp' ? 2 : 1, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
+  if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned]);
+  const chips = el('div', { class: 'row' }, ...[['money', 'Money'], ['rp', 'Research']].map(([id, n]) =>
+    btn(n, () => { ui.graph = id; renderPanel(); }, { class: 'chip', 'aria-pressed': String((ui.graph || 'money') === id) })));
+  if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the factory runs: a point every few minutes.'));
+  const steps = [];
+  for (let k = 1; k < pts.length; k++) steps.push([pts[k - 1][0], pts[k][0], Math.max(0, (pts[k][key] - pts[k - 1][key]) / Math.max(1, pts[k][0] - pts[k - 1][0]))]);
+  const W = 300, H = 140, L = 44, R = 6, Tp = 8, B = 18, cv = el('canvas', { width: W, height: H, class: 'graph', role: 'img' }), g = cv.getContext('2d');
+  const pos = steps.map(x => x[2]).filter(x => x > 0), lo = pos.length ? Math.floor(Math.log10(Math.min(...pos))) : 0, hi = Math.max(lo + 1, Math.ceil(Math.log10(Math.max(1e-9, ...pos))));
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
+  const Y = v => v <= 0 ? H - B : H - B - (Math.log10(v) - lo) / (hi - lo) * (H - B - Tp);
+  const unit = key === 2 ? ' RP' : '', label = d => (key === 2 ? '' : '$') + (d < 0 ? String(Number(Math.pow(10, d).toFixed(-d))) : fmt(Math.pow(10, d)).replace(/\.0+(?=\D|$)/, '')) + unit + '/s';
+  g.font = '11px "Jersey 15", monospace'; g.textBaseline = 'middle';
+  const every = Math.max(1, Math.ceil((hi - lo) / 5)); // at most six labelled lines
+  for (let d = lo; d <= hi; d += every) {
+    const y = Math.round(Y(Math.pow(10, d)));
+    g.fillStyle = '#d9b98a'; g.fillRect(L, y, W - L - R, 1);
+    g.fillStyle = '#6b4a34'; g.textAlign = 'right'; g.fillText(label(d), L - 4, y);
+  }
+  g.fillStyle = '#241410'; g.fillRect(L, H - B, W - L - R, 2); g.fillRect(L - 1, Tp, 2, H - B - Tp + 2);
+  const ink = key === 2 ? '#2f8fc4' : '#3d8f3a';
+  g.fillStyle = key === 2 ? 'rgba(47,143,196,.22)' : 'rgba(61,143,58,.22)';
+  for (const [a, b, v] of steps) { const x = Math.round(X(a)), w = Math.max(1, Math.round(X(b)) - x), y = Math.round(Y(v)); g.fillRect(x, y, w, H - B - y); }
+  g.fillStyle = ink;
+  let prev = null;
+  for (const [a, b, v] of steps) {
+    const x = Math.round(X(a)), x2 = Math.round(X(b)), y = Math.round(Y(v));
+    if (prev !== null) g.fillRect(x - 1, Math.min(prev, y), 2, Math.abs(prev - y) + 2);
+    g.fillRect(x, y - 1, Math.max(1, x2 - x), 2); prev = y;
+  }
+  g.fillStyle = '#6b4a34'; g.textBaseline = 'alphabetic';
+  g.textAlign = 'left'; g.fillText(dur(now - t0) + ' ago', L, H - 4);
+  g.textAlign = 'right'; g.fillText('now', W - R, H - 4);
+  cv.setAttribute('aria-label', `${key === 2 ? 'Research' : 'Money'} a second over ${dur(now - t0)}, on a log scale`);
+  return el('div', { class: 'card' }, chips, cv,
+    el('p', { class: 'dim' }, `Average ${key === 2 ? 'research' : 'earnings'} a second over each stretch, time away included. ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills.`));
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
@@ -1352,6 +1408,8 @@ function staffCard(a, ...actions) {
     a.perks.map(p => el('p', {}, perkText(p))),
     el('div', { class: 'row' }, actions));
 }
+const clock = sec => sec >= 3600 ? span(sec) : `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`; // a countdown
+const oddsPct = p => p <= 0 ? '0%' : p < 0.0005 ? '<0.1%' : p < 0.0995 ? (p * 100).toFixed(1) + '%' : Math.round(p * 100) + '%';
 function staffBody() {
   const out = [], cost = F.recruitCost(S), refresh = () => { changed(); renderPanel(); };
   const full = F.benchFull(S), seat = F.seatCost(S), more = S.seats < F.SEATS.max;
@@ -1363,11 +1421,13 @@ function staffBody() {
     out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
       el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
   } else {
-    const until = F.PITY - (S.hires % F.PITY);
+    const until = F.PITY - (S.hires % F.PITY), odds = F.oddsOf(S), n = S.staff.length;
     out.push(el('div', { class: 'card' },
-      btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
+      S.wait > 0 ? btn(['Next applicants in ', el('span', { 'data-wait': '' }, clock(S.wait))], null, { disabled: true })
+        : btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
       el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
-      el('p', { class: 'dim' }, RARITY.map(r => `${r.n} ${r.w}%`).join(' · '))));
+      el('p', { class: 'dim' }, `Each recruit makes the next wait 1 minute, ×3 for everyone on staff, on the floor or benched. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
+      el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the factory earns more.')));
   }
   for (let rar = 0; rar < RARITY.length - 1; rar++) {
     if (F.benched(S, rar).length < 3) continue;
@@ -1504,8 +1564,8 @@ let panelSig = '';
 function panelSignature() {
   if (ui.panel === 'research') return [ui.rtab, F.RESEARCH.map(t => F.ideaState(S, t)[0] + +(S.rp >= t.cost)).join(''),
     F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length].join('|');
-  if (ui.panel === 'journal') return [ui.jtab, F.MILESTONES.map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), ui.jtab === 'ledger' ? ui.projN : ''].join('|');
-  if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '';
+  if (ui.panel === 'journal') return [ui.jtab, F.MILESTONES.map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : ''].join('|');
+  if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0);
   if (ui.panel === 'menu') return +F.feature(S, 'away') + F.AWAY.map(u => +(S.money >= F.awayCost(S, u))).join('');
   return '';
 }
@@ -1545,6 +1605,7 @@ function liveMeters() {
     const m = F.MILESTONES.find(x => x.id === e.dataset.mile), [have, need] = m.progress(S);
     if (e.tagName === 'I') e.style.width = pct(Math.min(1, have / need)); else e.textContent = mileText(m);
   }
+  for (const e of box.querySelectorAll('[data-wait]')) e.textContent = clock(S.wait);
   const done = box.querySelectorAll('[data-done]');
   if (done.length) {
     const share = F.completion(S).share, parts = doneParts();
@@ -1562,7 +1623,7 @@ let touched = 0;
 for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touched = Date.now(); }, true);
 const saveWhere = () => cloud.ready ? 'Saved to your Claude account and this device'
   : cloud.unreadable ? 'The account save could not be read and is being left alone. Saving on this device.' : 'Saved on this device only';
-const fresh = () => { const s = F.newState(); s.rng = (Math.random() * 1e9) | 0; return s; };
+const fresh = () => { const s = F.newState(); s.rng = (Math.random() * 1e9) | 0; s.born = Date.now(); return s; };
 const keep = (name, text) => { try { localStorage.setItem(`${LOCAL}-${name}`, text); } catch (e) { /* storage may be blocked */ } };
 function parse(text) {
   try {
@@ -1736,6 +1797,7 @@ function frame(now) {
   workProject();
   if (now - slow > 250) {
     slow = now; noticed(F.discover(S)); hud(); liveInspector();
+    if (S.owed <= 0) F.record(S, Date.now() / 1000); // not while time away waits to be collected: it would read as a lull
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
     if (ui.panel) liveMeters();
   }
