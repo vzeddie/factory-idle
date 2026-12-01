@@ -3,8 +3,12 @@
    product lines, each built in the exact machine ratios its recipes need, and plays a daily schedule of sessions
    with time away in between. Every price, rate and bonus comes from the engine's own tables and functions.
 
-   node tools/pacing.js            a timeline of the main events
-   node tools/pacing.js --all      every event, research included
+   node tools/pacing.js              a timeline of the main events
+   node tools/pacing.js --all        every event, research included
+   node tools/pacing.js --prestige 1 the same for a run at prestige level 1 (pollution), with a kept Legendary
+
+   With pollution the model player recycles refuse once it can, judges every purchase by what it earns after the
+   levy it adds, and covers its lines with scrubbers whenever that leaves more money (they cost floor and flux).
 
    It is a model, not a forecast: a careful player who lays lines out well, buys whatever pays back fastest, keeps
    labs fed and comes back three times a day. It doesn't learn the game, so the first hours go faster than they
@@ -227,6 +231,7 @@ function pace(opts = {}) {
      lines make, and washes some ore once it can. */
   function sideRuns(dt, r) {
     for (const k of KINDS) if (F.unlocked(s, k) && (s.runs[k] || 0) < TUNE.after) add(s.runs, k, P.trickle * dt);
+    if (r.scrub) add(s.runs, 'scrubber', Object.values(tiles).reduce((a, b) => a + b, 0) / 8 / F.SCRUB.every * dt); // a scrubber per 8 tiles, a flux each 8 s
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
     if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
@@ -396,6 +401,7 @@ function pace(opts = {}) {
   /* ---- the clock ---- */
   function check() {
     syncFloor();
+    if (smoggy()) { const a = air(); s.smog = a.smog * a.f; } // the reading the pollution milestones look at
     for (const n of F.discover(s)) {
       if (n.k === 'mile') { note('mile', n.id, MILESTONES.find(x => x.id === n.id).n); dirty(); }
       if (n.k === 'idea') dirty();
@@ -447,7 +453,9 @@ function when(t) {
 
 if (require.main === module) {
   const all = process.argv.includes('--all'), sci = n => n < 1e4 ? n.toFixed(1) : n.toExponential(2);
-  const t0 = Date.now(), r = pace();
+  const k = process.argv.indexOf('--prestige'), level = k > 0 ? +process.argv[k + 1] || 0 : 0;
+  const t0 = Date.now(), r = pace({ prestige: level });
+  if (level) console.log(`Prestige ${level}: ${F.LEVELS.slice(0, level).map(L => L.n).join(', ') || 'speed only'}`);
   for (const e of r.events) if (all || ['room', 'end', 'mile'].includes(e.kind)) console.log(when(e.t).padStart(9), ' ', e.kind.padEnd(8), e.text);
   console.log('\nEach evening:');
   for (const d of r.log.filter((_, k) => k < 5 || k % 5 === 4)) console.log(`  day ${String(d.day + 1).padStart(2)}: $${sci(d.money)}/s, ${sci(d.rp)} RP/s, ${Math.round(d.share * 100)}% complete`);

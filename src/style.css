@@ -46,6 +46,10 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 #rooms button { white-space: nowrap; min-height: 28px; font-size: 15px; flex: none; }
 #rooms button.buy { background: #c9a981; box-shadow: inset 0 -3px 0 #8d7050; }
 #rooms button.buy.can { background: var(--gold); box-shadow: inset 0 2px 0 #fff3b0, inset 0 -3px 0 var(--gold-lo); }
+#rooms button.smog { background: #bfe3cf; box-shadow: inset 0 2px 0 #e6fff1, inset 0 -3px 0 #6f9f84; font-variant-numeric: tabular-nums; }
+#rooms button.smog.near { background: #f3d98a; box-shadow: inset 0 2px 0 #fff3c4, inset 0 -3px 0 #b08d36; }
+#rooms button.smog.over { background: #ee8d74; box-shadow: inset 0 2px 0 #ffbfae, inset 0 -3px 0 #b84a32; }
+#rooms button.smog span { font-size: 13px; }
 
 #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #floor { position: absolute; left: 0; top: 0; display: block; box-shadow: 0 0 0 3px var(--line), 0 0 0 5px var(--wood-hi), 0 0 0 7px var(--wood-lo), 0 0 0 9px var(--line); }
@@ -171,6 +175,12 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #modal { position: absolute; inset: 0; background: rgba(20, 8, 4, .75); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 11; }
 #modal .card { width: 100%; max-width: 320px; padding: 16px; gap: 8px; }
 #modal .big { font-size: 40px; line-height: 1.1; color: var(--accent); }
+#modal .keep { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+#modal .keep .chip { justify-content: flex-start; min-height: 36px; }
+.card.prestige { box-shadow: inset 0 0 0 2px #c9a2ee, 3px 3px 0 rgba(20, 8, 4, .45); }
+.tease { background: #3a2550; color: #f1e4ff; border: 2px solid var(--line); border-radius: 3px; padding: 6px 10px 8px; box-shadow: inset 0 0 0 2px #7c56a6; }
+.tease b { color: #ffd6ff; font-size: 17px; }
+.tease p { font-style: italic; }
 [hidden] { display: none !important; }
 @media (max-height: 640px) {
   #hud { height: 42px; } #panel { top: 42px; } .stat b { font-size: 21px; }

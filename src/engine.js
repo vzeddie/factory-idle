@@ -978,8 +978,10 @@ const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.leng
 // mechanic add speed and a staff place only. Research, milestones and buildings with a `mech` exist only at levels
 // that have that mechanic, and a mechanic's rules in the simulation ask mech(s, id) before they apply.
 const PRESTIGE = { gate: 5, speed: 1.1, keepMax: BENCH + SEATS.max }; // gate: rooms owned (the Hangar is the fifth)
+// `tease` is all a player sees of a mechanic before choosing to start over; `d` explains it once they have.
 const LEVELS = [
-  { mech: 'pollution', n: 'Pollution', d: 'Purchasers, machines and sellers make smog as they work. Smog beyond what the air of your rooms can clear takes a share of every sale. Recycling waste, Clean mode and scrubbers cut it.' },
+  { mech: 'pollution', n: 'Pollution', tease: 'Something in the air. The next factory\'s work will leave a mark on the sky, and someone will want paying for it.',
+    d: 'Purchasers, machines and sellers make smog as they work. Smog beyond what the air of your rooms can clear takes a share of every sale. Recycling waste, Clean mode and scrubbers cut it.' },
 ];
 const level = s => s.prestige || 0;
 const mech = (s, id) => LEVELS.slice(0, level(s)).some(L => L.mech === id);

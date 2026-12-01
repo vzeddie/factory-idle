@@ -1,12 +1,12 @@
 # Foundry Floor
 
-A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. Getting everything takes about a month of regular play: the first rooms come within the hour, the last after three weeks. The whole game compiles to one HTML file that runs offline.
+A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. Getting everything takes about a month of regular play: the first rooms come within the hour, the last after three weeks. Once the Hangar is bought you can start over at a prestige level, faster and with a new mechanic each time. The whole game compiles to one HTML file that runs offline.
 
 ## Play
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It keeps its own save, separate from the game's, and never uses the account save.
+Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would, or prestiges at once without waiting for the Hangar. It keeps its own save, separate from the game's, and never uses the account save.
 
 Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
 
@@ -31,6 +31,8 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 - **Idle:** away earnings from a measured copy of your factory (50% rate for up to 8 hours, both upgradable).
 - **Ledger:** once Bookkeeping is researched, the Journal's Ledger graphs earnings (or research) a second over the factory's whole life, totals what was earned and spent and where, and shows what each good brings in now.
 - **Optimization tools:** projected $/s after every change, a per-machine load overlay and a recipe table. No timers and no fail state.
+- **Prestige:** once you own the Hangar, the Journal offers a fresh start, with a hint of what the next level brings and a count of what this run still hides. Confirming starts the factory over one level up: everything runs 10% faster (compounding, idle time included) and a new mechanic switches on. Blueprints, the names of everything found and some of your staff come along: one member at the first prestige, one more each time after, up to six.
+- **Pollution (prestige 1):** purchasers and machines make smog while they work, sales a little and dumped slag or scrap a lot. The air of your rooms clears some; each 10% over it takes 5% of every sale, up to 90%, so it can thin your profit but never sink you. Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine's, and scrubbers fed with flux halve it for the tiles around them. A meter in the rooms bar shows where you stand.
 
 ## Develop
 
@@ -39,7 +41,7 @@ Needs Node. No dependencies.
 ```sh
 node test/engine.test.js   # simulation tests
 node build.js              # dist/factory-idle.html and dist/factory-idle-dev.html
-node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too)
+node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too, --prestige 1 for a prestige run)
 bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
 ```
 

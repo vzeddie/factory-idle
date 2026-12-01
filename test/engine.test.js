@@ -1761,6 +1761,7 @@ test('each prestige level runs the whole floor 10% faster, so ratios hold and aw
 test('pollution exists only from prestige 1: its research, milestones and scrubbers', () => {
   const s = rich(); s.research.scrubbing = true;
   const ids = F.RESEARCH.filter(t => t.mech).map(t => t.id);
+  assert(F.LEVELS.every(L => L.mech && L.n && L.tease && L.d), 'every level has a name, a teaser and an explanation');
   assert(ids.includes('scrubbing') && F.MILESTONES.some(m => m.mech === 'pollution'));
   assert(F.ideas(s).every(t => !t.mech) && F.goals(s).every(m => !m.mech));
   assert(!F.unlocked(s, 'scrubber')); assert(!F.place(s, 0, at(3, 3), { t: 'scrubber', d: 0 }).ok);
@@ -1864,6 +1865,9 @@ test('prestige 1 is balanced: pollution costs a strong player some of the speed 
   console.log(`   the Hangar at ${(at(base, 'Hangar') / DAY).toFixed(1)} days, at prestige 1 ${(at(one, 'Hangar') / DAY).toFixed(1)} days`);
   assert(ratio > 0.7 && ratio < 1.2, 'prestige 1 reaches the Hangar at ' + ratio.toFixed(2) + ' of the time');
   assert(at(one, 'scrubbing') > at(one, 'Annex') && at(one, 'scrubbing') < at(one, 'Foundry'), 'scrubbers come in the mid game');
+  // At the gate there is still plenty left to find, so playing on is a real choice.
+  const left = F.prestigeInfo(base.s);
+  assert(left.ready && left.goods >= 8 && left.ideas >= 8, `still to find at the Hangar: ${left.goods} goods, ${left.ideas} ideas`);
 });
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');

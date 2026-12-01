@@ -185,7 +185,7 @@ function ports(g, c, o) {
   o = o || {};
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
-  if (c.t === 'lift') { for (const k of o.fed || []) port(g, k, 'in', true); return; }
+  if (c.t === 'lift' || c.t === 'scrubber') { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -501,6 +501,18 @@ function buyer(g, c, time, on) {
   px(g, 5, 4, 14, 2, LINE); px(g, 6, 4, 12, 1, trim);
   for (let k = 0; k < (c.g || 0); k++) { const x = [2, 19, 2, 19, 2][k], y = [19, 19, 15, 15, 11][k]; px(g, x, y, 3, 3, LINE); px(g, x + 1, y + 1, 1, 1, '#fff3b0'); px(g, x, y + 1, 1, 1, GOLD); px(g, x + 1, y, 1, 1, GOLD); }
 }
+/* A scrubber: a green filter housing with louvres, a fan that turns while it burns flux, and a gauge of the flux it holds. */
+function scrubber(g, c, time, on) {
+  body(g, '#4f8a72');
+  for (let y = 4; y <= 16; y += 3) { px(g, 4, y, 16, 2, '#2f5e4c'); px(g, 4, y, 16, 1, '#78b89c'); }
+  px(g, 7, 6, 10, 10, LINE); px(g, 8, 7, 8, 8, '#25463a');
+  const blade = on ? '#d6fff0' : '#7fa898';
+  if (!on || step(time, 8, 2) === 0) { px(g, 11, 8, 2, 6, blade); px(g, 9, 10, 6, 2, blade); }
+  else for (let k = -2; k <= 2; k += 2) { px(g, 11 + k, 10 + k, 2, 2, blade); px(g, 11 - k, 10 + k, 2, 2, blade); }
+  px(g, 11, 10, 2, 2, '#ffd23f'); // the hub
+  for (let k = 0; k < F.SCRUB.hold; k++) px(g, 6 + k * 3, 18, 2, 2, k < (c.fx || 0) ? '#e6cf86' : '#2f5e4c');
+  if (on) px(g, 10 + step(time, 5, 3), 0, 3, 1, 'rgba(235,255,248,.85)'); // clean air leaving the top
+}
 function sorter(g, c) {
   px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
   px(g, 7, 7, 10, 10, LINE); px(g, 8, 8, 8, 8, '#2c3044');
@@ -555,6 +567,7 @@ function tile(g, c, o) {
     return;
   }
   if (c.t === 'sorter') sorter(g, c);
+  else if (c.t === 'scrubber') scrubber(g, c, time, on);
   else if (c.t === 'buyer') buyer(g, c, time, on);
   else if (c.t === 'lift' || c.t === 'exit') {
     const up = c.t === 'lift', base = up ? '#e58a25' : '#5f9a3e', label = String((up ? c.to : c.from) + 1);
