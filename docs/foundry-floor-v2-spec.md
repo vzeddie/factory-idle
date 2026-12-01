@@ -302,3 +302,13 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 - Each card points at what it describes: the starter line's purchaser, smelter or seller gets a blinking frame on the floor, and the buttons it names pulse (Belt and Ores; Make; Sell and the money; pause and speed; the Journal tab).
 - Progress is kept in the save (`tut`, the steps seen), so a reload carries on where it was. Saves from before the tutorial skip it. Menu → Help → *Show the tutorial again* replays it.
 - The card sits on the floor but keeps taps to itself, so the floor's gestures don't swallow its buttons.
+
+### Dev build (added after the tutorial)
+
+- `node build.js` writes the game and `factory-idle-dev.html` (`factory-idle-vX.Y-dev.html` in a release). Both come from the same source; `@@DEV@@` switches the dev parts on.
+- **Speed:** the speed button cycles ½×, 1×, 2×, 5× and 10×, without spending warp. If a frame's simulation runs too long for the device, it drops to the next speed down, as warp does.
+- **Animations:** goods on belts, money and everything the simulation does run at the full speed, but machines' animations, belt chevrons and sale coins top out at 3× (in the game too, where warp reaches 4×). Faster than that they flicker at 60 frames a second instead of looking busy.
+- **Skip ahead** (Menu → Dev tools): 1 hour, 8 hours or 1 day at the rate the floor earns now, measured as for the $/s figure, after wages. It also adds the goods made, sold and studied and the machine runs it measured, so clues, tuning and milestones move as they would in play (`fastForward` in the engine). Away time and warp are untouched.
+- **Separate save:** the dev build saves under its own key, ignores the account's cloud save and Claude's hot reload, and is titled "Foundry Floor (dev)", so a test factory can't overwrite the real one.
+- In a headless desktop browser, a floor of 234 lines across all eight rooms keeps a true 10×.
+

@@ -24,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/next-version.sh
 
-      - name: Build the single HTML file
+      - name: Build the game and the dev build
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: node build.js "$VERSION"
@@ -35,10 +35,11 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           file="dist/factory-idle-$VERSION.html"
+          dev="dist/factory-idle-$VERSION-dev.html"
           if gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release upload "$VERSION" "$file" --clobber
+            gh release upload "$VERSION" "$file" "$dev" --clobber
           else
-            gh release create "$VERSION" "$file" --title "$VERSION" --verify-tag --generate-notes
+            gh release create "$VERSION" "$file" "$dev" --title "$VERSION" --verify-tag --generate-notes
           fi
 
       # The APK comes last, so if its steps fail the HTML release is already out.

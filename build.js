@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* Compiles src/ into one self-contained HTML file. Usage: node build.js [version] */
+/* Compiles src/ into self-contained HTML files: the game, and a dev build that plays at up to 10x and can skip
+   ahead, with its own save. Usage: node build.js [version] */
 const fs = require('fs');
 const path = require('path');
 
@@ -26,13 +27,19 @@ const script = f => {
   return code;
 };
 
-let html = read('index.html');
-html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${read('style.css')}`);
-html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
-html = fill(html, '/*@@ART@@*/', script('art.js'));
-html = fill(html, '/*@@UI@@*/', fill(script('ui.js'), '@@VERSION@@', version));
+function page(dev) {
+  let html = read('index.html');
+  html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${read('style.css')}`);
+  html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
+  html = fill(html, '/*@@ART@@*/', script('art.js'));
+  html = fill(html, '/*@@UI@@*/', fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off'));
+  return html;
+}
 
-const out = path.join(__dirname, 'dist', version === 'dev' ? 'factory-idle.html' : `factory-idle-${version}.html`);
-fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, html);
-console.log(`${path.relative(__dirname, out)} (${(html.length / 1024).toFixed(0)} KB)`);
+const name = version === 'dev' ? 'factory-idle' : `factory-idle-${version}`;
+for (const dev of [false, true]) {
+  const out = path.join(__dirname, 'dist', `${name}${dev ? '-dev' : ''}.html`), html = page(dev);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, html);
+  console.log(`${path.relative(__dirname, out)} (${(html.length / 1024).toFixed(0)} KB)`);
+}

@@ -1639,6 +1639,21 @@ test('a new run starts the tutorial; saves keep their place in it, and older fac
   const bad = JSON.parse(JSON.stringify(F.newState())); bad.tut = 'x';
   assert(F.revive(bad).tut >= 5);
 });
+test('skipping ahead pays and counts about what running the floor would', () => {
+  const build = () => { const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0); dig(s, 0, 2, E, 'copper_ore'); put(s, 1, 2, 'lab', 0); s.money = 0; return s; };
+  const ran = build(), sim = F.createSim(ran); sim.run(150); // warmed up, as the measurement is
+  const m0 = ran.money, rp0 = ran.rp, made0 = ran.made.iron_ingot, sold0 = ran.sales.iron_ingot, study0 = ran.study.copper_ore;
+  sim.run(600);
+  const skip = build(); F.createSim(skip).run(150);
+  const a = { money: skip.money, rp: skip.rp, made: skip.made.iron_ingot, sold: skip.sales.iron_ingot, study: skip.study.copper_ore };
+  const r = F.fastForward(skip, 600);
+  near(r.money, ran.money - m0, 0.05 * (ran.money - m0), 'money');
+  near(skip.rp - a.rp, ran.rp - rp0, 0.05 * (ran.rp - rp0), 'research');
+  near(skip.made.iron_ingot - a.made, ran.made.iron_ingot - made0, 10, 'ingots made');
+  near(skip.sales.iron_ingot - a.sold, ran.sales.iron_ingot - sold0, 10, 'ingots sold');
+  near(skip.study.copper_ore - a.study, ran.study.copper_ore - study0, 15, 'ore studied');
+  assert(F.revive(JSON.parse(JSON.stringify(skip))), 'still a sound save');
+});
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
   const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;
