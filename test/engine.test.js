@@ -1427,6 +1427,20 @@ test('an undo that cannot be paid for waits, and staff are never in two places',
   assert(F.undoEdit(s, q).ok); assert.strictEqual(cell(s, 5, 5).t, 'staff'); assert.strictEqual(cell(s, 6, 6), null);
   assert(F.undoEdit(s, p).ok); assert.strictEqual(cell(s, 5, 5), null); assert.strictEqual(F.staffPos(s, 5), null, 'back on the bench');
 });
+test('every undo banks a redo that puts the edit back, money and all', () => {
+  const s = rich(); put(s, 2, 2, 'crucible', E); cell(s, 2, 2).inv.copper_ore = [60];
+  const m0 = s.money, e = edit(s, () => F.remove(s, 0, at(2, 2))), m1 = s.money;
+  const redo = F.invertEdit(s, e);
+  assert(F.undoEdit(s, e).ok); assert.strictEqual(cell(s, 2, 2).t, 'crucible'); assert.strictEqual(s.money, m0);
+  const again = F.invertEdit(s, redo);
+  assert(F.undoEdit(s, redo).ok); assert.strictEqual(cell(s, 2, 2), null); assert.strictEqual(s.money, m1, 'the refund comes back too');
+  const r2 = F.invertEdit(s, again); // always taken just before the edit it reverses
+  assert(F.undoEdit(s, again).ok); assert.deepStrictEqual(cell(s, 2, 2).inv.copper_ore, [60], 'and it can be undone again');
+  put(s, 4, 4, 'belt', E); // something new elsewhere doesn't spoil it
+  assert(F.undoEdit(s, r2).ok); assert.strictEqual(cell(s, 2, 2), null);
+  put(s, 2, 2, 'seller', 0); const r3 = { tiles: [{ r: 0, i: at(2, 2), before: null, after: F.layoutSig(F.newCell('crucible', E)) }], spent: 0 };
+  assert(!F.undoEdit(s, r3).ok, 'refused once the spot is taken');
+});
 test('you can undo 5 edits, 10 with Second thoughts and 15 with Hindsight', () => {
   const s = F.newState(); assert.strictEqual(F.undoCap(s), 5);
   s.research.undo2 = true; assert.strictEqual(F.undoCap(s), 10);

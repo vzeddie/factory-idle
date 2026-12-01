@@ -11,8 +11,9 @@ const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
-  speed: 1, // 1, 2 or 4: faster than 1 spends banked warp time
-  undo: [], pre: null, // recent floor edits that can be undone, and the floor as it was when the current touch began
+  speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time, half speed is free
+  paused: false, // only while the game is open: going to the background resumes it
+  undo: [], redo: [], pre: null, // edits that can be undone, undos that can be redone, and the floor as the current touch began
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
 };
@@ -607,6 +608,8 @@ function hud() {
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
   $('undo').hidden = !ui.undo.length; $('undon').textContent = ui.undo.length;
+  $('redo').hidden = !ui.redo.length; $('redon').textContent = ui.redo.length;
+  $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
   if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
@@ -620,10 +623,12 @@ function hud() {
   $('money').classList.toggle('unpaid', !!sim.unpaid);
   const crew = $('tabs').querySelector('[data-tab="staff"]');
   if (crew) crew.classList.toggle('ping', !!sim.unpaid);
-  $('speed').hidden = S.warp < 1 && ui.speed === 1;
-  $('speedx').textContent = ui.speed + '×';
-  $('warpleft').textContent = warpText(S.warp);
-  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times. ${warpText(S.warp)} of warp banked`);
+  $('speedx').textContent = (ui.speed === 0.5 ? '½' : ui.speed) + '×';
+  $('warpleft').textContent = S.warp >= 1 ? warpText(S.warp) : 'speed';
+  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of warp banked` : ''}`);
+  $('pausex').textContent = ui.paused ? '▶' : '⏸';
+  $('pause').setAttribute('aria-pressed', String(ui.paused));
+  $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
   const ready = F.RESEARCH.some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
@@ -631,11 +636,13 @@ function hud() {
   if (log) log.classList.toggle('ping', ui.jping);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+/* Half speed is always there; 2x and 4x join it once warp time is banked. */
 function cycleSpeed() {
-  if (S.warp <= 0) { ui.speed = 1; toast('No warp time banked. Bank time away to play faster.'); }
-  else ui.speed = ui.speed === 1 ? 2 : ui.speed === 2 ? 4 : 1;
+  const steps = S.warp > 0 ? [0.5, 1, 2, 4] : [0.5, 1];
+  ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
+function togglePause() { ui.paused = !ui.paused; buzz(); hud(); toast(ui.paused ? 'Paused: you can still build' : 'Running'); }
 const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
   if (ui.arm === key) { ui.arm = null; return true; }
@@ -776,7 +783,7 @@ function renderSheet() {
 document.addEventListener('pointerdown', e => {
   if (!S || !e.isPrimary) return; // a second finger is part of the same touch
   if (ui.pre) commitEdit(); // the last touch's edit, if it is still waiting
-  if (e.target.closest('#undo')) return;
+  if (e.target.closest('#undo, #redo')) return;
   ui.pre = { rooms: JSON.parse(JSON.stringify(S.rooms)), money: S.money, earned: sim.earned, wages: sim.wages, sim };
 }, true);
 const settle = e => { // after the click that follows the lift of the finger, for this touch only
@@ -792,16 +799,27 @@ function commitEdit() {
   if (!tiles.length) return;
   ui.undo.push({ tiles, spent: (pre.money - S.money) + (sim.earned - pre.earned) - (sim.wages - pre.wages) });
   while (ui.undo.length > F.undoCap(S)) ui.undo.shift();
+  ui.redo = []; // a new edit: the old way forward no longer fits
   hud();
 }
+const bank = (stack, edit) => { stack.push(edit); while (stack.length > F.undoCap(S)) stack.shift(); };
 function undo() {
   ui.pre = null;
   const last = ui.undo[ui.undo.length - 1];
   if (!last) return;
-  const res = F.undoEdit(S, last);
+  const back = F.invertEdit(S, last), res = F.undoEdit(S, last); // `back` redoes it
   if (!res.ok && !res.err.startsWith('Undoing that costs')) ui.undo.pop(); // that edit can't come back any more
   if (!result(res)) return hud();
-  ui.undo.pop(); ui.sel = null; buzz(); toast('Undone'); changed();
+  ui.undo.pop(); bank(ui.redo, back); ui.sel = null; buzz(); toast('Undone'); changed();
+}
+function redo() {
+  ui.pre = null;
+  const last = ui.redo[ui.redo.length - 1];
+  if (!last) return;
+  const back = F.invertEdit(S, last), res = F.undoEdit(S, last); // `back` undoes it again
+  if (!res.ok && !res.err.startsWith('Undoing that costs')) ui.redo.pop();
+  if (!result(res.ok ? res : { ok: false, err: res.err.replace('Undoing', 'Redoing') })) return hud();
+  ui.redo.pop(); bank(ui.undo, back); ui.sel = null; buzz(); toast('Redone'); changed();
 }
 /* ---- areas, stamps and blueprints ---- */
 function areaOf(a, b) {
@@ -1464,7 +1482,7 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
@@ -1536,8 +1554,9 @@ function frame(now) {
   if (!S || syncing) { last = now; return; }
   const dt = Math.max(0, (now - last) / 1000); last = now;
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
+  else if (ui.paused) S.lastSeen = Date.now(); // stopped: time passing while paused is not owed later
   else {
-    const speed = F.spendWarp(S, dt, ui.speed);
+    const speed = ui.speed > 1 ? F.spendWarp(S, dt, ui.speed) : ui.speed;
     if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
@@ -1558,7 +1577,7 @@ function frame(now) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true); return; }
+  if (document.hidden) { ui.paused = false; hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true); return; }
   if (!cloud.ready) return;
   syncing = true; // check whether another device played while this one was in the background
   try {
@@ -1569,7 +1588,9 @@ document.addEventListener('visibilitychange', async () => {
 });
 window.addEventListener('pagehide', () => persist(true));
 $('speed').addEventListener('click', cycleSpeed);
+$('pause').addEventListener('click', togglePause);
 $('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
 $('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
 new ResizeObserver(() => resize()).observe(stageEl);
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
