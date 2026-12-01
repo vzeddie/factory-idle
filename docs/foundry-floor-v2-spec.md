@@ -195,3 +195,10 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 - Cycle times past the Garage are deliberately awkward (2.2 s, 2.6 s, 3.3 s … 13.3 s).
 - Where a recipe now takes more, its product's price rose so that every recipe still at least doubles the value of what goes in. Late goods are worth roughly 1.5 to 2 times what they were.
 - A test enforces the seven-machine rule for every machine past the Garage, and another keeps the Garage ratios exact.
+
+### Upgrades and Overclock (added after v2)
+
+- Research-point upgrades now cost `base × mult^n × steep^(n(n−1)/2)` for level n, so each step is steeper than the last. Early levels cost about what they did; maxing an upgrade costs 10⁴–10⁷ RP, an end-game sum. Caps came down (e.g. Process methods 20 → 10 levels at +10% each, Better contracts 30 → 12) so that the last level is reachable at all; saves above a new cap are brought down to it.
+- **Overclock** (opened by Precision tooling): +5% speed for purchasers, machines and belts alike, 6 levels, from 25,000 RP to about 11 million RP for the last.
+- The Belt tool starts on Auto. Tapping Auto switches to Manual, which reveals the twelve belt pieces.
+- **The steel converter is softer than later machines.** As the first two-ingredient machine, it takes iron ingots and coal together on one belt from behind, sends steel out of the front and slag out of a flippable side. Anything it has no room for passes out of that side too, so an unbalanced mixed belt wastes a little instead of jamming. Later machines keep their stricter side-specific ports.

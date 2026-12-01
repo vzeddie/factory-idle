@@ -128,10 +128,11 @@ test('a picky machine refuses impure goods, says so, and takes pure ones', () =>
 
 /* ---------- ports ---------- */
 test('a two-input machine takes goods from its sides only', () => {
-  const s = rich(); dig(s, 0, 2, E, 'coal'); put(s, 1, 2, 'converter', E);
-  F.createSim(s).run(10);
-  assert.deepStrictEqual(cell(s, 1, 2).inv, {});
-  assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom({ t: 'converter', d: E }, d)), [true, false, true, false]);
+  const s = rich(); line(s, [[1, 2, E]]); put(s, 2, 2, 'etcher', E);
+  cell(s, 1, 2).q = [goods('wire', 50)];
+  F.createSim(s).run(5);
+  assert.deepStrictEqual(cell(s, 2, 2).inv, {}, 'nothing from behind');
+  assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom({ t: 'etcher', d: E }, d)), [true, false, true, false]);
 });
 test('one input comes from behind, three from behind and both sides', () => {
   assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom({ t: 'smelter', d: E }, d)), [false, false, false, true]);
@@ -142,8 +143,8 @@ test('byproduct ports sit where goods do not come in', () => {
     const c = F.newCell(t, d, { side }), by = F.byDir(c);
     if (!m.by) { assert.strictEqual(by, -1); assert.strictEqual(F.outDirs(c).length, 1); continue; }
     assert(by !== d && !F.takesFrom(c, by), `${t}: byproduct port ${by} facing ${d}`);
-    assert(m.in.length < 3, `${t}: no room for a byproduct port`);
-    assert.strictEqual(F.hasSide(t), m.in.length === 1);
+    assert(F.portsOf(t) < 3, `${t}: no room for a byproduct port`);
+    assert.strictEqual(F.hasSide(t), F.portsOf(t) === 1);
   }
 });
 
@@ -417,18 +418,16 @@ test('blast furnace stalls when its coal cannot leave, until the port is turned'
   put(s, 1, 0, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(40);
   assert(sim.sold.coal > 10 && sim.sold.iron_ingot > 10, JSON.stringify(sim.sold));
 });
-test('blast furnace coal can feed a steel converter', () => {
+test('blast furnace ingots and coal can share one belt into a steel converter', () => {
   const s = rich();
-  dig(s, 0, 0, E); put(s, 1, 0, 'blast', E, { side: 1 });
-  line(s, [[1, 1, S], [1, 2, E]]); // coal drops south and runs into the converter from the west side
-  put(s, 2, 0, 'belt', E); line(s, [[3, 0, S], [3, 1, S]]);
-  put(s, 2, 2, 'converter', S); put(s, 3, 2, 'belt', Wd); put(s, 2, 3, 'seller', 0);
+  dig(s, 0, 0, E); put(s, 1, 0, 'blast', E, { side: 1 }); // ingots out of the front, coal out of the south side
+  line(s, [[2, 0, S], [2, 1, S], [1, 1, S], [1, 2, E], [2, 2, E]]); // both merge onto the belt at (2,2)
+  put(s, 3, 2, 'converter', E, { side: 1 }); put(s, 4, 2, 'seller', 0); // steel ahead; slag and spare coal out of the south side
   let sim = F.createSim(s); sim.run(60);
-  assert.strictEqual(sim.sold.steel, 4, 'its own slag stops it after four');
-  put(s, 2, 1, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(60); // slag leaves from the back
-  // It keeps going now, but slowly: the furnace makes a coal per ingot and a steel burns one coal per two
-  // ingots, so spare coal backs up and stalls the furnace unless it is sent somewhere else.
-  assert(sim.sold.steel >= 4 && sim.sold.slag >= 2, JSON.stringify(sim.sold));
+  assert(sim.sold.steel <= 4 && F.stall(s, cell(s, 3, 2)) === 'choked', 'with nowhere for slag it chokes: ' + JSON.stringify(sim.sold));
+  put(s, 3, 3, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(60);
+  // One mixed belt keeps it fed: the coal it has no room for passes out of the side instead of jamming the belt.
+  assert(sim.sold.steel >= 15 && sim.sold.slag >= 5 && sim.sold.coal > 5, JSON.stringify(sim.sold));
 });
 
 /* ---------- staff ---------- */
@@ -1236,6 +1235,50 @@ test('an input buffer holds two cycles of each input', () => {
   assert(F.canTake(c, Wd, 'gear', 50));
   c.inv.gear.push(50);
   assert(!F.canTake(c, Wd, 'gear', 50), 'six is full');
+});
+
+/* ---------- upgrades ---------- */
+test('upgrade prices climb faster and faster, and the last levels belong to the end of the game', () => {
+  const s = F.newState();
+  for (const u of F.REPEAT) {
+    const lv = [...Array(u.max).keys()].map(n => F.repeatCost(s, u, n));
+    for (let n = 2; n < u.max; n++) assert(lv[n] / lv[n - 1] > lv[n - 1] / lv[n - 2], `${u.id}: step ${n} should be steeper than the one before`);
+    const all = lv.reduce((a, b) => a + b, 0), research = F.RESEARCH.reduce((t, r) => t + r.cost, 0);
+    assert(all > research / 4, `${u.id}: maxing it costs only ${all} RP`);
+    assert(lv[u.max - 1] < 3e7, `${u.id}: the last level (${lv[u.max - 1]}) is out of reach`);
+  }
+});
+test('Overclock speeds up purchasers, machines and belts together, once Precision tooling finds it', () => {
+  const s = rich(); delete s.research.precision;
+  assert(!F.upOpen(s, 'tick'));
+  s.research.precision = true; assert(F.upOpen(s, 'tick'));
+  const before = [F.buyRate(s), F.craftRate(s, 'smelter'), F.beltSpeed(s)];
+  s.rep.tick = 2;
+  [F.buyRate(s), F.craftRate(s, 'smelter'), F.beltSpeed(s)].forEach((x, k) => near(x, before[k] * 1.1, 1e-9));
+  const t = F.newState(), slow = F.project(t).money; t.rep.tick = 6;
+  near(F.project(t).money, slow * 1.3, 0.1, 'the starter line earns 30% more');
+});
+test('upgrade levels above the new caps come down on loading', () => {
+  const s = F.newState(); s.rep.market = 25; s.rep.mach = 3;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.rep.market, F.REPEAT.find(u => u.id === 'market').max); assert.strictEqual(back.rep.mach, 3); assert.strictEqual(back.rep.tick, 0);
+});
+
+/* ---------- mixed belts ---------- */
+test('a steel converter takes a mixed belt from behind, and spare goods pass out of its side instead of jamming', () => {
+  const s = rich(); line(s, [[1, 2, E]]); put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'seller', 0);
+  assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom(cell(s, 2, 2), d)), [false, false, false, true], 'only from behind');
+  assert.strictEqual(F.byDir(cell(s, 2, 2)), S, 'slag out of the flippable side');
+  const sim = F.createSim(s), pattern = ['coal', 'coal', 'iron_ingot', 'coal', 'iron_ingot']; // far too much coal
+  let n = 0;
+  for (let t = 0; t < 900; t++) {
+    if (!cell(s, 1, 2).q.length) cell(s, 1, 2).q.push(goods(pattern[n++ % pattern.length], 50));
+    sim.step();
+  }
+  assert(sim.sold.steel >= 8, 'kept making steel: ' + JSON.stringify(sim.sold));
+  assert(sim.sold.coal >= 10, 'spare coal went out of the side: ' + JSON.stringify(sim.sold));
+  const c = cell(s, 2, 2); assert(c.inv.coal.length <= 2 && c.pass.length <= 2);
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].pass, c.pass);
 });
 
 /* ---------- stalls and warp ---------- */
