@@ -227,3 +227,10 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 - A **pause** button (⏸/▶) sits in the top bar from the start. While paused nothing runs, but you can still build, delete and plan. Pausing only lasts while the game is open: switching away resumes it, so away earnings work as usual.
 - The **speed** button is there from the start and cycles ½× and 1×; once warp time is banked it cycles ½×, 1×, 2× and 4×. Half speed is free and spends no warp.
 - **Redo** (↷, beside undo): every undo banks a redo that puts the edit back exactly, money included, and a redo can itself be undone. Doing anything new on the floor clears the redos. Redos follow the same 5/10/15 cap and are refused if those tiles have changed since.
+
+### Exact belts and splitters (added after v2)
+
+- A belt's input is now a set of sides (`ins`): any of the three sides other than its out. That covers every piece: 4 straights, 8 corners, 12 two-way and 4 three-way merges. Pieces from older saves keep their one side.
+- A splitter can be set by hand with exact `ins` and `outs`; it then ignores its neighbours, and automatic splitters beside it respect what it sends and takes.
+- One side editor serves both: each side cycles closed → in → out. In the Belt tool's Manual mode it sets the piece a tap lays; in the inspector it edits a belt or splitter in place, with an Auto button to hand it back. Pieces set by hand show a small padlock. Turning, blueprints, stamps and undo carry the sides.
+- Fixed: turning a lift exit no longer changes which room its lift is in.
