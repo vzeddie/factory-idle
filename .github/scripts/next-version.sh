@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Claims a vX.Y tag for this commit: the newest existing major, minor + 1.
-# The first release is v0.1. To start a new major, tag vN.0 by hand; the next push becomes vN.1.
+# The first release is v0.1. To start a new major, set .github/major to N in a commit: its release is vN.0.
+# (Tagging vN.0 by hand also works; the next push then becomes vN.1.)
 set -euo pipefail
 
 pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 version=''
+major=$( [ -f .github/major ] && tr -cd '0-9' < .github/major || true ) # the major version the code asks for, if any
 
 for attempt in 1 2 3 4 5; do
   git fetch --quiet --tags --force origin
@@ -19,6 +21,8 @@ for attempt in 1 2 3 4 5; do
   else
     candidate="${latest%%.*}.$(( ${latest#*.} + 1 ))"
   fi
+  newest=${latest:-v0.0}; newest=${newest#v}; newest=${newest%%.*}
+  if [ -n "$major" ] && [ "$major" -gt "$newest" ]; then candidate="v$major.0"; fi # a new major starts at .0
 
   # Creating a ref is atomic, so two quick pushes can't take the same number.
   if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$candidate" -f sha="$GITHUB_SHA" >/dev/null; then

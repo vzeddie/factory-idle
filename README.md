@@ -60,7 +60,7 @@ Balance numbers (room plans, item values, recipe times, costs, purity ranges, ra
 
 ## Releases
 
-Every push to `main` runs the tests, builds the single file and publishes a release. The first is `v0.1`; each later one raises the minor number of the newest major. To start a new major, tag it by hand (`git tag v1.0 && git push origin v1.0`); the next push to `main` releases `v1.1`.
+Every push to `main` runs the tests, builds the single file and publishes a release. The first is `v0.1`; each later one raises the minor number of the newest major. To start a new major, set the number in `.github/major` (for example to `2`) in the commit that should begin it: its release is `v2.0`, and later pushes count up from there. Tagging `vN.0` by hand also works; the next push to `main` then releases `vN.1`.
 
 ## Credits
 
