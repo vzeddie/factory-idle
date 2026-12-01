@@ -215,6 +215,11 @@ const ITEMS = {
   avionics:    I('Avionics', 8800, 'avionics', '#5ce0a0'),
   rocket:      I('Rocket', 60000, 'rocket', '#f2f2f6'),
 };
+// Without purity in play (prestige 0), a good is worth its value times its markup: about what an average contract
+// for its stage of the game used to make it worth. Raw goods keep their value; the further up the chain, the more
+// (`STD`: from `lo` and below to `hi` and above, the markup climbs from 1 to 1 + `top`, by the log of the value).
+const STD = { lo: 4, hi: 4000, top: 1.8 };
+for (const k in ITEMS) ITEMS[k].std = 1 + STD.top * Math.max(0, Math.min(1, Math.log(ITEMS[k].v / STD.lo) / Math.log(STD.hi / STD.lo)));
 const REPORTS = ['assay_report', 'stress_report', 'dossier']; // what a Research center takes
 const BULK = 1.15; // a Wholesale dock pays, and a Lab hall teaches, this much more for every good
 const CENTER_RP = 2.5;
@@ -231,6 +236,11 @@ const TIERS = [
 const THRESHOLDS = TIERS.slice(1).map(t => t.min); // what a sorter can be set to
 const tierOf = pu => { let k = TIERS.length - 1; while (k && pu < TIERS[k].min) k--; return k; };
 const worth = pu => 0.3 + pu / 50; // 35% pure is par; 100% is worth 2.3 times as much
+const PAR = 35; // what everything is without purity in play (prestige 0): worth exactly its value
+// Purity is the prestige 1 mechanic (see LEVELS). Without it every good is worth its value, no machine has a minimum,
+// there are no contracts, sorters pick goods by kind, and the washer, Better suppliers and Assayers don't exist.
+const pure = s => mech(s, 'purity');
+const minPu = (s, t) => !s || pure(s) ? MACHINES[t].min : 0; // a machine's minimum purity, in this run
 const BYPRODUCT = 0.6; // byproducts come out dirtier than what went in
 
 /* ---------- ore purchasers ---------- */
@@ -281,7 +291,7 @@ const MACHINES = {
   satbay:    M('Satellite bay', 'assemble', 10000000, ['computer', 'sensor', 'cell'], 'satellite', 13.3, { min: 70, q: { sensor: 2, cell: 2 } }),
   fluxmill:  M('Flux mill', 'smelt', 4900, ['slag', 'coal'], 'flux', 2.4, { q: { slag: 2 } }),
   // The washer takes any ore and a flux, and gives back the same ore 12 points purer (`wash`).
-  washer:    M('Flux washer', 'smelt', 3600, ['flux'], null, 1.7, { wash: 12, ports: 2 }),
+  washer:    M('Flux washer', 'smelt', 3600, ['flux'], null, 1.7, { wash: 12, ports: 2, mech: 'purity' }),
   assaylab:  M('Assay lab', 'combine', 25000, ['steel', 'glass'], 'assay_report', 3.6),
   stresslab: M('Stress lab', 'assemble', 560000, ['beam', 'foil', 'assay_report'], 'stress_report', 4.6, { min: 40 }),
   analytics: M('Analytics lab', 'assemble', 19000000, ['computer', 'engine', 'stress_report'], 'dossier', 6.7, { min: 55, q: { stress_report: 2 } }),
@@ -498,7 +508,7 @@ const BUILD = {
   biglab: { n: 'Lab hall', cost: 6000 },
   scrubber: { n: 'Scrubber', cost: 8000, mech: 'pollution' }, // only at prestige levels with pollution
 };
-for (const k in MACHINES) BUILD[k] = { n: MACHINES[k].n, cost: MACHINES[k].cost };
+for (const k in MACHINES) BUILD[k] = Object.assign({ n: MACHINES[k].n, cost: MACHINES[k].cost }, MACHINES[k].mech ? { mech: MACHINES[k].mech } : {});
 
 /* ---------- research ---------- */
 // Ideas are hidden. One shows up as a clue once its prerequisites are researched, and becomes researchable once
@@ -509,11 +519,11 @@ const RESEARCH = [
   T('shaping', 'Shaping', 15, [], [['study', 'iron_ingot', 10]], { machines: ['press'] }),
   T('copper', 'Copper', 25, [], [['study', 'iron_ore', 15]], { ores: ['copper_ore'], machines: ['crucible'] }),
   T('logistics', 'Logistics', 30, [], [['make', 'iron_ingot', 60]], { machines: ['split', 'bridge'], ups: ['belt'] }),
-  T('assaying', 'Assaying', 50, ['logistics', 'copper'], [['study', 'copper_ore', 20]], { machines: ['sorter'], ups: ['assay'] }),
+  T('assaying', 'Assaying', 50, ['logistics', 'copper'], [['study', 'copper_ore', 20]], { machines: ['sorter'], ups: ['assay'], mech: 'purity' }),
   T('turbo', 'Blast smelting', 80, ['logistics'], [['make', 'iron_ingot', 250]], { machines: ['blast'] }),
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
-  T('routing', 'Smart routing', 2000, ['assaying'], [['sell', '*', 2500]], { feature: 'routing' }),
+  T('routing', 'Smart routing', 2000, ['assaying'], [['sell', '*', 2500]], { feature: 'routing', machines: ['sorter'] }), // without purity, sorters arrive here
   T('sensing', 'Clog sensing', 150000, ['routing'], [['sell', '*', 12000]], { feature: 'sensing' }),
   // Sellers and labs start with one open side. Each step opens more, at a much higher price.
   T('dock1', 'Double doors', 3200, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
@@ -570,7 +580,7 @@ const RESEARCH = [
 const REPEAT = [
   { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 160, mult: 21, steep: 3, max: 4 },
   { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.39, steep: 1.12, max: 11 },
-  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 240, mult: 3.56, steep: 1.2, max: 8 },
+  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 240, mult: 3.56, steep: 1.2, max: 8, mech: 'purity' },
   { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 400, mult: 2.75, steep: 1.15, max: 10 },
   { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 240, mult: 2.35, steep: 1.1, max: 12 },
   { id: 'labs', n: 'Lab methods', d: '+15% research', base: 320, mult: 2.57, steep: 1.15, max: 10 },
@@ -627,7 +637,7 @@ function makeStaff(state, rar, rng) {
   const def = RARITY[rar], perks = [];
   let title = '';
   for (let k = 0; k < def.perks; k++) {
-    const pool = PERKS.filter(p => !perks.some(q => q.k === p[0] && q.t === p[1]));
+    const pool = PERKS.filter(p => !perks.some(q => q.k === p[0] && q.t === p[1]) && (p[0] !== 'purity' || pure(state)));
     const p = weighted(pool, x => x[3], rng);
     const m = Math.max(0.05, Math.round(def.m * p[2] * (0.85 + rng() * 0.3) * 100) / 100);
     perks.push({ k: p[0], t: p[1], m });
@@ -805,6 +815,7 @@ function newState() {
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
     legacy: { goods: [], ideas: [], miles: [], runs: [] }, // what earlier runs found, and how each went
     smog: 0, // smog made a second, smoothed (pollution only)
+    always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -837,10 +848,14 @@ const tally = (s, kind, item) => item === '*' ? total(s[BOOKS[kind]]) : s[BOOKS[
 const clueMet = (s, t) => t.clue.every(([kind, item, n]) => tally(s, kind, item) >= n);
 /* 'done', 'open' (researchable), 'known' (clue met, earlier research missing), 'clue' (prerequisites done,
    clue not met yet) or 'hidden'. */
+/* An idea's prerequisites in this run. One that belongs to a mechanic the run doesn't have is replaced by its own
+   prerequisites, so the tree holds together at every prestige level. */
+const byId = id => RESEARCH.find(t => t.id === id);
+const reqs = (s, t) => t.req.flatMap(q => live(s, byId(q)) ? [q] : reqs(s, byId(q)));
 function ideaState(s, t) {
   if (!live(s, t)) return 'hidden'; // belongs to a prestige mechanic this run doesn't have
   if (s.research[t.id]) return 'done';
-  const ready = t.req.every(q => s.research[q]), known = clueMet(s, t);
+  const ready = reqs(s, t).every(q => s.research[q]), known = clueMet(s, t);
   return known ? (ready ? 'open' : 'known') : ready ? 'clue' : 'hidden';
 }
 const seen = (s, it) => !!(s.told['item:' + it] || s.made[it] || s.sales[it] || s.study[it]);
@@ -864,12 +879,13 @@ function roomLoad(s, min) {
 const researched = s => ideas(s).filter(t => s.research[t.id]).length;
 const tuneOpen = (s, t) => (s.runs[t] || 0) >= TUNE.after;
 const maxTune = s => Math.max(0, ...Object.values(s.tune));
-const tunedTo = (s, n) => Object.keys(MACHINES).filter(t => (s.tune[t] || 0) >= n).length; // kinds tuned at least that far
+const kindsOf = s => Object.keys(MACHINES).filter(t => live(s, MACHINES[t])); // the kinds of machine this run has
+const tunedTo = (s, n) => kindsOf(s).filter(t => (s.tune[t] || 0) >= n).length; // kinds tuned at least that far
 const PARTITIONS = ROOMS.reduce((n, def) => n + def.plan.join('').split('=').length - 1, 0);
 const blasted = s => s.open.reduce((n, l) => n + l.length, 0);
 const goodsSeen = s => Object.keys(ITEMS).filter(it => seen(s, it)).length;
-const upLevels = s => REPEAT.reduce((n, u) => n + s.rep[u.id], 0);
-const upMax = () => REPEAT.reduce((n, u) => n + u.max, 0);
+const upLevels = s => REPEAT.filter(u => live(s, u)).reduce((n, u) => n + s.rep[u.id], 0);
+const upMax = s => REPEAT.filter(u => !s || live(s, u)).reduce((n, u) => n + u.max, 0);
 function bestGrade(s) {
   let g = -1;
   for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'buyer' && c.g > g) g = c.g;
@@ -888,12 +904,12 @@ const MILESTONES = [
   Mi('payroll', 'Payroll', 'Earn $2,000 in total', '$', s => [s.earned, 2000], after('black'), { feature: 'staff' }),
   Mi('line', 'Production line', 'Make 1,000 goods in machines', '', s => [goodsMade(s), 1000], after('black'), { up: 'mach' }),
   Mi('elbow', 'Elbow room', 'Open a second room', '', s => [s.rooms.length, 2], s => roomShown(s) || s.rooms.length > 1, { feature: 'away' }),
-  Mi('fine', 'Fine work', 'Sell a good of Fine purity (55%+)', '%', s => [s.best, 55], after('black'), { bonus: { value: 0.05 } }),
+  Object.assign(Mi('fine', 'Fine work', 'Sell a good of Fine purity (55%+)', '%', s => [s.best, 55], after('black'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Mi('clock', 'Clockwork', 'Keep a room of 8+ machines 90% busy', '%', s => [roomLoad(s, 8), 90], after('line'), { bonus: { speed: 0.05 } }),
   Mi('scholar', 'Scholar', 'Complete 6 research', '', s => [researched(s), 6], after('curious'), { bonus: { rp: 0.1 } }),
   Mi('tinker', 'Tinkerer', 'Tune one kind of machine to level 3', '', s => [maxTune(s), 3], s => Object.keys(MACHINES).some(t => tuneOpen(s, t)), { bonus: { speed: 0.03 } }),
   Mi('trader', 'Trader', 'Earn $25,000 in total', '$', s => [s.earned, 25000], after('payroll'), { up: 'market' }),
-  Mi('pristine', 'Pristine', 'Sell a good of Pristine purity (85%+)', '%', s => [s.best, 85], after('fine'), { bonus: { value: 0.1 } }),
+  Object.assign(Mi('pristine', 'Pristine', 'Sell a good of Pristine purity (85%+)', '%', s => [s.best, 85], after('fine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
   Mi('star', 'Star hire', 'Have a Legendary on staff', '', s => [s.staff.some(a => a.rar === RARITY.length - 1) ? 1 : 0, 1], after('payroll'), { bonus: { rp: 0.1 } }),
   Mi('waste', 'Waste not', 'Run recyclers and slag crushers 300 times', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], s => !!s.research.recycling, { bonus: { speed: 0.05 } }),
   Mi('flawless', 'Flawless', 'Keep a room of 20+ machines 95% busy', '%', s => [roomLoad(s, 20), 95], after('clock'), { bonus: { speed: 0.1 } }),
@@ -901,29 +917,29 @@ const MILESTONES = [
   Mi('tycoon', 'Tycoon', 'Earn $1M in total', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
   Mi('automaton', 'Automaton', 'Make a robot', '', s => [s.made.robot || 0, 1], s => !!s.research.robotics, { bonus: { speed: 0.05 } }),
   Mi('liftoff', 'Liftoff', 'Make a satellite', '', s => [s.made.satellite || 0, 1], s => !!s.research.orbital, { bonus: { value: 0.15 } }),
-  Mi('washed', 'Clean ore', 'Wash 200 ores with flux', '', s => [s.runs.washer || 0, 200], s => !!s.research.fluxing, { bonus: { value: 0.05 } }),
+  Object.assign(Mi('washed', 'Clean ore', 'Wash 200 ores with flux', '', s => [s.runs.washer || 0, 200], s => !!s.research.fluxing, { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Mi('peer', 'Peer review', 'Have labs study 50 reports', '', s => [REPORTS.reduce((n, k) => n + (s.study[k] || 0), 0), 50], s => !!s.research.reports, { bonus: { rp: 0.1 } }),
   Mi('magnate', 'Magnate', 'Earn $100M in total', '$', s => [s.earned, 1e8], after('tycoon'), { bonus: { value: 0.2 } }),
   // The long haul: each of these takes days, and the last of them weeks.
   Mi('mass', 'Mass production', 'Make 10M goods in machines', '', s => [goodsMade(s), 1e7], after('line'), { bonus: { speed: 0.05 } }),
-  Mi('topgrade', 'Top grade', 'Run a purchaser on the best contract', '', s => [bestGrade(s), MAX_GRADE + 1], after('pristine'), { bonus: { value: 0.05 } }),
-  Mi('perfect', 'Hundred percent', 'Sell a good of 100% purity', '%', s => [s.best, 100], after('pristine'), { bonus: { value: 0.1 } }),
+  Object.assign(Mi('topgrade', 'Top grade', 'Run a purchaser on the best contract', '', s => [bestGrade(s), MAX_GRADE + 1], after('pristine'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
+  Object.assign(Mi('perfect', 'Hundred percent', 'Sell a good of 100% purity', '%', s => [s.best, 100], after('pristine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
   Mi('symphony', 'Symphony', 'Keep a room of 40+ machines 97% busy', '%', s => [roomLoad(s, 40), 97], after('flawless'), { bonus: { speed: 0.1 } }),
   Mi('perfectionist', 'Perfectionist', 'Tune one kind of machine to level 10', '', s => [maxTune(s), TUNE.max], after('tinker'), { bonus: { speed: 0.05 } }),
-  Mi('clockmaker', 'Clockmaker', 'Tune every kind of machine to level 5', '', s => [tunedTo(s, 5), Object.keys(MACHINES).length], after('perfectionist'), { bonus: { speed: 0.1 } }),
-  Mi('virtuoso', 'Virtuoso', 'Tune every kind of machine to level 10', '', s => [tunedTo(s, TUNE.max), Object.keys(MACHINES).length], after('clockmaker'), { bonus: { value: 0.2 } }),
-  Mi('grandmaster', 'Grand master', 'Tune every kind of machine to level 15', '', s => [tunedTo(s, TUNE.max + TUNE.fine), Object.keys(MACHINES).length], s => feature(s, 'finetune'), { bonus: { speed: 0.15 } }),
+  Mi('clockmaker', 'Clockmaker', 'Tune every kind of machine to level 5', '', s => [tunedTo(s, 5), kindsOf(s).length], after('perfectionist'), { bonus: { speed: 0.1 } }),
+  Mi('virtuoso', 'Virtuoso', 'Tune every kind of machine to level 10', '', s => [tunedTo(s, TUNE.max), kindsOf(s).length], after('clockmaker'), { bonus: { value: 0.2 } }),
+  Mi('grandmaster', 'Grand master', 'Tune every kind of machine to level 15', '', s => [tunedTo(s, TUNE.max + TUNE.fine), kindsOf(s).length], s => feature(s, 'finetune'), { bonus: { speed: 0.15 } }),
   Mi('dreamteam', 'Dream team', 'Have 3 Legendaries on staff', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
   Mi('estate', 'Estate', 'Own every room', '', s => [s.rooms.length, ROOMS.length], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
   Mi('openplan', 'Open plan', 'Blast open every partition', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
   Mi('nightowl', 'Night owl', 'Max both night-shift upgrades', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
   Mi('collector', 'Collector', 'Discover every good', '', s => [goodsSeen(s), Object.keys(ITEMS).length], s => goodsSeen(s) >= 20, { bonus: { value: 0.05 } }),
   Mi('polymath', 'Polymath', 'Complete every research', '', s => [researched(s), ideas(s).length], after('professor'), { bonus: { rp: 0.2 } }),
-  Mi('maxed', 'Fully upgraded', 'Max every research upgrade', '', s => [upLevels(s), upMax()], after('scholar'), { bonus: { rp: 0.1 } }),
+  Mi('maxed', 'Fully upgraded', 'Max every research upgrade', '', s => [upLevels(s), upMax(s)], after('scholar'), { bonus: { rp: 0.1 } }),
   Mi('thinktank', 'Think tank', 'Have labs study 1M goods', '', s => [total(s.study), 1e6], after('peer'), { bonus: { rp: 0.15 } }),
   Mi('archivist', 'Archivist', 'Have labs study 500 systems dossiers', '', s => [s.study.dossier || 0, 500], s => !!s.research.analytics, { bonus: { rp: 0.15 } }),
   Mi('zerowaste', 'Zero waste', 'Run recyclers and slag crushers 1M times', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 1e6], after('waste'), { bonus: { speed: 0.05 } }),
-  Mi('sweep', 'Clean sweep', 'Wash 1M ores with flux', '', s => [s.runs.washer || 0, 1e6], after('washed'), { bonus: { value: 0.05 } }),
+  Object.assign(Mi('sweep', 'Clean sweep', 'Wash 1M ores with flux', '', s => [s.runs.washer || 0, 1e6], after('washed'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Mi('swarm', 'Swarm', 'Make 1,000 drones', '', s => [s.made.drone || 0, 1000], s => !!s.research.drones, { bonus: { value: 0.05 } }),
   Mi('workforce', 'Workforce', 'Make 1,000 robots', '', s => [s.made.robot || 0, 1000], after('automaton'), { bonus: { speed: 0.05 } }),
   Mi('constellation', 'Constellation', 'Make 500 satellites', '', s => [s.made.satellite || 0, 500], after('liftoff'), { bonus: { value: 0.1 } }),
@@ -944,22 +960,22 @@ const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= 
 function bonuses(s) {
   const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0 }; // smog: less made; air: more cleared
   const add = x => { if (x) for (const k in x) b[k] += x[k]; };
-  for (const t of RESEARCH) if (s.research[t.id]) add(t.bonus);
+  for (const t of RESEARCH) if (s.research[t.id] && live(s, t)) add(t.bonus);
   for (const m of MILESTONES) if (s.mile[m.id]) add(m.gives.bonus);
   return b;
 }
-const feature = (s, f) => RESEARCH.some(t => s.research[t.id] && t.feature === f) || MILESTONES.some(m => s.mile[m.id] && m.gives.feature === f);
+const feature = (s, f) => RESEARCH.some(t => s.research[t.id] && t.feature === f && live(s, t)) || MILESTONES.some(m => s.mile[m.id] && m.gives.feature === f);
 /* Everything there is to get, as [name, have, of]: finishing the game is having all of it. */
 function completion(s) {
-  const kinds = Object.keys(MACHINES).length, cap = TUNE.max + TUNE.fine;
+  const kinds = kindsOf(s).length, cap = TUNE.max + TUNE.fine;
   const parts = [
     ['Research', researched(s), ideas(s).length],
     ['Milestones', goals(s).filter(m => s.mile[m.id]).length, goals(s).length],
     ['Goods found', goodsSeen(s), Object.keys(ITEMS).length],
     ['Rooms', s.rooms.length, ROOMS.length],
     ['Walls blasted', blasted(s), PARTITIONS],
-    ['Upgrades', upLevels(s), upMax()],
-    ['Tuning', Object.keys(MACHINES).reduce((n, t) => n + Math.min(cap, s.tune[t] || 0), 0), kinds * cap],
+    ['Upgrades', upLevels(s), upMax(s)],
+    ['Tuning', kindsOf(s).reduce((n, t) => n + Math.min(cap, s.tune[t] || 0), 0), kinds * cap],
     ['Night shift', s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)],
     ['Bench seats', s.seats, SEATS.max],
   ];
@@ -967,7 +983,7 @@ function completion(s) {
   const weight = parts.reduce((t, [, , of]) => t + Math.sqrt(of), 0);
   return { parts, share: parts.reduce((t, [, have, of]) => t + Math.sqrt(of) * Math.min(1, have / of), 0) / weight };
 }
-const upOpen = (s, id) => RESEARCH.some(t => s.research[t.id] && t.ups.includes(id)) || MILESTONES.some(m => s.mile[m.id] && m.gives.up === id);
+const upOpen = (s, id) => RESEARCH.some(t => s.research[t.id] && t.ups.includes(id) && live(s, t)) || MILESTONES.some(m => s.mile[m.id] && m.gives.up === id);
 // The next room shows up for sale once the factory has earned a quarter of its price.
 const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.length].cost / 4;
 
@@ -980,11 +996,13 @@ const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.leng
 const PRESTIGE = { gate: 5, speed: 1.1, keepMax: BENCH + SEATS.max }; // gate: rooms owned (the Hangar is the fifth)
 // `tease` is all a player sees of a mechanic before choosing to start over; `d` explains it once they have.
 const LEVELS = [
+  { mech: 'purity', n: 'Purity', tease: 'Not all ore is equal. Look closer at what comes off the trucks, and some of it will turn out to be worth far more than the rest.',
+    d: 'Every good now has a purity, from 0 to 100%. Purer goods sell and teach for more, up to 2.3 times as much, and advanced machines turn away anything below their minimum. Better contracts buy purer ore, sorters can split a line by purity, and the flux washer cleans ore.' },
   { mech: 'pollution', n: 'Pollution', tease: 'Something in the air. The next factory\'s work will leave a mark on the sky, and someone will want paying for it.',
     d: 'Purchasers, machines and sellers make smog as they work. Smog beyond what the air of your rooms can clear takes a share of every sale. Recycling waste, Clean mode and scrubbers cut it.' },
 ];
 const level = s => s.prestige || 0;
-const mech = (s, id) => LEVELS.slice(0, level(s)).some(L => L.mech === id);
+const mech = (s, id) => LEVELS.slice(0, level(s)).some(L => L.mech === id) || (!!s.always && s.always.includes(id));
 const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milestone or building exist in this run?
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
@@ -1038,7 +1056,7 @@ function discover(s) {
 }
 
 /* ---------- unlocks and prices ---------- */
-const has = (s, kind, x) => RESEARCH.some(t => s.research[t.id] && t[kind].includes(x));
+const has = (s, kind, x) => RESEARCH.some(t => s.research[t.id] && t[kind].includes(x) && live(s, t)); // research out of play counts for nothing
 function unlocked(s, t) {
   if (own(BUILD, t) && BUILD[t].mech && !mech(s, BUILD[t].mech)) return false;
   if (['belt', 'buyer', 'smelter', 'seller'].includes(t)) return true;
@@ -1113,6 +1131,7 @@ function place(s, r, i, spec) {
   if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 || (spec.side === 2 && isMachine(t)) ? spec.side : 1;
   if (isDoor(t)) extra.ins = defaultIns(s, spec.d || 0);
   if (t === 'sorter') extra.min = THRESHOLDS.includes(spec.min) ? spec.min : s.pick.sorter;
+  if (t === 'sorter' && !pure(s)) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // no purity to sort by
   if (t === 'lift') {
     const to = spec.to;
     if (to === r || !s.rooms[to]) return no('Choose another room for the lift');
@@ -1150,6 +1169,7 @@ function remove(s, r, i) {
   return { ok: true, refund };
 }
 function upgradeBuyer(s, r, i) {
+  if (!pure(s)) return no('Contracts come with purity');
   const c = s.rooms[r][i];
   if (!c || c.t !== 'buyer') return no('Not a purchaser');
   if (c.g >= MAX_GRADE) return no('Best contract already');
@@ -1160,7 +1180,7 @@ function upgradeBuyer(s, r, i) {
 }
 function setMin(s, r, i, min) {
   const c = s.rooms[r][i];
-  if (!c || c.t !== 'sorter' || !THRESHOLDS.includes(min)) return no('Not available');
+  if (!c || c.t !== 'sorter' || !THRESHOLDS.includes(min) || !pure(s)) return no('Not available');
   c.min = min; s.pick.sorter = min;
   return { ok: true };
 }
@@ -1237,7 +1257,7 @@ function setPorts(s, r, i, rels) {
 function setSort(s, r, i, mode, item) {
   const c = s.rooms[r][i];
   if (!c || c.t !== 'sorter') return no('Not a sorter');
-  if (mode === 'purity') { delete c.mode; delete c.item; return { ok: true }; }
+  if (mode === 'purity') { if (!pure(s)) return no('Nothing has a purity yet'); delete c.mode; delete c.item; return { ok: true }; }
   if (mode !== 'item' || !feature(s, 'routing')) return no('Needs Smart routing');
   if (item !== WASTE && !own(ITEMS, item)) return no('Unknown good');
   c.mode = 'item'; c.item = item;
@@ -1506,7 +1526,7 @@ function buyResearch(s, id) {
   const t = RESEARCH.find(x => x.id === id);
   if (!t || !live(s, t)) return no('Nobody here knows of that idea');
   if (s.research[id]) return no('Already done');
-  if (!t.req.every(q => s.research[q])) return no('Research the earlier steps first');
+  if (!reqs(s, t).every(q => s.research[q])) return no('Research the earlier steps first');
   if (!clueMet(s, t)) return no('Nobody has had that idea yet');
   if (s.rp < t.cost) return no('Need more research points');
   s.rp -= t.cost; s.rpSpent += t.cost; s.research[id] = true;
@@ -1543,7 +1563,7 @@ function buyAway(s, id) {
   return { ok: true };
 }
 
-/* ---------- pollution (prestige 1 and up) ---------- */
+/* ---------- pollution (prestige 2 and up: see LEVELS) ---------- */
 // Work makes smog: a purchaser while it buys, a machine while it runs, and each good sold. Idle buildings make
 // none, and a machine makes the same smog a second however fast it runs, so tuning and upgrades get more out of the
 // same smog. Smelting is dirtiest. Slag or scrap that leaves the factory, sold or studied, is dumped, dirtier still;
@@ -1603,8 +1623,8 @@ const beltRate = s => beltSpeed(s) * SLOTS; // the most goods per second one bel
 const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * clock(s) * (1 + (m ? m.speed : 0));
 const craftRate = (s, t, m, B = bonuses(s)) =>
   (1 + 0.1 * s.rep.mach) * clock(s) * (1 + TUNE.step * (s.tune[t] || 0)) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
-const saleValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].v * worth(pu) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0));
-const labValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].rp * worth(pu) * (1 + 0.15 * s.rep.labs) * (1 + B.rp) * (1 + (m ? m.rp : 0));
+const saleValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].v * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0));
+const labValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].rp * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.15 * s.rep.labs) * (1 + B.rp) * (1 + (m ? m.rp : 0));
 const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 /* Seeded, so a saved factory replays the same way and tests are repeatable. */
 function random(s) {
@@ -1675,7 +1695,7 @@ function efficiency(cells) {
 const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)); // room for two cycles
 /* Would a mixed machine take this good only to pass it straight on? */
 const spills = (c, from, it) => isMachine(c.t) && !!MACHINES[c.t].mixed && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
-function canTake(c, from, it, pu) {
+function canTake(c, from, it, pu, s) { // `s` decides whether purity is in play; without it, it is
   if (!c) return false;
   switch (c.t) {
     case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && hasRoom(c.q);
@@ -1687,7 +1707,7 @@ function canTake(c, from, it, pu) {
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
     case 'scrubber': return it === SCRUB.fuel && c.fx < SCRUB.hold;
-    default: return (wants(c, from, it) || spills(c, from, it)) && pu >= MACHINES[c.t].min;
+    default: return (wants(c, from, it) || spills(c, from, it)) && pu >= minPu(s, c.t);
   }
 }
 
@@ -1793,7 +1813,7 @@ function createSim(s) {
     const j = anchorOf(cells, k0), c = cells[j];
     let from = opp(d);
     if (c && isBig(c.t)) { if (portAt(cells, r, j, k0, from) !== 'in') return false; from = -1; }
-    if (!canTake(c, from, it, pu)) {
+    if (!canTake(c, from, it, pu, s)) {
       // A machine turning something away only for its purity says so on the floor.
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
       // So does one being offered a good it has no use for: the line behind it stays stuck until it is cleared.
@@ -1822,7 +1842,7 @@ function createSim(s) {
   }
   function buy(c, m) {
     const range = purityRange(s, c.g);
-    const pu = Math.min(100, Math.round(range[0] + random(s) * (range[1] - range[0]) + (m ? m.purity * PURITY_POINTS : 0)));
+    const pu = !sim.pure ? PAR : Math.min(100, Math.round(range[0] + random(s) * (range[1] - range[0]) + (m ? m.purity * PURITY_POINTS : 0)));
     c.out.push(pu); bump(s.made, c.ore);
     c.acc += m ? m.yield : 0;
     if (c.acc >= 1) { c.acc -= 1; c.out.push(pu); }
@@ -1833,7 +1853,7 @@ function createSim(s) {
     if (sim.payN !== s.staff.length) { sim.pay = payroll(s); sim.payN = s.staff.length; }
     sim.B = bonuses(s); sim.route = routeLevel(s); sim.ahead = sim.route ? new Map() : null;
     // Pollution: this tick's sales pay the levy for the smog as it stands; what this tick makes moves the reading.
-    sim.dirty = mech(s, 'pollution'); sim.smog = 0;
+    sim.dirty = mech(s, 'pollution'); sim.smog = 0; sim.pure = pure(s);
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
@@ -1867,7 +1887,7 @@ function createSim(s) {
             }
             let sum = 0, n = 0;
             for (const x of rec.in) for (let k = need(rec, x); k > 0; k--) { sum += c.inv[x].shift(); n++; }
-            c.cur = Math.max(0, Math.round(sum / n) + opOf(c).pure); c.p = p;
+            c.cur = Math.max(0, Math.round(sum / n) + (sim.pure ? opOf(c).pure : 0)); c.p = p;
           };
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
@@ -2149,6 +2169,8 @@ function revive(raw) {
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
   if (!int(s.prestige, 999)) s.prestige = 0;
+  s.always = Array.isArray(raw.always) ? raw.always.filter(id => LEVELS.some(L => L.mech === id)) : [];
+  if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
   if (!Number.isFinite(s.smog)) s.smog = 0;
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
@@ -2244,7 +2266,7 @@ const api = {
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };

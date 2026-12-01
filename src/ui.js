@@ -768,7 +768,7 @@ function buildIcon(t, size, ore) {
     else if (t === 'bridge') A.bridge(x, 0, 3, 0);
     else if (t === 'lift') A.tile(x, { t: 'lift', to: 1, d: 0 });
     else {
-      const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? { min: S.pick.sorter } : {});
+      const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? (F.pure(S) ? { min: S.pick.sorter } : { mode: 'item', item: F.WASTE }) : {});
       if (t === 'split') x.drawImage(A.track([3], [0, 1, 2], 0), 0, 0);
       if (t === 'sorter') x.drawImage(A.track([3], F.outDirs(c), 0), 0, 0);
       A.tile(x, c);
@@ -783,10 +783,11 @@ function recipe(t, size) {
   if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and flux make the same ore ${m.wash}% purer` },
     itemIcon('iron_ore', size), el('i', {}, '+'), itemIcon('flux', size), el('i', {}, '→'), itemIcon('iron_ore', size), el('b', {}, `+${m.wash}%`));
   const n = k => F.need(m, k), made = F.makes(m), many = (k, c) => c > 1 ? [el('b', { class: 'qty' }, c + '×'), itemIcon(k, size)] : itemIcon(k, size);
-  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
+  const min = F.minPu(S, t);
+  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${min ? `, inputs ${min}% or purer` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
     m.in.map(k => many(k, n(k))), el('i', {}, '→'), many(m.out, made),
-    m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], m.min ? minTag(m.min) : null);
+    m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], min ? minTag(min) : null);
 }
 /* ---- rates, once Time and motion has been researched ---- */
 /* What one machine of kind t eats each second at full speed. How many of each to build is left to the player:
@@ -966,10 +967,11 @@ function renderContext() {
     if (a) kids.push(chip([icon(24, x => A.portrait(x, a)), `${a.name}  ✕`], () => setTool('select')));
   } else if (t === 'buyer') {
     const o = S.pick.buyer, r = F.purityRange(S, 0);
-    kids.push(facing(), info(el('span', {}, `${ITEMS[o].n} ${money(F.price(S, 'buyer', o))}`), purityBar(r), el('span', {}, range(r))));
+    kids.push(facing(), info(el('span', {}, `${ITEMS[o].n} ${money(F.price(S, 'buyer', o))}`), F.pure(S) && purityBar(r), F.pure(S) && el('span', {}, range(r))));
   } else if (F.isMachine(t)) kids.push(facing(), info(recipe(t, 24), el('span', {}, money(F.BUILD[t].cost))));
   else if (t === 'sorter') {
-    kids.push(facing(), ...F.THRESHOLDS.map(m => chip(minTag(m), () => { S.pick.sorter = m; renderTools(); renderContext(); }, { 'aria-pressed': String(S.pick.sorter === m) })), info(el('span', {}, money(F.BUILD.sorter.cost))));
+    kids.push(facing(), ...(F.pure(S) ? F.THRESHOLDS.map(m => chip(minTag(m), () => { S.pick.sorter = m; renderTools(); renderContext(); }, { 'aria-pressed': String(S.pick.sorter === m) }))
+      : [info(el('span', {}, 'Sends slag and scrap aside; pick another good in the inspector'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
   } else if (t === 'lift') {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
@@ -1017,7 +1019,7 @@ const HELP = {
   bigsell: ['Sells, 15% dearer', 'A wide seller: takes goods along both long sides, up to four belts, and pays 15% more for everything.'],
   biglab: ['Research, 15% more', 'A wide lab: takes goods along both long sides, up to four belts, and earns 15% more research.'],
   center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
-  buyer: [null, 'Buys ore and sends it out of the front. Upgrading its contract buys purer ore.'],
+  buyer: [null, 'Buys ore and sends it out of the front.'],
   scrubber: ['Halves smog nearby', 'Burns flux, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their smog.'],
 };
 // Machines that work differently from the rest say how.
@@ -1042,7 +1044,7 @@ function machineTip(t, c) {
     lines.push(`Makes: ${F.makes(m) > 1 ? F.makes(m) + ' × ' : ''}${product}`);
   }
   if (m.by) lines.push(`Waste: ${byName}${m.every > 1 ? `, every ${nth(m.every)} run` : ' every run'}`);
-  if (m.min) lines.push(`Inputs must be ${m.min}% pure or better`);
+  if (F.minPu(S, t)) lines.push(`Inputs must be ${m.min}% pure or better`);
   // Where goods go in and come out.
   const big = F.isBig(t);
   if (big) {
@@ -1108,6 +1110,7 @@ function sideEditor(p, kind, onChange) {
 const PIECE_HINT = { belt: 'A belt needs one way out and at least one way in', split: 'A splitter needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
+const opText = op => op === 'over' && !F.pure(S) ? '33% faster, double waste' : OP_TEXT[op];
 function status(c, r, i) {
   if (c.t === 'scrubber') return F.scrubbing(c) ? ['Scrubbing', 'good'] : ['Out of flux', 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
@@ -1148,7 +1151,8 @@ function renderInspector() {
   const title = staff ? `${staff.name}, ${staff.title}` : c.t === 'exit' ? 'Lift exit' : c.t === 'buyer' ? ITEMS[c.ore].n + ' purchaser' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
-  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n);
+  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
+    + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its contract buys purer ore.' : '');
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
@@ -1157,9 +1161,9 @@ function renderInspector() {
   else {
     if (c.t === 'buyer') {
       const now = F.purityRange(S, c.g);
-      kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
+      if (F.pure(S)) kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
       kids.push(rate(F.buyRate(S, mod)));
-      if (c.g < F.MAX_GRADE) {
+      if (F.pure(S) && c.g < F.MAX_GRADE) {
         const cost = F.upgradeCost(c.ore, c.g);
         actions.push(btn(`▲ ${range(F.purityRange(S, c.g + 1))} ${money(cost)}`, () => { if (result(F.upgradeBuyer(S, r, i))) changed(); }, { class: 'primary', 'data-cost': cost, 'data-act': 'upgrade' }));
       }
@@ -1170,7 +1174,7 @@ function renderInspector() {
       if (F.feature(S, 'modes')) {
         const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
-          el('span', { class: 'dim' }, OP_TEXT[c.op || 'std'])));
+          el('span', { class: 'dim' }, opText(c.op || 'std'))));
       }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
@@ -1184,10 +1188,11 @@ function renderInspector() {
     }
     if (c.t === 'sorter') {
       const item = c.mode === 'item';
-      if (F.feature(S, 'routing')) kids.push(line(
+      if (F.feature(S, 'routing') && F.pure(S)) kids.push(line(
         btn('By purity', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
         btn('By good', () => { if (result(F.setSort(S, r, i, 'item', c.item || F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(item) }),
         el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
+      if (!F.pure(S)) kids.push(line(el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
       if (!item) kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
       else kids.push(el('div', { class: 'row line picks' },
         btn([itemIcon('slag', 22), 'Waste'], () => { if (result(F.setSort(S, r, i, 'item', F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(c.item === F.WASTE) }),
@@ -1294,7 +1299,7 @@ function liveInspector() {
   const held = holding(c), sig = JSON.stringify(held);
   if (sig === goodsSig) return;
   goodsSig = sig;
-  box.replaceChildren(...held.map(([k, pu]) => el('span', {}, itemIcon(k, 20, pu), pu + '%')));
+  box.replaceChildren(...held.map(([k, pu]) => el('span', {}, itemIcon(k, 20, pu), F.pure(S) ? pu + '%' : '')));
 }
 
 /* ================= panels ================= */
@@ -1330,7 +1335,7 @@ function gifts(g) {
 }
 const unlocks = t => el('div', { class: 'unlocks' },
   t.ores.map(o => el('span', {}, buildIcon('buyer', 28, o), ITEMS[o].n)),
-  t.machines.map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
+  t.machines.filter(m => F.live(S, F.BUILD[m]) && !F.unlocked(S, m)).map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
   gifts(t).map(text => el('span', { class: 'gift' }, '✦ ' + text)));
 const CLUE_VERB = { study: 'lab study', make: 'make', sell: 'sell' };
 /* One line of a clue: the good, what to do with it, and how far along it is. Kept current by liveMeters. */
@@ -1364,7 +1369,8 @@ function treeBody() {
   if (by.hidden.length) out.push(el('p', { class: 'dim' }, `${by.hidden.length} more ${by.hidden.length === 1 ? 'idea hasn’t' : 'ideas haven’t'} occurred to anyone yet.`));
   return out;
 }
-const openUps = () => F.REPEAT.filter(u => F.upOpen(S, u.id));
+const openUps = () => F.REPEAT.filter(u => F.live(S, u) && F.upOpen(S, u.id));
+const upsHere = () => F.REPEAT.filter(u => F.live(S, u)); // the upgrades this run has
 function upgradesBody() {
   const list = openUps();
   return [...list.map(u => {
@@ -1372,18 +1378,18 @@ function upgradesBody() {
     return el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
       btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', 'data-rp': max ? 0 : cost, disabled: max || S.rp < cost })));
-  }), list.length < F.REPEAT.length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${F.REPEAT.length}. Milestones and research turn up the rest.`)];
+  }), list.length < upsHere().length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${upsHere().length}. Milestones and research turn up the rest.`)];
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
 function bookBody() {
-  const out = [], ratio = F.feature(S, 'ratios'), pu = 35 + 2 * S.rep.assay;
+  const out = [], ratio = F.feature(S, 'ratios'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
   if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per machine. Somebody may yet work out how they fit together.'));
   else out.push(el('p', { class: 'dim' }, `Each machine at full speed, with your research and tuning. A purchaser delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.tuneMax(S)}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${lvl ? ` · tuned ${lvl}/${F.tuneMax(S)}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
@@ -1449,7 +1455,7 @@ function prestigeModal() {
       const kept = staff.filter(a => pick.has(a.id)).map(a => `${a.name} (${RARITY[a.rar].n})`);
       body = [
         el('h2', {}, `Start over at prestige ${info.next}?`),
-        el('p', {}, `This factory ends here: ${money(S.money)}, ${many(S.rooms.length, 'room')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, 'milestone')}, with every upgrade, tuning level and contract.`),
+        el('p', {}, `This factory ends here: ${money(S.money)}, ${many(S.rooms.length, 'room')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, 'milestone')}, with every upgrade${F.pure(S) ? ', tuning level and contract' : ' and tuning level'}.`),
         el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. Everything runs ×${info.speed.toFixed(2)} as fast.`),
         el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
         el('p', { class: 'dim' }, 'A copy of this factory is kept in Menu → Backups.'),
@@ -1477,6 +1483,7 @@ function levelCard() {
     el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
     el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(a => a.name))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
     L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The smog meter is first in the rooms bar: tap it for the numbers. Each building\'s smog shows when you inspect it.'),
+    L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. Assaying brings sorters that split a line by purity.'),
     btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
   m.hidden = false;
 }
@@ -1834,6 +1841,7 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
+  A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
@@ -1873,7 +1881,7 @@ function awayCard() {
 const TUTORIAL = [
   { n: 'Purchasers', tile: 'buyer', text: 'This hatch is an ore purchaser. It buys iron ore and sends it out of its yellow arrow onto the belt. More are under Ores; each costs a little more than the last. Drag with the Belt tool to join things up.' },
   { n: 'Machines', tile: 'smelter', text: 'The smelter turns ore into iron ingots. Goods go in at green arrows and come out at yellow ones. One purchaser keeps two smelters busy, so this line has room for another. Every machine is under Make.' },
-  { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last, and purer goods sell for more. Your money, and what you earn a second, are at the top.' },
+  { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last. Your money, and what you earn a second, are at the top.' },
   { n: 'Pause and speed', text: '⏸ stops the floor so you can plan: you can still build and delete. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×.' },
   { n: 'Unlocking more', text: 'Most of the game is hidden at first. Goals turn up in the Journal, and reaching one unlocks something new, starting with labs. Labs turn goods into research points, and ideas show up as ??? clues to chase. Tap any i for help.' },
 ];

@@ -5,7 +5,7 @@
 
    node tools/pacing.js              a timeline of the main events
    node tools/pacing.js --all        every event, research included
-   node tools/pacing.js --prestige 1 the same for a run at prestige level 1 (pollution), with a kept Legendary
+   node tools/pacing.js --prestige 1 the same for a run at prestige level 1 (purity), 2 (and pollution) and so on, with a kept Legendary
 
    With pollution the model player recycles refuse once it can, judges every purchase by what it earns after the
    levy it adds, and covers its lines with scrubbers whenever that leaves more money (they cost floor and flux).
@@ -65,7 +65,7 @@ function pace(opts = {}) {
   const P = Object.assign({}, PLAYER, o.player);
   const floorOf = k => area(k) + (area(k) > 1 ? P.bigBelts : P.belts);
   const s = F.newState();
-  s.rooms = [F.emptyRoom(0)]; s.prestige = o.prestige;
+  s.rooms = [F.emptyRoom(0)]; s.prestige = o.prestige; s.always = o.always || []; // `always`: mechanics on at any level (for comparisons)
   const grade = {}, bought = {};
   for (const ore of ORES) { grade[ore] = 0; bought[ore] = 0; }
   bought.iron_ore = 1;
@@ -73,7 +73,7 @@ function pace(opts = {}) {
   let free = OPEN[0] - 5, odds = 0, rpOdds = 0, lab = 0, hires = 0, legends = 0, active = 0, now = 0, labor = 0, machines = 0;
   const hirePaid = [], events = [], done = new Set();
   let legendPaid = 0, wait = 0, legendOdds = 0;
-  if (o.prestige) { legends = 1; legendPaid = F.recruitCost(s); } // the star kept from the last run, re-signed cheaply
+  if (o.prestige) { legends = Math.min(3, F.keepCount({ prestige: o.prestige - 1 })); legendPaid = legends * F.recruitCost(s); } // stars kept from the last run, re-signed cheaply
   // Staff kept besides Legendaries, from the cheapest hires: the rest are let go, as their wages follow their price.
   const regulars = () => Math.min(hires, P.keep - legends), crew = () => regulars() + legends;
   const spending = {}, spent = (what, n) => add(spending, what.split(' ')[0], n); // where the money went, by kind of purchase
@@ -82,7 +82,7 @@ function pace(opts = {}) {
 
   /* ---- a line of each product, at today's speeds: per good a second, its machines, purchasers and floor ---- */
   let B = F.bonuses(s), cache = null;
-  const orePurity = ore => { const [a, b] = F.purityRange(s, grade[ore]); return Math.min(100, (a + b) / 2 + (hires ? P.assayer : 0)); };
+  const orePurity = ore => { if (!F.pure(s)) return F.PAR; const [a, b] = F.purityRange(s, grade[ore]); return Math.min(100, (a + b) / 2 + (hires ? P.assayer : 0)); };
   function line(G, memo) {
     if (memo[G]) return memo[G];
     let out;
@@ -101,7 +101,7 @@ function pace(opts = {}) {
       let sum = 0, cnt = 0;
       for (const x of m.in) {
         const q = F.need(m, x) * cycles, sub = line(x, memo);
-        if (!sub.ok || sub.pu < m.min) return (memo[G] = { ok: false });
+        if (!sub.ok || sub.pu < F.minPu(s, k)) return (memo[G] = { ok: false });
         sum += sub.pu * F.need(m, x); cnt += F.need(m, x);
         for (const f of ['mach', 'fl', 'buy', 'by', 'made', 'runs']) for (const key in sub[f]) add(out[f], key, sub[f][key] * q);
         for (const key in sub.w) add(out.w, key, sub.w[key] * F.need(m, x));
@@ -219,7 +219,7 @@ function pace(opts = {}) {
   function chase(dt) {
     const have = makeable();
     for (const t of F.ideas(s)) {
-      if (s.research[t.id] || !t.req.every(q => s.research[q])) continue;
+      if (s.research[t.id] || !F.reqs(s, t).every(q => s.research[q])) continue;
       for (const [kind, item, n] of t.clue) {
         if (item === '*' || !have.has(item)) continue;
         const book = s[{ study: 'study', make: 'made', sell: 'sales' }[kind]];
@@ -302,7 +302,7 @@ function pace(opts = {}) {
       out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, dS: A.smog * gain * (1 - lab) / Math.max(1e-9, inc0), go: () => { s.tune[k] = lvl + 1; dirty(); } });
     }
     // A better contract raises the purity, and so the worth, of everything made from that ore.
-    for (const ore of ORES) {
+    for (const ore of F.pure(s) ? ORES : []) { // contracts come with purity
       const n = Math.ceil(bought[ore] - 1e-9);
       if (!n || grade[ore] >= F.MAX_GRADE) continue;
       const [a, b] = F.purityRange(s, grade[ore]), [c, d] = F.purityRange(s, grade[ore] + 1), dp = (c + d - a - b) / 2;
@@ -341,23 +341,23 @@ function pace(opts = {}) {
     }
     for (const k of KINDS) if (F.unlocked(s, k) && F.tuneOpen(s, k) && (s.tune[k] || 0) < F.tuneMax(s)) out.push({ cost: F.tuneCost(s, k), go: () => { s.tune[k] = (s.tune[k] || 0) + 1; dirty(); } });
     if (F.feature(s, 'away')) for (const u of AWAY) if (s.away[u.id] < u.max) out.push({ cost: F.awayCost(s, u), go: () => { s.away[u.id]++; } });
-    for (const ore of ORES) if (bought[ore] > 0 && grade[ore] < F.MAX_GRADE) out.push({ cost: Math.ceil(bought[ore] - 1e-9) * F.upgradeCost(ore, grade[ore]), go: () => { grade[ore]++; dirty(); } });
+    if (F.pure(s)) for (const ore of ORES) if (bought[ore] > 0 && grade[ore] < F.MAX_GRADE) out.push({ cost: Math.ceil(bought[ore] - 1e-9) * F.upgradeCost(ore, grade[ore]), go: () => { grade[ore]++; dirty(); } });
     return out.sort((a, b) => a.cost - b.cost);
   }
 
   /* ---- research points: research first, then the cheapest upgrade, saving up when research is near ---- */
   function rpGoal() { // the cheapest open research; else the cheapest whose clue is still to meet, unless already afforded
-    const ideas = F.ideas(s).filter(t => !s.research[t.id] && t.req.every(q => s.research[q])).sort((a, b) => a.cost - b.cost);
+    const ideas = F.ideas(s).filter(t => !s.research[t.id] && F.reqs(s, t).every(q => s.research[q])).sort((a, b) => a.cost - b.cost);
     const goal = ideas.find(t => F.clueMet(s, t)) || ideas.find(t => t.cost > s.rp);
     if (goal) return { cost: goal.cost, research: true };
-    const ups = REPEAT.filter(u => F.upOpen(s, u.id) && s.rep[u.id] < u.max).map(u => F.repeatCost(s, u));
+    const ups = REPEAT.filter(u => F.live(s, u) && F.upOpen(s, u.id) && s.rep[u.id] < u.max).map(u => F.repeatCost(s, u));
     return ups.length ? { cost: Math.min(...ups) } : null;
   }
   function spendRp(r) {
     for (let guard = 0; guard < 100; guard++) {
       const open = RESEARCH.filter(t => F.ideaState(s, t) === 'open').sort((a, b) => a.cost - b.cost);
       if (open.length && s.rp >= open[0].cost) { F.buyResearch(s, open[0].id); note('research', open[0].id, open[0].n); dirty(); continue; }
-      const goal = rpGoal(), ups = REPEAT.filter(u => F.upOpen(s, u.id) && s.rep[u.id] < u.max).sort((a, b) => F.repeatCost(s, a) - F.repeatCost(s, b));
+      const goal = rpGoal(), ups = REPEAT.filter(u => F.live(s, u) && F.upOpen(s, u.id) && s.rep[u.id] < u.max).sort((a, b) => F.repeatCost(s, a) - F.repeatCost(s, b));
       if (!ups.length) return;
       // While saving for research, a share of research income goes on upgrades; with no research left, all of it.
       const c = F.repeatCost(s, ups[0]), budget = goal && goal.research ? rpOdds : s.rp;

@@ -18,8 +18,8 @@ playable.
 |---|---|
 | Five rooms, Garage → Hangar, with their walls and pillars | `ROOMS` |
 | 31 goods, 25 machines (one building per product), 27 hidden research ideas | `ITEMS`, `MACHINES`, `RESEARCH` |
-| Purity: goods carry 0–100, worth 0.3×–2.3× (`worth()`), machines have minimum purity | `worth`, `TIERS`, `MACHINES[].min` |
-| Purchaser contract grades as the main way to raise purity | `purityRange`, `upgradeBuyer` |
+| Purity: goods carry 0–100, worth 0.3×–2.3× (`worth()`), machines have minimum purity (since prestige: the prestige 1 mechanic) | `worth`, `TIERS`, `MACHINES[].min` |
+| Purchaser contract grades as the main way to raise purity (prestige 1 and up) | `purityRange`, `upgradeBuyer` |
 | Staff: rarities, perks, reach, promotion | `RARITY`, `PERKS`, `computeMods` |
 | Machine tuning, +12% per level | `TUNE` |
 | "???" research found through clues; milestones that surprise | `discover`, `ideaState`, `MILESTONES` |
@@ -324,14 +324,38 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 ### Prestige (added after hiring waits)
 
 - **When.** Once the Hangar is bought (`PRESTIGE.gate`, the fifth room, about day 3.6 for the strong player model), the Journal's Goals tab opens with a card offering a fresh start, and a toast says so the first time. Prestiging is always optional: a run can carry on to rockets and beyond. At that point the strong player model still has 14 goods (drones, robots, satellites and everything aerospace), 17 ideas and 23 milestones to find, and the card counts them, so the choice is between playing on and seeing what comes next. A test keeps at least 8 goods and 8 ideas unfound at the gate.
-- **What comes next stays a teaser.** Each level in `LEVELS` has a name, a `tease` and a description `d`. Before starting over the player sees only "Prestige N: ???" and the teaser ("Something in the air…"); the description appears in a welcome card once the new run starts, and on the Journal card afterwards.
+- **What comes next stays a teaser.** Each level in `LEVELS` has a name, a `tease` and a description `d`. Before starting over the player sees only "Prestige N: ???" and the teaser ("Not all ore is equal…", then "Something in the air…"); the description appears in a welcome card once the new run starts, and on the Journal card afterwards.
 - **Two steps to confirm.** "Start over…" opens a picker for the staff who come along (skipped when there are none), then a last screen: what ends (money, rooms, research, milestones, upgrades, tuning, contracts), what comes along, the teaser, and one "Yes, start prestige N" button. The factory left behind goes into the backup ring first.
 - **What a level gives.** Purchasers, machines and belts all run 10% faster per level, compounding (`clock()`), so ratios are unchanged and away pay, warp and the dev skip carry it with no extra code: they measure the floor. Each level turns on the next mechanic in `LEVELS`; mechanics stack. Levels past the last mechanic give speed and a staff place only.
 - **What carries over.** Blueprints (kept on the device, apart from the save), the names of every good, idea and milestone found in any run (`legacy`: unknown goods and "???" ideas show their names, milestones their rewards, but discovering them still counts only in this run), a record of each run, the tutorial as seen, banked warp up to the new cap, and staff: 1 at the first prestige and 1 more each time after, up to 6, the most a bench can ever hold (`keepCount`). Kept staff rejoin on the bench at the first recruit's price ($150), so their wages are small and a run never starts in debt to its stars; the Staff tab opens at once to place them, and hiring opens again with the Payroll milestone. Everything else starts over.
-- **Mechanic gating.** `mech(s, id)` says whether a mechanic is on. Research, milestones and buildings carry an optional `mech` and exist only at levels that have it (`live`, `ideas`, `goals`, `unlocked`); the Everything card and Polymath count only what exists in the run. A mechanic's rules in the simulation ask `mech()` before they apply, so at prestige 0 the game is exactly as before: the month-long pacing test is unchanged at 34.6 days.
-- **Save.** `prestige`, `legacy` and `smog` are new fields with defaults, so older saves load at prestige 0. Dev tools have "Prestige now", which skips the Hangar and keeps the best staff.
+- **Mechanic gating.** `mech(s, id)` says whether a mechanic is on. Research, milestones, upgrades and buildings carry an optional `mech` and exist only at levels that have it (`live`, `ideas`, `goals`, `kindsOf`, `unlocked`); the Everything card, Polymath, Fully upgraded and the tune-every-kind milestones count only what exists in the run, and research out of play counts for nothing (no unlocks, features or bonuses). A prerequisite that belongs to a mechanic not in play is replaced by its own prerequisites (`reqs`), so the tree holds together at every level. A mechanic's rules in the simulation ask `mech()` before they apply.
+- **Levels.** 1: purity. 2: pollution. The order lives only in `LEVELS`, so mechanics can be reordered without touching their code, as purity and pollution were.
+- **Save.** `prestige`, `legacy`, `smog` and `always` are new fields with defaults, so older saves load at prestige 0. `always` lists mechanics on whatever the level: a save from before prestige keeps purity that way (see below). Dev tools have "Prestige now", which skips the Hangar and keeps the best staff.
 
-### Pollution, prestige 1 (added with prestige)
+### Purity, prestige 1 (moved from the base game)
+
+Purity was in the base game from the start; it is now the prestige 1 mechanic, so a new player learns layouts, ratios and byproducts first, and purity arrives as a reward for players who know the game. Everything that belongs to it moved:
+
+| System | At prestige 0 | Prestige 1 and up |
+|---|---|---|
+| What a good is worth | its value × its era markup (`ITEMS[].std`) | its value × `worth(purity)`, 0.3× to 2.3× |
+| Purchases | everything bought at par (35%) | at a random purity in the contract's range |
+| Contracts | none | six grades, as before |
+| Machines' minimum purity | none (`minPu` is 0) | as before (40% up to 85% for the rocket yard) |
+| Sorters | arrive with Smart routing and sort by good (slag and scrap aside by default) | arrive with Assaying, by purity; Smart routing adds by good |
+| Research | no Assaying: Smart routing and Circuits take its prerequisites instead | Assaying |
+| Upgrades | no Better suppliers | Better suppliers |
+| Flux washer | doesn't exist (Fluxing gives the flux mill only) | as before |
+| Staff | no Assayers rolled | Assayers |
+| Overdrive | faster and dirtier only | also −10 purity |
+| Milestones | 44: none of Fine work, Pristine, Top grade, Hundred percent, Clean ore, Clean sweep | all 50 |
+| Interface | no purity pips on goods, gems on machines, purity bars, contract buttons, thresholds or purity figures | as before |
+
+- **The markup.** Without purity, the value that contracts used to add is a fixed markup by how far up the chain a good is: 1 for raw goods and up to value 4, rising with the log of the value to 2.8 from value 4,000 (`STD`). Ingots stay at their value (the starter line still earns $2 a second), a gear is worth 1.5× its value, a chip 2.15×, robots and rockets 2.8×. Labs get the same markup on research. Calibrated with the pacing model so the base month is what it was: the rooms at 6 min, 46 min, 1.6, 3.6, 8.6, 15.6 and 26.0 days, everything at 34.6 days (before: Yard 7.6, Works 14.0, Launch site 24.6).
+- **Old saves keep purity.** A save from before prestige (no `prestige` field) gets `always: ['purity']`, so a factory built around contracts, sorters and washers keeps working exactly as it did. Its first prestige (to purity, which it already has) brings only the speed and a kept star; everything after follows the levels. A new game, or Start over, has no purity.
+- **Balance.** At prestige 1 the strong player model reaches the Hangar at 2.8 days (0.78 of the base game) and everything at 32.6 days: purity's contracts and its speed and kept star outweigh what contracts cost and the minimums ask. A test keeps prestige 1 between 0.6 and 1 of the base game's time to the Hangar.
+
+### Pollution, prestige 2 (added with prestige; prestige 1 until purity moved)
 
 Work makes smog. The rule is per second of work, not per run, so tuning, Overclock and prestige speed get more out of the same smog, and a floor's smog per tile stays about the same all game (0.22–0.34 a second per built tile for the strong model, unchecked), which lets one air rate serve every era.
 
@@ -349,20 +373,21 @@ Work makes smog. The rule is per second of work, not per run, so tuning, Overclo
 - **Air.** Every owned room clears 0.15 smog a second per floor tile (blasted partitions count), twice that in the open-air Yard and Launch site (`clearing`). The Garage clears 9.45, the Garage and Annex 30.5.
 - **The levy is a straight line.** Each 10% of smog over what the air clears takes 5% of every sale, up to 90% (`levyOf`): 120% takes 10%, 200% takes 50%. It comes off each sale, so it never takes more than sales bring in: pollution can thin a factory's profit but never sink it, and no layout can soft-lock a run. Smog is smoothed over about 20 seconds (`s.smog`), and each tick's sales pay the levy for the smog as it stands. The projection, the ledger ("Pollution levy" under spending, and the levy in "Right now"), away pay and warp all count it.
 - **Scrubbers** (Scrubbing, 60K RP after Fluxing; clue: make 30 flux; $8,000) take flux from any side, hold 4, and burn one every 8 seconds. While one burns, the buildings on the 8 tiles around it make half their smog; scrubbers don't stack. Selecting one shows its reach on the floor. This puts slag to work: slag and coal make flux, and flux runs scrubbers.
-- **Research and milestones (prestige 1 and up).** Catalysts (2.5M RP, −20% smog), Tall stacks (20M RP, +25% air). Blue skies (own 20 machines while the air clears all your smog, +5% sale value), Fresh air (burn 1,000 flux, −10% smog), Net zero (take out all the smog you make with 40+ machines, +5% speed): a stretch goal the model never reaches.
+- **Research and milestones (prestige 2 and up).** Catalysts (2.5M RP, −20% smog), Tall stacks (20M RP, +25% air). Blue skies (own 20 machines while the air clears all your smog, +5% sale value), Fresh air (burn 1,000 flux, −10% smog), Net zero (take out all the smog you make with 40+ machines, +5% speed): a stretch goal the model never reaches.
 - **Interface.** A smog meter leads the rooms bar: "132% smog · levy 16%", green, amber near 100% and red when a levy is taken; tapping it gives the numbers and what makes and removes smog. The inspector states each building's smog as facts, and whether a scrubber covers it. Smog over the air hangs on the floor as a brown haze that thickens with the levy. Scrubbers have their own Air menu.
-- **Overlays.** The Loads button now cycles off → Loads → Smog → off (`OVERLAYS` in `ui.js`); at prestige 0 it toggles Loads as before. The Smog overlay puts each building's own smog a second on it (`c.sm`, measured and smoothed like the factory's reading, so idle time and scrubbers show; idle buildings read 0.0, green machines a negative blue figure), shades the tiles burning scrubbers are halving, and gives the room's total on the button. Readings, flux and burn time are volatile state, so undo doesn't count them as changes to the floor.
-- **Balance.** The pacing model now models pollution (`--prestige 1`): it recycles refuse once it can, judges every purchase by what it earns after the levy it adds or lifts, and covers its lines with scrubbers (a scrubber and its share of flux and belts for every 8 tiles) whenever that leaves more money. A floor built as at prestige 0 would sit near 180% of its air (a 40% levy); the model keeps the levy under about 10%. With the speed and a kept Legendary, it reaches the Hangar at 3.0 days against 3.6 at prestige 0. A test keeps that ratio between 0.7 and 1.2, and scrubbers between the Annex and the Foundry.
+- **Overlays.** The Loads button now cycles off → Loads → Smog → off (`OVERLAYS` in `ui.js`); without pollution it toggles Loads as before. The Smog overlay puts each building's own smog a second on it (`c.sm`, measured and smoothed like the factory's reading, so idle time and scrubbers show; idle buildings read 0.0, green machines a negative blue figure), shades the tiles burning scrubbers are halving, and gives the room's total on the button. Readings, flux and burn time are volatile state, so undo doesn't count them as changes to the floor.
+- **Balance.** The pacing model models pollution (`--prestige 2`): it recycles refuse once it can, judges every purchase by what it earns after the levy it adds or lifts, and covers its lines with scrubbers (a scrubber and its share of flux and belts for every 8 tiles) whenever that leaves more money. An unchecked floor would sit near 180% of its air (a 40% levy); the model keeps the levy under about 10%. With ×1.21 speed and two kept stars it reaches the Hangar at 2.8 days, the same as at prestige 1: pollution takes back what the level's speed and second star give. A test keeps prestige 2 between 0.85 and 1.3 of prestige 1's time, and scrubbers between the Annex and the Foundry.
 
-### Plan: prestiges 2 to 5 and beyond
+### Plan: prestiges 3 to 6 and beyond
 
-Each is an entry in `LEVELS` with its own `mech` id, built from the hooks pollution uses, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
+Each is an entry in `LEVELS` with its own `mech` id, built from the hooks purity and pollution use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
 
-| Hook | Used by pollution | Used next by |
+| Hook | Used by purity and pollution | Used next by |
 |---|---|---|
-| `LEVELS` entry: name, teaser, description | Pollution | every level |
-| `mech` on research, milestones and buildings | Scrubbing, Catalysts, Tall stacks, three milestones, the scrubber | every level |
-| `mech(s, id)` checks in the simulation | smog and the levy | power, wear, rust |
+| `LEVELS` entry: name, teaser, description | Purity, Pollution | every level |
+| `mech` on research, milestones, upgrades and buildings | Assaying, Better suppliers, the washer, six purity milestones; Scrubbing, Catalysts, Tall stacks, three milestones, the scrubber | every level |
+| `reqs`: prerequisites from a mechanic not in play are replaced by their own | Smart routing and Circuits without Assaying | any research a later mechanic inserts |
+| `mech(s, id)` checks in the simulation | purity's worth, minimums and purchases; smog and the levy | power, wear, rust |
 | A factory-wide reading worked out at the start of each tick | smog → levy on sales | power → machine speed |
 | A building that burns a good and helps the tiles in its reach | scrubber (flux) | maintenance depot (gears, plates) |
 | Bonus kinds in `bonuses()` | smog, air | power, wear |
@@ -372,8 +397,8 @@ Each is an entry in `LEVELS` with its own `mech` id, built from the hooks pollut
 
 Everything a mechanic does lives in the simulation, so the projection, away pay, warp and the dev skip follow it with no extra work. One constraint follows: the projection measures about five minutes, so any slow build-up (wear) must settle within minutes, or the measured rate will not match a long absence.
 
-1. **Power (prestige 2).** Machines draw power while they run (by kind, like smog); purchasers draw a little. Coal generators (belt-fed coal, Annex era) are cheap and make smog; solar arrays (2×2, Foundry era) need no fuel but take floor; battery banks, built from battery cells, add capacity late. When demand passes supply every machine runs at supply ÷ demand speed, a brownout, never a stop, shown on a power meter beside the smog meter. Power and pollution pull against each other: coal is cheap and dirty, clean power costs floor.
-2. **Wear (prestige 3).** Each machine wears with use and slows, down to about half speed. A maintenance depot, fed gears or plates, keeps the machines in its reach in repair, giving the earliest goods a late-game use. Wear settles within a few minutes of running, so the projection still holds for time away.
-3. **Rust (prestige 4).** Goods lose a little purity for every belt tile they ride (lifts and bridges excepted), so compact layouts pay and the big late rooms invite trouble. Coated belts (research) slow it. It needs purity in play.
-4. **Charters (prestige 5).** At each fresh start from here, the confirm screen offers three charters to choose from, for example electronics sell for 50% more while smelting runs 20% slower. The charter lives in the state and works through `bonuses()`, `saleValue` and `craftRate`. It is cheap to build and makes each later run different.
-5. **Beyond.** Levels past the last mechanic keep adding 10% speed and a staff place (up to 6). New mechanics append to `LEVELS`; their order is the only thing that numbers them, so they can be reordered (for instance, if purity moves to prestige 1) without touching their code.
+1. **Power (prestige 3).** Machines draw power while they run (by kind, like smog); purchasers draw a little. Coal generators (belt-fed coal, Annex era) are cheap and make smog; solar arrays (2×2, Foundry era) need no fuel but take floor; battery banks, built from battery cells, add capacity late. When demand passes supply every machine runs at supply ÷ demand speed, a brownout, never a stop, shown on a power meter beside the smog meter. Power and pollution pull against each other: coal is cheap and dirty, clean power costs floor.
+2. **Wear (prestige 4).** Each machine wears with use and slows, down to about half speed. A maintenance depot, fed gears or plates, keeps the machines in its reach in repair, giving the earliest goods a late-game use. Wear settles within a few minutes of running, so the projection still holds for time away.
+3. **Rust (prestige 5).** Goods lose a little purity for every belt tile they ride (lifts and bridges excepted), so compact layouts pay and the big late rooms invite trouble. Coated belts (research) slow it. It needs purity in play, which every level from 1 has.
+4. **Charters (prestige 6).** At each fresh start from here, the confirm screen offers three charters to choose from, for example electronics sell for 50% more while smelting runs 20% slower. The charter lives in the state and works through `bonuses()`, `saleValue` and `craftRate`. It is cheap to build and makes each later run different.
+5. **Beyond.** Levels past the last mechanic keep adding 10% speed and a staff place (up to 6). New mechanics append to `LEVELS`; their order is the only thing that numbers them, so they can be reordered without touching their code, as purity and pollution were.
