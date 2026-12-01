@@ -744,7 +744,7 @@ function renderSheet() {
   if (!menu) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
   const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
-    F.isMachine(t) ? recipe(t, 18) : HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'corner'));
+    F.isMachine(t) ? [recipe(t, 18), MACHINE_HELP[t] && tipBtn(MACHINE_HELP[t], 'corner')] : HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'corner'));
   const kids = [];
   if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
   else if (menu.id === 'make') {
@@ -877,6 +877,10 @@ const HELP = {
   center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
   buyer: [null, 'Buys ore and sends it out of the front. Upgrading its contract buys purer ore.'],
 };
+// Machines that work differently from the rest say how.
+const MACHINE_HELP = {
+  converter: 'Takes iron ingots and coal together on one belt, from behind. Steel comes out of the front; slag, and anything it has no room for, comes out of the side. Turn and flip it to fit.',
+};
 const TOOL_HINT = {
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
   belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. Switch Auto to Manual to pick one exact piece: a tap then lays it, or reshapes a belt already there. A belt set to a piece takes goods only from its one input side, so a line running past cannot merge into it.',
@@ -923,7 +927,7 @@ function status(c) {
 }
 /* The goods a tile is holding, as [item, purity] pairs. */
 function holding(c) {
-  if (F.isMachine(c.t)) return Object.keys(c.inv).flatMap(k => c.inv[k].map(pu => [k, pu]));
+  if (F.isMachine(c.t)) return Object.keys(c.inv).flatMap(k => c.inv[k].map(pu => [k, pu])).concat(c.pass || []);
   if (c.t === 'buyer') return c.out.map(pu => [c.ore, pu]);
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   return q ? q.map(x => [x.i, x.pu]) : [];
@@ -937,7 +941,7 @@ function renderInspector() {
   const title = staff ? `${staff.name}, ${staff.title}` : c.t === 'exit' ? 'Lift exit' : c.t === 'buyer' ? ITEMS[c.ore].n + ' purchaser' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
-  const help = HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n);
+  const help = MACHINE_HELP[c.t] || HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n);
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));

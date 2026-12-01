@@ -170,6 +170,8 @@ const upgradeCost = (ore, g) => BUY_COST[ore] * UPGRADE[g];
 /* ---------- machines: one building per product ---------- */
 // `by` is a byproduct made every `every` cycles; `min` is the lowest input purity a machine will take.
 // `q` gives how many of an input one cycle takes (1 unless listed) and `makes` how many products it gives.
+// `ports` overrides how many sides take goods in. A `mixed` machine takes all its inputs on one belt, and passes
+// anything it has no room for out of its byproduct side, so an unbalanced belt wastes a little instead of jamming.
 // Past the Garage, cycle times and amounts are deliberately awkward, so that lines balance only with care.
 const M = (n, group, cost, inp, out, t, extra) => Object.assign({ n, group, cost, in: inp, out, t, by: null, every: 1, min: 0 }, extra);
 const MACHINES = {
@@ -187,7 +189,7 @@ const MACHINES = {
   grinder:   M('Lens grinder', 'parts', 300, ['glass'], 'lens', 2.8, { by: 'sand', every: 2 }),
   roller:    M('Foil roller', 'parts', 1500, ['aluminium'], 'foil', 2.9, { q: { aluminium: 2 } }),
   beammill:  M('Beam mill', 'parts', 600, ['steel'], 'beam', 3.4, { by: 'scrap', every: 2, q: { steel: 3 }, makes: 2 }),
-  converter: M('Steel converter', 'combine', 500, ['iron_ingot', 'coal'], 'steel', 2.6, { by: 'slag', every: 2, q: { iron_ingot: 2 } }),
+  converter: M('Steel converter', 'combine', 500, ['iron_ingot', 'coal'], 'steel', 2.6, { by: 'slag', every: 2, q: { iron_ingot: 2 }, ports: 1, mixed: true }),
   winder:    M('Motor winder', 'combine', 800, ['gear', 'wire'], 'motor', 3.3, { q: { wire: 2 } }),
   etcher:    M('Circuit etcher', 'combine', 900, ['wire', 'glass'], 'circuit', 2.7, { min: 40, q: { wire: 2 } }),
   chipfab:   M('Chip fab', 'combine', 2500, ['circuit', 'gold_ingot'], 'chip', 4.7, { min: 55, by: 'scrap', every: 2, q: { circuit: 2 } }),
@@ -214,8 +216,9 @@ const isMachine = t => own(MACHINES, t);
 const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
 const family = t => isMachine(t) ? MACHINES[t].group : t === 'center' ? 'lab' : t;
 const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
-const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : MACHINES[c.t].in.length === 1 ? sideDir(c) : opp(c.d);
-const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && MACHINES[t].in.length === 1);
+const portsOf = t => MACHINES[t].ports || MACHINES[t].in.length; // how many sides take goods in
+const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : portsOf(c.t) === 1 ? sideDir(c) : opp(c.d);
+const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && portsOf(t) === 1);
 /* A sorter sends goods that match ahead and the rest out of its side. In purity mode a good matches at or above
    the mark; in item mode (with Smart routing) it matches by kind, or by being waste. */
 const WASTE = '*waste', WASTE_ITEMS = ['slag', 'scrap'];
@@ -233,7 +236,7 @@ function takesFrom(c, from) {
   if (c.t === 'split') return true;
   if (c.t === 'sorter') return from === opp(c.d);
   if (!isMachine(c.t)) return false;
-  const rel = (from - c.d + 4) & 3, n = MACHINES[c.t].ports || MACHINES[c.t].in.length;
+  const rel = (from - c.d + 4) & 3, n = portsOf(c.t);
   return n === 1 ? rel === 2 : n === 2 ? (rel & 1) === 1 : rel !== 0;
 }
 function outDirs(c) {
@@ -662,6 +665,7 @@ function newCell(t, d, extra) {
   if (t === 'buyer') Object.assign(c, { g: 0, p: 0, out: [], acc: 0, u: 0, w: 0 });
   if (isMachine(t)) Object.assign(c, { inv: {}, out: [], by: [], n: 0, cur: 0, side: 1, p: null, acc: 0, u: 0, w: 0 });
   if (isMachine(t) && MACHINES[t].wash) Object.assign(c, { outIt: [], curIt: null }); // which ore each finished one is
+  if (isMachine(t) && MACHINES[t].mixed) c.pass = []; // [item, purity] passing straight through
   return Object.assign(c, extra || {});
 }
 
@@ -1183,6 +1187,8 @@ function efficiency(cells) {
 
 /* Would this machine take the item here, purity aside? */
 const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)); // room for two cycles
+/* Would a mixed machine take this good only to pass it straight on? */
+const spills = (c, from, it) => isMachine(c.t) && !!MACHINES[c.t].mixed && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
 function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
@@ -1193,7 +1199,7 @@ function canTake(c, from, it, pu) {
     case 'lift': return hasRoom(c.q);
     case 'seller': case 'lab': return true;
     case 'center': return REPORTS.includes(it);
-    default: return wants(c, from, it) && pu >= MACHINES[c.t].min;
+    default: return (wants(c, from, it) || spills(c, from, it)) && pu >= MACHINES[c.t].min;
   }
 }
 
@@ -1210,7 +1216,7 @@ function offering(c, d, tick) {
   if (c.t === 'sorter') return ready(c.q[0]) && d === (sortsAhead(c, c.q[0].i, c.q[0].pu) ? c.d : sideDir(c));
   if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
   if (!isMachine(c.t)) return false;
-  if (byDir(c) === d) return c.by.length > 0 && c.m2 !== tick;
+  if (byDir(c) === d) return (c.by.length > 0 && c.m2 !== tick) || (!!c.pass && c.pass.length > 0 && c.m3 !== tick);
   return c.d === d && c.out.length > 0 && c.m !== tick;
 }
 
@@ -1238,7 +1244,9 @@ function createSim(s) {
         const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : 1);
         s.rp += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
       }
-      default: (c.inv[it] || (c.inv[it] = [])).push(pu);
+      default:
+        if (MACHINES[c.t].mixed && c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)) c.pass.push([it, pu]); // no room: on it goes
+        else (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
   }
   function push(r, i, d, it, pu, carry) {
@@ -1341,6 +1349,7 @@ function createSim(s) {
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
           if (c.out.length) src.push(r, i, 0);
           if (c.by.length) src.push(r, i, 1);
+          if (c.pass && c.pass.length) src.push(r, i, 2);
         } else if (c.t === 'bridge') {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
@@ -1365,6 +1374,9 @@ function createSim(s) {
         let ok = false;
         if (c.t === 'buyer') {
           if (c.out.length && c.m !== tick && push(r, i, c.d, c.ore, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+        } else if (isMachine(c.t) && k === 2) {
+          const g = c.pass[0];
+          if (g && c.m3 !== tick && push(r, i, byDir(c), g[0], g[1], 0)) { c.pass.shift(); c.m3 = tick; ok = true; }
         } else if (isMachine(c.t) && k === 1) {
           if (c.by.length && c.m2 !== tick && push(r, i, byDir(c), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
         } else if (isMachine(c.t)) {
@@ -1579,6 +1591,7 @@ function revive(raw) {
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
       if (c.t === 'belt' && c.from !== undefined && !(int(c.from, 3) && c.from !== c.d)) delete c.from;
+      if (isMachine(c.t) && MACHINES[c.t].mixed && !(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) c.pass = [];
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
@@ -1607,7 +1620,7 @@ const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
   MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune,
-  isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
+  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   setSort, setPrio, setOp, setBelt, turn, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
