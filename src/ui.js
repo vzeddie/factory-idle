@@ -126,6 +126,7 @@ function sold(r, i) {
   if (coins.length > 20) coins.shift();
 }
 const rejecting = c => F.isMachine(c.t) && c.rej !== undefined && S.tick - c.rej >= 0 && S.tick - c.rej < 6;
+const refusing = c => F.refusing(S, c);
 function draw(alpha, time) {
   const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT;
   const frame = Math.floor(time * F.beltSpeed(S) * T) % 8;
@@ -199,8 +200,9 @@ function draw(alpha, time) {
       if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
-      else if (c.starved && !rejecting(c)) A.starve(sg);
-      if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
+      else if (c.starved && !rejecting(c) && !refusing(c)) A.starve(sg);
+      if (refusing(c)) A.wrong(sg, c.oddIt, time);
+      else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
       if (ui.loads && maker) A.loadBadge(sg, F.load(c), F.load(c) >= .85 ? '#8dff96' : why ? '#ff8066' : '#ffd23f');
     });
   });
@@ -769,7 +771,7 @@ function renderSheet() {
   if (!menu) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
   const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
-    F.isMachine(t) ? [recipe(t, 18), MACHINE_HELP[t] && tipBtn(MACHINE_HELP[t], 'corner')] : HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'corner'));
+    F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner')] : HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'corner'));
   const kids = [];
   if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
   else if (menu.id === 'make') {
@@ -948,8 +950,45 @@ const HELP = {
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
-  converter: 'Takes iron ingots and coal together on one belt, from behind. Steel comes out of the front; slag, and anything it has no room for, comes out of the side. Turn and flip it to fit.',
+  converter: 'Iron ingots and coal arrive together on one belt. Anything it has no room for leaves by the side with the slag, so the line never stops. Turn and flip it to fit.',
 };
+/* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
+   recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
+const nth = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+const REL_NAME = ['the front', 'its right side', 'behind', 'its left side'];
+const an = w => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
+const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+function machineTip(t, c) {
+  const m = MACHINES[t], qty = k => { const n = F.need(m, k); return (n > 1 ? n + ' × ' : '1 ') + lower(k); };
+  const byName = m.by && (F.seen(S, m.by) ? '1 ' + lower(m.by) : 'something you haven\'t seen yet');
+  const waste = m.by ? `, waste${m.mixed ? ' and spare goods' : ''}` : '';
+  const product = m.out ? lower(m.out) : 'the washed ore';
+  const lines = [];
+  if (m.wash) lines.push(`Eats: 1 flux and 1 of any ore per run`, `Makes: the same ore, ${m.wash}% purer`);
+  else {
+    lines.push(`Eats: ${andList(m.in.map(qty))} per run`);
+    lines.push(`Makes: ${F.makes(m) > 1 ? F.makes(m) + ' × ' : ''}${product}`);
+  }
+  if (m.by) lines.push(`Waste: ${byName}${m.every > 1 ? `, every ${nth(m.every)} run` : ' every run'}`);
+  if (m.min) lines.push(`Inputs must be ${m.min}% pure or better`);
+  // Where goods go in and come out.
+  const big = F.isBig(t);
+  if (big) {
+    const [w, h] = F.FOOT[t];
+    lines.push(`Size: ${w} × ${h} tiles`, `In: any outer edge`, `Out: ${product}${waste} from the front-right corner`);
+  } else if (c) {
+    const ins = [0, 1, 2, 3].filter(k => F.takesFrom(c, k)).map(k => SIDE_NAME[k]);
+    lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${m.mixed ? ', everything on one belt' : ''}`);
+    lines.push(`Out: ${product} on the ${SIDE_NAME[c.d]}${m.by ? waste + ' on the ' + SIDE_NAME[F.byDir(c)] : ''}`);
+  } else {
+    const rel = F.portsOf(t) === 1 ? [2] : F.portsOf(t) === 2 ? [1, 3] : [1, 2, 3];
+    lines.push(`In: from ${andList(rel.map(k => REL_NAME[k]))}${m.mixed ? ', everything on one belt' : ''}`);
+    const side = F.portsOf(t) === 1 ? 'a side' : F.portsOf(t) === 2 ? 'behind' : 'the side left over';
+    lines.push(`Out: ${product} from the front${m.by ? waste + ' from ' + side : ''}`);
+  }
+  if (MACHINE_HELP[t]) lines.push('', MACHINE_HELP[t]);
+  return lines.join('\n');
+}
 const TOOL_HINT = {
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
   belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes a belt already there, from a straight to a three-way merge. A belt set by hand takes goods only through its in sides, so a line running past cannot merge into it.',
@@ -997,7 +1036,8 @@ function sideEditor(p, kind, onChange) {
 const PIECE_HINT = { belt: 'A belt needs one way out and at least one way in', split: 'A splitter needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
-function status(c) {
+function status(c, r, i) {
+  if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
   if (why) return [why === 'by' ? `Blocked: ${lower(MACHINES[c.t].by)} has nowhere to go` : 'Blocked: output is backed up', 'bad'];
@@ -1011,7 +1051,12 @@ function status(c) {
   }
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   if (!q) return ['', 'dim'];
-  if (c.clogged) return ['Backed up', 'bad'];
+  if (c.clogged) {
+    // Say so when the good at the front is one the building ahead can never take.
+    const g = q[0], k = c.t === 'belt' || c.t === 'exit' ? F.nb(r, i, c.d) : -1, j = k >= 0 ? F.anchorOf(S.rooms[r], k) : -1, m = j >= 0 && S.rooms[r][j];
+    if (g && m && F.isMachine(m.t) && !F.takesIn(MACHINES[m.t], g.i)) return [`Stuck: the ${MACHINES[m.t].n.toLowerCase()} can't use ${lower(g.i)}`, 'bad'];
+    return ['Backed up', 'bad'];
+  }
   return [q.length ? 'Carrying' : 'Empty', 'dim'];
 }
 /* The goods a tile is holding, as [item, purity] pairs. */
@@ -1030,7 +1075,7 @@ function renderInspector() {
   const title = staff ? `${staff.name}, ${staff.title}` : c.t === 'exit' ? 'Lift exit' : c.t === 'buyer' ? ITEMS[c.ore].n + ' purchaser' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
-  const help = MACHINE_HELP[c.t] || HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n);
+  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n);
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
@@ -1123,6 +1168,11 @@ function renderInspector() {
         sideEditor(ui.draft.p, kind, apply)));
     }
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
+    // A line stuck behind a good nothing ahead will take can be emptied by hand. The goods are lost.
+    if (c.q || c.lanes) actions.push(btn('Clear goods', () => {
+      const res = F.clearGoods(S, r, i);
+      if (result(res)) { toast(res.n ? `Threw away ${res.n} ${res.n === 1 ? 'good' : 'goods'}` : 'Nothing to clear'); changed(); }
+    }, { 'data-act': 'clear' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));
     if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
@@ -1142,7 +1192,7 @@ let goodsSig = '';
 function liveInspector() {
   const c = ui.sel && S.rooms[ui.sel.r][ui.sel.i], e = $('i-status');
   if (!c || !e) return;
-  const [text, tone] = status(c);
+  const [text, tone] = status(c, ui.sel.r, ui.sel.i);
   e.textContent = text; e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
   if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;

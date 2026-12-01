@@ -234,3 +234,9 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 - A splitter can be set by hand with exact `ins` and `outs`; it then ignores its neighbours, and automatic splitters beside it respect what it sends and takes.
 - One side editor serves both: each side cycles closed → in → out. In the Belt tool's Manual mode it sets the piece a tap lays; in the inspector it edits a belt or splitter in place, with an Auto button to hand it back. Pieces set by hand show a small padlock. Turning, blueprints, stamps and undo carry the sides.
 - Fixed: turning a lift exit no longer changes which room its lift is in.
+
+### Wrong goods and machine tips (added after v2)
+
+- A machine offered a good it has no use for (say an iron ingot at a beam mill) now says so: the engine notes it (`odd`, `oddIt`), `stall()` reports `'wrong'`, the floor shows a flashing red cross beside that good, and the inspector reads "Blocked: an iron ingot it can't use is in the way". The belt in front reads "Stuck: the beam mill can't use iron ingot". Before this it looked like an ordinary starved machine.
+- Belts, splitters, sorters, bridges and lifts have a **Clear goods** button that throws away what they carry, for a line stuck behind a stray good. Stray goods usually come from an earlier layout, such as a converter that faced another way and spilled spare ingots out of its side.
+- Every machine's (i) tip, on its build card and in the inspector, is built from its recipe: what it eats per run, what it makes, its waste and how often, any purity floor, and where goods go in and come out. In the inspector the sides are named as the machine now stands (top, right, bottom, left).
