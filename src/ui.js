@@ -691,24 +691,12 @@ function recipe(t, size) {
     m.in.map(k => many(k, n(k))), el('i', {}, '→'), many(m.out, made),
     m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], m.min ? minTag(m.min) : null);
 }
-/* ---- rates and ratios, once Time and motion has been researched ---- */
-// The building that normally makes an item, and how many of it one of them turns out a second.
-function supplier(item) {
-  if (F.BUY_COST[item]) return { n: 'purchaser', rate: F.buyRate(S, null) };
-  const kinds = Object.keys(MACHINES).filter(k => F.unlocked(S, k));
-  const main = kinds.filter(k => MACHINES[k].out === item).sort((a, b) => MACHINES[a].cost - MACHINES[b].cost)[0];
-  if (main) return { n: MACHINES[main].n, rate: F.craftRate(S, main, null) * F.makes(MACHINES[main]) };
-  const by = kinds.find(k => MACHINES[k].by === item);
-  return by ? { n: MACHINES[by].n, rate: F.craftRate(S, by, null) / MACHINES[by].every } : null;
-}
-/* What one machine of kind t eats each second, and how many suppliers keep it fed. */
+/* ---- rates, once Time and motion has been researched ---- */
+/* What one machine of kind t eats each second at full speed. How many of each to build is left to the player:
+   the book gives every machine's rates, never the answer. */
 function ratios(t) {
   const rate = F.craftRate(S, t, null);
-  return MACHINES[t].in.map(k => {
-    const sup = supplier(k);
-    const use = rate * F.need(MACHINES[t], k); // one cycle may take several
-    return el('span', { class: 'ratio' }, itemIcon(k, 18), `${per(use)}/s`, sup && el('b', {}, `= ${per(use / sup.rate)} ${sup.n}`));
-  });
+  return MACHINES[t].in.map(k => el('span', { class: 'ratio' }, itemIcon(k, 18), `${per(rate * F.need(MACHINES[t], k))}/s`));
 }
 /* The five purity tiers with a contract's range marked on them. */
 function purityBar(r) {
@@ -1055,7 +1043,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'Rates and ratios for every machine', ledger: 'A ledger in the journal' };
+const FEATURE_NAME = { routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
@@ -1114,11 +1102,12 @@ function upgradesBody() {
 function bookBody() {
   const out = [], ratio = F.feature(S, 'ratios'), pu = 35 + 2 * S.rep.assay;
   if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per machine. Somebody may yet work out how they fit together.'));
+  else out.push(el('p', { class: 'dim' }, `Each machine at full speed, with your research and tuning. A purchaser delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null) * F.makes(m))} /s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
