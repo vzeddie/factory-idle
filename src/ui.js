@@ -838,10 +838,14 @@ function renderContext() {
       renderContext();
     }, { 'aria-pressed': String(ui.eraseFilter === k) })));
   } else if (t === 'belt') {
-    const pick = piece => chip(piece ? icon(26, x => x.drawImage(A.track([piece[0]], [piece[1]], 0), 0, 0)) : 'Auto', () => { ui.piece = piece; renderContext(); },
-      { 'aria-pressed': String(piece ? !!ui.piece && ui.piece[0] === piece[0] && ui.piece[1] === piece[1] : !ui.piece),
-        'aria-label': piece ? `Belt from the ${SIDE_NAME[piece[0]]}, out to the ${SIDE_NAME[piece[1]]}` : 'Automatic belts' });
-    kids.push(tipBtn(TOOL_HINT.belt, 'chip'), pick(null), ...PIECES.map(pick));
+    // New players see one switch; the twelve pieces appear only once they ask for Manual.
+    const manual = !!ui.piece;
+    const pick = piece => chip(icon(26, x => x.drawImage(A.track([piece[0]], [piece[1]], 0), 0, 0)), () => { ui.piece = piece; renderContext(); },
+      { 'aria-pressed': String(manual && ui.piece[0] === piece[0] && ui.piece[1] === piece[1]), 'aria-label': `Belt from the ${SIDE_NAME[piece[0]]}, out to the ${SIDE_NAME[piece[1]]}` });
+    kids.push(tipBtn(TOOL_HINT.belt, 'chip'),
+      chip(manual ? 'Manual' : 'Auto', () => { ui.piece = manual ? null : PIECES[0]; renderContext(); },
+        { 'aria-pressed': String(manual), 'aria-label': manual ? 'Manual belts: tap for automatic' : 'Automatic belts: tap for manual' }),
+      ...(manual ? PIECES.map(pick) : []));
   } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   else if (TOOL_HINT[t] && !(t === 'move' && ui.moveFrom)) kids.unshift(tipBtn(TOOL_HINT[t], 'chip'));
   const keep = $('context').scrollLeft;
@@ -874,9 +878,8 @@ const HELP = {
   buyer: [null, 'Buys ore and sends it out of the front. Upgrading its contract buys purer ore.'],
 };
 const TOOL_HINT = {
-  select: 'Tap anything on the floor to see what it is and what it does.',
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
-  belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. To lay one exact piece, pick it from the list: a tap then places it, or reshapes a belt that is already there. A belt set to a piece takes goods only from its one input side, so a line running past cannot merge into it.',
+  belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. Switch Auto to Manual to pick one exact piece: a tap then lays it, or reshapes a belt already there. A belt set to a piece takes goods only from its one input side, so a line running past cannot merge into it.',
   lift: 'Tap a tile for the lift entry, then tap where its exit goes in the room picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */

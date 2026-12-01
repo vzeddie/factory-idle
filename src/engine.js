@@ -422,19 +422,22 @@ const RESEARCH = [
   T('reports', 'Assay reports', 500, ['alloys', 'glass'], [['study', 'steel', 40], ['study', 'glass', 40]], { machines: ['assaylab'] }),
   T('testing', 'Stress testing', 3000, ['reports', 'beams', 'aluminium'], [['study', 'assay_report', 20]], { machines: ['stresslab', 'center'] }),
   T('analytics', 'Systems analytics', 12000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
-  T('precision', 'Precision tooling', 6000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 } }),
+  T('precision', 'Precision tooling', 6000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 }, ups: ['tick'] }),
   T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
   T('robotics', 'Robotics', 15000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
   T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
 ];
 // Upgrades bought with research points. Each stays hidden until a research or milestone opens it (see upOpen).
+// Each level costs `mult` times the last and then `steep` times more again for every level already bought, so
+// prices climb faster and faster: the first few come easily, the last only near the end of the game.
 const REPEAT = [
-  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 80, mult: 3.5, max: 4 },
-  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.2, max: 20 },
-  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 150, mult: 2.4, max: 8 },
-  { id: 'mach', n: 'Process methods', d: '+8% speed for every machine', base: 300, mult: 2.4, max: 20 },
-  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 150, mult: 2.2, max: 30 },
-  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 200, mult: 2.3, max: 20 },
+  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 150, mult: 3, steep: 2, max: 4 },
+  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.2, steep: 1.08, max: 11 },
+  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 150, mult: 2.4, steep: 1.15, max: 8 },
+  { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 300, mult: 2.4, steep: 1.08, max: 10 },
+  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 150, mult: 2.2, steep: 1.06, max: 12 },
+  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 200, mult: 2.3, steep: 1.08, max: 10 },
+  { id: 'tick', n: 'Overclock', d: '+5% speed for purchasers, machines and belts alike', base: 25000, mult: 2, steep: 1.3, max: 6 },
 ];
 // Tuning one kind of machine, bought with money. It opens once that kind has run `after` cycles.
 const TUNE = { step: 0.12, max: 10, after: 50 };
@@ -631,7 +634,7 @@ const TALLIES = ['made', 'sales', 'study', 'runs'];
 function newState() {
   const s = {
     v: 4, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
-    rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, away: { cap: 0, eff: 0 },
+    rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
     made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
@@ -1078,7 +1081,7 @@ function buyResearch(s, id) {
   s.rp -= t.cost; s.research[id] = true;
   return { ok: true };
 }
-const repeatCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.rep[u.id]));
+const repeatCost = (s, u, n = s.rep[u.id]) => Math.round(u.base * Math.pow(u.mult, n) * Math.pow(u.steep || 1, n * (n - 1) / 2));
 function buyRepeat(s, id) {
   const u = REPEAT.find(x => x.id === id);
   if (!u || !upOpen(s, id)) return no('Not discovered yet');
@@ -1109,12 +1112,13 @@ function buyAway(s, id) {
 }
 
 /* ---------- simulation ---------- */
-const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt); // tiles per second
+const clock = s => 1 + 0.05 * (s.rep.tick || 0); // Overclock: the whole floor runs faster
+const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt) * clock(s); // tiles per second
 const beltRate = s => beltSpeed(s) * SLOTS; // the most goods per second one belt can carry
 // `m` is a tile's staff boosts and `B` the research and milestone bonuses, worked out once a tick in the simulation.
-const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * (1 + (m ? m.speed : 0));
+const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * clock(s) * (1 + (m ? m.speed : 0));
 const craftRate = (s, t, m, B = bonuses(s)) =>
-  (1 + 0.08 * s.rep.mach) * (1 + TUNE.step * (s.tune[t] || 0)) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
+  (1 + 0.1 * s.rep.mach) * clock(s) * (1 + TUNE.step * (s.tune[t] || 0)) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
 const saleValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].v * worth(pu) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0));
 const labValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].rp * worth(pu) * (1 + 0.15 * s.rep.labs) * (1 + B.rp) * (1 + (m ? m.rp : 0));
 const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
@@ -1540,7 +1544,8 @@ function revive(raw) {
   if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
   const old = raw.v === 2, base = newState();
   const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 4 });
-  s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0 }, raw.rep);
+  s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0 }, raw.rep);
+  for (const u of REPEAT) s.rep[u.id] = int(s.rep[u.id], 999) ? Math.min(s.rep[u.id], u.max) : 0; // caps came down once
   s.away = Object.assign({ cap: 0, eff: 0 }, raw.away);
   if (!Number.isFinite(s.money) || !Number.isFinite(s.rp) || !Array.isArray(s.staff)) return null;
   const counts = o => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every(n => Number.isFinite(n) && n >= 0);
@@ -1605,7 +1610,7 @@ const api = {
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   setSort, setPrio, setOp, setBelt, turn, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
-  buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
+  buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,

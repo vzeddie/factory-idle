@@ -1238,6 +1238,33 @@ test('an input buffer holds two cycles of each input', () => {
   assert(!F.canTake(c, Wd, 'gear', 50), 'six is full');
 });
 
+/* ---------- upgrades ---------- */
+test('upgrade prices climb faster and faster, and the last levels belong to the end of the game', () => {
+  const s = F.newState();
+  for (const u of F.REPEAT) {
+    const lv = [...Array(u.max).keys()].map(n => F.repeatCost(s, u, n));
+    for (let n = 2; n < u.max; n++) assert(lv[n] / lv[n - 1] > lv[n - 1] / lv[n - 2], `${u.id}: step ${n} should be steeper than the one before`);
+    const all = lv.reduce((a, b) => a + b, 0), research = F.RESEARCH.reduce((t, r) => t + r.cost, 0);
+    assert(all > research / 4, `${u.id}: maxing it costs only ${all} RP`);
+    assert(lv[u.max - 1] < 3e7, `${u.id}: the last level (${lv[u.max - 1]}) is out of reach`);
+  }
+});
+test('Overclock speeds up purchasers, machines and belts together, once Precision tooling finds it', () => {
+  const s = rich(); delete s.research.precision;
+  assert(!F.upOpen(s, 'tick'));
+  s.research.precision = true; assert(F.upOpen(s, 'tick'));
+  const before = [F.buyRate(s), F.craftRate(s, 'smelter'), F.beltSpeed(s)];
+  s.rep.tick = 2;
+  [F.buyRate(s), F.craftRate(s, 'smelter'), F.beltSpeed(s)].forEach((x, k) => near(x, before[k] * 1.1, 1e-9));
+  const t = F.newState(), slow = F.project(t).money; t.rep.tick = 6;
+  near(F.project(t).money, slow * 1.3, 0.1, 'the starter line earns 30% more');
+});
+test('upgrade levels above the new caps come down on loading', () => {
+  const s = F.newState(); s.rep.market = 25; s.rep.mach = 3;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.rep.market, F.REPEAT.find(u => u.id === 'market').max); assert.strictEqual(back.rep.mach, 3); assert.strictEqual(back.rep.tick, 0);
+});
+
 /* ---------- stalls and warp ---------- */
 test('a machine with nothing coming in is starved, and stops being once supplied', () => {
   const s = rich(); put(s, 1, 0, 'smelter', E);
