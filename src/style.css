@@ -188,7 +188,9 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .recipe b.qty { font-size: 13px; margin-right: -2px; color: var(--ink); }
 #inspector { z-index: 10; bottom: calc(-1 * var(--tabs-h, 47px)); } /* it covers the tab bar while open; Close is at its top */
 #undo { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
-#undo[hidden] { display: none; }
+#undo[hidden], #redo[hidden] { display: none; }
+#redo { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
+#redo b { font-size: 19px; } #redo span { font-size: 12px; }
 #undo b { font-size: 19px; } #undo span { font-size: 12px; }
 [data-cost].poor, [data-rp].poor { filter: grayscale(.85); opacity: .55; } /* can't afford it yet */
 #pause { flex: none; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 38px; padding: 0 4px 2px; line-height: 1; }
@@ -197,6 +199,6 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 @media (max-width: 420px) { /* a narrow phone: make room for the money and research figures */
   #hud { gap: 6px; padding-left: 8px; padding-right: 8px; }
   #loads, #speed { min-width: 48px; padding: 0 3px 2px; }
-  #undo, #pause { min-width: 38px; padding: 0 3px 2px; }
-  .stat b { font-size: 21px; }
+  #undo, #redo, #pause { min-width: 34px; padding: 0 2px 2px; }
+  .stat b { font-size: 20px; }
 }
