@@ -590,6 +590,11 @@ function mode(g, op) {
     for (const x of [9, 13]) for (let k = 0; k < 3; k++) { px(g, x + k, 1 + k, 1, 1, '#ff7a1a'); px(g, x + k, 5 - k, 1, 1, '#ff7a1a'); }
   }
 }
+/* A tiny padlock in the top-left corner: this belt or splitter was set by hand. */
+function lock(g) {
+  px(g, 0, 2, 6, 6, LINE); px(g, 1, 0, 4, 3, LINE); px(g, 2, 1, 2, 2, '#c9c6d6');
+  px(g, 1, 3, 4, 4, '#ffd23f'); px(g, 3, 4, 1, 2, LINE);
+}
 function brackets(g, color, W = T, H = T) {
   for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
     const x = sx ? W - 8 : 0, y = sy ? H - 3 : 0, x2 = sx ? W - 3 : 0, y2 = sy ? H - 8 : 0;
@@ -703,7 +708,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, mode, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, mode, lock, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

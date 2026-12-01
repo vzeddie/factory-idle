@@ -136,7 +136,7 @@ function draw(alpha, time) {
     if (!c || c.t === 'wall') return;
     at(i, () => {
       if (c.t === 'belt') {
-        let ins = c.from !== undefined ? [c.from] : fedSides(r, i).filter(k => k !== c.d);
+        let ins = c.ins ? c.ins.slice() : fedSides(r, i).filter(k => k !== c.d);
         if (!ins.length) ins = [c.q.length && c.q[0].f !== c.d ? c.q[0].f : opp(c.d)];
         sg.drawImage(A.track(ins, [c.d], frame, c.clogged), 0, 0);
       } else if (c.t === 'bridge') A.bridge(sg, laneFrom(r, i, 0, 2), laneFrom(r, i, 3, 1), frame);
@@ -195,6 +195,7 @@ function draw(alpha, time) {
     at(i, () => {
       if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (mods[i] && !sim.unpaid) A.boost(sg);
+      if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
       else if (c.starved && !rejecting(c)) A.starve(sg);
@@ -225,7 +226,7 @@ function draw(alpha, time) {
     for (const e of st.bp.cells) {
       const x = st.x + e.dx, y = st.y + e.dy;
       sg.save(); sg.globalAlpha = .6; sg.translate(x * T, y * T);
-      if (e.t === 'belt') sg.drawImage(A.track([e.from !== undefined ? e.from : opp(e.d)], [e.d], 0), 0, 0);
+      if (e.t === 'belt') sg.drawImage(A.track(e.ins || [opp(e.d)], [e.d], 0), 0, 0);
       else if (e.t === 'bridge') A.bridge(sg, 0, 3, 0);
       else A.tile(sg, F.newCell(e.t, e.d, { side: e.side, ore: e.ore, min: e.min === undefined ? S.pick.sorter : e.min, mode: e.mode, item: e.item }), { ports: false });
       sg.restore();
@@ -340,11 +341,12 @@ function buildSpec(r, i, t) {
 const dirTo = (r, a, b) => [0, 1, 2, 3].find(d => F.nb(r, a, d) === b);
 /* With a piece picked, a tap lays exactly that piece, or reshapes the belt already there. */
 function placePiece(i) {
-  const r = ui.room, c = S.rooms[r][i], [from, d] = ui.piece;
+  const r = ui.room, c = S.rooms[r][i], p = ui.piece;
   if (F.isFixed(c)) return;
   if (c && c.t !== 'belt') return select(r, i);
-  if (!c && !result(F.place(S, r, i, { t: 'belt', d }))) return;
-  if (result(F.setBelt(S, r, i, d, from))) { ui.sel = null; renderInspector(); buzz(); changed(); }
+  if (!pieceOk(p, 'belt')) return toast(PIECE_HINT.belt);
+  if (!c && !result(F.place(S, r, i, { t: 'belt', d: p.outs[0] }))) return;
+  if (result(F.setBelt(S, r, i, p.outs[0], p.ins))) { ui.sel = null; renderInspector(); buzz(); changed(); }
 }
 function strokeStart(i) {
   const r = ui.room, c = S.rooms[r][i];
@@ -380,7 +382,7 @@ function strokeStep(n) {
       const res = F.place(S, r, a, { t: 'bridge', d: 0 });
       if (!res.ok) return fail(res.err);
       if (goods.length) cells[a].lanes[goods[0].f & 1] = goods;
-    } else { src.d = dir; delete src.from; }
+    } else { src.d = dir; delete src.ins; }
   } else if (src && src.t === 'exit') src.d = dir;
   else if (src && st.path.length === 1 && (F.isMaker(src.t) || src.t === 'sorter') && !F.isBig(src.t)) {
     // Once the main output leads somewhere, dragging out of another side aims the second one.
@@ -460,6 +462,7 @@ function blastTap(r, i) {
   if (result(F.blast(S, r, i))) { buzz(); toast(`Blasted open ${b.tiles.length} tiles`); changed(); }
 }
 function select(r, i) {
+  ui.draft = null;
   i = F.anchorOf(S.rooms[r], i);
   const c = S.rooms[r][i];
   ui.sel = c && !F.isFixed(c) ? { r, i } : null;
@@ -903,14 +906,12 @@ function renderContext() {
       renderContext();
     }, { 'aria-pressed': String(ui.eraseFilter === k) })));
   } else if (t === 'belt') {
-    // New players see one switch; the twelve pieces appear only once they ask for Manual.
+    // New players see one switch; the side editor appears only once they ask for Manual.
     const manual = !!ui.piece;
-    const pick = piece => chip(icon(26, x => x.drawImage(A.track([piece[0]], [piece[1]], 0), 0, 0)), () => { ui.piece = piece; renderContext(); },
-      { 'aria-pressed': String(manual && ui.piece[0] === piece[0] && ui.piece[1] === piece[1]), 'aria-label': `Belt from the ${SIDE_NAME[piece[0]]}, out to the ${SIDE_NAME[piece[1]]}` });
     kids.push(tipBtn(TOOL_HINT.belt, 'chip'),
-      chip(manual ? 'Manual' : 'Auto', () => { ui.piece = manual ? null : PIECES[0]; renderContext(); },
+      chip(manual ? 'Manual' : 'Auto', () => { ui.piece = manual ? null : { ins: [3], outs: [1] }; renderContext(); },
         { 'aria-pressed': String(manual), 'aria-label': manual ? 'Manual belts: tap for automatic' : 'Automatic belts: tap for manual' }),
-      ...(manual ? PIECES.map(pick) : []));
+      ...(manual ? sideEditor(ui.piece, 'belt', p => { ui.piece = p; renderContext(); }) : []));
   } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   else if (TOOL_HINT[t] && !(t === 'move' && ui.moveFrom)) kids.unshift(tipBtn(TOOL_HINT[t], 'chip'));
   const keep = $('context').scrollLeft;
@@ -932,7 +933,7 @@ const ARROWS = ['↑', '→', '↓', '←'];
    {room} is the room at the other end of a lift. Machines explain themselves with their recipe. */
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap a belt to turn it.'],
-  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. Research teaches it to skip lines that have backed up, and later to pick the emptiest line.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that have backed up, and later to pick the emptiest line.'],
   sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
   bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
@@ -950,7 +951,7 @@ const MACHINE_HELP = {
 };
 const TOOL_HINT = {
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
-  belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. Switch Auto to Manual to pick one exact piece: a tap then lays it, or reshapes a belt already there. A belt set to a piece takes goods only from its one input side, so a line running past cannot merge into it.',
+  belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes a belt already there, from a straight to a three-way merge. A belt set by hand takes goods only through its in sides, so a line running past cannot merge into it.',
   lift: 'Tap a tile for the lift entry, then tap where its exit goes in the room picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
@@ -972,7 +973,27 @@ function hideTip() { const tip = $('tip'); tip.hidden = true; tip.dataset.text =
 // Any tap outside the tip closes it.
 document.addEventListener('pointerdown', e => { if (!$('tip').hidden && !e.target.closest('#tip, .tip-i')) hideTip(); }, true);
 /* The twelve belt pieces as [in, out]: for each way out, a straight and the two corners. */
-const PIECES = [1, 2, 3, 0].flatMap(d => [[opp(d), d], [(d + 3) & 3, d], [(d + 1) & 3, d]]);
+/* A piece set by hand, as { ins, outs }: each side is closed, an in or an out. A belt has exactly one out and at
+   least one in; a splitter at least one of each. Tapping a side cycles it closed, in, out, closed. */
+const SIDE_STATE = (p, k) => p.outs.includes(k) ? 'out' : p.ins.includes(k) ? 'in' : 'closed';
+const pieceOk = (p, kind) => p.ins.length > 0 && (kind === 'belt' ? p.outs.length === 1 : p.outs.length > 0);
+function cycleSide(p, k, kind) {
+  const ins = p.ins.filter(x => x !== k), outs = p.outs.filter(x => x !== k), now = SIDE_STATE(p, k);
+  if (now === 'closed') ins.push(k);
+  else if (now === 'in') { if (kind === 'belt') outs.length = 0; outs.push(k); } // a belt's one out moves here
+  return { ins: ins.sort(), outs: outs.sort() };
+}
+const ARROW_IN = ['↓', '←', '↑', '→'], ARROW_OUT = ['↑', '→', '↓', '←'];
+/* The editor: a preview of a belt piece, then a chip for each side showing and cycling its state. */
+function sideEditor(p, kind, onChange) {
+  const chips = [0, 1, 2, 3].map(k => {
+    const st = SIDE_STATE(p, k), mark = st === 'in' ? ARROW_IN[k] + ' in' : st === 'out' ? ARROW_OUT[k] + ' out' : '–';
+    return btn(`${SIDE_NAME[k]} ${mark}`, () => onChange(cycleSide(p, k, kind)), { class: 'chip side ' + st, 'aria-label': `${SIDE_NAME[k]} side: ${st}. Tap to change` });
+  });
+  const preview = kind === 'belt' && pieceOk(p, kind) && icon(26, x => x.drawImage(A.track(p.ins, p.outs, 0), 0, 0));
+  return [preview, ...chips];
+}
+const PIECE_HINT = { belt: 'A belt needs one way out and at least one way in', split: 'A splitter needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
 function status(c) {
@@ -1082,9 +1103,24 @@ function renderInspector() {
           { class: 'chip', 'aria-pressed': String(rels.join() === now), 'data-cost': c.retooled || rels.join() === now ? 0 : F.retoolCost(c.t) }))));
     }
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
-    if (c.t === 'belt') kids.push(line(el('span', { class: 'dim' }, 'Takes from'),
-      btn('Any side', () => { if (result(F.setBelt(S, r, i, c.d, null))) changed(); }, { class: 'chip', 'aria-pressed': String(c.from === undefined) }),
-      [0, 1, 2, 3].filter(k => k !== c.d).map(k => btn(SIDE_NAME[k], () => { if (result(F.setBelt(S, r, i, c.d, k))) changed(); }, { class: 'chip', 'aria-pressed': String(c.from === k) }))));
+    if (c.t === 'belt' || c.t === 'split') {
+      // Edit the sides as a draft; the tile changes whenever the draft makes a working piece.
+      const kind = c.t, key = `${r}:${i}`, manual = kind === 'belt' ? !!c.ins : !!(c.ins && c.outs);
+      const shown = kind === 'belt' ? { ins: c.ins || fedSides(r, i).filter(k => k !== c.d), outs: [c.d] } : F.splitLinks(S.rooms[r], r, i);
+      if (!ui.draft || ui.draft.key !== key) ui.draft = { key, p: { ins: shown.ins.slice(), outs: shown.outs.slice() } };
+      const apply = p => {
+        ui.draft.p = p;
+        if (!pieceOk(p, kind)) { toast(PIECE_HINT[kind]); return renderInspector(); }
+        if (result(kind === 'belt' ? F.setBelt(S, r, i, p.outs[0], p.ins) : F.setSplit(S, r, i, p.ins, p.outs))) changed(); else renderInspector();
+      };
+      kids.push(el('div', { class: 'row line picks' },
+        btn(manual ? 'Set by hand' : 'Auto', () => {
+          if (!manual) return apply({ ins: ui.draft.p.ins.length ? ui.draft.p.ins : [opp(c.d)], outs: ui.draft.p.outs.length ? ui.draft.p.outs : [c.d] });
+          ui.draft = null;
+          if (result(kind === 'belt' ? F.setBelt(S, r, i, c.d, null) : F.setSplit(S, r, i, null, null))) changed();
+        }, { class: 'chip', 'aria-pressed': String(manual), 'aria-label': manual ? 'Set by hand: tap to go back to automatic' : 'Automatic: tap to set by hand' }),
+        sideEditor(ui.draft.p, kind, apply)));
+    }
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));

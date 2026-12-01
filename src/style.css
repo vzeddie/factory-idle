@@ -202,3 +202,6 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
   #undo, #redo, #pause { min-width: 34px; padding: 0 2px 2px; }
   .stat b { font-size: 20px; }
 }
+.chip.side.in { background: #c6f2cf; box-shadow: inset 0 -3px 0 #6fbf80; }
+.chip.side.out { background: #ffe58a; box-shadow: inset 0 -3px 0 #d0a92e; }
+.chip.side.closed { opacity: .75; }

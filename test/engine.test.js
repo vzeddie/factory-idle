@@ -1176,19 +1176,54 @@ test('a belt set to a piece takes goods from that one side only', () => {
 });
 test('belt pieces are checked, turn with the belt, and survive saves and blueprints', () => {
   const s = rich(); put(s, 2, 2, 'belt', E);
-  assert(!F.setBelt(s, 0, at(2, 2), E, E).ok, 'in where it leaves');
-  assert(!F.setBelt(s, 0, at(2, 2), 7).ok);
-  assert(F.setBelt(s, 0, at(2, 2), N_, Wd).ok);
-  assert(F.turn(s, 0, at(2, 2)).ok); assert.deepStrictEqual([cell(s, 2, 2).d, cell(s, 2, 2).from], [E, N_]);
-  assert(F.setBelt(s, 0, at(2, 2), S, null).ok); assert.strictEqual(cell(s, 2, 2).from, undefined);
-  F.setBelt(s, 0, at(2, 2), E, Wd);
-  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].from, Wd);
-  cell(s, 2, 2).from = E; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].from, undefined, 'nonsense dropped');
-  cell(s, 2, 2).from = Wd;
+  assert(!F.setBelt(s, 0, at(2, 2), E, [E]).ok, 'in where it leaves');
+  assert(!F.setBelt(s, 0, at(2, 2), 7).ok); assert(!F.setBelt(s, 0, at(2, 2), E, []).ok, 'no way in');
+  assert(F.setBelt(s, 0, at(2, 2), N_, [Wd, S]).ok);
+  assert(F.turn(s, 0, at(2, 2)).ok); assert.deepStrictEqual([cell(s, 2, 2).d, cell(s, 2, 2).ins], [E, [N_, Wd]]);
+  assert(F.setBelt(s, 0, at(2, 2), S, null).ok); assert.strictEqual(cell(s, 2, 2).ins, undefined);
+  F.setBelt(s, 0, at(2, 2), E, [Wd]);
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].ins, [Wd]);
+  cell(s, 2, 2).ins = [E]; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].ins, undefined, 'nonsense dropped');
+  const old = JSON.parse(JSON.stringify(s)); delete old.rooms[0][at(2, 2)].ins; old.rooms[0][at(2, 2)].from = N_;
+  assert.deepStrictEqual(F.revive(old).rooms[0][at(2, 2)].ins, [N_], 'a piece from an older save keeps its one side');
+  cell(s, 2, 2).ins = [Wd];
   const bp = F.capture(s, 0, { x0: 2, y0: 2, x1: 2, y1: 2 });
-  assert.deepStrictEqual([F.rotateBp(bp).cells[0].d, F.rotateBp(bp).cells[0].from], [S, N_]);
-  assert.deepStrictEqual([F.mirrorBp(bp).cells[0].d, F.mirrorBp(bp).cells[0].from], [Wd, E]);
-  assert(F.stamp(s, 0, 4, 4, bp).ok); assert.strictEqual(cell(s, 4, 4).from, Wd);
+  assert.deepStrictEqual([F.rotateBp(bp).cells[0].d, F.rotateBp(bp).cells[0].ins], [S, [N_]]);
+  assert.deepStrictEqual([F.mirrorBp(bp).cells[0].d, F.mirrorBp(bp).cells[0].ins], [Wd, [E]]);
+  assert(F.stamp(s, 0, 4, 4, bp).ok); assert.deepStrictEqual(cell(s, 4, 4).ins, [Wd]);
+});
+test('a belt set as a three-way merge takes from exactly those sides', () => {
+  const s = rich(); line(s, [[2, 2, E], [3, 2, E], [4, 2, E], [1, 2, E], [2, 1, S], [2, 3, N_]]);
+  assert(F.setBelt(s, 0, at(2, 2), E, [N_, S, Wd]).ok);
+  const sim = F.createSim(s);
+  feed(s, sim, [[1, 2, 'plate', 50, Wd], [2, 1, 'wire', 50, N_], [2, 3, 'gear', 50, S]], 40);
+  const got = new Set([3, 4].flatMap(x => cell(s, x, 2).q).map(g => g.i).concat(Object.keys(sim.sold)));
+  assert(['plate', 'wire', 'gear'].every(i => got.has(i) || cell(s, 2, 2).q.some(g => g.i === i)), [...got].join());
+  put(s, 5, 5, 'belt', E); assert(F.setBelt(s, 0, at(5, 5), E, [N_, S]).ok); // a two-way merge, closed behind
+  assert(F.canTake(cell(s, 5, 5), N_, 'plate', 50) && F.canTake(cell(s, 5, 5), S, 'plate', 50) && !F.canTake(cell(s, 5, 5), Wd, 'plate', 50));
+});
+test('a splitter set by hand uses exactly its sides, and its neighbours respect them', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'seller', 0); put(s, 1, 3, 'seller', 0);
+  assert.deepStrictEqual(outs(s, 1, 2), [N_, E, S]);
+  assert(F.setSplit(s, 0, at(1, 2), [Wd], [N_]).ok);
+  assert.deepStrictEqual(outs(s, 1, 2), [N_]); assert.deepStrictEqual(ins(s, 1, 2), [Wd]);
+  const sim = F.createSim(s), sales = {}; sim.onSale = (r, i) => { sales[i] = (sales[i] || 0) + 1; }; sim.run(30);
+  assert(sales[at(1, 1)] > 10 && !sales[at(2, 2)] && !sales[at(1, 3)], JSON.stringify(sales));
+  assert(!F.setSplit(s, 0, at(1, 2), [Wd], [Wd]).ok, 'a side can\'t be both'); assert(!F.setSplit(s, 0, at(1, 2), [], [N_]).ok);
+  assert(!F.canTake(cell(s, 1, 2), N_, 'plate', 50), 'nothing in through an out side');
+  const t = rich(); put(t, 2, 2, 'split', E); put(t, 3, 2, 'split', E); put(t, 4, 2, 'seller', 0); put(t, 3, 1, 'seller', 0);
+  assert(F.setSplit(t, 0, at(2, 2), [N_], [E]).ok); // feeds the auto splitter to its east
+  assert(ins(t, 3, 2).includes(Wd), 'the auto splitter takes what the manual one sends');
+  assert(F.turn(t, 0, at(2, 2)).ok); assert.deepStrictEqual([cell(t, 2, 2).ins, cell(t, 2, 2).outs], [[E], [S]]);
+  assert(F.setSplit(t, 0, at(2, 2), null, null).ok); assert.strictEqual(cell(t, 2, 2).ins, undefined);
+  const bp = F.capture(s, 0, { x0: 1, y0: 2, x1: 1, y1: 2 });
+  assert.deepStrictEqual([bp.cells[0].ins, bp.cells[0].outs], [[Wd], [N_]]);
+});
+test('turning a lift exit keeps it joined to its lift', () => {
+  const s = rich(2); put(s, 1, 1, 'lift', E, { to: 1, at: at(3, 3, 1) });
+  assert(F.turn(s, 1, at(3, 3, 1)).ok);
+  assert.strictEqual(s.rooms[1][at(3, 3, 1)].from, 0);
+  assert(F.revive(JSON.parse(JSON.stringify(s))), 'still a sound factory');
 });
 
 /* ---------- ratios ---------- */

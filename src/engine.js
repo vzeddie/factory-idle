@@ -296,12 +296,14 @@ function groupDepth(cells, r, i) {
 }
 /* The sides of the splitter at i that bring goods in, and the sides it sends them out of. */
 function splitLinks(cells, r, i) {
+  const me = cells[i];
+  if (me && me.ins && me.outs) return { ins: me.ins.slice(), outs: me.outs.slice() }; // set by hand: exactly that
   const depth = groupDepth(cells, r, i);
   const takes = (j, d) => { // is there something other than a splitter that side d of j can send to?
     const m = beyond(cells, r, j, d), c = m >= 0 && cells[m];
     if (!c || c.t === 'split' || delivers(cells, r, j, d)) return false;
     // A belt counts if it leads away, or if it turns here and nothing else feeds it.
-    if (c.t === 'belt') return (c.from === undefined || c.from === opp(d)) && (c.d === d || !SIDES.some(k => k !== opp(d) && delivers(cells, r, m, k)));
+    if (c.t === 'belt') return (!c.ins || c.ins.includes(opp(d))) && (c.d === d || !SIDES.some(k => k !== opp(d) && delivers(cells, r, m, k)));
     return takesAt(cells, r, m, opp(d));
   };
   const places = j => SIDES.filter(d => {
@@ -314,7 +316,9 @@ function splitLinks(cells, r, i) {
   const ins = [], outs = [];
   for (const d of SIDES) {
     const m = beyond(cells, r, i, d);
-    if (splitterAt(cells, m)) {
+    if (splitterAt(cells, m) && cells[m].ins && cells[m].outs) { // a neighbour set by hand says which way goods go
+      if (cells[m].outs.includes(opp(d))) ins.push(d); else if (cells[m].ins.includes(opp(d))) outs.push(d);
+    } else if (splitterAt(cells, m)) {
       if (passes(i, m)) outs.push(d); else if (passes(m, i)) ins.push(d);
     } else if (delivers(cells, r, i, d)) ins.push(d);
     else if (takes(i, d)) outs.push(d);
@@ -895,15 +899,29 @@ function setMin(s, r, i, min) {
   c.min = min; s.pick.sorter = min;
   return { ok: true };
 }
-/* Fix a belt's piece: the way it sends goods, and optionally the one side it takes them from (a straight
-   or a corner). With no `from` it takes from any side but its front, and its bend is drawn from its neighbours. */
-function setBelt(s, r, i, d, from) {
+/* Set a belt by hand: the side it sends goods out of, and the sides it takes them from (any of the other
+   three: a straight, a corner, a two-way or a three-way merge). With `ins` null it goes back to automatic:
+   it takes from any side but its front, and its bend is drawn from its neighbours. */
+const okSides = a => Array.isArray(a) && a.length > 0 && a.every(k => int(k, 3)) && new Set(a).size === a.length;
+function setBelt(s, r, i, d, ins) {
   const c = s.rooms[r][i];
   if (!c || c.t !== 'belt') return no('Not a belt');
   if (!int(d, 3)) return no('No such direction');
-  if (from !== undefined && from !== null && (!int(from, 3) || from === d)) return no('A belt cannot take goods in where they leave');
+  if (typeof ins === 'number') ins = [ins];
+  if (ins !== undefined && ins !== null && (!okSides(ins) || ins.includes(d))) return no('A belt needs one way out and at least one other way in');
   c.d = d;
-  if (from === undefined || from === null) delete c.from; else c.from = from;
+  if (ins === undefined || ins === null) delete c.ins; else c.ins = ins.slice().sort();
+  return { ok: true };
+}
+/* Set a splitter by hand: exactly which sides take goods in and which send them out. Null for both goes back
+   to working it out from its neighbours. */
+function setSplit(s, r, i, ins, outs) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'split') return no('Not a splitter');
+  if (ins === null && outs === null) { delete c.ins; delete c.outs; return { ok: true }; }
+  if (!okSides(ins) || !okSides(outs) || ins.some(k => outs.includes(k))) return no('A splitter needs at least one way in and one way out');
+  c.ins = ins.slice().sort(); c.outs = outs.slice().sort();
+  if (c.prio !== undefined && !c.outs.includes(c.prio)) delete c.prio;
   return { ok: true };
 }
 /* Choose a seller's or lab's open sides, within what research allows. */
@@ -1012,8 +1030,9 @@ function turn(s, r, i) {
   if (!c || isFixed(c) || c.d === undefined) return no('Nothing to turn');
   if (!isBig(c.t)) {
     c.d = (c.d + 1) & 3;
-    if (c.from !== undefined) c.from = (c.from + 1) & 3;
     if (c.ins) c.ins = c.ins.map(k => (k + 1) & 3).sort();
+    if (c.outs) c.outs = c.outs.map(k => (k + 1) & 3).sort();
+    if (c.prio !== undefined) c.prio = (c.prio + 1) & 3;
     return { ok: true };
   }
   for (let k = 1; k < 4; k++) {
@@ -1027,7 +1046,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'from', 'ins', 'inRel']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'ins', 'outs', 'inRel']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -1058,8 +1077,8 @@ function rotateBp(bp) {
     const pts = bpTiles(e).map(([x, y]) => [bp.h - 1 - y, x]);
     const n = Object.assign({}, e, { dx: Math.min(...pts.map(p => p[0])), dy: Math.min(...pts.map(p => p[1])), d: (e.d + 1) & 3 });
     if (e.prio !== undefined) n.prio = (e.prio + 1) & 3;
-    if (e.from !== undefined) n.from = (e.from + 1) & 3;
     if (e.ins) n.ins = e.ins.map(k => (k + 1) & 3).sort();
+    if (e.outs) n.outs = e.outs.map(k => (k + 1) & 3).sort();
     return n;
   });
   return { w: bp.h, h: bp.w, cells };
@@ -1071,8 +1090,8 @@ function mirrorBp(bp) {
     n.dx = Math.min(...bpTiles(e).map(([x]) => bp.w - 1 - x)); // flipping East and West keeps the footprint's shape
     if (e.side !== undefined) n.side = 4 - e.side;
     if (e.prio !== undefined) n.prio = flipX(e.prio);
-    if (e.from !== undefined) n.from = flipX(e.from);
     if (e.ins) n.ins = e.ins.map(flipX).sort();
+    if (e.outs) n.outs = e.outs.map(flipX).sort();
     if (e.inRel) n.inRel = e.inRel.map(k => 4 - k).sort(); // left and right swap places
     return n;
   });
@@ -1113,7 +1132,8 @@ function stamp(s, r, x, y, bp) {
     const c = s.rooms[r][i];
     if (e.t === 'sorter' && e.mode === 'item' && (e.item === WASTE || own(ITEMS, e.item)) && feature(s, 'routing')) Object.assign(c, { mode: 'item', item: e.item });
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
-    if (e.t === 'belt' && int(e.from, 3) && e.from !== e.d) c.from = e.from;
+    if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
+    if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
     if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
     if (isMachine(e.t) && !isBig(e.t) && Array.isArray(e.inRel) && e.inRel.length === portsOf(e.t) && e.inRel.every(k => k >= 1 && k <= 3)) {
       c.inRel = e.inRel.slice(); c.retooled = true;
@@ -1322,8 +1342,8 @@ const spills = (c, from, it) => isMachine(c.t) && !!MACHINES[c.t].mixed && (from
 function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
-    case 'belt': return from !== c.d && (c.from === undefined || from === c.from) && hasRoom(c.q);
-    case 'split': return hasRoom(c.q);
+    case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && hasRoom(c.q);
+    case 'split': return (!c.ins || c.ins.includes(from)) && hasRoom(c.q);
     case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
     case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
     case 'lift': return hasRoom(c.q);
@@ -1426,7 +1446,7 @@ function createSim(s) {
     if ((c.t === 'belt' || c.t === 'lift' || c.t === 'split') && c.last !== undefined) {
       const rank = side => (side - c.last + 3) & 3;
       for (let side = 0; side < 4; side++) {
-        if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && (side === c.d || (c.from !== undefined && side !== c.from)))) continue;
+        if (side === from || rank(side) >= rank(from) || (c.t === 'belt' && (side === c.d || (c.ins && !c.ins.includes(side))))) continue;
         const k = nb(r, j, side);
         if (k < 0) continue;
         let t = cells[k];
@@ -1753,7 +1773,9 @@ function revive(raw) {
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
-      if (c.t === 'belt' && c.from !== undefined && !(int(c.from, 3) && c.from !== c.d)) delete c.from;
+      if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
+      if (c.t === 'belt' && c.ins !== undefined && !(okSides(c.ins) && !c.ins.includes(c.d))) delete c.ins;
+      if (c.t === 'split' && (c.ins !== undefined || c.outs !== undefined) && !(okSides(c.ins) && okSides(c.outs) && !c.ins.some(k => c.outs.includes(k)))) { delete c.ins; delete c.outs; }
       if (isMachine(c.t) && MACHINES[c.t].mixed && !(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) c.pass = [];
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
@@ -1790,7 +1812,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, setBelt, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
