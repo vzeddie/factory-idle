@@ -234,3 +234,58 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 - A splitter can be set by hand with exact `ins` and `outs`; it then ignores its neighbours, and automatic splitters beside it respect what it sends and takes.
 - One side editor serves both: each side cycles closed → in → out. In the Belt tool's Manual mode it sets the piece a tap lays; in the inspector it edits a belt or splitter in place, with an Auto button to hand it back. Pieces set by hand show a small padlock. Turning, blueprints, stamps and undo carry the sides.
 - Fixed: turning a lift exit no longer changes which room its lift is in.
+
+### The long game (added after v2)
+
+Goal: getting everything (all research, milestones, goods, rooms, walls, upgrades, tuning, night shifts and bench seats) takes about a month of regular play, easy at first and harder with each room. Before this, an hour of play and a night away earned about $1M: every product line paid for itself within seconds to minutes, even satellites, so money compounded almost unchecked.
+
+**Measuring it.** `tools/pacing.js` models a strong player: lines built in exact ratios (85% of the ideal rate), 8 floor tiles laid a minute, sessions at 07:30 (½ h), 12:30 (½ h) and 18:00 (2 h), and away pay in between. It buys whatever pays back soonest (counting the wait to afford it), keeps enough output going to labs to afford the next research within a day, spends a tenth of its income on odds and ends while saving, and hires staff only while wages stay small next to income. It doesn't learn the game, so the first hours run faster than for a new player; after that, waiting for money dominates and the model is closer to the truth. A test runs it and checks the bands below.
+
+| Player | Mill | Foundry | Hangar | Yard | Works | Launch site | Rocketry | Everything |
+|---|---|---|---|---|---|---|---|---|
+| Strong (3 h a day) | 39 min | 0.8 d | 2.6 d | 6.6 d | 12.6 d | 23.6 d | 21.6 d | 32.6 d |
+| Lighter (2 h a day, sloppier lines) | 49 min | 1.0 d | 3.0 d | 7.0 d | 14.0 d | 25.5 d | 22.5 d | 37.1 d |
+| Heavy (6 h a day) | 38 min | 0.6 d | 2.6 d | 5.8 d | 11.6 d | 22.1 d | 20.6 d | 30.6 d |
+
+Once the night-shift upgrades are bought, time away pays in full, so playing more hours changes the finish less than playing well does.
+
+The test requires the Annex within the first hour, each room's wait longer than the one before, rockets after day 14, and everything between 24 and 40 days.
+
+**Prices.**
+
+| What | Now | Before |
+|---|---|---|
+| Refuse | Slag $0.05 (0.02 RP), scrap $0.10 (0.03 RP) | $0.50, $1.50 |
+| Rare ores | Gold ore $3, bauxite $3, lithium $4, so selling them raw earns less per tile than refining | $6, $5, $10 |
+| Machines | The Garage's six keep their prices. Every later machine costs its value added a second (output and byproduct, less inputs, at base speed) times a payback for its era: Annex 10 min, Mill 40 min, Foundry 2.5 h, Hangar 10 h, then about 18 h and 30 h for the aerospace machines. E.g. Motor winder $11K, Chip fab $91K, Computer plant $940K, Satellite bay $10M, Rocket yard $130M | $800, $2.5K, $8K, $50K |
+| Purchasers | Coal $300, sand $400, gold ore $7K, bauxite $27K, lithium $36K, titanium ore $500K, rare earth $600K, each 15% dearer than the last of its ore | $60 … $5K |
+| Contracts | Six grades, at 6, 25, 120, 600 and 4,000 times the purchaser's base price; the sixth buys 90–100% | Five grades, up to 240× |
+| Rooms | Annex $3K, Mill $2M, Foundry $1.5B, Hangar $8B, Yard $50B, Works $200B, Launch site $500B | $3K, $40K, $400K, $3M |
+| Research | Garage era unchanged (15–80 RP); Annex era ~8× (720–6,400); Mill era ~100× (35K–200K); Foundry era ~1,500× (2.3M–9M); Hangar era ~4,000× (36M–120M); aerospace 120M–1B RP | 15–30K RP |
+| Upgrades | Same first levels; last levels 50M–1B RP (Overclock from 30M) | last levels 10⁴–10⁷ RP |
+| Tuning | Level n costs 10 × the machine's price × 1.45ⁿ. Fine tuning (research) allows levels 11–15 | 5 × price × 2ⁿ, ten levels |
+| Night shift | ×8 and ×9 a level | ×6, ×7 |
+| Hiring | 20% dearer each recruit, so three Legendaries stay within reach while wages follow the hire price | 35% |
+
+**New goods and buildings.** Two ores (titanium ore, rare earth) and eight goods past satellites, ending in the rocket. Every ratio past the Garage still needs at least seven machines to balance, and every recipe at least doubles its inputs' value.
+
+| Building | Size | Recipe | Min purity |
+|---|---|---|---|
+| Titanium furnace ($430K) | 1×1 | 2 titanium ore + coal → titanium ($40), slag every 2 | 40 |
+| Magnetizer ($390K) | 1×1 | rare earth + 2 iron ingots → magnet ($36) | 40 |
+| Fuel blender ($380K) | 1×1, three inputs | 2 coal + lithium + flux → rocket fuel ($40) | 40 |
+| Frame welder ($4.6M) | 1×1 | 3 titanium + 2 steel beams → airframe ($700), scrap every 3 | 55 |
+| Servo line ($3.3M) | 2×1 | motor + 2 magnets + circuit → servo ($560) | 55 |
+| Thruster works ($12M) | 2×2 | engine + 2 titanium + 3 fuel → thruster ($2,300) | 70 |
+| Avionics bay ($40M) | 2×2 | computer + 2 sensors + 2 servos → avionics ($8,800) | 70 |
+| Rocket yard ($130M) | 3×3 | 4 airframes + 3 thrusters + avionics + satellite → rocket ($60,000) | 85 |
+
+Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avionics and Rocketry open them, each found through a clue as before, and **Fine tuning** (800M RP, after Precision tooling and Robotics; clue: make 5M goods) adds five tuning levels.
+
+**Rooms.** Yard (16×17, crates and two fences to blast), Works (17×18, wall blocks and three partitions) and Launch site (18×20, cut corners and two partitions). Each has more floor than the room before, and new floors: gravel, painted walkways, scorched concrete slabs.
+
+**Milestones.** 28 more, 50 in all. The long ones: Mass production (10M goods), Top grade, Hundred percent, Symphony (40+ machines 97% busy), Perfectionist, Clockmaker and Virtuoso (tuning every kind to 5, then 10), Grand master (every kind to 15), Dream team (3 Legendaries), Estate, Open plan, Night owl, Collector, Polymath, Fully upgraded, Think tank (1M goods studied), Archivist, Zero waste and Clean sweep (1M each), Swarm, Workforce, Constellation, Titanic, Industrialist ($100B), Mogul ($1T), Escape velocity, Space program (1,000 rockets) and Armada (100,000 rockets). Each gives a small bonus.
+
+**Interface.** The Journal's Goals tab opens with an *Everything* card: a percentage and a count for each part (research, milestones, goods found, rooms, walls blasted, upgrades, tuning, night shift, bench seats). Each part weighs as the square root of its size, so the three bench seats count for little and the 570 tuning levels for most; the strong player model reads about 40% after the first evening, 66% at day 10 and 90% at day 25. The ledger now reads "Sales a second" and shows each good's rate and price (e.g. "1.00/s at $3.95") beside the dollars a second, so a busy byproduct's total isn't mistaken for its price.
+
+**Save version 5.** Saves load as before. Buildings bought before this change refund what they cost then (their price is stored as `paid`), so deleting an old machine doesn't pay out today's dearer price; anything built afterwards refunds today's price.

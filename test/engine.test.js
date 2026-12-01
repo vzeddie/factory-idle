@@ -7,10 +7,11 @@ function test(name, fn) { fn(); passed++; console.log('ok -', name); }
 /* Everything unlocked, but none of the research or milestones that add a bonus, so rates stay at their base. */
 function rich(rooms = 1) {
   const s = F.newState();
-  s.money = 1e9; s.rooms = [F.emptyRoom(0)];
+  s.money = 1e15; s.rooms = [F.emptyRoom(0)];
   for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true;
   for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
   while (s.rooms.length < rooms) assert(F.buyRoom(s).ok);
+  s.money = 1e9; // enough for anything a test builds, small enough to count cents
   return s;
 }
 const flat = o => Object.values(o).every(v => !v);
@@ -67,7 +68,7 @@ test('a purchaser delivers within its contract range, and upgrades raise it', ()
 test('better suppliers raise every contract, never past 100%', () => {
   const s = rich(); s.rep.assay = 8;
   assert.deepStrictEqual(F.purityRange(s, 0), [36, 66]);
-  assert.deepStrictEqual(F.purityRange(s, F.MAX_GRADE), [92, 100]);
+  assert.deepStrictEqual(F.purityRange(s, F.MAX_GRADE), [100, 100]);
 });
 test('purchasers cost more each, and removal refunds purchase and upgrades exactly', () => {
   const s = rich(); const m = s.money;
@@ -507,7 +508,7 @@ function makeable(have) {
 }
 const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
-  const s = F.newState(); s.rp = 1e9; everywhere(s);
+  const s = F.newState(); s.rp = 1e12; everywhere(s);
   let progress = true;
   while (progress) { progress = false; for (const t of F.RESEARCH) if (F.buyResearch(s, t.id).ok) progress = true; }
   assert(F.RESEARCH.every(t => s.research[t.id]));
@@ -634,7 +635,10 @@ test('tuning opens after a machine kind has run a while and speeds up every one 
   assert(F.tuneCost(s, 'smelter') > cost);
   dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0);
   near(F.project(s).sold.iron_ingot, 0.5 * (1 + F.TUNE.step), 0.03);
-  s.tune.smelter = F.TUNE.max; assert(!F.buyTune(s, 'smelter').ok);
+  s.tune.smelter = F.TUNE.max; delete s.research.finetune; assert(!F.buyTune(s, 'smelter').ok, 'ten levels at first');
+  s.research.finetune = true; assert.strictEqual(F.tuneMax(s), F.TUNE.max + F.TUNE.fine); assert(F.buyTune(s, 'smelter').ok, 'Fine tuning opens five more');
+  s.tune.smelter = F.tuneMax(s); assert(!F.buyTune(s, 'smelter').ok);
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).tune.smelter, F.tuneMax(s), 'saves keep fine tuning');
 });
 test('research and milestone bonuses apply to sales, speed and research', () => {
   const s = rich();
@@ -741,7 +745,7 @@ test('a save from before discoveries keeps its unlocks without announcing them a
   for (const k of ['sales', 'study', 'runs', 'tune', 'mile', 'told', 'best']) delete raw[k];
   raw.v = 2;
   const back = F.revive(raw);
-  assert(back && back.v === 4);
+  assert(back && back.v === 5);
   assert(back.mile.black && back.mile.payroll && back.mile.supply, JSON.stringify(back.mile));
   assert(F.unlocked(back, 'lab') && F.feature(back, 'staff'));
   assert.deepStrictEqual(F.discover(back), [], 'already told');
@@ -751,7 +755,7 @@ test('a save from the last release converts and keeps running', () => {
   const raw = JSON.parse(JSON.stringify(v1())), s = F.revive(raw);
   assert(s, 'converted');
   assert.deepStrictEqual(raw, v1(), 'the original is not modified');
-  assert.strictEqual(s.v, 4); assert.strictEqual(s.rp, raw.rp);
+  assert.strictEqual(s.v, 5); assert.strictEqual(s.rp, raw.rp);
   assert.strictEqual(s.rooms.length, raw.rooms.length); assert.strictEqual(s.rep.buy, raw.rep.drill); assert.strictEqual(s.rep.belt, raw.rep.belt);
   assert(s.research.assaying, 'circuits now sit behind assaying');
   // Only big buildings that no longer fit go, and each is paid back.
@@ -1279,9 +1283,9 @@ test('upgrade prices climb faster and faster, and the last levels belong to the 
   for (const u of F.REPEAT) {
     const lv = [...Array(u.max).keys()].map(n => F.repeatCost(s, u, n));
     for (let n = 2; n < u.max; n++) assert(lv[n] / lv[n - 1] > lv[n - 1] / lv[n - 2], `${u.id}: step ${n} should be steeper than the one before`);
-    const all = lv.reduce((a, b) => a + b, 0), orbital = F.RESEARCH.find(r => r.id === 'orbital').cost;
-    assert(all > orbital, `${u.id}: maxing it costs only ${all} RP, less than the Orbital research`);
-    assert(lv[u.max - 1] < 3e7, `${u.id}: the last level (${lv[u.max - 1]}) is out of reach`);
+    const all = lv.reduce((a, b) => a + b, 0), drones = F.RESEARCH.find(r => r.id === 'drones').cost;
+    assert(all > drones, `${u.id}: maxing it costs only ${all} RP, less than the Drones research`);
+    assert(lv[u.max - 1] < 3e9, `${u.id}: the last level (${lv[u.max - 1]}) is out of reach`);
   }
 });
 test('Overclock speeds up purchasers, machines and belts together, once Precision tooling finds it', () => {
@@ -1547,5 +1551,75 @@ test('a save keeps its warp, and bad warp values are cleared', () => {
   const old = F.newState(); delete old.warp; delete old.owed;
   const back = F.revive(JSON.parse(JSON.stringify(old)));
   assert.strictEqual(back.warp, 0); assert.strictEqual(back.owed, 0);
+});
+
+/* ---------- the long game ---------- */
+test('refuse is next to worthless to buyers and labs alike', () => {
+  for (const k of F.WASTE_ITEMS) {
+    assert(F.ITEMS[k].v <= 0.03 * F.ITEMS.copper_ingot.v, `${k} sells for ${F.ITEMS[k].v}`);
+    assert(F.ITEMS[k].rp <= 0.1 * F.ITEMS.iron_ore.rp, `${k} teaches ${F.ITEMS[k].rp}`);
+  }
+  const s = rich(); put(s, 1, 1, 'crusher', E); put(s, 1, 2, 'recycler', E);
+  for (const [t, out] of [['crusher', 'sand'], ['recycler', 'iron_ingot']]) assert(F.ITEMS[out].v > 10 * F.ITEMS[F.MACHINES[t].in[0]].v, t + ' makes it worth something');
+});
+test('a rocket yard takes its four inputs along any edge and launches a rocket', () => {
+  const s = rich(); put(s, 2, 2, 'rocketyard', E); // 3 x 3, from (2,2) to (4,4)
+  assert(subOf(s, 4, 4, 2, 2) && subOf(s, 3, 2, 2, 2));
+  const c = cell(s, 2, 2);
+  for (const [k, n] of [['frame', 4], ['thruster', 3], ['avionics', 1]]) c.inv[k] = new Array(n).fill(95);
+  assert(F.canTake(c, -1, 'satellite', 95), 'a satellite goes in');
+  assert(!F.canTake(c, -1, 'satellite', 80), 'but only a Pristine one');
+  c.inv.satellite = [95];
+  const sim = F.createSim(s); sim.run(40);
+  assert.strictEqual(s.made.rocket, 1); assert.deepStrictEqual(c.out, [95]);
+});
+test('a fuel blender takes coal, lithium and flux from its back and both sides', () => {
+  const s = rich(); put(s, 2, 2, 'fuelplant', E);
+  const c = cell(s, 2, 2);
+  assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom(c, d)), [true, false, true, true]);
+  c.inv = { coal: [50, 50], lithium: [50], flux: [50] };
+  F.createSim(s).run(10);
+  assert.deepStrictEqual(c.out, [50]); assert.strictEqual(s.made.fuel, 1);
+});
+test('a titanium furnace takes two ore and a coal, and leaves slag', () => {
+  const s = rich(); put(s, 2, 2, 'tifurnace', E);
+  const c = cell(s, 2, 2); c.inv = { titanium_ore: [60, 60, 60, 60], coal: [60, 60] };
+  F.createSim(s).run(12);
+  assert.strictEqual(s.made.titanium, 2); assert.strictEqual(s.made.slag, 1);
+});
+test('completion counts everything there is to get', () => {
+  const s = F.newState(), c = F.completion(s);
+  assert(c.share > 0 && c.share < 0.1, 'a new factory has a little: ' + c.share);
+  const names = c.parts.map(p => p[0]);
+  for (const n of ['Research', 'Milestones', 'Goods found', 'Rooms', 'Upgrades', 'Tuning']) assert(names.includes(n), n);
+  for (const t of F.RESEARCH) s.research[t.id] = true;
+  for (const m of F.MILESTONES) s.mile[m.id] = 1;
+  for (const u of F.REPEAT) s.rep[u.id] = u.max;
+  for (const k in F.MACHINES) s.tune[k] = F.tuneMax(s);
+  for (const k in F.ITEMS) s.made[k] = 1;
+  while (s.rooms.length < F.ROOMS.length) { s.money = 1e15; assert(F.buyRoom(s).ok); }
+  s.rooms.forEach((cells, r) => cells.forEach((x, i) => { if (x && x.t === 'partition') { s.money = 1e15; F.blast(s, r, i); } }));
+  Object.assign(s.away, { cap: 4, eff: 4 }); s.seats = F.SEATS.max;
+  near(F.completion(s).share, 1, 1e-9);
+});
+test('buildings from the last release refund what they cost then, new ones today\'s price', () => {
+  const s = rich(); s.money = 1e6; put(s, 1, 1, 'winder', E); dig(s, 0, 3, E, 'coal'); dig(s, 1, 3, E, 'coal'); cell(s, 1, 3).g = 2;
+  const raw = JSON.parse(JSON.stringify(s)); raw.v = 4;
+  const back = F.revive(raw);
+  assert.strictEqual(F.refundOf(back, back.rooms[0][at(1, 1)]), 800, 'the motor winder cost $800 then');
+  assert.strictEqual(F.refundOf(back, back.rooms[0][at(1, 3)]), Math.round(60 * 1.15) + 60 * (6 + 20), 'a coal purchaser and its two upgrades, at the old prices');
+  put(back, 3, 3, 'winder', E); assert.strictEqual(F.refundOf(back, back.rooms[0][at(3, 3)]), F.BUILD.winder.cost);
+  const m = back.money; assert(F.remove(back, 0, at(1, 1)).ok); assert.strictEqual(back.money - m, 800);
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(back))).rooms[0][at(3, 3)].paid, undefined, 'a save of this version keeps today\'s prices');
+});
+test('a strong player takes about a month to get everything, each room longer than the last', () => {
+  const { pace } = require('../tools/pacing.js');
+  const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;
+  const rooms = F.ROOMS.slice(1).map(def => at(def.n));
+  console.log('   rooms at ' + rooms.map(t => (t / DAY).toFixed(1)).join(', ') + ' days; everything at ' + (at('all') / DAY).toFixed(1) + ' days');
+  assert(rooms[0] < 3600, 'the Annex comes within the first hour');
+  for (let k = 2; k < rooms.length; k++) assert(rooms[k] - rooms[k - 1] > rooms[k - 1] - rooms[k - 2], `waiting for the ${F.ROOMS[k + 1].n} should take longer than for the ${F.ROOMS[k].n}`);
+  assert(at('rocketry') > 14 * DAY, 'rockets are a late-game good');
+  assert(at('all') > 24 * DAY && at('all') < 40 * DAY, 'everything in about a month, not ' + (at('all') / DAY).toFixed(1) + ' days');
 });
 console.log(passed, 'tests passed');

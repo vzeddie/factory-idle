@@ -11,6 +11,7 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* ---------- rooms ---------- */
 // "#" is wall, "o" is a pillar, "=" a partition wall that can be blasted open for money.
+// Each room costs far more than the one before, so each takes longer to reach: minutes, then days, then weeks.
 // `old` is where a room's former 7x9 floor sits, for converting earlier saves.
 const room = (n, cost, plan) => ({ n, cost, plan, w: plan[0].length, h: plan.length, old: [0, 0] });
 const ROOMS = [
@@ -40,7 +41,7 @@ const ROOMS = [
     '...........',
     '...........',
   ]),
-  room('Mill', 40000, [
+  room('Mill', 2000000, [
     '........====',
     '........====',
     '........====',
@@ -57,7 +58,7 @@ const ROOMS = [
     '............',
     '............',
   ]),
-  room('Foundry', 400000, [
+  room('Foundry', 1500000000, [
     '###.......###',
     '##.........##',
     '.............',
@@ -74,7 +75,7 @@ const ROOMS = [
     '...........##',
     '..........###',
   ]),
-  room('Hangar', 3000000, [
+  room('Hangar', 8000000000, [
     '..............',
     '..............',
     '.........o....',
@@ -92,8 +93,69 @@ const ROOMS = [
     '..............',
     '.......o......',
   ]),
+  room('Yard', 50000000000, [
+    '................',
+    '................',
+    '................',
+    '............##..',
+    '............##..',
+    '................',
+    '................',
+    '................',
+    '................',
+    '..........o.....',
+    '................',
+    '====....====....',
+    '................',
+    '...o............',
+    '........o.......',
+    '................',
+    '................',
+  ]),
+  room('Works', 200000000000, [
+    '.................',
+    '.................',
+    '.................',
+    '.................',
+    '.......##....##..',
+    '.......##....##..',
+    '.................',
+    '.................',
+    '.................',
+    '===......===.....',
+    '.................',
+    '.....o.....o.....',
+    '.................',
+    '..##.......====..',
+    '..##.......====..',
+    '.................',
+    '.................',
+    '.................',
+  ]),
+  room('Launch site', 500000000000, [
+    '###............###',
+    '##..............##',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '.........o........',
+    '..................',
+    '..................',
+    '..................',
+    '=====........=====',
+    '..................',
+    '......##..........',
+    '......##..........',
+    '..................',
+    '..........o.......',
+    '..................',
+    '##..............##',
+    '###............###',
+  ]),
 ];
-ROOMS[3].old = [0, 6];
+ROOMS[3].old = [0, 6]; ROOMS[7].old = [0, 2];
 const nb = (r, i, d) => {
   const w = ROOMS[r].w, x = (i % w) + DX[d], y = ((i / w) | 0) + DY[d];
   return x < 0 || y < 0 || x >= w || y >= ROOMS[r].h ? -1 : y * w + x;
@@ -108,11 +170,14 @@ const ITEMS = {
   copper_ore:  I('Copper ore', 1, 'ore', '#e0904a'),
   coal:        I('Coal', 2, 'ore', '#3b3f45'),
   sand:        I('Sand', 2, 'ore', '#e3d29b'),
-  gold_ore:    I('Gold ore', 6, 'ore', '#e8c547'),
-  bauxite:     I('Bauxite', 5, 'ore', '#b8584a'),
-  lithium:     I('Lithium', 10, 'ore', '#d6b8e8'),
-  slag:        I('Slag', 0.5, 'slag', '#8d7466'),
-  scrap:       I('Scrap', 1.5, 'scrap', '#a5a3b4'),
+  gold_ore:    I('Gold ore', 3, 'ore', '#e8c547'),
+  bauxite:     I('Bauxite', 3, 'ore', '#b8584a'),
+  lithium:     I('Lithium', 4, 'ore', '#d6b8e8'),
+  titanium_ore:I('Titanium ore', 5, 'ore', '#7c8794'),
+  rare_earth:  I('Rare earth', 6, 'ore', '#6fae8c'),
+  // Refuse is next to worthless, to buyers and to labs: it is worth something only once it is made into something.
+  slag:        I('Slag', 0.05, 'slag', '#8d7466', 0.02),
+  scrap:       I('Scrap', 0.1, 'scrap', '#a5a3b4', 0.03),
   iron_ingot:  I('Iron ingot', 4, 'ingot', '#b9c3c9'),
   copper_ingot:I('Copper ingot', 4, 'ingot', '#f09a5c'),
   glass:       I('Glass', 7, 'pane', '#a8e4ee'),
@@ -139,6 +204,15 @@ const ITEMS = {
   assay_report:I('Assay report', 70, 'paper', '#f4ecd2', 15),
   stress_report:I('Stress report', 530, 'paper', '#ffc9a8', 90),
   dossier:     I('Systems dossier', 6600, 'folder', '#6fa8ff', 600),
+  // The aerospace goods, past satellites.
+  titanium:    I('Titanium', 40, 'ingot', '#a9b6c6'),
+  magnet:      I('Magnet', 36, 'magnet', '#d8463a'),
+  frame:       I('Airframe', 700, 'frame', '#c7d3e0'),
+  servo:       I('Servo', 560, 'servo', '#e3a33c'),
+  fuel:        I('Rocket fuel', 40, 'canister', '#7ad3ff'),
+  thruster:    I('Thruster', 2300, 'nozzle', '#ff7b3d'),
+  avionics:    I('Avionics', 8800, 'avionics', '#5ce0a0'),
+  rocket:      I('Rocket', 60000, 'rocket', '#f2f2f6'),
 };
 const REPORTS = ['assay_report', 'stress_report', 'dossier']; // what a Research center takes
 const BULK = 1.15; // a Wholesale dock pays, and a Lab hall teaches, this much more for every good
@@ -159,8 +233,8 @@ const worth = pu => 0.3 + pu / 50; // 35% pure is par; 100% is worth 2.3 times a
 const BYPRODUCT = 0.6; // byproducts come out dirtier than what went in
 
 /* ---------- ore purchasers ---------- */
-const BUY_COST = { iron_ore: 25, copper_ore: 40, coal: 60, sand: 80, gold_ore: 600, bauxite: 1500, lithium: 5000 };
-const UPGRADE = [6, 20, 70, 240]; // contract upgrade prices, as multiples of the purchaser's base price
+const BUY_COST = { iron_ore: 25, copper_ore: 40, coal: 300, sand: 400, gold_ore: 7000, bauxite: 27000, lithium: 36000, titanium_ore: 500000, rare_earth: 600000 };
+const UPGRADE = [6, 25, 120, 600, 4000]; // contract upgrade prices, as multiples of the purchaser's base price
 const MAX_GRADE = UPGRADE.length;
 function purityRange(s, g) {
   const bonus = 2 * s.rep.assay;
@@ -174,39 +248,51 @@ const upgradeCost = (ore, g) => BUY_COST[ore] * UPGRADE[g];
 // `ports` overrides how many sides take goods in. A `mixed` machine takes all its inputs on one belt, and passes
 // anything it has no room for out of its byproduct side, so an unbalanced belt wastes a little instead of jamming.
 // Past the Garage, cycle times and amounts are deliberately awkward, so that lines balance only with care.
+// Past the Garage too, a machine costs its value added a second (at base speed) times a payback that grows with
+// its era: about 10 min for the Annex's machines, 40 min the Mill's, 2.5 h the Foundry's, 10 h the Hangar's and
+// a day or more for aerospace. tools/pacing.js checks that the whole game takes a strong player about a month.
 const M = (n, group, cost, inp, out, t, extra) => Object.assign({ n, group, cost, in: inp, out, t, by: null, every: 1, min: 0 }, extra);
 const MACHINES = {
   smelter:   M('Iron smelter', 'smelt', 40, ['iron_ore'], 'iron_ingot', 2),
   blast:     M('Blast furnace', 'smelt', 220, ['iron_ore'], 'iron_ingot', 0.8, { by: 'coal' }),
   crucible:  M('Copper crucible', 'smelt', 60, ['copper_ore'], 'copper_ingot', 2, { by: 'slag', every: 2 }),
-  kiln:      M('Glass kiln', 'smelt', 150, ['sand'], 'glass', 2.2),
-  refinery:  M('Gold refinery', 'smelt', 900, ['gold_ore'], 'gold_ingot', 3.3, { by: 'sand' }),
-  electro:   M('Electrolyzer', 'smelt', 2000, ['bauxite'], 'aluminium', 3.1, { by: 'slag' }),
-  crusher:   M('Slag crusher', 'smelt', 200, ['slag'], 'sand', 1.5),
-  recycler:  M('Recycler', 'smelt', 180, ['scrap'], 'iron_ingot', 2.5),
+  kiln:      M('Glass kiln', 'smelt', 1400, ['sand'], 'glass', 2.2),
+  refinery:  M('Gold refinery', 'smelt', 15000, ['gold_ore'], 'gold_ingot', 3.3, { by: 'sand' }),
+  electro:   M('Electrolyzer', 'smelt', 50000, ['bauxite'], 'aluminium', 3.1, { by: 'slag' }),
+  crusher:   M('Slag crusher', 'smelt', 780, ['slag'], 'sand', 1.5),
+  recycler:  M('Recycler', 'smelt', 940, ['scrap'], 'iron_ingot', 2.5),
   press:     M('Plate press', 'parts', 150, ['iron_ingot'], 'plate', 1.5),
   drawer:    M('Wire drawer', 'parts', 180, ['copper_ingot'], 'wire', 1.5),
   cutter:    M('Gear cutter', 'parts', 250, ['plate'], 'gear', 1.5, { by: 'scrap', every: 2 }),
-  grinder:   M('Lens grinder', 'parts', 300, ['glass'], 'lens', 2.8, { by: 'sand', every: 2 }),
-  roller:    M('Foil roller', 'parts', 1500, ['aluminium'], 'foil', 2.9, { q: { aluminium: 2 } }),
-  beammill:  M('Beam mill', 'parts', 600, ['steel'], 'beam', 3.4, { by: 'scrap', every: 2, q: { steel: 3 }, makes: 2 }),
-  converter: M('Steel converter', 'combine', 500, ['iron_ingot', 'coal'], 'steel', 2.6, { by: 'slag', every: 2, q: { iron_ingot: 2 }, ports: 1, mixed: true }),
-  winder:    M('Motor winder', 'combine', 800, ['gear', 'wire'], 'motor', 3.3, { q: { wire: 2 } }),
-  etcher:    M('Circuit etcher', 'combine', 900, ['wire', 'glass'], 'circuit', 2.7, { min: 40, q: { wire: 2 } }),
-  chipfab:   M('Chip fab', 'combine', 2500, ['circuit', 'gold_ingot'], 'chip', 4.7, { min: 55, by: 'scrap', every: 2, q: { circuit: 2 } }),
-  cellplant: M('Cell plant', 'combine', 4000, ['lithium', 'foil'], 'cell', 3.7, { min: 40 }),
-  bench:     M('Sensor bench', 'combine', 5000, ['lens', 'chip'], 'sensor', 4.3, { min: 55, q: { lens: 2 } }),
-  motorshop: M('Engine works', 'assemble', 3000, ['motor', 'beam', 'gear'], 'engine', 5.3, { min: 40, q: { beam: 2, gear: 3 } }),
-  compute:   M('Computer plant', 'assemble', 8000, ['chip', 'circuit', 'foil'], 'computer', 6.1, { min: 55, q: { circuit: 2 } }),
-  dronebay:  M('Drone hangar', 'assemble', 15000, ['motor', 'cell', 'sensor'], 'drone', 9.1, { min: 55, q: { motor: 2 } }),
-  robotshop: M('Robot foundry', 'assemble', 30000, ['engine', 'computer', 'cell'], 'robot', 11.8, { min: 70, q: { engine: 2 } }),
-  satbay:    M('Satellite bay', 'assemble', 50000, ['computer', 'sensor', 'cell'], 'satellite', 13.3, { min: 70, q: { sensor: 2, cell: 2 } }),
-  fluxmill:  M('Flux mill', 'smelt', 600, ['slag', 'coal'], 'flux', 2.4, { q: { slag: 2 } }),
+  grinder:   M('Lens grinder', 'parts', 3000, ['glass'], 'lens', 2.8, { by: 'sand', every: 2 }),
+  roller:    M('Foil roller', 'parts', 160000, ['aluminium'], 'foil', 2.9, { q: { aluminium: 2 } }),
+  beammill:  M('Beam mill', 'parts', 17000, ['steel'], 'beam', 3.4, { by: 'scrap', every: 2, q: { steel: 3 }, makes: 2 }),
+  converter: M('Steel converter', 'combine', 3500, ['iron_ingot', 'coal'], 'steel', 2.6, { by: 'slag', every: 2, q: { iron_ingot: 2 }, ports: 1, mixed: true }),
+  winder:    M('Motor winder', 'combine', 11000, ['gear', 'wire'], 'motor', 3.3, { q: { wire: 2 } }),
+  etcher:    M('Circuit etcher', 'combine', 32000, ['wire', 'glass'], 'circuit', 2.7, { min: 40, q: { wire: 2 } }),
+  chipfab:   M('Chip fab', 'combine', 91000, ['circuit', 'gold_ingot'], 'chip', 4.7, { min: 55, by: 'scrap', every: 2, q: { circuit: 2 } }),
+  cellplant: M('Cell plant', 'combine', 310000, ['lithium', 'foil'], 'cell', 3.7, { min: 40 }),
+  bench:     M('Sensor bench', 'combine', 900000, ['lens', 'chip'], 'sensor', 4.3, { min: 55, q: { lens: 2 } }),
+  motorshop: M('Engine works', 'assemble', 190000, ['motor', 'beam', 'gear'], 'engine', 5.3, { min: 40, q: { beam: 2, gear: 3 } }),
+  compute:   M('Computer plant', 'assemble', 940000, ['chip', 'circuit', 'foil'], 'computer', 6.1, { min: 55, q: { circuit: 2 } }),
+  dronebay:  M('Drone hangar', 'assemble', 5800000, ['motor', 'cell', 'sensor'], 'drone', 9.1, { min: 55, q: { motor: 2 } }),
+  robotshop: M('Robot foundry', 'assemble', 11000000, ['engine', 'computer', 'cell'], 'robot', 11.8, { min: 70, q: { engine: 2 } }),
+  satbay:    M('Satellite bay', 'assemble', 10000000, ['computer', 'sensor', 'cell'], 'satellite', 13.3, { min: 70, q: { sensor: 2, cell: 2 } }),
+  fluxmill:  M('Flux mill', 'smelt', 4900, ['slag', 'coal'], 'flux', 2.4, { q: { slag: 2 } }),
   // The washer takes any ore and a flux, and gives back the same ore 12 points purer (`wash`).
-  washer:    M('Flux washer', 'smelt', 900, ['flux'], null, 1.7, { wash: 12, ports: 2 }),
-  assaylab:  M('Assay lab', 'combine', 1200, ['steel', 'glass'], 'assay_report', 3.6),
-  stresslab: M('Stress lab', 'assemble', 6000, ['beam', 'foil', 'assay_report'], 'stress_report', 4.6, { min: 40 }),
-  analytics: M('Analytics lab', 'assemble', 20000, ['computer', 'engine', 'stress_report'], 'dossier', 6.7, { min: 55, q: { stress_report: 2 } }),
+  washer:    M('Flux washer', 'smelt', 3600, ['flux'], null, 1.7, { wash: 12, ports: 2 }),
+  assaylab:  M('Assay lab', 'combine', 25000, ['steel', 'glass'], 'assay_report', 3.6),
+  stresslab: M('Stress lab', 'assemble', 560000, ['beam', 'foil', 'assay_report'], 'stress_report', 4.6, { min: 40 }),
+  analytics: M('Analytics lab', 'assemble', 19000000, ['computer', 'engine', 'stress_report'], 'dossier', 6.7, { min: 55, q: { stress_report: 2 } }),
+  // Aerospace: the goods past satellites, ending in the rocket.
+  tifurnace: M('Titanium furnace', 'smelt', 430000, ['titanium_ore', 'coal'], 'titanium', 4.3, { min: 40, by: 'slag', every: 2, q: { titanium_ore: 2 } }),
+  magnetizer: M('Magnetizer', 'combine', 390000, ['rare_earth', 'iron_ingot'], 'magnet', 3.7, { min: 40, q: { iron_ingot: 2 } }),
+  welder:    M('Frame welder', 'combine', 4600000, ['titanium', 'beam'], 'frame', 5.9, { min: 55, by: 'scrap', every: 3, q: { titanium: 3, beam: 2 } }),
+  fuelplant: M('Fuel blender', 'combine', 380000, ['coal', 'lithium', 'flux'], 'fuel', 4.4, { min: 40, q: { coal: 2 } }),
+  servoline: M('Servo line', 'assemble', 3300000, ['motor', 'magnet', 'circuit'], 'servo', 6.3, { min: 55, q: { magnet: 2 } }),
+  thrusterworks: M('Thruster works', 'assemble', 12000000, ['engine', 'titanium', 'fuel'], 'thruster', 12.6, { min: 70, q: { titanium: 2, fuel: 3 } }),
+  avionics:  M('Avionics bay', 'assemble', 40000000, ['computer', 'sensor', 'servo'], 'avionics', 14.3, { min: 70, q: { sensor: 2, servo: 2 } }),
+  rocketyard: M('Rocket yard', 'assemble', 130000000, ['frame', 'thruster', 'avionics', 'satellite'], 'rocket', 31.7, { min: 85, q: { frame: 4, thruster: 3 } }),
 };
 const WASHABLE = it => own(BUY_COST, it); // anything a purchaser sells
 const takesIn = (rec, it) => rec.in.includes(it) || (!!rec.wash && WASHABLE(it));
@@ -331,7 +417,8 @@ function splitLinks(cells, r, i) {
 // { t: 'sub', at } pointing back to it, so a tap, a belt or a staff member on any part finds the whole.
 // Sizes are given facing East. Turning swaps width and height. The output leaves from the front-right
 // corner; every other outside edge takes goods in.
-const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2], bigsell: [2, 1], biglab: [2, 1] };
+const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2], bigsell: [2, 1], biglab: [2, 1],
+  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3] };
 const isBig = t => own(FOOT, t);
 const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
 /* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
@@ -424,60 +511,72 @@ const RESEARCH = [
   T('turbo', 'Blast smelting', 80, ['logistics'], [['make', 'iron_ingot', 250]], { machines: ['blast'] }),
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
-  T('routing', 'Smart routing', 250, ['assaying'], [['sell', '*', 2500]], { feature: 'routing' }),
-  T('sensing', 'Clog sensing', 1500, ['routing'], [['sell', '*', 12000]], { feature: 'sensing' }),
+  T('routing', 'Smart routing', 2000, ['assaying'], [['sell', '*', 2500]], { feature: 'routing' }),
+  T('sensing', 'Clog sensing', 150000, ['routing'], [['sell', '*', 12000]], { feature: 'sensing' }),
   // Sellers and labs start with one open side. Each step opens more, at a much higher price.
-  T('dock1', 'Double doors', 400, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
-  T('dock2', 'Loading bays', 2500, ['dock1', 'routing'], [['sell', '*', 20000]], { feature: 'intake2' }),
-  T('dock3', 'Wide intake', 12000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
-  T('dock4', 'Open floor', 40000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
-  T('timing', 'Time and motion', 120, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
-  T('undo2', 'Second thoughts', 2000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
-  T('retool', 'Retooling', 800, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
-  T('recycling', 'Recycling', 90, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
-  T('alloys', 'Alloys', 100, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
-  T('lube', 'Lubrication', 300, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
-  T('modes', 'Operating modes', 1200, ['lube'], [['make', 'slag', 150], ['study', 'steel', 30]], { feature: 'modes' }),
-  T('glass', 'Glassworks', 150, ['alloys'], [['study', 'slag', 10]], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
-  T('motors', 'Motors', 220, ['gears', 'wire', 'alloys'], [['study', 'gear', 15], ['study', 'wire', 15]], { machines: ['winder'] }),
-  T('beams', 'Rolled steel', 250, ['alloys'], [['study', 'steel', 15]], { machines: ['beammill'] }),
-  T('ledger', 'Bookkeeping', 400, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
-  T('circuits', 'Circuits', 350, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
-  T('gold', 'Gold and chips', 700, ['circuits'], [['study', 'circuit', 10]], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
-  T('undo3', 'Hindsight', 15000, ['undo2', 'motors'], [['make', '*', 200000]], { feature: 'undo3' }),
-  T('balance', 'Load balancing', 9000, ['sensing', 'motors', 'beams'], [['make', '*', 60000]], { feature: 'balance' }),
-  T('assembly', 'Assembly', 900, ['motors', 'beams'], [['study', 'motor', 10], ['study', 'beam', 10]], { machines: ['motorshop'] }),
-  T('appraisal', 'Appraisal', 2000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
-  T('aluminium', 'Aluminium', 1500, ['gold'], [['study', 'gold_ingot', 15]], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
-  T('computing', 'Computing', 2800, ['aluminium', 'assembly'], [['study', 'chip', 10], ['study', 'foil', 10]], { machines: ['compute'] }),
-  T('batteries', 'Batteries', 4000, ['aluminium'], [['study', 'foil', 25]], { ores: ['lithium'], machines: ['cellplant'] }),
-  T('optics', 'Optics', 4500, ['gold'], [['study', 'lens', 20], ['study', 'chip', 5]], { machines: ['bench'] }),
-  T('fluxing', 'Fluxing', 400, ['recycling', 'alloys'], [['make', 'slag', 200]], { machines: ['fluxmill', 'washer'] }),
-  T('reports', 'Assay reports', 500, ['alloys', 'glass'], [['study', 'steel', 40], ['study', 'glass', 40]], { machines: ['assaylab'] }),
-  T('testing', 'Stress testing', 3000, ['reports', 'beams', 'aluminium'], [['study', 'assay_report', 20]], { machines: ['stresslab', 'center'] }),
-  T('analytics', 'Systems analytics', 12000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
-  T('precision', 'Precision tooling', 6000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 }, ups: ['tick'] }),
-  T('drones', 'Drones', 9000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
-  T('robotics', 'Robotics', 15000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
-  T('orbital', 'Orbital', 30000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
+  T('dock1', 'Double doors', 3200, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
+  T('dock2', 'Loading bays', 3800000, ['dock1', 'routing'], [['sell', '*', 20000]], { feature: 'intake2' }),
+  T('dock3', 'Wide intake', 48000000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
+  T('dock4', 'Open floor', 150000000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
+  T('timing', 'Time and motion', 960, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
+  T('undo2', 'Second thoughts', 200000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
+  T('retool', 'Retooling', 6400, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
+  T('recycling', 'Recycling', 720, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
+  T('alloys', 'Alloys', 800, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
+  T('lube', 'Lubrication', 2400, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
+  T('modes', 'Operating modes', 120000, ['lube'], [['make', 'slag', 150], ['study', 'steel', 30]], { feature: 'modes' }),
+  T('glass', 'Glassworks', 1200, ['alloys'], [['study', 'slag', 10]], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
+  T('motors', 'Motors', 1800, ['gears', 'wire', 'alloys'], [['study', 'gear', 15], ['study', 'wire', 15]], { machines: ['winder'] }),
+  T('beams', 'Rolled steel', 2000, ['alloys'], [['study', 'steel', 15]], { machines: ['beammill'] }),
+  T('ledger', 'Bookkeeping', 3200, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
+  T('circuits', 'Circuits', 35000, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
+  T('gold', 'Gold and chips', 70000, ['circuits'], [['study', 'circuit', 10]], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
+  T('undo3', 'Hindsight', 60000000, ['undo2', 'motors'], [['make', '*', 200000]], { feature: 'undo3' }),
+  T('balance', 'Load balancing', 36000000, ['sensing', 'motors', 'beams'], [['make', '*', 60000]], { feature: 'balance' }),
+  T('assembly', 'Assembly', 90000, ['motors', 'beams'], [['study', 'motor', 10], ['study', 'beam', 10]], { machines: ['motorshop'] }),
+  T('appraisal', 'Appraisal', 3000000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
+  T('aluminium', 'Aluminium', 2300000, ['gold'], [['study', 'gold_ingot', 15]], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
+  T('computing', 'Computing', 4200000, ['aluminium', 'assembly'], [['study', 'chip', 10], ['study', 'foil', 10]], { machines: ['compute'] }),
+  T('batteries', 'Batteries', 6000000, ['aluminium'], [['study', 'foil', 25]], { ores: ['lithium'], machines: ['cellplant'] }),
+  T('optics', 'Optics', 6800000, ['gold'], [['study', 'lens', 20], ['study', 'chip', 5]], { machines: ['bench'] }),
+  T('fluxing', 'Fluxing', 40000, ['recycling', 'alloys'], [['make', 'slag', 200]], { machines: ['fluxmill', 'washer'] }),
+  T('reports', 'Assay reports', 50000, ['alloys', 'glass'], [['study', 'steel', 40], ['study', 'glass', 40]], { machines: ['assaylab'] }),
+  T('testing', 'Stress testing', 4500000, ['reports', 'beams', 'aluminium'], [['study', 'assay_report', 20]], { machines: ['stresslab', 'center'] }),
+  T('analytics', 'Systems analytics', 48000000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
+  T('precision', 'Precision tooling', 9000000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 }, ups: ['tick'] }),
+  T('drones', 'Drones', 36000000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
+  T('robotics', 'Robotics', 60000000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
+  T('orbital', 'Orbital', 120000000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
+  // Aerospace, and the last tools.
+  T('titanium', 'Titanium', 120000000, ['aluminium', 'precision'], [['study', 'engine', 30]], { ores: ['titanium_ore'], machines: ['tifurnace'] }),
+  T('magnetics', 'Magnetics', 150000000, ['motors', 'aluminium'], [['study', 'motor', 200]], { ores: ['rare_earth'], machines: ['magnetizer'] }),
+  T('propellant', 'Propellants', 150000000, ['batteries', 'fluxing'], [['make', 'flux', 2000]], { machines: ['fuelplant'] }),
+  T('airframes', 'Airframes', 250000000, ['titanium', 'beams'], [['study', 'titanium', 60]], { machines: ['welder'] }),
+  T('servos', 'Servos', 300000000, ['magnetics', 'circuits', 'assembly'], [['study', 'magnet', 80]], { machines: ['servoline'] }),
+  T('thrust', 'Thrusters', 400000000, ['propellant', 'titanium', 'precision'], [['study', 'fuel', 150], ['study', 'engine', 60]], { machines: ['thrusterworks'] }),
+  T('avionics', 'Avionics', 600000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
+  T('rocketry', 'Rocketry', 1000000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
+  T('finetune', 'Fine tuning', 800000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
 ];
 // Upgrades bought with research points. Each stays hidden until a research or milestone opens it (see upOpen).
 // Each level costs `mult` times the last and then `steep` times more again for every level already bought, so
 // prices climb faster and faster: the first few come easily, the last only near the end of the game.
 const REPEAT = [
-  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 150, mult: 3, steep: 2, max: 4 },
-  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.2, steep: 1.08, max: 11 },
-  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 150, mult: 2.4, steep: 1.15, max: 8 },
-  { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 300, mult: 2.4, steep: 1.08, max: 10 },
-  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 150, mult: 2.2, steep: 1.06, max: 12 },
-  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 200, mult: 2.3, steep: 1.08, max: 10 },
-  { id: 'tick', n: 'Overclock', d: '+5% speed for purchasers, machines and belts alike', base: 25000, mult: 2, steep: 1.3, max: 6 },
+  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 200, mult: 21, steep: 3, max: 4 },
+  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 150, mult: 2.39, steep: 1.12, max: 11 },
+  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 300, mult: 3.56, steep: 1.2, max: 8 },
+  { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 500, mult: 2.75, steep: 1.15, max: 10 },
+  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 300, mult: 2.35, steep: 1.1, max: 12 },
+  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 400, mult: 2.57, steep: 1.15, max: 10 },
+  { id: 'tick', n: 'Overclock', d: '+5% speed for purchasers, machines and belts alike', base: 30000000, mult: 1.19, steep: 1.3, max: 6 },
 ];
-// Tuning one kind of machine, bought with money. It opens once that kind has run `after` cycles.
-const TUNE = { step: 0.12, max: 10, after: 50 };
+// Tuning one kind of machine, bought with money: level n costs `cost` times the machine's price, times `grow`^n.
+// It opens once that kind has run `after` cycles. Fine tuning (research) adds `fine` levels past `max`.
+const TUNE = { step: 0.12, max: 10, fine: 5, after: 50, cost: 10, grow: 1.45 };
+const tuneMax = s => TUNE.max + (feature(s, 'finetune') ? TUNE.fine : 0);
 const AWAY = [
-  { id: 'cap', n: 'Night shift', d: '+4 hours away', base: 5000, mult: 6, max: 4 },
-  { id: 'eff', n: 'Remote monitoring', d: '+12.5% away rate', base: 10000, mult: 7, max: 4 },
+  { id: 'cap', n: 'Night shift', d: '+4 hours away', base: 5000, mult: 8, max: 4 },
+  { id: 'eff', n: 'Remote monitoring', d: '+12.5% away rate', base: 10000, mult: 9, max: 4 },
 ];
 
 /* ---------- staff ---------- */
@@ -549,7 +648,7 @@ function buySeat(s) {
   s.money -= cost; s.seats++;
   return { ok: true, cost };
 }
-const recruitCost = s => Math.round(150 * Math.pow(1.35, s.hires));
+const recruitCost = s => Math.round(150 * Math.pow(1.2, s.hires));
 const PITY = 8;
 function recruit(s, rng = Math.random) {
   if (!feature(s, 'staff')) return { ok: false, err: 'Nobody is hiring yet' };
@@ -667,7 +766,7 @@ function blast(s, r, i) {
 const TALLIES = ['made', 'sales', 'study', 'runs'];
 function newState() {
   const s = {
-    v: 4, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
+    v: 5, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
     made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
@@ -733,6 +832,18 @@ function roomLoad(s, min) {
 const researched = s => RESEARCH.filter(t => s.research[t.id]).length;
 const tuneOpen = (s, t) => (s.runs[t] || 0) >= TUNE.after;
 const maxTune = s => Math.max(0, ...Object.values(s.tune));
+const tunedTo = (s, n) => Object.keys(MACHINES).filter(t => (s.tune[t] || 0) >= n).length; // kinds tuned at least that far
+const PARTITIONS = ROOMS.reduce((n, def) => n + def.plan.join('').split('=').length - 1, 0);
+const blasted = s => s.open.reduce((n, l) => n + l.length, 0);
+const goodsSeen = s => Object.keys(ITEMS).filter(it => seen(s, it)).length;
+const upLevels = s => REPEAT.reduce((n, u) => n + s.rep[u.id], 0);
+const upMax = () => REPEAT.reduce((n, u) => n + u.max, 0);
+function bestGrade(s) {
+  let g = -1;
+  for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'buyer' && c.g > g) g = c.g;
+  return g + 1;
+}
+const legends = s => s.staff.filter(a => a.rar === RARITY.length - 1).length;
 
 /* Milestones. Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
    shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
@@ -761,6 +872,35 @@ const MILESTONES = [
   Mi('washed', 'Clean ore', 'Wash 200 ores with flux', '', s => [s.runs.washer || 0, 200], s => !!s.research.fluxing, { bonus: { value: 0.05 } }),
   Mi('peer', 'Peer review', 'Have labs study 50 reports', '', s => [REPORTS.reduce((n, k) => n + (s.study[k] || 0), 0), 50], s => !!s.research.reports, { bonus: { rp: 0.1 } }),
   Mi('magnate', 'Magnate', 'Earn $100M in total', '$', s => [s.earned, 1e8], after('tycoon'), { bonus: { value: 0.2 } }),
+  // The long haul: each of these takes days, and the last of them weeks.
+  Mi('mass', 'Mass production', 'Make 10M goods in machines', '', s => [goodsMade(s), 1e7], after('line'), { bonus: { speed: 0.05 } }),
+  Mi('topgrade', 'Top grade', 'Run a purchaser on the best contract', '', s => [bestGrade(s), MAX_GRADE + 1], after('pristine'), { bonus: { value: 0.05 } }),
+  Mi('perfect', 'Hundred percent', 'Sell a good of 100% purity', '%', s => [s.best, 100], after('pristine'), { bonus: { value: 0.1 } }),
+  Mi('symphony', 'Symphony', 'Keep a room of 40+ machines 97% busy', '%', s => [roomLoad(s, 40), 97], after('flawless'), { bonus: { speed: 0.1 } }),
+  Mi('perfectionist', 'Perfectionist', 'Tune one kind of machine to level 10', '', s => [maxTune(s), TUNE.max], after('tinker'), { bonus: { speed: 0.05 } }),
+  Mi('clockmaker', 'Clockmaker', 'Tune every kind of machine to level 5', '', s => [tunedTo(s, 5), Object.keys(MACHINES).length], after('perfectionist'), { bonus: { speed: 0.1 } }),
+  Mi('virtuoso', 'Virtuoso', 'Tune every kind of machine to level 10', '', s => [tunedTo(s, TUNE.max), Object.keys(MACHINES).length], after('clockmaker'), { bonus: { value: 0.2 } }),
+  Mi('grandmaster', 'Grand master', 'Tune every kind of machine to level 15', '', s => [tunedTo(s, TUNE.max + TUNE.fine), Object.keys(MACHINES).length], s => feature(s, 'finetune'), { bonus: { speed: 0.15 } }),
+  Mi('dreamteam', 'Dream team', 'Have 3 Legendaries on staff', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
+  Mi('estate', 'Estate', 'Own every room', '', s => [s.rooms.length, ROOMS.length], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
+  Mi('openplan', 'Open plan', 'Blast open every partition', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
+  Mi('nightowl', 'Night owl', 'Max both night-shift upgrades', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
+  Mi('collector', 'Collector', 'Discover every good', '', s => [goodsSeen(s), Object.keys(ITEMS).length], s => goodsSeen(s) >= 20, { bonus: { value: 0.05 } }),
+  Mi('polymath', 'Polymath', 'Complete every research', '', s => [researched(s), RESEARCH.length], after('professor'), { bonus: { rp: 0.2 } }),
+  Mi('maxed', 'Fully upgraded', 'Max every research upgrade', '', s => [upLevels(s), upMax()], after('scholar'), { bonus: { rp: 0.1 } }),
+  Mi('thinktank', 'Think tank', 'Have labs study 1M goods', '', s => [total(s.study), 1e6], after('peer'), { bonus: { rp: 0.15 } }),
+  Mi('archivist', 'Archivist', 'Have labs study 500 systems dossiers', '', s => [s.study.dossier || 0, 500], s => !!s.research.analytics, { bonus: { rp: 0.15 } }),
+  Mi('zerowaste', 'Zero waste', 'Run recyclers and slag crushers 1M times', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 1e6], after('waste'), { bonus: { speed: 0.05 } }),
+  Mi('sweep', 'Clean sweep', 'Wash 1M ores with flux', '', s => [s.runs.washer || 0, 1e6], after('washed'), { bonus: { value: 0.05 } }),
+  Mi('swarm', 'Swarm', 'Make 1,000 drones', '', s => [s.made.drone || 0, 1000], s => !!s.research.drones, { bonus: { value: 0.05 } }),
+  Mi('workforce', 'Workforce', 'Make 1,000 robots', '', s => [s.made.robot || 0, 1000], after('automaton'), { bonus: { speed: 0.05 } }),
+  Mi('constellation', 'Constellation', 'Make 500 satellites', '', s => [s.made.satellite || 0, 500], after('liftoff'), { bonus: { value: 0.1 } }),
+  Mi('titanic', 'Titanic', 'Make 10,000 titanium', '', s => [s.made.titanium || 0, 1e4], s => !!s.research.titanium, { bonus: { speed: 0.05 } }),
+  Mi('industry', 'Industrialist', 'Earn $100B in total', '$', s => [s.earned, 1e11], after('magnate'), { bonus: { value: 0.1 } }),
+  Mi('mogul', 'Mogul', 'Earn $1T in total', '$', s => [s.earned, 1e12], after('industry'), { bonus: { value: 0.15 } }),
+  Mi('escape', 'Escape velocity', 'Make a rocket', '', s => [s.made.rocket || 0, 1], s => !!s.research.rocketry, { bonus: { value: 0.15 } }),
+  Mi('program', 'Space program', 'Make 1,000 rockets', '', s => [s.made.rocket || 0, 1000], after('escape'), { bonus: { speed: 0.1 } }),
+  Mi('armada', 'Armada', 'Make 100,000 rockets', '', s => [s.made.rocket || 0, 1e5], after('program'), { bonus: { value: 0.25 } }),
 ];
 const mileShown = (s, m) => !!s.mile[m.id] || !m.show || m.show(s);
 const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= need; };
@@ -773,6 +913,24 @@ function bonuses(s) {
   return b;
 }
 const feature = (s, f) => RESEARCH.some(t => s.research[t.id] && t.feature === f) || MILESTONES.some(m => s.mile[m.id] && m.gives.feature === f);
+/* Everything there is to get, as [name, have, of]: finishing the game is having all of it. */
+function completion(s) {
+  const kinds = Object.keys(MACHINES).length, cap = TUNE.max + TUNE.fine;
+  const parts = [
+    ['Research', researched(s), RESEARCH.length],
+    ['Milestones', MILESTONES.filter(m => s.mile[m.id]).length, MILESTONES.length],
+    ['Goods found', goodsSeen(s), Object.keys(ITEMS).length],
+    ['Rooms', s.rooms.length, ROOMS.length],
+    ['Walls blasted', blasted(s), PARTITIONS],
+    ['Upgrades', upLevels(s), upMax()],
+    ['Tuning', Object.keys(MACHINES).reduce((n, t) => n + Math.min(cap, s.tune[t] || 0), 0), kinds * cap],
+    ['Night shift', s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)],
+    ['Bench seats', s.seats, SEATS.max],
+  ];
+  // Bigger parts count for more, by the square root of their size, so three bench seats don't weigh as much as all the tuning.
+  const weight = parts.reduce((t, [, , of]) => t + Math.sqrt(of), 0);
+  return { parts, share: parts.reduce((t, [, have, of]) => t + Math.sqrt(of) * Math.min(1, have / of), 0) / weight };
+}
 const upOpen = (s, id) => RESEARCH.some(t => s.research[t.id] && t.ups.includes(id)) || MILESTONES.some(m => s.mile[m.id] && m.gives.up === id);
 // The next room shows up for sale once the factory has earned a quarter of its price.
 const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.length].cost / 4;
@@ -805,12 +963,12 @@ function buyerCount(s, ore) {
 const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
 const price = (s, t, ore) => t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : BUILD[t].cost;
 function refundOf(s, c) {
+  if (c.paid !== undefined) return c.paid; // bought in an earlier version, at its prices
   if (c.t === 'buyer') {
     let total = buyerPrice(c.ore, buyerCount(s, c.ore) - 1);
     for (let g = 0; g < c.g; g++) total += upgradeCost(c.ore, g);
     return total;
   }
-  if (c.paid !== undefined) return c.paid; // converted from an earlier save at a different price
   if (c.t === 'exit') return BUILD.lift.cost;
   return own(BUILD, c.t) ? BUILD[c.t].cost : 0;
 }
@@ -1245,10 +1403,10 @@ function buyRepeat(s, id) {
   s.rp -= cost; s.rep[id]++;
   return { ok: true };
 }
-const tuneCost = (s, t) => Math.round(MACHINES[t].cost * 5 * Math.pow(2, s.tune[t] || 0));
+const tuneCost = (s, t) => Math.round(MACHINES[t].cost * TUNE.cost * Math.pow(TUNE.grow, s.tune[t] || 0));
 function buyTune(s, t) {
   if (!isMachine(t) || !tuneOpen(s, t)) return no('Your crew needs more time with it');
-  if ((s.tune[t] || 0) >= TUNE.max) return no('Fully tuned');
+  if ((s.tune[t] || 0) >= tuneMax(s)) return no('Fully tuned');
   const cost = tuneCost(s, t);
   if (s.money < cost) return no('Need $' + cost);
   s.money -= cost; s.tune[t] = (s.tune[t] || 0) + 1;
@@ -1670,6 +1828,11 @@ function spendWarp(s, seconds, speed) {
 const int = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
 const list = x => Array.isArray(x) ? x : x ? [x] : [];
 
+/* Version 4 prices, from before the long-game rebalance: what earlier buildings refund. */
+const V4_PRICE = { kiln: 150, refinery: 900, electro: 2000, crusher: 200, recycler: 180, grinder: 300, roller: 1500, beammill: 600, converter: 500,
+  winder: 800, etcher: 900, chipfab: 2500, cellplant: 4000, bench: 5000, motorshop: 3000, compute: 8000, dronebay: 15000, robotshop: 30000,
+  satbay: 50000, fluxmill: 600, washer: 900, assaylab: 1200, stresslab: 6000, analytics: 20000 };
+const V4_BUY = { coal: 60, sand: 80, gold_ore: 600, bauxite: 1500, lithium: 5000 }, V4_UPGRADE = [6, 20, 70, 240];
 /* Version 1 saves had drills, four general-purpose machines, 7x9 rooms and no purity. */
 const OLD_PRICE = { furnace: 40, blast: 220, shaper: 150, mixer: 500, assembler: 3000 };
 const OLD_TARGET = { drill: 'buyer', furnace: 'smelt', shaper: 'parts', mixer: 'combine', assembler: 'assemble' };
@@ -1735,17 +1898,17 @@ function upgradeSave(raw) {
 function revive(raw) {
   if (!raw) return null;
   if (raw.v === 1) raw = upgradeSave(raw);
-  if (!raw || (raw.v !== 2 && raw.v !== 3 && raw.v !== 4) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
+  if (!raw || ![2, 3, 4, 5].includes(raw.v) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
   if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
-  const old = raw.v === 2, base = newState();
-  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 4 });
+  const old = raw.v === 2, cheap = raw.v < 5, base = newState();
+  const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 5 });
   s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0 }, raw.rep);
   for (const u of REPEAT) s.rep[u.id] = int(s.rep[u.id], 999) ? Math.min(s.rep[u.id], u.max) : 0; // caps came down once
   s.away = Object.assign({ cap: 0, eff: 0 }, raw.away);
   if (!Number.isFinite(s.money) || !Number.isFinite(s.rp) || !Array.isArray(s.staff)) return null;
   const counts = o => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every(n => Number.isFinite(n) && n >= 0);
   if (![...TALLIES, 'mile', 'told'].every(k => counts(s[k])) || !Number.isFinite(s.best)) return null;
-  if (!Object.entries(s.tune).every(([t, n]) => isMachine(t) && int(n, TUNE.max))) return null;
+  if (!Object.entries(s.tune).every(([t, n]) => isMachine(t) && int(n, TUNE.max + TUNE.fine))) return null;
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
@@ -1802,6 +1965,18 @@ function revive(raw) {
     else { s.money += refundOf(s, c); cells[i] = null; }
   }));
   // A factory from before discoveries keeps what it had already found, without a flood of announcements.
+  // Buildings from before the long-game prices refund what was paid for them, not today's dearer prices.
+  if (cheap) {
+    const n = {};
+    for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'buyer') n[c.ore] = (n[c.ore] || 0) + 1;
+    for (const cells of s.rooms) for (const c of cells) {
+      if (!c || c.paid !== undefined) continue;
+      if (c.t === 'buyer') {
+        const base = V4_BUY[c.ore] || BUY_COST[c.ore];
+        c.paid = Math.round(base * Math.pow(1.15, n[c.ore] - 1)) + V4_UPGRADE.slice(0, c.g).reduce((t, k) => t + base * k, 0);
+      } else if (own(V4_PRICE, c.t)) c.paid = V4_PRICE[c.t];
+    }
+  }
   if (old) discover(s);
   return s;
 }
@@ -1809,7 +1984,7 @@ function revive(raw) {
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
   MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, mileShown, roomLoad, owned,
-  tuneOpen, tuneCost, buyTune,
+  tuneOpen, tuneCost, buyTune, tuneMax, tunedTo, PARTITIONS, blasted, goodsSeen, upLevels, upMax, bestGrade, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,

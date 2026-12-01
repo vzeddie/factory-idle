@@ -1055,8 +1055,8 @@ function renderInspector() {
       }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
-        kids.push(line(el('span', {}, `Tuned ${lvl}/${F.TUNE.max}`), el('span', { class: 'dim' }, lvl ? `+${pct(lvl * F.TUNE.step)} for every ${all}` : `Tuning speeds up every ${all}`)));
-        if (lvl < F.TUNE.max) {
+        kids.push(line(el('span', {}, `Tuned ${lvl}/${F.tuneMax(S)}`), el('span', { class: 'dim' }, lvl ? `+${pct(lvl * F.TUNE.step)} for every ${all}` : `Tuning speeds up every ${all}`)));
+        if (lvl < F.tuneMax(S)) {
           const cost = F.tuneCost(S, c.t);
           actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.buyTune(S, c.t))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
         }
@@ -1173,7 +1173,8 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that have backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
-  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal' };
+  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal',
+  finetune: 'Five more levels of tuning for every kind of machine' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
@@ -1237,7 +1238,7 @@ function bookBody() {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.tuneMax(S)}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
@@ -1258,10 +1259,20 @@ function goalsBody() {
   };
   const reached = m => el('div', { class: 'card done' }, el('h3', {}, '★ ' + m.n), el('p', { class: 'dim' }, m.goal), el('p', { class: 'gift' }, gifts(m.gives).join(', ')));
   const hidden = list.length - done.length - sight.length;
-  return [el('p', { class: 'dim' }, `Milestones reached: ${done.length} of ${list.length}`),
+  return [completionCard(), el('p', { class: 'dim' }, `Milestones reached: ${done.length} of ${list.length}`),
     sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
     done.length && el('h3', {}, 'Reached'), ...done.slice().reverse().map(reached),
     hidden > 0 && el('p', { class: 'dim' }, `${hidden} more not yet in sight.`)];
+}
+/* How much of everything there is to get has been got: research, milestones, goods, rooms, upgrades, tuning. */
+const donePct = share => Math.floor(share * 100 + 1e-9) + '%';
+const doneParts = () => F.completion(S).parts.map(([n, have, of]) => `${n} ${fmt(Math.min(have, of))}/${fmt(of)}`);
+function completionCard() {
+  const c = F.completion(S);
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('h3', { class: 'grow' }, 'Everything'), el('span', { class: 'tag', 'data-done': 'pct' }, donePct(c.share))),
+    el('div', { class: 'meter' }, el('i', { 'data-done': 'bar', style: `width:${donePct(c.share)}` })),
+    el('div', { class: 'done-grid dim' }, doneParts().map((t, k) => el('span', { 'data-done': k }, t))));
 }
 /* Where the money and research come from, measured on the same copy of the factory as the $/s figure. */
 function ledgerBody() {
@@ -1271,11 +1282,11 @@ function ledgerBody() {
     const rows = Object.entries(values).filter(([, v]) => v > 1e-6).sort((a, b) => b[1] - a[1]), sum = rows.reduce((t, [, v]) => t + v, 0);
     if (!rows.length) return [];
     return [el('h3', {}, title), el('div', { class: 'card ledger' }, rows.map(([k, v]) => el('div', { class: 'row' },
-      itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts ? ` · ${per(counts[k] || 0)}/s` : '')),
+      itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts && counts[k] ? ` · ${per(counts[k])}/s at $${per(v / counts[k])}` : '')),
       el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
   };
   return [el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
-    ...table('Sales', p.value, p.sold, v => '$' + per(v)), ...table('Research', p.rpBy, null, v => per(v) + ' RP')];
+    ...table('Sales a second', p.value, p.sold, v => '$' + per(v)), ...table('Research a second', p.rpBy, null, v => per(v) + ' RP')];
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
@@ -1463,6 +1474,14 @@ function liveMeters() {
   for (const e of box.querySelectorAll('[data-mile]')) {
     const m = F.MILESTONES.find(x => x.id === e.dataset.mile), [have, need] = m.progress(S);
     if (e.tagName === 'I') e.style.width = pct(Math.min(1, have / need)); else e.textContent = mileText(m);
+  }
+  const done = box.querySelectorAll('[data-done]');
+  if (done.length) {
+    const share = F.completion(S).share, parts = doneParts();
+    for (const e of done) {
+      const k = e.dataset.done;
+      if (k === 'bar') e.style.width = donePct(share); else if (k === 'pct') e.textContent = donePct(share); else e.textContent = parts[+k];
+    }
   }
 }
 
