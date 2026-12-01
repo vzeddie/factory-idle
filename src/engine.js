@@ -516,8 +516,8 @@ const RESEARCH = [
   // Sellers and labs start with one open side. Each step opens more, at a much higher price.
   T('dock1', 'Double doors', 3200, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
   T('dock2', 'Loading bays', 3800000, ['dock1', 'routing'], [['sell', '*', 20000]], { feature: 'intake2' }),
-  T('dock3', 'Wide intake', 48000000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
-  T('dock4', 'Open floor', 150000000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
+  T('dock3', 'Wide intake', 38000000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
+  T('dock4', 'Open floor', 120000000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
   T('timing', 'Time and motion', 960, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
   T('undo2', 'Second thoughts', 200000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
   T('retool', 'Retooling', 6400, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
@@ -531,8 +531,8 @@ const RESEARCH = [
   T('ledger', 'Bookkeeping', 3200, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
   T('circuits', 'Circuits', 35000, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
   T('gold', 'Gold and chips', 70000, ['circuits'], [['study', 'circuit', 10]], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
-  T('undo3', 'Hindsight', 60000000, ['undo2', 'motors'], [['make', '*', 200000]], { feature: 'undo3' }),
-  T('balance', 'Load balancing', 36000000, ['sensing', 'motors', 'beams'], [['make', '*', 60000]], { feature: 'balance' }),
+  T('undo3', 'Hindsight', 48000000, ['undo2', 'motors'], [['make', '*', 200000]], { feature: 'undo3' }),
+  T('balance', 'Load balancing', 29000000, ['sensing', 'motors', 'beams'], [['make', '*', 60000]], { feature: 'balance' }),
   T('assembly', 'Assembly', 90000, ['motors', 'beams'], [['study', 'motor', 10], ['study', 'beam', 10]], { machines: ['motorshop'] }),
   T('appraisal', 'Appraisal', 3000000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
   T('aluminium', 'Aluminium', 2300000, ['gold'], [['study', 'gold_ingot', 15]], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
@@ -542,33 +542,33 @@ const RESEARCH = [
   T('fluxing', 'Fluxing', 40000, ['recycling', 'alloys'], [['make', 'slag', 200]], { machines: ['fluxmill', 'washer'] }),
   T('reports', 'Assay reports', 50000, ['alloys', 'glass'], [['study', 'steel', 40], ['study', 'glass', 40]], { machines: ['assaylab'] }),
   T('testing', 'Stress testing', 4500000, ['reports', 'beams', 'aluminium'], [['study', 'assay_report', 20]], { machines: ['stresslab', 'center'] }),
-  T('analytics', 'Systems analytics', 48000000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
+  T('analytics', 'Systems analytics', 38000000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
   T('precision', 'Precision tooling', 9000000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 }, ups: ['tick'] }),
-  T('drones', 'Drones', 36000000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
-  T('robotics', 'Robotics', 60000000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
-  T('orbital', 'Orbital', 120000000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
+  T('drones', 'Drones', 29000000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
+  T('robotics', 'Robotics', 48000000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
+  T('orbital', 'Orbital', 96000000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
   // Aerospace, and the last tools.
-  T('titanium', 'Titanium', 120000000, ['aluminium', 'precision'], [['study', 'engine', 30]], { ores: ['titanium_ore'], machines: ['tifurnace'] }),
-  T('magnetics', 'Magnetics', 150000000, ['motors', 'aluminium'], [['study', 'motor', 200]], { ores: ['rare_earth'], machines: ['magnetizer'] }),
-  T('propellant', 'Propellants', 150000000, ['batteries', 'fluxing'], [['make', 'flux', 2000]], { machines: ['fuelplant'] }),
-  T('airframes', 'Airframes', 250000000, ['titanium', 'beams'], [['study', 'titanium', 60]], { machines: ['welder'] }),
-  T('servos', 'Servos', 300000000, ['magnetics', 'circuits', 'assembly'], [['study', 'magnet', 80]], { machines: ['servoline'] }),
-  T('thrust', 'Thrusters', 400000000, ['propellant', 'titanium', 'precision'], [['study', 'fuel', 150], ['study', 'engine', 60]], { machines: ['thrusterworks'] }),
-  T('avionics', 'Avionics', 600000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
-  T('rocketry', 'Rocketry', 1000000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
-  T('finetune', 'Fine tuning', 800000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
+  T('titanium', 'Titanium', 96000000, ['aluminium', 'precision'], [['study', 'engine', 30]], { ores: ['titanium_ore'], machines: ['tifurnace'] }),
+  T('magnetics', 'Magnetics', 120000000, ['motors', 'aluminium'], [['study', 'motor', 200]], { ores: ['rare_earth'], machines: ['magnetizer'] }),
+  T('propellant', 'Propellants', 120000000, ['batteries', 'fluxing'], [['make', 'flux', 2000]], { machines: ['fuelplant'] }),
+  T('airframes', 'Airframes', 200000000, ['titanium', 'beams'], [['study', 'titanium', 60]], { machines: ['welder'] }),
+  T('servos', 'Servos', 240000000, ['magnetics', 'circuits', 'assembly'], [['study', 'magnet', 80]], { machines: ['servoline'] }),
+  T('thrust', 'Thrusters', 320000000, ['propellant', 'titanium', 'precision'], [['study', 'fuel', 150], ['study', 'engine', 60]], { machines: ['thrusterworks'] }),
+  T('avionics', 'Avionics', 480000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
+  T('rocketry', 'Rocketry', 800000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
+  T('finetune', 'Fine tuning', 640000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
 ];
 // Upgrades bought with research points. Each stays hidden until a research or milestone opens it (see upOpen).
 // Each level costs `mult` times the last and then `steep` times more again for every level already bought, so
 // prices climb faster and faster: the first few come easily, the last only near the end of the game.
 const REPEAT = [
-  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 200, mult: 21, steep: 3, max: 4 },
-  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 150, mult: 2.39, steep: 1.12, max: 11 },
-  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 300, mult: 3.56, steep: 1.2, max: 8 },
-  { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 500, mult: 2.75, steep: 1.15, max: 10 },
-  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 300, mult: 2.35, steep: 1.1, max: 12 },
-  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 400, mult: 2.57, steep: 1.15, max: 10 },
-  { id: 'tick', n: 'Overclock', d: '+5% speed for purchasers, machines and belts alike', base: 30000000, mult: 1.19, steep: 1.3, max: 6 },
+  { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 160, mult: 21, steep: 3, max: 4 },
+  { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.39, steep: 1.12, max: 11 },
+  { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 240, mult: 3.56, steep: 1.2, max: 8 },
+  { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 400, mult: 2.75, steep: 1.15, max: 10 },
+  { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 240, mult: 2.35, steep: 1.1, max: 12 },
+  { id: 'labs', n: 'Lab methods', d: '+15% research', base: 320, mult: 2.57, steep: 1.15, max: 10 },
+  { id: 'tick', n: 'Overclock', d: '+5% speed for purchasers, machines and belts alike', base: 24000000, mult: 1.19, steep: 1.3, max: 6 },
 ];
 // Tuning one kind of machine, bought with money: level n costs `cost` times the machine's price, times `grow`^n.
 // It opens once that kind has run `after` cycles. Fine tuning (research) adds `fine` levels past `max`.
@@ -580,13 +580,21 @@ const AWAY = [
 ];
 
 /* ---------- staff ---------- */
+// `odds` is an applicant's chance of each rarity: [at the start, by the end, curve]. Odds slide from the first $1K
+// earned to the first $1T (see oddsOf); a curve above 1 holds the chance back until late.
 const RARITY = [
-  { n: 'Common', w: 58, m: 0.15, perks: 1, reach: 1, c: '#c3cbcd' },
-  { n: 'Uncommon', w: 27, m: 0.20, perks: 1, reach: 1, c: '#72d37a' },
-  { n: 'Rare', w: 11, m: 0.24, perks: 2, reach: 1, c: '#5fb0ff' },
-  { n: 'Epic', w: 3.5, m: 0.30, perks: 2, reach: 2, c: '#c793ff' },
-  { n: 'Legendary', w: 0.5, m: 0.38, perks: 3, reach: 3, c: '#ffb327' },
+  { n: 'Common', odds: [80, 40, 1], m: 0.15, perks: 1, reach: 1, c: '#c3cbcd' },
+  { n: 'Uncommon', odds: [18, 30, 1], m: 0.20, perks: 1, reach: 1, c: '#72d37a' },
+  { n: 'Rare', odds: [2, 18, 1], m: 0.24, perks: 2, reach: 1, c: '#5fb0ff' },
+  { n: 'Epic', odds: [0, 9, 1.5], m: 0.30, perks: 2, reach: 2, c: '#c793ff' },
+  { n: 'Legendary', odds: [0, 3, 2], m: 0.38, perks: 3, reach: 3, c: '#ffb327' },
 ];
+/* Each rarity's chance for an applicant now, as fractions that add to 1. */
+function oddsOf(s) {
+  const p = Math.max(0, Math.min(1, (Math.log10(Math.max(1, s.earned)) - 3) / 9));
+  const w = RARITY.map(r => r.odds[0] + (r.odds[1] - r.odds[0]) * Math.pow(p, r.odds[2])), sum = w.reduce((a, b) => a + b, 0);
+  return w.map(x => x / sum);
+}
 // stat, target, strength multiplier, roll weight, job title
 const PERKS = [
   ['speed', 'buyer', 1, 9, 'Buyer'], ['speed', 'smelt', 1.2, 10, 'Smelter'],
@@ -645,21 +653,28 @@ function buySeat(s) {
   if (s.seats >= SEATS.max) return { ok: false, err: 'The bench is as long as it gets' };
   const cost = seatCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
-  s.money -= cost; s.seats++;
+  pay(s, cost, 'staff'); s.seats++;
   return { ok: true, cost };
 }
 const recruitCost = s => Math.round(150 * Math.pow(1.2, s.hires));
 const PITY = 8;
+/* After each recruit the next waits HIRING.wait seconds, times HIRING.mult for every member of staff then (on the
+   floor or benched): 1 min with nobody, 3 with one, 9 with two … 12 h with six. Letting someone go afterwards
+   doesn't shorten it, so recruiting, hiring and selling back in a loop gets nowhere fast. It counts down in game
+   time, time away included. */
+const HIRING = { wait: 60, mult: 3 };
+const hireWait = s => HIRING.wait * Math.pow(HIRING.mult, s.staff.length);
 function recruit(s, rng = Math.random) {
   if (!feature(s, 'staff')) return { ok: false, err: 'Nobody is hiring yet' };
   if (s.applicants) return { ok: false, err: 'Pick one of the current applicants first' };
   if (benchFull(s)) return { ok: false, err: 'The bench is full: put someone to work, promote or let someone go' };
+  if (s.wait > 0) return { ok: false, err: 'No new applicants yet' };
   const cost = recruitCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
-  s.money -= cost;
-  const list = [];
-  for (let k = 0; k < 3; k++) list.push(makeStaff(s, RARITY.indexOf(weighted(RARITY, x => x.w, rng)), rng));
-  s.hires++;
+  pay(s, cost, 'staff');
+  const odds = oddsOf(s), list = [];
+  for (let k = 0; k < 3; k++) list.push(makeStaff(s, RARITY.indexOf(weighted(RARITY, x => odds[RARITY.indexOf(x)], rng)), rng));
+  s.hires++; s.wait = hireWait(s);
   if (s.hires % PITY === 0 && !list.some(a => a.rar >= 2)) list[(rng() * 3) | 0] = makeStaff(s, 2, rng);
   list.forEach(a => { a.paid = cost; });
   s.applicants = list;
@@ -681,7 +696,7 @@ function staffPos(s, sid) {
 function dismiss(s, sid) {
   const k = s.staff.findIndex(a => a.id === sid);
   if (k < 0 || staffPos(s, sid)) return { ok: false, err: 'Bench them first' };
-  s.money += Math.round(s.staff[k].paid * 0.25);
+  pay(s, -Math.round(s.staff[k].paid * 0.25), 'staff');
   s.staff.splice(k, 1);
   return { ok: true };
 }
@@ -755,7 +770,7 @@ function blast(s, r, i) {
   const b = blastArea(s, r, i);
   if (!b) return no('No partition there');
   if (s.money < b.cost) return no('Need $' + b.cost);
-  s.money -= b.cost;
+  pay(s, b.cost, 'rooms');
   for (const j of b.tiles) s.rooms[r][j] = null;
   while (s.open.length <= r) s.open.push([]);
   s.open[r].push(...b.tiles);
@@ -777,6 +792,10 @@ function newState() {
     open: [], // per room, the partition tiles blasted away
     seats: 0, // bench seats bought beyond the first three
     tut: 0, // tutorial steps seen; a new run starts at the first
+    wait: 0, // seconds until the next recruit
+    // Totals for the ledger: money spent by kind (refunds taken off), research points earned and spent, time away,
+    // when the factory began (set by the page), and its income history (see record).
+    spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -976,6 +995,21 @@ function refundOf(s, c) {
 
 /* ---------- editing ---------- */
 const no = err => ({ ok: false, err });
+/* Every purchase and refund goes through here, so the ledger can say where the money went. */
+const SPENT = { build: 'Buildings', rooms: 'Rooms and walls', tuning: 'Tuning', contracts: 'Contracts', staff: 'Hiring and seats', wages: 'Wages', night: 'Night shift' };
+function pay(s, cost, kind) { s.money -= cost; s.spent[kind] = (s.spent[kind] || 0) + cost; }
+/* Income history for the ledger's graph: [time, money earned, research earned] every `every` seconds. Once there are
+   more than HIST.max points, every other one is dropped and the spacing doubles: totals are cumulative, so the
+   rate across a gap is the average of the two it replaced, and a month fits in the same number of points as an hour.
+   `now` is the device's clock in seconds; skipping ahead in the dev build moves the history's clock on too. */
+const HIST = { every: 300, max: 120 };
+function record(s, now) {
+  const t = Math.round(now + s.skew), h = s.hist, last = h.pts[h.pts.length - 1];
+  if (last && t - last[0] < h.every) return false;
+  h.pts.push([t, s.earned, s.rpEarned]);
+  if (h.pts.length > HIST.max) { h.pts = h.pts.filter((_, k) => k % 2 === 0 || k === h.pts.length - 1); h.every *= 2; }
+  return true;
+}
 /* The free tile in room `to` closest to the same spot as tile i of room r. */
 function nearestFree(s, to, r, i) {
   const x = i % ROOMS[r].w, y = (i / ROOMS[r].w) | 0, w = ROOMS[to].w;
@@ -1021,7 +1055,7 @@ function place(s, r, i, spec) {
   }
   const cost = price(s, t, extra.ore);
   if (s.money < cost) return no('Need $' + cost);
-  s.money -= cost;
+  pay(s, cost, 'build');
   cells[i] = newCell(t, spec.d, extra);
   if (tiles) setFoot(cells, i, tiles);
   if (t === 'lift') s.rooms[extra.to][extra.at] = newCell('exit', spec.d, { from: r, at: i });
@@ -1037,7 +1071,7 @@ function remove(s, r, i) {
     s.rooms[r][i] = null; return { ok: true, refund: 0 };
   }
   const refund = refundOf(s, c);
-  s.money += refund;
+  pay(s, -refund, 'build');
   s.rooms[r][i] = null;
   if (c.t === 'lift') s.rooms[c.to][c.at] = null;
   if (c.t === 'exit') s.rooms[c.from][c.at] = null;
@@ -1049,7 +1083,7 @@ function upgradeBuyer(s, r, i) {
   if (c.g >= MAX_GRADE) return no('Best contract already');
   const cost = upgradeCost(c.ore, c.g);
   if (s.money < cost) return no('Need $' + cost);
-  s.money -= cost; c.g++;
+  pay(s, cost, 'contracts'); c.g++;
   return { ok: true, cost };
 }
 function setMin(s, r, i, min) {
@@ -1122,7 +1156,7 @@ function setPorts(s, r, i, rels) {
   if (!c.retooled) {
     const cost = retoolCost(c.t);
     if (s.money < cost) return no('Retooling costs $' + cost);
-    s.money -= cost; c.retooled = true;
+    pay(s, cost, 'build'); c.retooled = true;
   }
   c.inRel = rels.slice().sort();
   if (hasSide(c.t) && c.inRel.includes(c.side)) c.side = [1, 2, 3].find(k => !c.inRel.includes(k)); // the byproduct moves out of the way
@@ -1386,14 +1420,14 @@ function undoEdit(s, edit) {
     }
     s.rooms[t.r][t.i] = c;
   }
-  s.money += edit.spent;
+  pay(s, -edit.spent, 'build');
   return { ok: true };
 }
 function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
   if (!def) return no('You own every room');
   if (s.money < def.cost) return no('Need $' + def.cost);
-  s.money -= def.cost; s.rooms.push(emptyRoom(k, s.open[k]));
+  pay(s, def.cost, 'rooms'); s.rooms.push(emptyRoom(k, s.open[k]));
   return { ok: true };
 }
 function buyResearch(s, id) {
@@ -1402,7 +1436,7 @@ function buyResearch(s, id) {
   if (!t.req.every(q => s.research[q])) return no('Research the earlier steps first');
   if (!clueMet(s, t)) return no('Nobody has had that idea yet');
   if (s.rp < t.cost) return no('Need more research points');
-  s.rp -= t.cost; s.research[id] = true;
+  s.rp -= t.cost; s.rpSpent += t.cost; s.research[id] = true;
   if (t.feature && t.feature.startsWith('intake')) refreshIntakes(s);
   return { ok: true };
 }
@@ -1413,7 +1447,7 @@ function buyRepeat(s, id) {
   if (s.rep[id] >= u.max) return no('Maxed out');
   const cost = repeatCost(s, u);
   if (s.rp < cost) return no('Need more research points');
-  s.rp -= cost; s.rep[id]++;
+  s.rp -= cost; s.rpSpent += cost; s.rep[id]++;
   return { ok: true };
 }
 const tuneCost = (s, t) => Math.round(MACHINES[t].cost * TUNE.cost * Math.pow(TUNE.grow, s.tune[t] || 0));
@@ -1422,7 +1456,7 @@ function buyTune(s, t) {
   if ((s.tune[t] || 0) >= tuneMax(s)) return no('Fully tuned');
   const cost = tuneCost(s, t);
   if (s.money < cost) return no('Need $' + cost);
-  s.money -= cost; s.tune[t] = (s.tune[t] || 0) + 1;
+  pay(s, cost, 'tuning'); s.tune[t] = (s.tune[t] || 0) + 1;
   return { ok: true, cost };
 }
 const awayCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.away[u.id]));
@@ -1432,7 +1466,7 @@ function buyAway(s, id) {
   if (s.away[id] >= u.max) return no('Maxed out');
   const cost = awayCost(s, u);
   if (s.money < cost) return no('Need $' + cost);
-  s.money -= cost; s.away[id]++;
+  pay(s, cost, 'night'); s.away[id]++;
   return { ok: true };
 }
 
@@ -1600,7 +1634,7 @@ function createSim(s) {
       }
       case 'lab': case 'center': case 'biglab': {
         const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : c.t === 'biglab' ? BULK : 1);
-        s.rp += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
+        s.rp += v; s.rpEarned += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
       }
       default:
         if (MACHINES[c.t].mixed && c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)) c.pass.push([it, pu]); // no room: on it goes
@@ -1654,8 +1688,9 @@ function createSim(s) {
     if (sim.payN !== s.staff.length) { sim.pay = payroll(s); sim.payN = s.staff.length; }
     sim.B = bonuses(s); sim.route = routeLevel(s); sim.ahead = sim.route ? new Map() : null;
     s.tick++;
+    if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
     const due = sim.pay * DT;
-    if (due > 0 && s.money >= due) { s.money -= due; sim.wages += due; sim.unpaid = false; }
+    if (due > 0 && s.money >= due) { s.money -= due; s.spent.wages = (s.spent.wages || 0) + due; sim.wages += due; sim.unpaid = false; }
     else sim.unpaid = due > 0;
     const tick = s.tick, step = beltSpeed(s) * DT, src = [];
     for (let r = 0; r < s.rooms.length; r++) {
@@ -1821,11 +1856,19 @@ function projector(s, warm = 150, measure = 180) {
 /* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
    clues and milestones count. For the dev build, to reach the late game in minutes; the game itself never calls it. */
 function fastForward(s, seconds, p = project(s)) {
-  const money = Math.max(-s.money, p.money * seconds), rp = p.rp * seconds;
-  s.money += money; s.earned += Math.max(0, money); s.rp += rp;
+  const money = credit(s, seconds, p);
   for (const k of TALLIES) for (const it in p.tallies[k]) s[k][it] = (s[k][it] || 0) + p.tallies[k][it] * seconds;
   s.best = Math.max(s.best, p.best);
-  return { seconds, money, rp };
+  if (s.wait > 0) s.wait = Math.max(0, s.wait - seconds);
+  s.skew += seconds; // the income history's clock moves on too
+  return { seconds, money, rp: p.rp * seconds };
+}
+/* Pay `seconds` of the measured rate: sales, less wages (never past $0), and research. Returns the change in money. */
+function credit(s, seconds, p) {
+  const gross = (p.money + p.wages) * seconds, wages = Math.min(p.wages * seconds, s.money + gross), rp = p.rp * seconds;
+  s.money += gross - wages; s.earned += gross; s.spent.wages = (s.spent.wages || 0) + wages;
+  s.rp += rp; s.rpEarned += rp;
+  return gross - wages;
 }
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
 const awayHours = s => 8 + 4 * s.away.cap;
@@ -1836,10 +1879,9 @@ function awayGain(s, seconds, p = project(s)) {
   const used = Math.min(seconds, awayHours(s) * 3600), eff = awayRate(s);
   return { seconds, used, eff, money: p.money * used * eff, rp: p.rp * used * eff, warp: used * eff };
 }
-function applyAway(s, seconds, p) {
+function applyAway(s, seconds, p = project(s)) {
   const r = awayGain(s, seconds, p);
-  r.money = Math.max(-s.money, r.money); // wages can eat savings, but never past nothing
-  s.money += r.money; s.earned += Math.max(0, r.money); s.rp += r.rp;
+  r.money = credit(s, r.used * r.eff, p); // wages can eat savings, but never past nothing
   return r;
 }
 const warpCap = s => 4 * 3600 * (1 + s.away.cap); // each Night shift adds four hours more
@@ -1851,6 +1893,7 @@ function bankAway(s, seconds) {
 /* Away time waits in `owed` until the player picks, so closing the game before choosing loses nothing. */
 function collectOwed(s, bank, p) {
   const seconds = s.owed; s.owed = 0;
+  s.awayTime += seconds; if (s.wait > 0) s.wait = Math.max(0, s.wait - seconds); // the hiring wait runs while away
   return bank ? bankAway(s, seconds) : applyAway(s, seconds, p);
 }
 /* Playing faster spends warp: at 4x, each real second uses three banked ones. */
@@ -1949,6 +1992,12 @@ function revive(raw) {
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
   if (!int(raw.tut, 99)) s.tut = 99; // a factory from before the tutorial knows the ropes already
+  for (const k of ['wait', 'rpEarned', 'rpSpent', 'awayTime', 'born', 'skew']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
+  if (raw.rpEarned === undefined) { s.rpEarned = s.rp; s.partial = 1; } // totals from before they were kept start from what there is
+  if (!(s.spent && typeof s.spent === 'object' && !Array.isArray(s.spent) && Object.values(s.spent).every(Number.isFinite))) s.spent = {};
+  const okHist = h => h && Number.isFinite(h.every) && h.every > 0 && Array.isArray(h.pts) && h.pts.length <= HIST.max + 1
+    && h.pts.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+  if (!okHist(s.hist)) s.hist = { every: HIST.every, pts: [] };
   if (!Array.isArray(s.open)) s.open = [];
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpCap(s));
@@ -2028,7 +2077,7 @@ const api = {
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
-  createSim, project, projector, fastForward, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

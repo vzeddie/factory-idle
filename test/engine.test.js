@@ -466,7 +466,7 @@ test('a purity perk adds points to what a purchaser buys', () => {
 test('recruit, pity, promote, dismiss', () => {
   const s = rich();
   for (let k = 1; k <= 16; k++) {
-    assert(F.recruit(s).ok); assert(!F.recruit(s).ok, 'must choose first');
+    s.wait = 0; assert(F.recruit(s).ok); assert(!F.recruit(s).ok, 'must choose first');
     if (k % F.PITY === 0) assert(s.applicants.some(a => a.rar >= 2), 'pity');
     F.hire(s, 0); F.dismiss(s, s.staff[s.staff.length - 1].id); // keep the bench clear
   }
@@ -1145,9 +1145,9 @@ test('measured earnings are after wages, and time away never takes money below z
 });
 test('the bench holds three, more seats can be bought, and full means no hiring', () => {
   const s = rich(); s.money = 1e7;
-  for (let k = 0; k < 3; k++) { assert(F.recruit(s).ok); assert(F.hire(s, 0).ok); }
+  for (let k = 0; k < 3; k++) { s.wait = 0; assert(F.recruit(s).ok); assert(F.hire(s, 0).ok); }
   assert.strictEqual(F.benchCount(s), 3); assert(F.benchFull(s));
-  assert(!F.recruit(s).ok, 'nowhere to sit');
+  s.wait = 0; assert(!F.recruit(s).ok, 'nowhere to sit');
   const a = s.staff[0]; assert(F.place(s, 0, at(6, 8), { t: 'staff', sid: a.id }).ok);
   assert(!F.benchFull(s)); assert(F.recruit(s).ok); assert(F.hire(s, 0).ok);
   assert(!F.remove(s, 0, at(6, 8)).ok, 'cannot send anyone back to a full bench');
@@ -1653,6 +1653,73 @@ test('skipping ahead pays and counts about what running the floor would', () => 
   near(skip.sales.iron_ingot - a.sold, ran.sales.iron_ingot - sold0, 10, 'ingots sold');
   near(skip.study.copper_ore - a.study, ran.study.copper_ore - study0, 15, 'ore studied');
   assert(F.revive(JSON.parse(JSON.stringify(skip))), 'still a sound save');
+});
+
+/* ---------- hiring, totals and history ---------- */
+const staffer = (s, id) => s.staff.push({ id, name: 'S' + id, title: 'Smelter', rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.1 }], look: 1, paid: 100 });
+test('each recruit makes the next wait: a minute, times three for everyone on staff', () => {
+  const s = rich(); s.money = 1e12;
+  assert.strictEqual(F.hireWait(s), 60);
+  assert(F.recruit(s).ok); assert.strictEqual(s.wait, 60); F.hire(s, 0);
+  assert(!F.recruit(s).ok, 'not before the wait is up');
+  const sim = F.createSim(s); sim.run(59); assert(!F.recruit(s).ok); sim.run(1.1); assert(F.recruit(s).ok, 'it counts down in game time');
+  assert.strictEqual(s.wait, 180, 'one on staff: three minutes'); F.hire(s, 0);
+  F.place(s, 0, at(6, 8), { t: 'staff', sid: s.staff[0].id }); // on the floor counts as much as the bench
+  assert.strictEqual(F.hireWait(s), 60 * 9);
+  for (let k = 0; k < 4; k++) staffer(s, 100 + k);
+  assert.strictEqual(F.hireWait(s), 60 * Math.pow(3, 6), 'six on staff: twelve hours');
+  s.wait = 0; s.seats = 3; assert(F.recruit(s).ok); const due = s.wait;
+  F.dismiss(s, 100); assert.strictEqual(s.wait, due, 'letting someone go doesn\'t shorten it');
+  s.owed = 5 * 3600; F.collectOwed(s, true); near(s.wait, due - 5 * 3600, 1e-6, 'time away counts');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).wait, s.wait);
+});
+test('applicants get rarer and better as the factory earns more', () => {
+  const at$ = earned => F.oddsOf({ earned });
+  for (const e of [0, 500, 1e3]) assert.deepStrictEqual(at$(e).map(x => Math.round(x * 100)), [80, 18, 2, 0, 0]);
+  assert.deepStrictEqual(at$(1e12).map(x => Math.round(x * 100)), [40, 30, 18, 9, 3]);
+  let last = 0;
+  for (const e of [1e3, 1e5, 1e7, 1e9, 1e11, 1e12, 1e15]) { const o = at$(e); near(o.reduce((a, b) => a + b, 0), 1, 1e-9); assert(o[4] >= last); last = o[4]; }
+  const s = rich(); s.money = 1e15; s.earned = 0; let seen = 0;
+  for (let k = 0; k < 60; k++) { s.wait = 0; F.recruit(s); seen = Math.max(seen, ...s.applicants.map(a => a.rar)); F.hire(s, 0); F.dismiss(s, s.staff[s.staff.length - 1].id); }
+  assert(seen <= 2, 'a new factory sees nobody better than Rare (pity included)');
+});
+test('the ledger counts what was spent, by kind, and refunds come off', () => {
+  const s = rich(); s.money = 1e9; s.spent = {};
+  put(s, 0, 0, 'smelter', E); put(s, 1, 0, 'press', E);
+  assert.strictEqual(s.spent.build, F.BUILD.smelter.cost + F.BUILD.press.cost);
+  F.remove(s, 0, at(1, 0)); assert.strictEqual(s.spent.build, F.BUILD.smelter.cost, 'the refund comes off');
+  s.runs.smelter = 100; F.buyTune(s, 'smelter'); assert(s.spent.tuning > 0);
+  F.buyRoom(s); assert.strictEqual(s.spent.rooms, F.ROOMS[1].cost);
+  dig(s, 3, 3, E); F.upgradeBuyer(s, 0, at(3, 3)); assert(s.spent.contracts > 0);
+  s.mile.elbow = 1; F.buyAway(s, 'cap'); assert(s.spent.night > 0);
+  s.wait = 0; F.recruit(s); assert(s.spent.staff > 0);
+  staffer(s, 7); F.place(s, 0, at(6, 8), { t: 'staff', sid: 7 }); s.staff[s.staff.length - 1].paid = 2400 * 10;
+  const sim = F.createSim(s); sim.run(10); near(s.spent.wages, sim.wages, 1e-6, 'wages as they are paid');
+  const t = F.newState(); t.rp = 1e9; for (const r of F.RESEARCH) if (!r.req.length) { for (const [kind, item, n] of r.clue) t[{ study: 'study', make: 'made', sell: 'sales' }[kind]][item] = n; }
+  assert(F.buyResearch(t, 'shaping').ok); assert.strictEqual(t.rpSpent, F.RESEARCH[0].cost);
+});
+test('away pay counts its sales as earned and its wages as spent', () => {
+  const s = F.newState(), p = { money: 8, wages: 2, rp: 1 };
+  s.money = 0; s.earned = 0;
+  const net = F.credit(s, 100, p);
+  assert.strictEqual(net, 800); assert.strictEqual(s.earned, 1000); assert.strictEqual(s.spent.wages, 200); assert.strictEqual(s.rpEarned, 100);
+  const t = F.newState(); t.money = 50; F.credit(t, 100, { money: -5, wages: 10, rp: 0 });
+  assert.strictEqual(t.money, 0, 'wages never take money below nothing'); assert.strictEqual(t.spent.wages, 550);
+});
+test('the income history keeps at most 120 points, averaging as it thins out', () => {
+  const s = F.newState(); s.earned = 0;
+  let now = 1e6;
+  for (let k = 0; k < 2000; k++) { s.earned += 10 * 60; now += 60; F.record(s, now); } // $10 a second, recorded each minute
+  const h = s.hist.pts;
+  assert(h.length <= F.HIST.max && h.length > F.HIST.max / 2, 'points: ' + h.length);
+  for (let k = 1; k < h.length; k++) near((h[k][1] - h[k - 1][1]) / (h[k][0] - h[k - 1][0]), 10, 1e-9, 'the rate survives thinning');
+  near(h[h.length - 1][0] - h[0][0], 2000 * 60 - 300, s.hist.every, 'it still covers the whole time');
+  const u = F.newState(); F.record(u, 1000); u.earned = 3600; F.fastForward(u, 3600, { money: 1, wages: 0, rp: 0, tallies: { made: {}, sales: {}, study: {}, runs: {} }, best: 0 });
+  assert(F.record(u, 1000 + 1), 'skipping ahead moves the history on');
+  assert.strictEqual(u.hist.pts[1][0], 1000 + 3600 + 1);
+  const back = F.revive(JSON.parse(JSON.stringify(s))); assert.deepStrictEqual(back.hist, s.hist);
+  const old = JSON.parse(JSON.stringify(F.newState())); for (const k of ['hist', 'spent', 'rpEarned', 'wait']) delete old[k]; old.rp = 42;
+  const o = F.revive(old); assert.deepStrictEqual(o.hist.pts, []); assert.deepStrictEqual(o.spent, {}); assert.strictEqual(o.rpEarned, 42); assert.strictEqual(o.wait, 0);
 });
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
