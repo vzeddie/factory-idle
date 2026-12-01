@@ -1846,6 +1846,25 @@ test('a scrubber with flux halves the smog of the buildings around it, and burns
   on.sc.burn = 0; const sim = F.createSim(on.s); sim.run(F.SCRUB.every * 3.5);
   assert.strictEqual(on.sc.fx, 0, 'four flux in 28 s'); assert(F.scrubbing(on.sc)); sim.run(F.SCRUB.every); assert(!F.scrubbing(on.sc), 'out of flux');
 });
+test('each building keeps its own smog reading for the overlay, and readings and flux are not floor edits', () => {
+  const s = rich(); s.prestige = 1; s.research.scrubbing = true;
+  put(s, 1, 1, 'smelter', E); put(s, 2, 1, 'seller', Wd); put(s, 2, 2, 'scrubber', 0);
+  put(s, 5, 5, 'smelter', E); put(s, 6, 5, 'seller', Wd); put(s, 5, 7, 'crusher', E); put(s, 6, 7, 'seller', Wd);
+  const sc = cell(s, 2, 2), sigs = () => [[1, 1], [2, 2], [5, 5]].map(([x, y]) => F.layoutSig(cell(s, x, y))), before = sigs();
+  const sim = F.createSim(s);
+  for (let k = 0; k < 1500; k++) {
+    for (const [x, y] of [[1, 1], [5, 5]]) cell(s, x, y).inv = { iron_ore: [40, 40] };
+    cell(s, 5, 7).inv = { slag: [30, 30] }; sc.fx = F.SCRUB.hold;
+    sim.step();
+  }
+  near(cell(s, 5, 5).sm, F.SMOG.run.smelt, 0.02, 'a smelter at work');
+  near(cell(s, 1, 1).sm, F.SMOG.run.smelt * F.SMOG.scrub, 0.02, 'a scrubbed smelter');
+  near(cell(s, 5, 7).sm, F.SMOG.green.crusher, 0.02, 'a crusher takes smog out');
+  assert(cell(s, 6, 5).sm > 0 && cell(s, 6, 5).sm < 0.2, 'a seller makes a little: ' + cell(s, 6, 5).sm);
+  assert.deepStrictEqual(sigs(), before, 'undo still sees the same floor');
+  const t = F.newState(); F.createSim(t).run(30);
+  assert(t.rooms[0].every(c => !c || c.sm === undefined), 'no readings without pollution');
+});
 test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
   const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;
   put(s, 2, 2, 'scrubber', 0); Object.assign(cell(s, 2, 2), { fx: 3, burn: 4 });

@@ -1459,7 +1459,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last']);
+  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
@@ -1753,6 +1753,8 @@ function createSim(s) {
       n *= Math.max(0, 1 - sim.B.smog);
     }
     sim.smog += n;
+    const c = s.rooms[r][j];
+    if (c) c.sa = (c.sa || 0) + n; // this tick's share, for the building's own reading (`sm`)
   }
   sim.pay = payroll(s); sim.payN = s.staff.length;
   const modAt = (r, i) => sim.unpaid ? null : sim.mods[r][i]; // unpaid staff give nothing
@@ -1957,6 +1959,10 @@ function createSim(s) {
     // Whatever is still waiting queues up, and each tile keeps track of how blocked it has been.
     for (const cells of s.rooms) for (const c of cells) {
       if (!c) continue;
+      if (sim.dirty && (c.sa || c.sm)) { // each building's smog a second, smoothed like the factory's, for the Smog overlay
+        c.sm = (c.sm || 0) + ((c.sa || 0) / DT - (c.sm || 0)) * DT / SMOG.ease; c.sa = 0;
+        if (Math.abs(c.sm) < 1e-4) c.sm = 0;
+      }
       if (c.t === 'bridge') { for (const q of c.lanes) if (q.length && q[0].p >= 1 - EPS) settle(q); }
       else if (c.q) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
@@ -2186,6 +2192,8 @@ function revive(raw) {
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
+      if (c.sm !== undefined && !Number.isFinite(c.sm)) delete c.sm;
+      delete c.sa;
       if (c.t === 'scrubber' && !(int(c.fx, SCRUB.hold) && Number.isFinite(c.burn) && c.burn >= 0 && c.burn <= SCRUB.every)) Object.assign(c, { fx: 0, burn: 0 });
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (isMachine(c.t) && c.inRel !== undefined && !(Array.isArray(c.inRel) && c.inRel.length === portsOf(c.t) && !isBig(c.t)

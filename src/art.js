@@ -64,6 +64,7 @@ const FONT = {
   3: ['111', '001', '111', '001', '111'], 4: ['101', '101', '111', '001', '001'], 5: ['111', '100', '111', '001', '111'],
   6: ['111', '100', '111', '101', '111'], 7: ['111', '001', '001', '010', '010'], 8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'], '%': ['101', '001', '010', '100', '101'],
+  '.': ['0', '0', '0', '0', '1'], '-': ['000', '000', '111', '000', '000'],
   '^': ['00100', '01110', '10101', '00100', '00100'], v: ['00100', '00100', '10101', '01110', '00100'],
 };
 const SKIN = ['#f3c9a5', '#d9a278', '#b07850', '#845636', '#e8b48c', '#6a432b'];
@@ -607,11 +608,13 @@ function boost(g) {
   px(g, 18, 0, 5, 7, LINE); px(g, 17, 1, 7, 5, LINE);
   px(g, 20, 1, 1, 5, '#8dff96'); px(g, 18, 3, 5, 1, '#8dff96'); px(g, 19, 2, 3, 3, '#8dff96');
 }
-function loadBadge(g, share, color) {
+/* A figure on a building for the floor's overlays (loads, smog, …): a coloured frame and the figure in the middle. */
+function badge(g, str, color) {
   px(g, 0, 0, T, 2, color); px(g, 0, T - 2, T, 2, color); px(g, 0, 0, 2, T, color); px(g, T - 2, 0, 2, T, color);
-  const str = Math.round(share * 100) + '%', w = textWidth(str, 1), x = Math.floor((T - w) / 2);
+  const w = textWidth(str, 1), x = Math.floor((T - w) / 2);
   px(g, x - 2, 8, w + 4, 9, LINE); text(g, str, x, 10, color, 1);
 }
+const loadBadge = (g, share, color) => badge(g, Math.round(share * 100) + '%', color);
 /* A flag on anything that has stopped for lack of space: red when its output is full, and striped in the
    byproduct port's orange when it is the byproduct that has nowhere to go. */
 function warn(g, time, choked) {
@@ -796,7 +799,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, wrong, mode, lock, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

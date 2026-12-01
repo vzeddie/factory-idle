@@ -11,7 +11,7 @@ const LOCAL = DEV ? 'foundry-floor-dev-save' : 'foundry-floor-save';
 const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const ui = {
-  room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
+  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time, half speed is free
@@ -187,8 +187,9 @@ function draw(alpha, time) {
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
-  const mods = sim.mods[r];
+  const mods = sim.mods[r], ov = overlay();
   const flash = Math.floor(time * 3) % 2 === 0;
+  if (ov && ov.tint) ov.tint(cells, r, (j, color) => at(j, () => { sg.fillStyle = color; sg.fillRect(1, 1, T - 2, T - 2); }));
   cells.forEach((c, i) => {
     if (!c || F.isFixed(c) || c.t === 'sub') return;
     const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
@@ -207,7 +208,8 @@ function draw(alpha, time) {
       else if (c.starved && !rejecting(c) && !refusing(c)) A.starve(sg);
       if (refusing(c)) A.wrong(sg, c.oddIt, time);
       else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
-      if (ui.loads && maker) A.loadBadge(sg, F.load(c), F.load(c) >= .85 ? '#8dff96' : why ? '#ff8066' : '#ffd23f');
+      const fig = ov && ov.badge(c);
+      if (fig) A.badge(sg, fig[0], fig[1]);
     });
   });
   const sel = ui.sel && ui.sel.r === r ? ui.sel.i : null;
@@ -620,10 +622,12 @@ function hud() {
   $('rp').textContent = fmt(S.rp) + ' RP';
   $('rate').textContent = ui.proj ? '$' + per(ui.proj.money) + ' /s' : '…';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
-  const cells = S.rooms[ui.room], eff = F.efficiency(cells), jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
-  $('eff').textContent = eff === null ? '' : pct(eff);
-  $('loads').classList.toggle('jam', jams > 0);
-  $('loads').setAttribute('aria-label', `Show loads. Room efficiency ${eff === null ? 'unknown' : pct(eff)}, ${jams} blocked`);
+  const cells = S.rooms[ui.room], jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
+  const ov = overlay(), face = ov || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show()).length > 1;
+  $('eff').textContent = head; $('ovl').textContent = face.n;
+  $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
+  $('loads').setAttribute('aria-pressed', String(!!ov));
+  $('loads').setAttribute('aria-label', `${ov ? 'Showing ' + ov.n.toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`);
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
   $('undo').hidden = !ui.undo.length; $('undon').textContent = ui.undo.length;
@@ -676,6 +680,36 @@ function smogTip() {
     'Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine\'s, scrubbers halve it for the tiles around them, and every room adds air.');
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+/* ---- overlays: the Loads button cycles through them, then off ---- */
+// Each puts one figure on every building it applies to, with a headline for the room on the button. A mechanic that
+// gives every building a figure of its own (power, wear, rust) adds an entry; `show` keeps it out of the cycle until
+// it applies to this run. `tint`, if any, shades tiles under the figures.
+const OK_INK = '#8dff96', MID_INK = '#ffd23f', BAD_INK = '#ff8066', COOL_INK = '#8fd8ff';
+const smogFig = n => Math.abs(n) >= 9.95 ? String(Math.round(n)) : n.toFixed(1);
+const OVERLAYS = [
+  { id: 'loads', n: 'Loads', show: () => true,
+    head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
+    say: head => `Room efficiency ${head || 'unknown'}`,
+    badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
+  { id: 'smog', n: 'Smog', show: () => F.mech(S, 'pollution'),
+    head: cells => smogFig(cells.reduce((t, c) => t + (c && c.sm || 0), 0)),
+    say: head => `This room makes ${head} smog a second`,
+    badge: c => { // every building that can make smog shows a figure, idle ones 0.0
+      if (!(F.isMaker(c.t) || ['seller', 'bigsell', 'lab', 'biglab', 'center'].includes(c.t))) return null;
+      const n = Math.abs(c.sm || 0) < 0.05 ? 0 : c.sm;
+      return [smogFig(n), n < 0 ? COOL_INK : n < 0.3 ? OK_INK : n < 0.8 ? MID_INK : BAD_INK];
+    },
+    tint: (cells, r, paint) => { // the tiles a burning scrubber is halving, so gaps in the cover show
+      const done = new Set();
+      cells.forEach((c, i) => { if (F.scrubbing(c)) for (const j of F.reachCells(r, i, F.SCRUB.reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(120,210,255,.2)'); } });
+    } },
+];
+const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
+function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
+  const list = OVERLAYS.filter(o => o.show()), k = list.findIndex(o => o.id === ui.overlay);
+  ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
+  buzz(); hud();
+}
 /* Half speed is always there; 2x and 4x join it once warp time is banked. The dev build goes up to 10x, free. */
 const DEV_SPEEDS = [0.5, 1, 2, 5, 10];
 function cycleSpeed() {
@@ -1951,7 +1985,7 @@ $('speed').addEventListener('click', cycleSpeed);
 $('pause').addEventListener('click', togglePause);
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
-$('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
+$('loads').addEventListener('click', cycleOverlay);
 new ResizeObserver(() => resize()).observe(stageEl);
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
 const sizeBars = () => {
