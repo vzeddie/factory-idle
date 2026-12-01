@@ -11,7 +11,8 @@ const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
-  speed: 1, // 1, 2 or 4: faster than 1 spends banked warp time
+  speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time, half speed is free
+  paused: false, // only while the game is open: going to the background resumes it
   undo: [], pre: null, // recent floor edits that can be undone, and the floor as it was when the current touch began
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
@@ -620,10 +621,12 @@ function hud() {
   $('money').classList.toggle('unpaid', !!sim.unpaid);
   const crew = $('tabs').querySelector('[data-tab="staff"]');
   if (crew) crew.classList.toggle('ping', !!sim.unpaid);
-  $('speed').hidden = S.warp < 1 && ui.speed === 1;
-  $('speedx').textContent = ui.speed + '×';
-  $('warpleft').textContent = warpText(S.warp);
-  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times. ${warpText(S.warp)} of warp banked`);
+  $('speedx').textContent = (ui.speed === 0.5 ? '½' : ui.speed) + '×';
+  $('warpleft').textContent = S.warp >= 1 ? warpText(S.warp) : 'speed';
+  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of warp banked` : ''}`);
+  $('pausex').textContent = ui.paused ? '▶' : '⏸';
+  $('pause').setAttribute('aria-pressed', String(ui.paused));
+  $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
   const ready = F.RESEARCH.some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
@@ -631,11 +634,13 @@ function hud() {
   if (log) log.classList.toggle('ping', ui.jping);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+/* Half speed is always there; 2x and 4x join it once warp time is banked. */
 function cycleSpeed() {
-  if (S.warp <= 0) { ui.speed = 1; toast('No warp time banked. Bank time away to play faster.'); }
-  else ui.speed = ui.speed === 1 ? 2 : ui.speed === 2 ? 4 : 1;
+  const steps = S.warp > 0 ? [0.5, 1, 2, 4] : [0.5, 1];
+  ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
+function togglePause() { ui.paused = !ui.paused; buzz(); hud(); toast(ui.paused ? 'Paused: you can still build' : 'Running'); }
 const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
   if (ui.arm === key) { ui.arm = null; return true; }
@@ -1536,8 +1541,9 @@ function frame(now) {
   if (!S || syncing) { last = now; return; }
   const dt = Math.max(0, (now - last) / 1000); last = now;
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
+  else if (ui.paused) S.lastSeen = Date.now(); // stopped: time passing while paused is not owed later
   else {
-    const speed = F.spendWarp(S, dt, ui.speed);
+    const speed = ui.speed > 1 ? F.spendWarp(S, dt, ui.speed) : ui.speed;
     if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
@@ -1558,7 +1564,7 @@ function frame(now) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true); return; }
+  if (document.hidden) { ui.paused = false; hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true); return; }
   if (!cloud.ready) return;
   syncing = true; // check whether another device played while this one was in the background
   try {
@@ -1569,6 +1575,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 window.addEventListener('pagehide', () => persist(true));
 $('speed').addEventListener('click', cycleSpeed);
+$('pause').addEventListener('click', togglePause);
 $('undo').addEventListener('click', undo);
 $('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
 new ResizeObserver(() => resize()).observe(stageEl);
