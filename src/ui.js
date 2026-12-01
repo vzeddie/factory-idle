@@ -187,7 +187,7 @@ function draw(alpha, time) {
     const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
     if (big) for (const p of F.footPorts(cells, r, i)) {
       // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
-      if (!F.isMachine(c.t) && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
+      if (c.t === 'center' && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
       at(p.j, () => A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'));
     }
     at(i, () => {
@@ -275,7 +275,7 @@ function result(res) { if (!res.ok) toast(res.err); return res.ok; }
 
 // Does tile j (any part of any building) take goods arriving from `side`? Splitters count as taking from anywhere.
 const takes = (r, j, side) => { const c = S.rooms[r][j]; return !!c && (c.t === 'split' || F.takesAt(S.rooms[r], r, j, side)); };
-const anySide = t => t === 'seller' || t === 'lab' || t === 'lift' || t === 'center';
+const anySide = t => t === 'lift' || t === 'center'; // sellers and labs only take goods through their open sides
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
   const cells = S.rooms[r], ins = fedSides(r, i);
@@ -317,6 +317,10 @@ function autoSide(r, i, d) {
   return score(3) > score(1) ? 3 : 1;
 }
 function buildSpec(r, i, t) {
+  if (F.isDoor(t)) { // open side toward a belt that already arrives here, or toward the nearest belt
+    const cells = S.rooms[r], fed = fedSides(r, i), near = [3, 0, 1, 2].find(k => { const j = F.nb(r, i, k); return j >= 0 && cells[j] && cells[j].t === 'belt'; });
+    return { t, d: ui.dir >= 0 ? ui.dir : fed.length ? fed[0] : near !== undefined ? near : 3 };
+  }
   if (F.isBig(t)) { // the tapped tile is the top-left; prefer a facing that fits with its output onto open floor
     const cells = S.rooms[r], order = ui.dir < 0 ? [1, 2, 3, 0] : [ui.dir];
     const score = d => {
@@ -422,10 +426,16 @@ function strokeEnd() {
       const from = st.path[st.path.length - 2].i;
       const sinks = [0, 1, 2, 3].filter(d => {
         const k = F.nb(r, last.i, d), t = k >= 0 && k !== from && cells[k];
-        return t && (anySide(t.t) || takes(r, k, opp(d)));
+        return t && (anySide(t.t) || F.isDoor(t.t) || takes(r, k, opp(d)));
       });
       if (sinks.length === 1) c.d = sinks[0];
     }
+  }
+  // A line drawn up to a seller or lab turns its open side to meet the line, unless another belt already feeds it.
+  if (st.path.length > 1) {
+    const tipI = c && F.isDoor(c.t) ? st.path[st.path.length - 2].i : last.i, tip = cells[tipI];
+    const k = tip && tip.t === 'belt' ? F.nb(r, tipI, tip.d) : -1, door = k >= 0 && cells[k];
+    if (door && F.isDoor(door.t) && !door.ins.includes(opp(tip.d)) && !door.ins.some(side => feeds(r, F.nb(r, k, side), opp(side)))) F.faceIntake(S, r, k, opp(tip.d));
   }
   changed();
 }
@@ -710,7 +720,7 @@ const MENUS = [
   { id: 'ores', n: 'Ores', show: 'buyer', list: () => ['buyer'] },
   { id: 'make', n: 'Make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', n: 'Route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
-  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'lab', 'center'] },
+  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -872,8 +882,10 @@ const HELP = {
   bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
   exit: [null, 'Goods sent up the lift in the {room} come out here, heading the way it faces. Turn it to aim.'],
-  seller: ['Sells anything', 'Sells anything fed into it from any side. Purer goods fetch more.'],
-  lab: ['Turns goods into research', 'Studies anything fed into it from any side, for research points. Valuable, pure goods teach more.'],
+  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your belt; research opens more sides. Purer goods fetch more.'],
+  lab: ['Turns goods into research', 'Studies anything fed into its open side (the green arrow), for research points. Turn it to face your belt; research opens more sides. Valuable, pure goods teach more.'],
+  bigsell: ['Sells, 15% dearer', 'A wide seller: takes goods along both long sides, up to four belts, and pays 15% more for everything.'],
+  biglab: ['Research, 15% more', 'A wide lab: takes goods along both long sides, up to four belts, and earns 15% more research.'],
   center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
   buyer: [null, 'Buys ore and sends it out of the front. Upgrading its contract buys purer ore.'],
 };
@@ -888,7 +900,7 @@ const TOOL_HINT = {
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
 function tipBtn(text, cls) {
-  return el('span', { class: 'info' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0', 'aria-label': 'What is this?',
+  return el('span', { class: 'tip-i' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0', 'aria-label': 'What is this?',
     onclick: e => { e.stopPropagation(); e.preventDefault(); toggleTip(e.currentTarget, text); } }, 'i');
 }
 function toggleTip(anchor, text) {
@@ -903,7 +915,7 @@ function toggleTip(anchor, text) {
 }
 function hideTip() { const tip = $('tip'); tip.hidden = true; tip.dataset.text = ''; }
 // Any tap outside the tip closes it.
-document.addEventListener('pointerdown', e => { if (!$('tip').hidden && !e.target.closest('#tip, .info')) hideTip(); }, true);
+document.addEventListener('pointerdown', e => { if (!$('tip').hidden && !e.target.closest('#tip, .tip-i')) hideTip(); }, true);
 /* The twelve belt pieces as [in, out]: for each way out, a straight and the two corners. */
 const PIECES = [1, 2, 3, 0].flatMap(d => [[opp(d), d], [(d + 3) & 3, d], [(d + 1) & 3, d]]);
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
@@ -995,6 +1007,23 @@ function renderInspector() {
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
+    if (F.isDoor(c.t)) {
+      const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
+      if (L < 2 || L >= 4) kids.push(line(el('span', { class: 'dim' }, L >= 4 ? 'Open on every side' : `Open on the ${sides}`)));
+      else kids.push(line(el('span', { class: 'dim' }, `Open sides (up to ${cap})`), [0, 1, 2, 3].map(k => btn(SIDE_NAME[k], () => {
+        const on = c.ins.includes(k), next = on ? c.ins.filter(x => x !== k) : c.ins.concat(k);
+        if (!next.length) return toast('Keep at least one side open');
+        if (next.length > cap) return toast(`Up to ${cap} sides: close one first`);
+        if (result(F.setIntake(S, r, i, next))) changed();
+      }, { class: 'chip', 'aria-pressed': String(c.ins.includes(k)) }))));
+    }
+    if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool') && F.portsOf(c.t) < 3) {
+      const n = F.portsOf(c.t), now = F.inRelOf(c).join();
+      const combos = n === 1 ? [[1], [2], [3]] : [[1, 2], [1, 3], [2, 3]];
+      kids.push(line(el('span', { class: 'dim' }, c.retooled ? 'Inputs from' : `Inputs from · retooling ${money(F.retoolCost(c.t))} once`),
+        combos.map(rels => btn(rels.map(k => SIDE_NAME[(c.d + k) & 3]).join(' + '), () => { if (result(F.setPorts(S, r, i, rels))) changed(); },
+          { class: 'chip', 'aria-pressed': String(rels.join() === now), 'data-cost': c.retooled || rels.join() === now ? 0 : F.retoolCost(c.t) }))));
+    }
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
     if (c.t === 'belt') kids.push(line(el('span', { class: 'dim' }, 'Takes from'),
       btn('Any side', () => { if (result(F.setBelt(S, r, i, c.d, null))) changed(); }, { class: 'chip', 'aria-pressed': String(c.from === undefined) }),
@@ -1002,7 +1031,7 @@ function renderInspector() {
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));
-    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
+    if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));
@@ -1050,7 +1079,8 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal' };
+const FEATURE_NAME = { intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
+  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {

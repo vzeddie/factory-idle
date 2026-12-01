@@ -546,7 +546,7 @@ test('ideas stay hidden, then show as clues, then open once the clue is met', ()
 });
 test('labs record what they study, and studying reveals ideas', () => {
   const s = rich(); s.research = {}; s.rp = 0;
-  dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'lab', 0);
+  dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'lab', Wd); // with no research, its one open side faces the smelter
   const sim = F.createSim(s); sim.run(30);
   assert(s.study.iron_ingot >= 10, JSON.stringify(s.study));
   assert(s.made.iron_ore >= 15 && s.made.iron_ingot >= 10, JSON.stringify(s.made));
@@ -1243,8 +1243,8 @@ test('upgrade prices climb faster and faster, and the last levels belong to the 
   for (const u of F.REPEAT) {
     const lv = [...Array(u.max).keys()].map(n => F.repeatCost(s, u, n));
     for (let n = 2; n < u.max; n++) assert(lv[n] / lv[n - 1] > lv[n - 1] / lv[n - 2], `${u.id}: step ${n} should be steeper than the one before`);
-    const all = lv.reduce((a, b) => a + b, 0), research = F.RESEARCH.reduce((t, r) => t + r.cost, 0);
-    assert(all > research / 4, `${u.id}: maxing it costs only ${all} RP`);
+    const all = lv.reduce((a, b) => a + b, 0), orbital = F.RESEARCH.find(r => r.id === 'orbital').cost;
+    assert(all > orbital, `${u.id}: maxing it costs only ${all} RP, less than the Orbital research`);
     assert(lv[u.max - 1] < 3e7, `${u.id}: the last level (${lv[u.max - 1]}) is out of reach`);
   }
 });
@@ -1279,6 +1279,75 @@ test('a steel converter takes a mixed belt from behind, and spare goods pass out
   assert(sim.sold.coal >= 10, 'spare coal went out of the side: ' + JSON.stringify(sim.sold));
   const c = cell(s, 2, 2); assert(c.inv.coal.length <= 2 && c.pass.length <= 2);
   assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].pass, c.pass);
+});
+
+/* ---------- open sides and retooling ---------- */
+const fresh = () => { const s = F.newState(); s.money = 1e7; s.research.logistics = true; s.mile.black = 1; return s; }; // labs come with the first milestone
+const learn = (s, ...ids) => { for (const id of ids) { s.research[id] = true; } F.refreshIntakes(s); };
+test('a seller starts with one open side, and Turn moves it', () => {
+  const s = fresh(); put(s, 3, 4, 'seller', Wd);
+  const c = cell(s, 3, 4);
+  assert.deepStrictEqual(c.ins, [Wd]);
+  assert(F.canTake(c, Wd, 'plate', 50) && !F.canTake(c, N_, 'plate', 50) && !F.canTake(c, E, 'plate', 50));
+  assert(F.turn(s, 0, at(3, 4)).ok); assert.deepStrictEqual(c.ins, [N_]);
+  near(F.project(F.newState()).money, 2, 0.15, 'the starter seller faces its belt');
+});
+test('research opens more sides: two opposite, then any two, any three, then all four', () => {
+  const s = fresh(); put(s, 3, 4, 'lab', Wd); const c = cell(s, 3, 4);
+  assert(!F.setIntake(s, 0, at(3, 4), [N_, E]).ok, 'no choosing yet');
+  learn(s, 'dock1'); assert.deepStrictEqual(c.ins, [E, Wd], 'opposite sides');
+  put(s, 5, 5, 'seller', N_); assert.deepStrictEqual(cell(s, 5, 5).ins, [N_, S], 'new ones too');
+  learn(s, 'dock2');
+  assert(F.setIntake(s, 0, at(3, 4), [N_, E]).ok); assert.deepStrictEqual(c.ins, [N_, E]);
+  assert(!F.setIntake(s, 0, at(3, 4), [N_, E, S]).ok, 'only two');
+  learn(s, 'dock3'); assert(F.setIntake(s, 0, at(3, 4), [N_, E, S]).ok);
+  assert(!F.setIntake(s, 0, at(3, 4), [0, 1, 2, 3]).ok, 'only three');
+  learn(s, 'dock4'); assert.deepStrictEqual(c.ins, [0, 1, 2, 3]);
+});
+test('a belt drawn up to a seller can turn it to face the belt', () => {
+  const s = fresh(); put(s, 3, 4, 'seller', N_);
+  assert(F.faceIntake(s, 0, at(3, 4), Wd).ok); assert.deepStrictEqual(cell(s, 3, 4).ins, [Wd]);
+});
+test('a Wholesale dock takes goods along its two long sides and pays 15% more', () => {
+  const s = rich(); put(s, 2, 2, 'bigsell', E); // covers (2,2) and (3,2)
+  const cells = s.rooms[0];
+  assert(F.takesAt(cells, 0, at(2, 2), N_) && F.takesAt(cells, 0, at(3, 2), S) && !F.takesAt(cells, 0, at(2, 2), Wd) && !F.takesAt(cells, 0, at(3, 2), E));
+  const sell = t => { const x = rich(); line(x, [[2, 1, S]]); put(x, 2, 2, t, t === 'bigsell' ? E : N_); const sim = F.createSim(x); feed(x, sim, [[2, 1, 'plate', 50, N_]], 100); return sim.earned / sim.sold.plate; };
+  near(sell('bigsell') / sell('seller'), F.BULK, 1e-9);
+  assert.strictEqual(F.family('bigsell'), 'seller'); assert.strictEqual(F.family('biglab'), 'lab');
+  const t = rich(); line(t, [[2, 1, S]]); put(t, 2, 2, 'biglab', E); const sim = F.createSim(t); feed(t, sim, [[2, 1, 'plate', 50, N_]], 50);
+  near(sim.rp, t.study.plate * F.labValue(t, 'plate', 50, null, sim.B) * F.BULK, 1e-6);
+});
+test('retooling re-arranges which sides take goods in, paid once per machine', () => {
+  const s = rich(); delete s.research.retool; put(s, 2, 2, 'etcher', E); // two inputs, from the sides
+  assert(!F.setPorts(s, 0, at(2, 2), [1, 2]).ok, 'needs Retooling');
+  s.research.retool = true;
+  const m = s.money;
+  assert(F.setPorts(s, 0, at(2, 2), [2, 3]).ok); // back and left
+  assert.strictEqual(m - s.money, F.RETOOL * F.BUILD.etcher.cost);
+  assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom(cell(s, 2, 2), d)), [true, false, false, true]);
+  assert(F.setPorts(s, 0, at(2, 2), [1, 2]).ok); assert.strictEqual(m - s.money, F.RETOOL * F.BUILD.etcher.cost, 'free after the first time');
+  assert(!F.setPorts(s, 0, at(2, 2), [1]).ok, 'same number of inputs');
+  put(s, 4, 4, 'motorshop', E); assert(!F.setPorts(s, 0, at(4, 4), [1, 2]).ok, 'big buildings take from every edge already');
+});
+test('a retooled machine keeps its byproduct on a free side', () => {
+  const s = rich(); put(s, 2, 2, 'converter', E, { side: 1 }); // one input from behind, slag out of the south
+  assert(F.setPorts(s, 0, at(2, 2), [1]).ok); // take goods in from the south instead
+  const c = cell(s, 2, 2);
+  assert(F.takesFrom(c, S) && !F.takesFrom(c, Wd));
+  assert(F.byDir(c) !== S && F.byDir(c) !== E, 'slag moved off the input');
+  const before = F.byDir(c); assert(F.flip(s, 0, at(2, 2)).ok); assert(F.byDir(c) !== before && F.byDir(c) !== S);
+  put(s, 0, 6, 'chipfab', E); assert(F.setPorts(s, 0, at(0, 6), [1, 2]).ok); // two inputs and a byproduct
+  assert.strictEqual(F.byDir(cell(s, 0, 6)), N_, 'inputs south and west, so the byproduct takes the north');
+  assert(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].inRel.length === 1);
+});
+test('blueprints carry open sides and retooling, and stamping pays for the retooling', () => {
+  const s = rich(); put(s, 0, 0, 'etcher', E); F.setPorts(s, 0, at(0, 0), [2, 3]);
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 0, y1: 0 });
+  assert.strictEqual(F.stampCost(s, bp), F.BUILD.etcher.cost * (1 + F.RETOOL));
+  assert.deepStrictEqual(F.mirrorBp(bp).cells[0].inRel, [1, 2], 'left and right swap');
+  assert.deepStrictEqual(F.rotateBp(bp).cells[0].inRel, [2, 3], 'turning keeps it relative');
+  assert(F.stamp(s, 0, 4, 4, bp).ok); assert.deepStrictEqual(cell(s, 4, 4).inRel, [2, 3]); assert(cell(s, 4, 4).retooled);
 });
 
 /* ---------- stalls and warp ---------- */
