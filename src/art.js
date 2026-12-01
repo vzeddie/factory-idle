@@ -177,7 +177,8 @@ function port(g, side, kind, inward) {
 function ports(g, c, o) {
   o = o || {};
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
-  if (c.t === 'seller' || c.t === 'lab' || c.t === 'lift') { for (const k of o.fed || []) port(g, k, 'in', true); return; }
+  if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
+  if (c.t === 'lift') { for (const k of o.fed || []) port(g, k, 'in', true); return; }
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -215,7 +216,7 @@ function bigTile(g, c, o, fw, fh) {
   const k = fw > 1 && fh > 1 ? 2 : 1, hs = 14 * k, x0 = Math.round(W / 2 - hs / 2), y0 = Math.round(H / 2 - hs / 2) - k;
   px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
   const rec = MACHINES[c.t];
-  if (!rec) rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
+  if (!rec) rows(g, c.t === 'bigsell' ? COIN : FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
   else {
     item(g, rec.out, W / 2, y0 + hs / 2, undefined, k);
     if (c.p !== null && c.p !== undefined) {
@@ -430,6 +431,13 @@ const LOOK = {
   center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
     corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
     const f = step(t, 3, 4); px(g, [3, 19, 3, 19][f], [3, 3, 18, 18][f], 1, 1, '#ffffff');
+  }],
+  bigsell: ['#e0a21c', '#5a3a10', g => { // the seller's striped awning, tile after tile
+    for (let x = 2; x < 22; x++) { const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e'; px(g, x, 2, 1, 4, col); }
+  }],
+  biglab: ['#2f9cb8', '#17586b', (g, t) => { // racks of flasks
+    for (const x of [3, 20]) { px(g, x, 4, 1, 5, '#d8f7ff'); px(g, x, 7, 1, 2, x < 12 ? '#7dff8a' : '#ff9ad0'); }
+    if (step(t, 3, 2)) px(g, 20, 14, 1, 1, '#ffffff');
   }],
   lab: ['#2f9cb8', '#17586b', (g, t) => {
     for (const x of [3, 20]) { px(g, x, 4, 1, 5, '#d8f7ff'); px(g, x, 7, 1, 2, x < 12 ? '#7dff8a' : '#ff9ad0'); }

@@ -141,6 +141,7 @@ const ITEMS = {
   dossier:     I('Systems dossier', 6600, 'folder', '#6fa8ff', 600),
 };
 const REPORTS = ['assay_report', 'stress_report', 'dossier']; // what a Research center takes
+const BULK = 1.15; // a Wholesale dock pays, and a Lab hall teaches, this much more for every good
 const CENTER_RP = 2.5;
 
 /* ---------- purity ---------- */
@@ -214,10 +215,21 @@ const makes = rec => rec.makes || 1;
 const GROUPS = [['smelt', 'Smelt'], ['parts', 'Shape'], ['combine', 'Combine'], ['assemble', 'Assemble']];
 const isMachine = t => own(MACHINES, t);
 const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
-const family = t => isMachine(t) ? MACHINES[t].group : t === 'center' ? 'lab' : t;
+const family = t => isMachine(t) ? MACHINES[t].group : t === 'center' || t === 'biglab' ? 'lab' : t === 'bigsell' ? 'seller' : t;
 const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
 const portsOf = t => MACHINES[t].ports || MACHINES[t].in.length; // how many sides take goods in
-const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : portsOf(c.t) === 1 ? sideDir(c) : opp(c.d);
+/* Sellers and labs take goods through `ins`, their open sides. Research sets how many there can be:
+   one (the way it faces), two opposite, any two, any three, then all four. */
+const intakeLevel = s => ['intake1', 'intake2', 'intake3', 'intake4'].filter(f => feature(s, f)).length;
+const intakeCap = L => [1, 2, 2, 3, 4][L];
+const isDoor = t => t === 'seller' || t === 'lab';
+const defaultIns = (s, d) => { const L = intakeLevel(s); return L >= 4 ? [0, 1, 2, 3] : L >= 1 ? [d, opp(d)].sort() : [d]; };
+/* Retooling: which sides of a machine take goods in, counted from its output (1 right, 2 back, 3 left). */
+const defaultRel = t => [[2], [1, 3], [1, 2, 3]][portsOf(t) - 1];
+const inRelOf = c => c.inRel || defaultRel(c.t);
+const RETOOL = 2; // the first re-arrangement of a machine costs this many times its price
+const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : portsOf(c.t) === 1 ? sideDir(c)
+  : c.inRel ? (c.d + [1, 2, 3].find(k => !c.inRel.includes(k))) & 3 : opp(c.d); // a two-input machine's byproduct takes the side left over
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && portsOf(t) === 1);
 /* A sorter sends goods that match ahead and the rest out of its side. In purity mode a good matches at or above
    the mark; in item mode (with Smart routing) it matches by kind, or by being waste. */
@@ -237,6 +249,7 @@ function takesFrom(c, from) {
   if (c.t === 'sorter') return from === opp(c.d);
   if (!isMachine(c.t)) return false;
   const rel = (from - c.d + 4) & 3, n = portsOf(c.t);
+  if (c.inRel) return c.inRel.includes(rel);
   return n === 1 ? rel === 2 : n === 2 ? (rel & 1) === 1 : rel !== 0;
 }
 function outDirs(c) {
@@ -314,7 +327,7 @@ function splitLinks(cells, r, i) {
 // { t: 'sub', at } pointing back to it, so a tap, a belt or a staff member on any part finds the whole.
 // Sizes are given facing East. Turning swaps width and height. The output leaves from the front-right
 // corner; every other outside edge takes goods in.
-const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2] };
+const FOOT = { motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2], bigsell: [2, 1], biglab: [2, 1] };
 const isBig = t => own(FOOT, t);
 const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
 /* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
@@ -336,6 +349,7 @@ const partOf = (cells, k, a) => k >= 0 && (k === a || (!!cells[k] && cells[k].t 
 function portAt(cells, r, a, j, side) {
   const c = cells[a];
   if (partOf(cells, nb(r, j, side), a)) return null;
+  if ((c.t === 'bigsell' || c.t === 'biglab') && (side & 1) === (c.d & 1)) return null; // only its two long sides are open
   return isMachine(c.t) && side === c.d && j === outTile(r, a, c) ? 'out' : 'in';
 }
 /* Every outside edge of the big building at a, for drawing its arrows. */
@@ -374,7 +388,8 @@ function takesAt(cells, r, j, from) {
   const c = j >= 0 && cells[j];
   if (!c) return false;
   if (c.t === 'sub' || isBig(c.t)) { const a = anchorOf(cells, j); return !!cells[a] && portAt(cells, r, a, j, from) === 'in'; }
-  return c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || (c.t !== 'split' && takesFrom(c, from));
+  if (isDoor(c.t)) return !c.ins || c.ins.includes(from);
+  return c.t === 'lift' || (c.t !== 'split' && takesFrom(c, from));
 }
 
 const BUILD = {
@@ -387,6 +402,8 @@ const BUILD = {
   sorter: { n: 'Sorter', cost: 60 },
   lift:   { n: 'Lift', cost: 500 },
   center: { n: 'Research center', cost: 25000 },
+  bigsell: { n: 'Wholesale dock', cost: 2500 },
+  biglab: { n: 'Lab hall', cost: 6000 },
 };
 for (const k in MACHINES) BUILD[k] = { n: MACHINES[k].n, cost: MACHINES[k].cost };
 
@@ -404,7 +421,13 @@ const RESEARCH = [
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
   T('routing', 'Smart routing', 250, ['assaying'], [['sell', '*', 2500]], { feature: 'routing' }),
+  // Sellers and labs start with one open side. Each step opens more, at a much higher price.
+  T('dock1', 'Double doors', 400, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
+  T('dock2', 'Loading bays', 2500, ['dock1', 'routing'], [['sell', '*', 20000]], { feature: 'intake2' }),
+  T('dock3', 'Wide intake', 12000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
+  T('dock4', 'Open floor', 40000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
   T('timing', 'Time and motion', 120, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
+  T('retool', 'Retooling', 800, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
   T('recycling', 'Recycling', 90, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
   T('alloys', 'Alloys', 100, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
   T('lube', 'Lubrication', 300, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
@@ -652,7 +675,7 @@ function newState() {
   c[at(2, 1)] = newCell('belt', 1);
   c[at(3, 1)] = newCell('smelter', 1);
   c[at(4, 1)] = newCell('belt', 1);
-  c[at(5, 1)] = newCell('seller', 1);
+  c[at(5, 1)] = newCell('seller', 3); // its open side faces the belt
   return s;
 }
 function newCell(t, d, extra) {
@@ -666,6 +689,7 @@ function newCell(t, d, extra) {
   if (isMachine(t)) Object.assign(c, { inv: {}, out: [], by: [], n: 0, cur: 0, side: 1, p: null, acc: 0, u: 0, w: 0 });
   if (isMachine(t) && MACHINES[t].wash) Object.assign(c, { outIt: [], curIt: null }); // which ore each finished one is
   if (isMachine(t) && MACHINES[t].mixed) c.pass = []; // [item, purity] passing straight through
+  if (isDoor(t)) c.ins = [c.d];
   return Object.assign(c, extra || {});
 }
 
@@ -813,7 +837,8 @@ function place(s, r, i, spec) {
     extra.ore = spec.ore || s.pick.buyer;
     if (!oreList(s).includes(extra.ore)) return no('Ore not unlocked');
   }
-  if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 ? 3 : 1;
+  if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 || (spec.side === 2 && isMachine(t)) ? spec.side : 1;
+  if (isDoor(t)) extra.ins = defaultIns(s, spec.d || 0);
   if (t === 'sorter') extra.min = THRESHOLDS.includes(spec.min) ? spec.min : s.pick.sorter;
   if (t === 'lift') {
     const to = spec.to;
@@ -877,6 +902,51 @@ function setBelt(s, r, i, d, from) {
   if (from === undefined || from === null) delete c.from; else c.from = from;
   return { ok: true };
 }
+/* Choose a seller's or lab's open sides, within what research allows. */
+function setIntake(s, r, i, sides) {
+  const c = s.rooms[r][i], L = intakeLevel(s);
+  if (!c || !isDoor(c.t)) return no('Not a seller or lab');
+  if (L < 2) return no('Choosing sides needs Loading bays');
+  if (L >= 4) return no('It already takes from every side');
+  if (!Array.isArray(sides) || !sides.length || sides.length > intakeCap(L) || !sides.every(k => int(k, 3)) || new Set(sides).size !== sides.length)
+    return no(`Choose 1 to ${intakeCap(L)} sides`);
+  c.ins = sides.slice().sort();
+  return { ok: true };
+}
+/* Turn a seller or lab until the given side is open (a belt was drawn up to it). */
+function faceIntake(s, r, i, side) {
+  const c = s.rooms[r][i];
+  if (!c || !isDoor(c.t) || c.ins.includes(side)) return { ok: true };
+  for (let k = 0; k < 4 && !c.ins.includes(side); k++) turn(s, r, i);
+  return { ok: true };
+}
+/* Opening more sides applies at once to every seller and lab. */
+function refreshIntakes(s) {
+  const L = intakeLevel(s);
+  for (const cells of s.rooms) for (const c of cells) {
+    if (!c || !isDoor(c.t)) continue;
+    if (L >= 4) c.ins = [0, 1, 2, 3];
+    else if (L >= 1 && c.ins.length === 1) c.ins = [c.ins[0], opp(c.ins[0])].sort();
+  }
+}
+const retoolCost = t => RETOOL * MACHINES[t].cost;
+/* Re-arrange which sides of a machine take goods in (as many as before), paid for once per machine. */
+function setPorts(s, r, i, rels) {
+  const c = s.rooms[r][i];
+  if (!c || !isMachine(c.t) || isBig(c.t)) return no('Only small machines can be retooled');
+  if (!feature(s, 'retool')) return no('Needs Retooling');
+  const n = portsOf(c.t);
+  if (n >= 3) return no('Every side but the output already takes goods in');
+  if (!Array.isArray(rels) || rels.length !== n || !rels.every(k => k >= 1 && k <= 3 && Number.isInteger(k)) || new Set(rels).size !== n) return no('Not an arrangement');
+  if (!c.retooled) {
+    const cost = retoolCost(c.t);
+    if (s.money < cost) return no('Retooling costs $' + cost);
+    s.money -= cost; c.retooled = true;
+  }
+  c.inRel = rels.slice().sort();
+  if (hasSide(c.t) && c.inRel.includes(c.side)) c.side = [1, 2, 3].find(k => !c.inRel.includes(k)); // the byproduct moves out of the way
+  return { ok: true };
+}
 function setSort(s, r, i, mode, item) {
   const c = s.rooms[r][i];
   if (!c || c.t !== 'sorter') return no('Not a sorter');
@@ -907,7 +977,8 @@ function setOp(s, r, i, op) {
 function flip(s, r, i) {
   const c = s.rooms[r][i];
   if (!c || !hasSide(c.t)) return no('No side port there');
-  c.side = 4 - c.side;
+  if (c.inRel) { const free = [1, 2, 3].filter(k => !c.inRel.includes(k)); c.side = free.find(k => k !== c.side) || c.side; }
+  else c.side = 4 - c.side;
   return { ok: true };
 }
 function move(s, r, i, r2, i2) {
@@ -935,7 +1006,12 @@ function turn(s, r, i) {
   i = anchorOf(cells, i);
   const c = cells[i];
   if (!c || isFixed(c) || c.d === undefined) return no('Nothing to turn');
-  if (!isBig(c.t)) { c.d = (c.d + 1) & 3; if (c.from !== undefined) c.from = (c.from + 1) & 3; return { ok: true }; }
+  if (!isBig(c.t)) {
+    c.d = (c.d + 1) & 3;
+    if (c.from !== undefined) c.from = (c.from + 1) & 3;
+    if (c.ins) c.ins = c.ins.map(k => (k + 1) & 3).sort();
+    return { ok: true };
+  }
   for (let k = 1; k < 4; k++) {
     const d = (c.d + k) & 3, tiles = fits(cells, r, i, c.t, d, i);
     if (!tiles) continue;
@@ -947,7 +1023,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'from']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'from', 'ins', 'inRel']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -979,6 +1055,7 @@ function rotateBp(bp) {
     const n = Object.assign({}, e, { dx: Math.min(...pts.map(p => p[0])), dy: Math.min(...pts.map(p => p[1])), d: (e.d + 1) & 3 });
     if (e.prio !== undefined) n.prio = (e.prio + 1) & 3;
     if (e.from !== undefined) n.from = (e.from + 1) & 3;
+    if (e.ins) n.ins = e.ins.map(k => (k + 1) & 3).sort();
     return n;
   });
   return { w: bp.h, h: bp.w, cells };
@@ -991,6 +1068,8 @@ function mirrorBp(bp) {
     if (e.side !== undefined) n.side = 4 - e.side;
     if (e.prio !== undefined) n.prio = flipX(e.prio);
     if (e.from !== undefined) n.from = flipX(e.from);
+    if (e.ins) n.ins = e.ins.map(flipX).sort();
+    if (e.inRel) n.inRel = e.inRel.map(k => 4 - k).sort(); // left and right swap places
     return n;
   });
   return { w: bp.w, h: bp.h, cells };
@@ -1002,6 +1081,7 @@ function stampCost(s, bp) {
   for (const e of bp.cells) {
     if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
     else total += BUILD[e.t].cost;
+    if (e.inRel && isMachine(e.t)) total += retoolCost(e.t);
   }
   return total;
 }
@@ -1030,6 +1110,11 @@ function stamp(s, r, x, y, bp) {
     if (e.t === 'sorter' && e.mode === 'item' && (e.item === WASTE || own(ITEMS, e.item)) && feature(s, 'routing')) Object.assign(c, { mode: 'item', item: e.item });
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
     if (e.t === 'belt' && int(e.from, 3) && e.from !== e.d) c.from = e.from;
+    if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
+    if (isMachine(e.t) && !isBig(e.t) && Array.isArray(e.inRel) && e.inRel.length === portsOf(e.t) && e.inRel.every(k => k >= 1 && k <= 3)) {
+      c.inRel = e.inRel.slice(); c.retooled = true;
+      if (hasSide(e.t) && c.inRel.includes(c.side)) c.side = [1, 2, 3].find(k => !c.inRel.includes(k));
+    }
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
   }
   return { ok: true, cost, n: bp.cells.length };
@@ -1083,6 +1168,7 @@ function buyResearch(s, id) {
   if (!clueMet(s, t)) return no('Nobody has had that idea yet');
   if (s.rp < t.cost) return no('Need more research points');
   s.rp -= t.cost; s.research[id] = true;
+  if (t.feature && t.feature.startsWith('intake')) refreshIntakes(s);
   return { ok: true };
 }
 const repeatCost = (s, u, n = s.rep[u.id]) => Math.round(u.base * Math.pow(u.mult, n) * Math.pow(u.steep || 1, n * (n - 1) / 2));
@@ -1197,7 +1283,8 @@ function canTake(c, from, it, pu) {
     case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
     case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
     case 'lift': return hasRoom(c.q);
-    case 'seller': case 'lab': return true;
+    case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
+    case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
     default: return (wants(c, from, it) || spills(c, from, it)) && pu >= MACHINES[c.t].min;
   }
@@ -1233,15 +1320,15 @@ function createSim(s) {
     switch (c.t) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
-      case 'seller': {
-        const v = saleValue(s, it, pu, modAt(r, j), sim.B);
+      case 'seller': case 'bigsell': {
+        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1);
         s.money += v; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
         bump(s.sales, it); if (pu > s.best) s.best = pu;
         if (sim.onSale) sim.onSale(r, j);
         break;
       }
-      case 'lab': case 'center': {
-        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : 1);
+      case 'lab': case 'center': case 'biglab': {
+        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : c.t === 'biglab' ? BULK : 1);
         s.rp += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it); break;
       }
       default:
@@ -1595,7 +1682,12 @@ function revive(raw) {
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
-      if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 3))) return null;
+      if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
+      if (isMachine(c.t) && c.inRel !== undefined && !(Array.isArray(c.inRel) && c.inRel.length === portsOf(c.t) && !isBig(c.t)
+        && c.inRel.every(k => k >= 1 && k <= 3) && new Set(c.inRel).size === c.inRel.length && !(hasSide(c.t) && c.inRel.includes(c.side)))) delete c.inRel;
+      if (isMachine(c.t) && !c.inRel && c.side === 2) c.side = 1;
+      if (isDoor(c.t) && c.ins === undefined) c.ins = [0, 1, 2, 3]; // from before sellers had sides: leave its belts working
+      if (isDoor(c.t) && !(Array.isArray(c.ins) && c.ins.length >= 1 && c.ins.length <= 4 && c.ins.every(k => int(k, 3)) && new Set(c.ins).size === c.ins.length)) c.ins = [c.d];
       if (c.t === 'lift' || c.t === 'exit') {
         const to = c.t === 'lift' ? c.to : c.from;
         const mate = int(to, s.rooms.length - 1) && s.rooms[to][c.at];
@@ -1622,7 +1714,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, setBelt, turn, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, setBelt, turn, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,

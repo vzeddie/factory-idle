@@ -202,3 +202,11 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 - **Overclock** (opened by Precision tooling): +5% speed for purchasers, machines and belts alike, 6 levels, from 25,000 RP to about 11 million RP for the last.
 - The Belt tool starts on Auto. Tapping Auto switches to Manual, which reveals the twelve belt pieces.
 - **The steel converter is softer than later machines.** As the first two-ingredient machine, it takes iron ingots and coal together on one belt from behind, sends steel out of the front and slag out of a flippable side. Anything it has no room for passes out of that side too, so an unbalanced mixed belt wastes a little instead of jamming. Later machines keep their stricter side-specific ports.
+
+### Open sides and retooling (added after v2)
+
+- **Sellers and labs start with one open side**, the way they face (a green arrow). Turn moves it, placing one faces a belt that already arrives, and a belt drawn up to one turns it to meet the belt unless another belt already feeds it.
+- **Research opens more:** Double doors (400 RP) two opposite sides; Loading bays (2,500 RP) any two, chosen per building; Wide intake (12,000 RP) up to three; Open floor (40,000 RP) all four. Each step applies at once to every seller and lab.
+- **Wholesale dock and Lab hall** (2×1, from Wide intake, $2,500 and $6,000): take goods along both long sides, up to four belts, and pay 15% more money or research.
+- **Retooling** (800 RP, after Time and motion): choose which sides of a small machine take goods in, keeping the same number. A byproduct takes a side that is left. The first re-arrangement costs 2× the machine's price, so late machines cost far more to retool; after that it is free. Blueprints carry the arrangement and stamping pays the retooling. Big buildings already take goods from every edge.
+- Saves from before open sides keep every side open on their sellers and labs.
