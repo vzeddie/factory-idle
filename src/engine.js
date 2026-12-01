@@ -1022,6 +1022,18 @@ function move(s, r, i, r2, i2) {
   if (mate) { mate[c.t === 'lift' ? 'from' : 'to'] = r2; mate.at = i2; }
   return { ok: true };
 }
+/* Throw away the goods on a belt, splitter, sorter, bridge or lift: for a line stuck behind a good
+   nothing ahead will take. Returns how many were thrown away. */
+function clearGoods(s, r, i) {
+  const c = s.rooms[r][i];
+  if (!c) return no('Nothing there');
+  const qs = c.t === 'bridge' ? c.lanes : c.q ? [c.q] : null;
+  if (!qs) return no('Only belts and the like carry goods');
+  const n = qs.reduce((a, q) => a + q.length, 0);
+  for (const q of qs) q.length = 0;
+  c.jam = 0; c.clogged = false;
+  return { ok: true, n };
+}
 /* Turn a building a quarter clockwise. A big one keeps its top-left tile, and skips facings it has no room for. */
 function turn(s, r, i) {
   const cells = s.rooms[r];
@@ -1182,7 +1194,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'sent', 'flow', 'last']);
+  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
@@ -1320,11 +1332,17 @@ function track(c, stuck, on, off) {
 }
 /* Share of recent time a purchaser or machine spent working. `w` corrects for ones that were only just built. */
 const load = c => c.w === undefined ? c.u : c.w ? Math.min(1, c.u / c.w) : 0;
+/* Did this machine turn a good away within the last few ticks: (`rej`) for its purity, or (`odd`) for being
+   a good it doesn't use at all? */
+const lately = (s, t) => t !== undefined && s.tick - t >= 0 && s.tick - t < 6;
+const refusing = (s, c) => !!c && isMachine(c.t) && lately(s, c.odd);
 /* Why a purchaser or machine is not working, for the floor's warning badges, or null. A machine turned
-   goods away for being too impure within the last few ticks; it is choked when its byproduct can't leave. */
+   goods away for being too impure, or for being of no use to it, within the last few ticks; it is choked
+   when its byproduct can't leave. */
 function stall(s, c) {
   if (!c || !isMaker(c.t)) return null;
-  if (isMachine(c.t) && c.rej !== undefined && s.tick - c.rej >= 0 && s.tick - c.rej < 6) return 'impure';
+  if (refusing(s, c)) return 'wrong';
+  if (isMachine(c.t) && lately(s, c.rej)) return 'impure';
   if (c.clogged) return c.why === 'by' ? 'choked' : 'blocked';
   return c.starved ? 'starved' : null;
 }
@@ -1440,6 +1458,8 @@ function createSim(s) {
     if (!canTake(c, from, it, pu)) {
       // A machine turning something away only for its purity says so on the floor.
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
+      // So does one being offered a good it has no use for: the line behind it stays stuck until it is cleared.
+      else if (c && isMachine(c.t) && !takesIn(MACHINES[c.t], it) && (from < 0 || takesFrom(c, from))) { c.odd = s.tick; c.oddIt = it; }
       return false;
     }
     // Merges take turns: of the waiting feeders, the next side clockwise from the last one served wins.
@@ -1812,7 +1832,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
