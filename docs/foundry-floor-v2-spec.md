@@ -185,3 +185,13 @@ All five phases are in. Where the build settled something this spec left open, o
 - **No debt.** If a tick's wages can't be met, nobody is paid that tick and every staff bonus stops until there is money again. The money shows red, unpaid staff fade on the floor, and the Staff tab flags it.
 - **Earnings are after wages.** The HUD rate, the ledger, away pay and warp all count wages. Away pay can be a loss, but never takes money below $0.
 - **The bench holds 3.** Up to 3 more seats can be bought for $2.5K, $10K and $40K. With the bench full you can't recruit, hire, or send anyone back from the floor. Saves already over the limit keep everyone.
+
+### Ratios: clean in the Garage, messy after (added after v2)
+
+The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, four smelters feed three presses or wire drawers, and a press feeds one gear cutter. Past the Garage, recipes are tuned so that no line balances within 2% using fewer than seven machines (suppliers and users together). Efficient layouts take planning, tuning and staff, and the Time and motion helper shows the exact rates.
+
+- The Recipe Book (after Time and motion) shows what each machine eats and makes a second, and how fast a purchaser delivers, but never how many of each to build: that is for the player to work out.
+- Recipes can take several of an input (`q`, e.g. a motor takes a gear and 2 wire) and make several products (`makes`, e.g. 3 steel make 2 beams). Purity is the average of every good that goes in. Input buffers hold two cycles' worth.
+- Cycle times past the Garage are deliberately awkward (2.2 s, 2.6 s, 3.3 s … 13.3 s).
+- Where a recipe now takes more, its product's price rose so that every recipe still at least doubles the value of what goes in. Late goods are worth roughly 1.5 to 2 times what they were.
+- A test enforces the seven-machine rule for every machine past the Garage, and another keeps the Garage ratios exact.

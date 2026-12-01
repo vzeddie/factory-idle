@@ -185,3 +185,4 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .info.corner { position: absolute; top: 4px; right: 4px; margin: 0; }
 #tip { position: absolute; z-index: 12; padding: 8px 11px 10px; background: var(--cream); color: var(--ink); border: 2px solid var(--line); border-radius: 3px;
   box-shadow: 3px 3px 0 rgba(20, 8, 4, .45); font-size: 15px; line-height: 1.25; }
+.recipe b.qty { font-size: 13px; margin-right: -2px; color: var(--ink); }

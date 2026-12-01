@@ -122,23 +122,23 @@ const ITEMS = {
   wire:        I('Copper wire', 11, 'coil', '#ff9a52'),
   gear:        I('Gear', 28, 'gear', '#d7dde2'),
   lens:        I('Lens', 20, 'lens', '#8fd8ff'),
-  foil:        I('Foil', 50, 'foil', '#eef6ff'),
-  steel:       I('Steel', 16, 'ingot', '#6f8394'),
-  beam:        I('Steel beam', 40, 'beam', '#8ea4b5'),
-  motor:       I('Motor', 95, 'motor', '#5fb59a'),
-  circuit:     I('Circuit', 48, 'board', '#46b56a'),
-  cell:        I('Battery cell', 160, 'cell', '#b59cf0'),
-  chip:        I('Chip', 180, 'chip', '#2d3236'),
-  engine:      I('Engine', 420, 'engine', '#e0654f'),
-  sensor:      I('Sensor', 480, 'sensor', '#6aa8ff'),
-  computer:    I('Computer', 700, 'screen', '#7fe0c3'),
-  drone:       I('Drone', 2000, 'drone', '#ffb347'),
-  robot:       I('Robot', 3800, 'robot', '#f4f1e8'),
-  satellite:   I('Satellite', 4500, 'sat', '#ffd1f0'),
-  flux:        I('Flux', 6, 'flux', '#d9c27a'),
-  assay_report:I('Assay report', 50, 'paper', '#f4ecd2', 15),
-  stress_report:I('Stress report', 300, 'paper', '#ffc9a8', 90),
-  dossier:     I('Systems dossier', 3000, 'folder', '#6fa8ff', 600),
+  foil:        I('Foil', 90, 'foil', '#eef6ff'),
+  steel:       I('Steel', 25, 'ingot', '#6f8394'),
+  beam:        I('Steel beam', 85, 'beam', '#8ea4b5'),
+  motor:       I('Motor', 110, 'motor', '#5fb59a'),
+  circuit:     I('Circuit', 65, 'board', '#46b56a'),
+  cell:        I('Battery cell', 220, 'cell', '#b59cf0'),
+  chip:        I('Chip', 330, 'chip', '#2d3236'),
+  engine:      I('Engine', 790, 'engine', '#e0654f'),
+  sensor:      I('Sensor', 800, 'sensor', '#6aa8ff'),
+  computer:    I('Computer', 1190, 'screen', '#7fe0c3'),
+  drone:       I('Drone', 2700, 'drone', '#ffb347'),
+  robot:       I('Robot', 6500, 'robot', '#f4f1e8'),
+  satellite:   I('Satellite', 7000, 'sat', '#ffd1f0'),
+  flux:        I('Flux', 7, 'flux', '#d9c27a'),
+  assay_report:I('Assay report', 70, 'paper', '#f4ecd2', 15),
+  stress_report:I('Stress report', 530, 'paper', '#ffc9a8', 90),
+  dossier:     I('Systems dossier', 6600, 'folder', '#6fa8ff', 600),
 };
 const REPORTS = ['assay_report', 'stress_report', 'dossier']; // what a Research center takes
 const CENTER_RP = 2.5;
@@ -169,42 +169,46 @@ const upgradeCost = (ore, g) => BUY_COST[ore] * UPGRADE[g];
 
 /* ---------- machines: one building per product ---------- */
 // `by` is a byproduct made every `every` cycles; `min` is the lowest input purity a machine will take.
+// `q` gives how many of an input one cycle takes (1 unless listed) and `makes` how many products it gives.
+// Past the Garage, cycle times and amounts are deliberately awkward, so that lines balance only with care.
 const M = (n, group, cost, inp, out, t, extra) => Object.assign({ n, group, cost, in: inp, out, t, by: null, every: 1, min: 0 }, extra);
 const MACHINES = {
   smelter:   M('Iron smelter', 'smelt', 40, ['iron_ore'], 'iron_ingot', 2),
   blast:     M('Blast furnace', 'smelt', 220, ['iron_ore'], 'iron_ingot', 0.8, { by: 'coal' }),
   crucible:  M('Copper crucible', 'smelt', 60, ['copper_ore'], 'copper_ingot', 2, { by: 'slag', every: 2 }),
-  kiln:      M('Glass kiln', 'smelt', 150, ['sand'], 'glass', 2),
-  refinery:  M('Gold refinery', 'smelt', 900, ['gold_ore'], 'gold_ingot', 3, { by: 'sand' }),
-  electro:   M('Electrolyzer', 'smelt', 2000, ['bauxite'], 'aluminium', 3, { by: 'slag' }),
+  kiln:      M('Glass kiln', 'smelt', 150, ['sand'], 'glass', 2.2),
+  refinery:  M('Gold refinery', 'smelt', 900, ['gold_ore'], 'gold_ingot', 3.3, { by: 'sand' }),
+  electro:   M('Electrolyzer', 'smelt', 2000, ['bauxite'], 'aluminium', 3.1, { by: 'slag' }),
   crusher:   M('Slag crusher', 'smelt', 200, ['slag'], 'sand', 1.5),
   recycler:  M('Recycler', 'smelt', 180, ['scrap'], 'iron_ingot', 2.5),
   press:     M('Plate press', 'parts', 150, ['iron_ingot'], 'plate', 1.5),
   drawer:    M('Wire drawer', 'parts', 180, ['copper_ingot'], 'wire', 1.5),
   cutter:    M('Gear cutter', 'parts', 250, ['plate'], 'gear', 1.5, { by: 'scrap', every: 2 }),
-  grinder:   M('Lens grinder', 'parts', 300, ['glass'], 'lens', 2, { by: 'sand', every: 2 }),
-  roller:    M('Foil roller', 'parts', 1500, ['aluminium'], 'foil', 2),
-  beammill:  M('Beam mill', 'parts', 600, ['steel'], 'beam', 2, { by: 'scrap', every: 2 }),
-  converter: M('Steel converter', 'combine', 500, ['iron_ingot', 'coal'], 'steel', 2, { by: 'slag', every: 2 }),
-  winder:    M('Motor winder', 'combine', 800, ['gear', 'wire'], 'motor', 3),
-  etcher:    M('Circuit etcher', 'combine', 900, ['wire', 'glass'], 'circuit', 2.5, { min: 40 }),
-  chipfab:   M('Chip fab', 'combine', 2500, ['circuit', 'gold_ingot'], 'chip', 4, { min: 55, by: 'scrap', every: 2 }),
-  cellplant: M('Cell plant', 'combine', 4000, ['lithium', 'foil'], 'cell', 3, { min: 40 }),
-  bench:     M('Sensor bench', 'combine', 5000, ['lens', 'chip'], 'sensor', 4, { min: 55 }),
-  motorshop: M('Engine works', 'assemble', 3000, ['motor', 'beam', 'gear'], 'engine', 5, { min: 40 }),
-  compute:   M('Computer plant', 'assemble', 8000, ['chip', 'circuit', 'foil'], 'computer', 5, { min: 55 }),
-  dronebay:  M('Drone hangar', 'assemble', 15000, ['motor', 'cell', 'sensor'], 'drone', 8, { min: 55 }),
-  robotshop: M('Robot foundry', 'assemble', 30000, ['engine', 'computer', 'cell'], 'robot', 10, { min: 70 }),
-  satbay:    M('Satellite bay', 'assemble', 50000, ['computer', 'sensor', 'cell'], 'satellite', 10, { min: 70 }),
-  fluxmill:  M('Flux mill', 'smelt', 600, ['slag', 'coal'], 'flux', 2),
+  grinder:   M('Lens grinder', 'parts', 300, ['glass'], 'lens', 2.8, { by: 'sand', every: 2 }),
+  roller:    M('Foil roller', 'parts', 1500, ['aluminium'], 'foil', 2.9, { q: { aluminium: 2 } }),
+  beammill:  M('Beam mill', 'parts', 600, ['steel'], 'beam', 3.4, { by: 'scrap', every: 2, q: { steel: 3 }, makes: 2 }),
+  converter: M('Steel converter', 'combine', 500, ['iron_ingot', 'coal'], 'steel', 2.6, { by: 'slag', every: 2, q: { iron_ingot: 2 } }),
+  winder:    M('Motor winder', 'combine', 800, ['gear', 'wire'], 'motor', 3.3, { q: { wire: 2 } }),
+  etcher:    M('Circuit etcher', 'combine', 900, ['wire', 'glass'], 'circuit', 2.7, { min: 40, q: { wire: 2 } }),
+  chipfab:   M('Chip fab', 'combine', 2500, ['circuit', 'gold_ingot'], 'chip', 4.7, { min: 55, by: 'scrap', every: 2, q: { circuit: 2 } }),
+  cellplant: M('Cell plant', 'combine', 4000, ['lithium', 'foil'], 'cell', 3.7, { min: 40 }),
+  bench:     M('Sensor bench', 'combine', 5000, ['lens', 'chip'], 'sensor', 4.3, { min: 55, q: { lens: 2 } }),
+  motorshop: M('Engine works', 'assemble', 3000, ['motor', 'beam', 'gear'], 'engine', 5.3, { min: 40, q: { beam: 2, gear: 3 } }),
+  compute:   M('Computer plant', 'assemble', 8000, ['chip', 'circuit', 'foil'], 'computer', 6.1, { min: 55, q: { circuit: 2 } }),
+  dronebay:  M('Drone hangar', 'assemble', 15000, ['motor', 'cell', 'sensor'], 'drone', 9.1, { min: 55, q: { motor: 2 } }),
+  robotshop: M('Robot foundry', 'assemble', 30000, ['engine', 'computer', 'cell'], 'robot', 11.8, { min: 70, q: { engine: 2 } }),
+  satbay:    M('Satellite bay', 'assemble', 50000, ['computer', 'sensor', 'cell'], 'satellite', 13.3, { min: 70, q: { sensor: 2, cell: 2 } }),
+  fluxmill:  M('Flux mill', 'smelt', 600, ['slag', 'coal'], 'flux', 2.4, { q: { slag: 2 } }),
   // The washer takes any ore and a flux, and gives back the same ore 12 points purer (`wash`).
-  washer:    M('Flux washer', 'smelt', 900, ['flux'], null, 2, { wash: 12, ports: 2 }),
-  assaylab:  M('Assay lab', 'combine', 1200, ['steel', 'glass'], 'assay_report', 3),
-  stresslab: M('Stress lab', 'assemble', 6000, ['beam', 'foil', 'assay_report'], 'stress_report', 4, { min: 40 }),
-  analytics: M('Analytics lab', 'assemble', 20000, ['computer', 'engine', 'stress_report'], 'dossier', 6, { min: 55 }),
+  washer:    M('Flux washer', 'smelt', 900, ['flux'], null, 1.7, { wash: 12, ports: 2 }),
+  assaylab:  M('Assay lab', 'combine', 1200, ['steel', 'glass'], 'assay_report', 3.6),
+  stresslab: M('Stress lab', 'assemble', 6000, ['beam', 'foil', 'assay_report'], 'stress_report', 4.6, { min: 40 }),
+  analytics: M('Analytics lab', 'assemble', 20000, ['computer', 'engine', 'stress_report'], 'dossier', 6.7, { min: 55, q: { stress_report: 2 } }),
 };
 const WASHABLE = it => own(BUY_COST, it); // anything a purchaser sells
 const takesIn = (rec, it) => rec.in.includes(it) || (!!rec.wash && WASHABLE(it));
+const need = (rec, it) => (rec.q && rec.q[it]) || 1;
+const makes = rec => rec.makes || 1;
 const GROUPS = [['smelt', 'Smelt'], ['parts', 'Shape'], ['combine', 'Combine'], ['assemble', 'Assemble']];
 const isMachine = t => own(MACHINES, t);
 const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
@@ -1174,7 +1178,7 @@ function efficiency(cells) {
 }
 
 /* Would this machine take the item here, purity aside? */
-const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= 2);
+const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)); // room for two cycles
 function canTake(c, from, it, pu) {
   if (!c) return false;
   switch (c.t) {
@@ -1299,15 +1303,16 @@ function createSim(s) {
         } else if (isMachine(c.t)) {
           const rec = MACHINES[c.t];
           const ore = () => rec.wash ? Object.keys(c.inv).find(k => WASHABLE(k) && c.inv[k].length) : null;
-          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length) && (!rec.wash || !!ore());
+          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length >= need(rec, x)) && (!rec.wash || !!ore());
           const start = p => { // what comes out is as pure as the average of what went in
             if (rec.wash) { // a washer passes the ore on, cleaner: the flux is used up, not averaged in
               const k = ore(); c.inv.flux.shift();
               c.curIt = k; c.cur = Math.min(100, Math.max(0, c.inv[k].shift() + rec.wash + opOf(c).pure)); c.p = p;
               return;
             }
-            let sum = 0; for (const x of rec.in) sum += c.inv[x].shift();
-            c.cur = Math.max(0, Math.round(sum / rec.in.length) + opOf(c).pure); c.p = p;
+            let sum = 0, n = 0;
+            for (const x of rec.in) for (let k = need(rec, x); k > 0; k--) { sum += c.inv[x].shift(); n++; }
+            c.cur = Math.max(0, Math.round(sum / n) + opOf(c).pure); c.p = p;
           };
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
@@ -1316,8 +1321,9 @@ function createSim(s) {
             c.p += inc;
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
-              c.out.push(c.cur); bump(s.runs, c.t);
-              if (rec.out) bump(s.made, rec.out); else c.outIt.push(c.curIt);
+              for (let k = makes(rec); k > 0; k--) c.out.push(c.cur);
+              bump(s.runs, c.t);
+              if (rec.out) bump(s.made, rec.out, makes(rec)); else c.outIt.push(c.curIt);
               c.acc += m ? m.yield : 0;
               if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); if (!rec.out) c.outIt.push(c.curIt); }
               if (rec.by && opOf(c).by) { // Overdrive counts two cycles toward each byproduct
@@ -1550,7 +1556,7 @@ function revive(raw) {
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m));
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
-  const okPure = a => Array.isArray(a) && a.length <= 4 && a.every(x => int(x, 100));
+  const okPure = a => Array.isArray(a) && a.length <= 8 && a.every(x => int(x, 100));
   const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100));
   for (let r = 0; r < s.rooms.length; r++) {
     const cells = s.rooms[r], plan = emptyRoom(r, s.open[r]);
@@ -1598,7 +1604,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, setBelt, turn, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, setBelt, turn, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
