@@ -1612,6 +1612,15 @@ test('buildings from the last release refund what they cost then, new ones today
   const m = back.money; assert(F.remove(back, 0, at(1, 1)).ok); assert.strictEqual(back.money - m, 800);
   assert.strictEqual(F.revive(JSON.parse(JSON.stringify(back))).rooms[0][at(3, 3)].paid, undefined, 'a save of this version keeps today\'s prices');
 });
+test('a new run starts the tutorial; saves keep their place in it, and older factories skip it', () => {
+  const s = F.newState();
+  assert.strictEqual(s.tut, 0);
+  s.tut = 2; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).tut, 2);
+  const old = JSON.parse(JSON.stringify(F.newState())); delete old.tut; old.v = 4;
+  assert(F.revive(old).tut >= 5, 'a factory from before the tutorial knows the ropes');
+  const bad = JSON.parse(JSON.stringify(F.newState())); bad.tut = 'x';
+  assert(F.revive(bad).tut >= 5);
+});
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
   const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;

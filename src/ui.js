@@ -213,6 +213,8 @@ function draw(alpha, time) {
   }
   const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
   if (sel !== null) frameOf(sel, '#ffffff');
+  const coached = r === 0 && coaching() && TUTORIAL[S.tut].tile;
+  if (coached) { const i = cells.findIndex(c => c && c.t === coached); if (i >= 0) frameOf(i, Math.floor(time * 2) % 2 ? '#ffd23f' : '#ffffff'); }
   for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) frameOf(mark.i, '#ffd23f');
   if (ui.area && ui.area.r === r && ui.tool === 'move') { // the selected area: a tint and a dashed gold edge
     const a = ui.area, X = a.x0 * T, Y = a.y0 * T, Wd = (a.x1 - a.x0 + 1) * T, Ht = (a.y1 - a.y0 + 1) * T;
@@ -1362,6 +1364,8 @@ function menuBody() {
     }, { class: 'danger' })));
   out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
+  out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
+    btn('Show the tutorial again', () => { S.tut = 0; persist(true); openPanel('floor'); goRoom(0); renderCoach(); })));
   const baks = backups();
   out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current factory first.'));
   if (!baks.length) out.push(el('p', { class: 'dim' }, 'No backups yet.'));
@@ -1541,7 +1545,7 @@ function adopt(next, withAway) {
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
-  renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); scheduleProject(50);
+  renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); renderCoach(); scheduleProject(50);
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
 /* A short absence is simply played through. A long one is owed until the player picks how to take it. */
@@ -1558,7 +1562,7 @@ function awayCard() {
   const room = Math.max(0, F.warpCap(S) - S.warp), bank = Math.min(room, r.warp);
   const take = asWarp => {
     const got = F.collectOwed(S, asWarp, p);
-    m.hidden = true; persist(true); hud();
+    m.hidden = true; persist(true); hud(); renderCoach();
     if (asWarp) toast(`${warpText(got.warp)} of warp banked. Tap the speed button to use it.`);
   };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
@@ -1568,6 +1572,38 @@ function awayCard() {
     el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of warp, to play at 2× or 4× later.` : 'Your warp bank is full.'),
     bank >= 1 && btn(`Bank ${warpText(bank)} of warp`, () => take(true))));
   m.hidden = false;
+}
+
+/* ================= tutorial ================= */
+// A few cards for a new run, one at a time at the foot of the floor. Each points at what it talks about: a tile of
+// the starter line (`tile`, framed on the floor) and the buttons named in `coach` in the stylesheet, which pulse.
+const TUTORIAL = [
+  { n: 'Purchasers', tile: 'buyer', text: 'This hatch is an ore purchaser. It buys iron ore and sends it out of its yellow arrow onto the belt. More are under Ores; each costs a little more than the last. Drag with the Belt tool to join things up.' },
+  { n: 'Machines', tile: 'smelter', text: 'The smelter turns ore into iron ingots. Goods go in at green arrows and come out at yellow ones. One purchaser keeps two smelters busy, so this line has room for another. Every machine is under Make.' },
+  { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last, and purer goods sell for more. Your money, and what you earn a second, are at the top.' },
+  { n: 'Pause and speed', text: '⏸ stops the floor so you can plan: you can still build and delete. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×.' },
+  { n: 'Unlocking more', text: 'Most of the game is hidden at first. Goals turn up in the Journal, and reaching one unlocks something new, starting with labs. Labs turn goods into research points, and ideas show up as ??? clues to chase. Tap any i for help.' },
+];
+const coaching = () => !!S && S.tut < TUTORIAL.length && $('modal').hidden;
+function renderCoach() {
+  let box = $('coach');
+  const on = coaching();
+  $('app').dataset.coach = on ? String(S.tut) : '';
+  if (!on) { if (box) box.hidden = true; return; }
+  if (!box) {
+    box = el('div', { id: 'coach', class: 'card', role: 'dialog', 'aria-label': 'How to play' });
+    // It sits on the floor, but a tap on it is for its buttons, not for the floor's gestures.
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchend', 'wheel']) box.addEventListener(type, e => e.stopPropagation());
+    stageEl.append(box);
+  }
+  const k = S.tut, last = k === TUTORIAL.length - 1, step = TUTORIAL[k];
+  const go = n => { S.tut = n; persist(true); renderCoach(); };
+  box.hidden = false;
+  box.replaceChildren(
+    el('div', { class: 'row' }, el('h3', { class: 'grow' }, step.n), el('span', { class: 'tag dim' }, `${k + 1} of ${TUTORIAL.length}`)),
+    el('p', {}, step.text),
+    el('div', { class: 'row' }, !last && btn('Skip', () => go(TUTORIAL.length)), el('span', { class: 'grow' }),
+      k > 0 && btn('Back', () => go(k - 1)), btn(last ? 'Start playing' : 'Next', () => go(k + 1), { class: 'primary' })));
 }
 
 /* ================= discoveries ================= */

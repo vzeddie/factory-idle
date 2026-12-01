@@ -776,6 +776,7 @@ function newState() {
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
     open: [], // per room, the partition tiles blasted away
     seats: 0, // bench seats bought beyond the first three
+    tut: 0, // tutorial steps seen; a new run starts at the first
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -1912,6 +1913,7 @@ function revive(raw) {
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
+  if (!int(raw.tut, 99)) s.tut = 99; // a factory from before the tutorial knows the ropes already
   if (!Array.isArray(s.open)) s.open = [];
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpCap(s));

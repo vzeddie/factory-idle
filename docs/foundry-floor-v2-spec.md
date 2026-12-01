@@ -289,3 +289,10 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 **Interface.** The Journal's Goals tab opens with an *Everything* card: a percentage and a count for each part (research, milestones, goods found, rooms, walls blasted, upgrades, tuning, night shift, bench seats). Each part weighs as the square root of its size, so the three bench seats count for little and the 570 tuning levels for most; the strong player model reads about 40% after the first evening, 66% at day 10 and 90% at day 25. The ledger now reads "Sales a second" and shows each good's rate and price (e.g. "1.00/s at $3.95") beside the dollars a second, so a busy byproduct's total isn't mistaken for its price.
 
 **Save version 5.** Saves load as before. Buildings bought before this change refund what they cost then (their price is stored as `paid`), so deleting an old machine doesn't pay out today's dearer price; anything built afterwards refunds today's price.
+
+### Tutorial (added after the long game)
+
+- A new run opens with five cards, one at a time at the foot of the floor: **Purchasers**, **Machines**, **Sellers**, **Pause and speed** and **Unlocking more**. Each has Next (Start playing on the last), Back and Skip.
+- Each card points at what it describes: the starter line's purchaser, smelter or seller gets a blinking frame on the floor, and the buttons it names pulse (Belt and Ores; Make; Sell and the money; pause and speed; the Journal tab).
+- Progress is kept in the save (`tut`, the steps seen), so a reload carries on where it was. Saves from before the tutorial skip it. Menu → Help → *Show the tutorial again* replays it.
+- The card sits on the floor but keeps taps to itself, so the floor's gestures don't swallow its buttons.

@@ -12,6 +12,7 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 
 ## What's in it
 
+- **Tutorial:** a new run opens with five short cards on purchasers, machines, sellers, pausing and speed, and how things unlock. Each points at what it describes; skip it any time, or see it again from the Menu.
 - **Hidden research:** an idea shows up as a "???" clue once the research before it is done, such as "Iron ingot, lab study 0/10". Meet the clue by feeding goods to a lab, making them or selling them, and the idea opens for research points. The tree has 51 ideas, a few of them side discoveries that give bonuses or tools.
 - **Milestones:** the Journal lists goals in sight, with "Reward: ???". Reaching one unlocks something: labs, the Staff screen, an upgrade, night-shift upgrades, or a lasting bonus. Some reward efficiency, such as keeping a room of 8+ machines 90% busy. There are 50, the last of them weeks away, and an *Everything* card counts how much of the game you have: research, milestones, goods, rooms, upgrades and tuning.
 - **Discovered goods:** byproducts and goods nobody has made yet show as question marks. The recipe book counts what has been found.
