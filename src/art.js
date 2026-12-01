@@ -40,6 +40,13 @@ const SHAPES = {
   paper: ['.ooooooo..', '.olllllmo.', '.olkkkkmmo', '.olllllmmo', '.olkkkklmo', '.olllllllo', '.olkkklllo', '.ollllllmo', '.ommmmmmdo', '.oooooooo.'],
   folder: ['..........', '.oooo.....', 'olllloooo.', 'ollllllllo', 'ommmmmmmmo', 'ommmmyymmo', 'ommmmyymmo', 'ommmmmmmmo', 'oddddddddo', 'oooooooooo'],
   scrap: ['..........', '.oo....o..', '.olo..olo.', '..omo.omdo', '..ommoomo.', '.oommmmo..', 'olmmkmmoo.', 'ommoommmdo', '.oo..oooo.', '..........'],
+  magnet: ['..oooooo..', '.ollmmmmo.', 'olmmmmmmdo', 'omdoooomdo', 'omdo..omdo', 'omdo..omdo', 'oooo..oooo', 'owso..owso', 'osso..osso', 'oooo..oooo'],
+  frame: ['..........', 'oooooooooo', 'olllllllmo', 'oomo..omoo', 'o.omoomo.o', 'o..ommo..o', 'o.omoomo.o', 'oomo..omoo', 'ommmmmmmdo', 'oooooooooo'],
+  servo: ['..oooooo..', '..owwwso..', '...osso...', 'oooooooooo', 'ollllllldo', 'olmmmmmmdo', 'olmkkkkmdo', 'olmmmmmmdo', 'oddddddddo', 'oooooooooo'],
+  canister: ['...oooo...', '...osso...', '..oooooo..', '.olllmmdo.', '.olmmmmdo.', '.olwwmmdo.', '.olmmmmdo.', '.olmmmmdo.', '.oddddddo.', '..oooooo..'],
+  nozzle: ['...oooo...', '...olmo...', '...olmo...', '..olmmdo..', '..olmmdo..', '.olmmmmdo.', 'olmmmmmmdo', 'oooooooooo', '..ryyyyr..', '...rrrr...'],
+  avionics: ['..y....y..', '..o....o..', 'oooooooooo', 'olllllllmo', 'olkkkkomdo', 'olkmmkowdo', 'olkkkkomdo', 'olmmmmmmdo', 'oddddddddo', 'oooooooooo'],
+  rocket: ['....oo....', '...orro...', '...owmo...', '..owmmdo..', '..owbmdo..', '..owmmdo..', '.oowmmdoo.', 'orowmmdoro', 'oooommoooo', '...yrry...'],
 };
 // An undiscovered good: a dark crate with a question mark.
 const UNKNOWN = ['.oooooooo.', 'okkkkkkkko', 'okkwwwwkko', 'okwwkkwwko', 'okkkkkwwko', 'okkkkwwkko', 'okkkwwkkko', 'okkkkkkkko', 'okkkwwkkko', '.oooooooo.'];
@@ -428,6 +435,41 @@ const LOOK = {
   analytics: ['#2f3e6b', '#0b1022', (g, t, on) => { // racks of blinking lights
     leds(g, 2, 3, on, 0, t); leds(g, 18, 3, on, 1, t); leds(g, 2, 15, on, 2, t); leds(g, 18, 15, on, 0, t);
   }],
+  tifurnace: ['#6b7686', '#2a1a18', (g, t, on) => { // twin stacks over a white-hot titanium bath
+    const f = step(t, 9, 3); stack(g, 1, '#4b5462', on, f); stack(g, 18, '#4b5462', on, (f + 1) % 3);
+    for (const x of [2, 19]) { px(g, x, 16, 3, 5, LINE); px(g, x + 1, 17, 1, 3, on ? '#dff4ff' : '#5d6a7a'); }
+  }],
+  magnetizer: ['#b8433a', '#2c0f0e', (g, t, on) => { // pole pieces and a pulsing field
+    for (const x of [2, 18]) { px(g, x, 3, 4, 3, '#cfd6de'); px(g, x, 6, 4, 1, LINE); }
+    const f = on ? step(t, 10, 4) : 0;
+    for (const x of [3, 19]) for (let k = 0; k < 4; k++) px(g, x + (k === f ? 1 : 0), 15 + k * 2, 2, 1, on && k === f ? '#ffffff' : '#ff9a8a');
+  }],
+  welder: ['#5a6a80', '#1a222e', (g, t, on) => { // two torches throwing sparks
+    for (const x of [2, 19]) { px(g, x, 2, 3, 6, LINE); px(g, x + 1, 3, 1, 4, '#9aa7b8'); px(g, x, 18, 3, 3, '#3a4252'); }
+    if (on) { const f = step(t, 14, 4); for (const x of [3, 20]) { px(g, x - 1 + (f % 3), 9 + (f >> 1), 1, 1, '#ffffff'); px(g, x + 1 - (f % 2), 10, 1, 1, GOLD); } }
+  }],
+  fuelplant: ['#2f7fa8', '#0c2433', (g, t, on) => { // two tanks, sloshing
+    const lv = on ? [0, 1, 2, 1][step(t, 5, 4)] : 1;
+    for (const x of [2, 18]) { px(g, x, 2, 4, 20, LINE); px(g, x + 1, 3, 2, 18, '#bfe9ff'); px(g, x + 1, 10 - lv, 2, 11 + lv, '#7ad3ff'); }
+  }],
+  servoline: ['#c98a2a', '#3a2406', (g, t, on) => { // servo horns turning on the test rigs
+    const a = on ? step(t, 8, 4) : 0;
+    corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#ffe9c0'); const [p, q] = [[0, 1], [1, 0], [3, 2], [2, 3]][(a + k) % 4]; px(g, x + p, y + q, 1, 1, '#ffffff'); });
+  }],
+  thrusterworks: ['#8a3f2a', '#2a0e06', (g, t, on) => { // a test nozzle and its flickering flame
+    px(g, 2, 2, 4, 4, LINE); px(g, 3, 3, 2, 2, '#c0c6d2');
+    const f = on ? step(t, 12, 3) : -1;
+    for (let k = 0; k < 3; k++) px(g, 19 + (k === 1), 16 + k * 2, 3 - (k === 1), 2, f >= 0 ? ['#ff7b3d', GOLD, '#ffffff'][(f + k) % 3] : '#5a3020');
+  }],
+  avionics: ['#1f5f4a', '#071c15', (g, t, on) => { // four screens and a sweep going round them
+    corners((x, y) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, '#0e3a2c'); });
+    if (on) { const [x, y] = [[2, 2], [18, 2], [18, 17], [2, 17]][step(t, 6, 4)]; px(g, x + 1, y + 1, 2, 2, '#5ce0a0'); }
+  }],
+  rocketyard: ['#3c4a66', '#0d1220', (g, t, on) => { // gantries with lights blinking up them in turn
+    for (const x of [2, 20]) { px(g, x, 1, 2, 22, '#aab6c8'); for (let y = 3; y < 22; y += 4) px(g, x - 1, y, 4, 1, '#6a7890'); }
+    const f = on ? step(t, 4, 6) : -1;
+    for (let k = 0; k < 6; k++) px(g, k < 3 ? 2 : 20, 3 + (k % 3) * 8, 2, 2, f === k ? '#ff6b5a' : '#5a2a2a');
+  }],
   center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
     corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
     const f = step(t, 3, 4); px(g, [3, 19, 3, 19][f], [3, 3, 18, 18][f], 1, 1, '#ffffff');
@@ -445,7 +487,7 @@ const LOOK = {
   }],
 };
 /* A purchaser is a delivery hatch. Its trim and gold studs show how good its contract is. */
-const TRIM = ['#e2cba8', '#e39a5c', '#dfe8f2', '#ffd23f', '#9ff6ff'];
+const TRIM = ['#e2cba8', '#e39a5c', '#dfe8f2', '#ffd23f', '#9ff6ff', '#ff9ff0'];
 function buyer(g, c, time, on) {
   body(g, '#8d6440');
   const trim = TRIM[c.g || 0];
@@ -457,7 +499,7 @@ function buyer(g, c, time, on) {
   const drop = on ? step(time, 10, 6) : 5;
   item(g, c.ore, 12, 6 + drop);
   px(g, 5, 4, 14, 2, LINE); px(g, 6, 4, 12, 1, trim);
-  for (let k = 0; k < (c.g || 0); k++) { const x = [2, 19, 2, 19][k], y = [19, 19, 15, 15][k]; px(g, x, y, 3, 3, LINE); px(g, x + 1, y + 1, 1, 1, '#fff3b0'); px(g, x, y + 1, 1, 1, GOLD); px(g, x + 1, y, 1, 1, GOLD); }
+  for (let k = 0; k < (c.g || 0); k++) { const x = [2, 19, 2, 19, 2][k], y = [19, 19, 15, 15, 11][k]; px(g, x, y, 3, 3, LINE); px(g, x + 1, y + 1, 1, 1, '#fff3b0'); px(g, x, y + 1, 1, 1, GOLD); px(g, x + 1, y, 1, 1, GOLD); }
 }
 function sorter(g, c) {
   px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
@@ -656,6 +698,31 @@ const FLOORS = [
       for (let k = 0; k < 4; k++) { const a = x + 1 + k, b = y + 1 + (flip ? 3 - k : k); px(g, a, b, 2, 1, '#a6bcda'); px(g, a, b + 1, 2, 1, '#667da0'); }
     }
     for (let y = 0; y < h; y += T) for (let x = 0; x < w; x += T) for (const [a, b] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) px(g, x + a, y + b, 2, 2, '#4f6385');
+  },
+  (g, w, h, r) => { // Yard: packed gravel
+    px(g, 0, 0, w, h, '#a09580');
+    for (let k = 0; k < w * h / 9; k++) {
+      const c = ['#8b8170', '#b4aa94', '#958a76', '#c2b8a2', '#7a705f'][(r() * 5) | 0], x = (r() * w) | 0, y = (r() * h) | 0;
+      px(g, x, y, 1 + (r() < .4), 1 + (r() < .3), c);
+    }
+    for (let k = 0; k < 14; k++) { const x = (r() * w) | 0, y = (r() * h) | 0; px(g, x, y, 4, 2, '#8e846f'); px(g, x + 1, y, 2, 1, '#b8ae98'); }
+  },
+  (g, w, h) => { // Works: painted floor with yellow walkways every four tiles
+    px(g, 0, 0, w, h, '#6d8577');
+    for (let y = 0; y < h; y += 4) for (let x = (y / 4) % 2 ? 2 : 0; x < w; x += 4) px(g, x, y, 1, 1, '#7c9486');
+    for (let x = 4 * T; x < w; x += 4 * T) { px(g, x - 2, 0, 3, h, '#e8c547'); px(g, x - 2, 0, 1, h, '#f6dc7a'); }
+    for (let y = 4 * T; y < h; y += 4 * T) { px(g, 0, y - 2, w, 3, '#e8c547'); px(g, 0, y - 2, w, 1, '#f6dc7a'); }
+  },
+  (g, w, h, r) => { // Launch site: big pale slabs, with scorch marks
+    px(g, 0, 0, w, h, '#c9c6bc');
+    for (let y = 0; y < h; y += 2 * T) for (let x = 0; x < w; x += 2 * T) {
+      const c = ['#c9c6bc', '#c2bfb4', '#d0cdc3'][(r() * 3) | 0];
+      px(g, x, y, 2 * T, 2 * T, '#8e8b82'); px(g, x + 1, y + 1, 2 * T - 2, 2 * T - 2, c); px(g, x + 1, y + 1, 2 * T - 2, 1, '#dedbd2');
+    }
+    for (let k = 0; k < 6; k++) {
+      const cx = (r() * w) | 0, cy = (r() * h) | 0;
+      for (let n = 0; n < 60; n++) { const a = r() * 6.28, d = r() * 14; px(g, cx + Math.cos(a) * d | 0, cy + Math.sin(a) * d | 0, 1, 1, d < 7 ? '#55524c' : '#7d7a72'); }
+    }
   },
 ];
 /* The floor of one room at art size, with its walls built from the room's plan. */

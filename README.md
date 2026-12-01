@@ -1,6 +1,6 @@
 # Foundry Floor
 
-A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. The whole game compiles to one HTML file that runs offline.
+A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. Getting everything takes about a month of regular play: the first rooms come within the hour, the last after three weeks. The whole game compiles to one HTML file that runs offline.
 
 ## Play
 
@@ -12,17 +12,18 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 
 ## What's in it
 
-- **Hidden research:** an idea shows up as a "???" clue once the research before it is done, such as "Iron ingot, lab study 0/10". Meet the clue by feeding goods to a lab, making them or selling them, and the idea opens for research points. The tree has 27 ideas, a few of them side discoveries that give bonuses or tools.
-- **Milestones:** the Journal lists goals in sight, with "Reward: ???". Reaching one unlocks something: labs, the Staff screen, an upgrade, night-shift upgrades, or a lasting bonus. Some reward efficiency, such as keeping a room of 8+ machines 90% busy.
+- **Tutorial:** a new run opens with five short cards on purchasers, machines, sellers, pausing and speed, and how things unlock. Each points at what it describes; skip it any time, or see it again from the Menu.
+- **Hidden research:** an idea shows up as a "???" clue once the research before it is done, such as "Iron ingot, lab study 0/10". Meet the clue by feeding goods to a lab, making them or selling them, and the idea opens for research points. The tree has 51 ideas, a few of them side discoveries that give bonuses or tools.
+- **Milestones:** the Journal lists goals in sight, with "Reward: ???". Reaching one unlocks something: labs, the Staff screen, an upgrade, night-shift upgrades, or a lasting bonus. Some reward efficiency, such as keeping a room of 8+ machines 90% busy. There are 50, the last of them weeks away, and an *Everything* card counts how much of the game you have: research, milestones, goods, rooms, upgrades and tuning.
 - **Discovered goods:** byproducts and goods nobody has made yet show as question marks. The recipe book counts what has been found.
-- **Tuning:** once a kind of machine has run 50 cycles, its inspector offers tuning: +12% speed for every machine of that kind, up to ten times. Tuning one stage shifts the ratios around it.
+- **Tuning:** once a kind of machine has run 50 cycles, its inspector offers tuning: +12% speed for every machine of that kind, up to ten times (fifteen with late research). Tuning one stage shifts the ratios around it.
 - **Tools you research:** Time and motion shows what each machine eats per second and how many suppliers feed it. Bookkeeping adds a ledger of money and research by product.
 
 - **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms. A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
-- **Five rooms:** a small first floor, a much bigger second one, then larger and oddly shaped floors with walls and pillars. Pinch to zoom, drag to pan.
+- **Eight rooms:** a small first floor, a much bigger second one, then larger and oddly shaped floors with walls and pillars, up to an outdoor yard, a works and a launch site. Each costs far more than the last. Pinch to zoom, drag to pan.
 - **Ore purchasers:** each buys one ore at a steady rate, at a random purity within its contract's range. Contract upgrades raise the range.
 - **Purity:** purer goods sell for more, and advanced machines refuse inputs below their minimum. A sorter splits a line at a chosen purity.
-- **One building per product:** 25 machines and 31 goods, from ore to drones, robots and satellites. Several machines also emit a byproduct that needs somewhere to go.
+- **One building per product:** 38 machines and 45 goods, from ore to drones, robots, satellites and rockets. Several machines also emit a byproduct (slag or scrap) that needs somewhere to go; it is next to worthless until a crusher, recycler or flux mill makes it into something.
 - **Throughput:** each belt tile queues three goods. Overfeed a line and it visibly backs up, turns red and stalls the machines behind it.
 - **Staff:** random rarities and perks. They occupy a floor tile and boost only the tiles in reach. Three benched staff of one rarity promote into one of the next.
 - **Idle:** away earnings from a measured copy of your factory (50% rate for up to 8 hours, both upgradable).
@@ -35,6 +36,7 @@ Needs Node. No dependencies.
 ```sh
 node test/engine.test.js   # simulation tests
 node build.js              # dist/factory-idle.html
+node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too)
 bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
 ```
 
@@ -45,6 +47,7 @@ bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # n
 | `src/ui.js` | Canvas rendering, camera, touch gestures, build menu, panels, saving |
 | `src/index.html`, `src/style.css` | Page shell and styles |
 | `build.js` | Inlines everything, fonts included, into one file |
+| `tools/pacing.js` | A model of a strong player, used to balance the game's length; a test keeps it at about a month |
 | `android/` | The APK wrapper: manifest, one WebView activity, icon, and `build-apk.sh`, which uses the SDK's build tools directly (no Gradle) |
 
 Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`. So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).

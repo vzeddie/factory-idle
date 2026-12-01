@@ -1,0 +1,414 @@
+/* Foundry Floor pacing model: roughly how long a strong player takes to reach each room, research and milestone,
+   and to finish everything. It doesn't lay out a floor. It treats the factory as floor tiles given over to
+   product lines, each built in the exact machine ratios its recipes need, and plays a daily schedule of sessions
+   with time away in between. Every price, rate and bonus comes from the engine's own tables and functions.
+
+   node tools/pacing.js            a timeline of the main events
+   node tools/pacing.js --all      every event, research included
+
+   It is a model, not a forecast: a careful player who lays lines out well, buys whatever pays back fastest, keeps
+   labs fed and comes back three times a day. It doesn't learn the game, so the first hours go faster than they
+   will for anyone new; after that, waiting for money dominates and the model is closer to the truth. */
+'use strict';
+const F = require('../src/engine.js');
+const { ITEMS, MACHINES, BUY_COST, ROOMS, RESEARCH, MILESTONES, REPEAT, AWAY, TUNE } = F;
+
+const HOUR = 3600, DAY = 24 * HOUR;
+// Sessions each day, as [starting hour, hours played]. The first day starts with the last session.
+const SCHEDULE = [[7.5, 0.5], [12.5, 0.5], [18, 2]];
+const PLAYER = {
+  eff: 0.85, // share of the ideal rate a well-laid line achieves (awkward ratios, belts, merges)
+  belts: 1, // floor tiles of belt, splitter and seller per machine, beyond the machine itself
+  bigBelts: 1.5, // the same for a building bigger than one tile
+  build: 8, // floor tiles laid (or relaid) a minute of play: placing, belting and fixing a line takes time
+  trickle: 0.5, // goods a second sent to a lab or made on the side to meet a clue
+  staff: 0.03, // what each hire adds to a line's output, up to `staffCap`
+  staffCap: 0.6,
+  roster: 25, // staff kept on the books; the rest are let go
+  legend: 25, // hires until a Legendary turns up, promotions included
+  side: 0.05, // share of the floor given to goods only a milestone wants (robots, drones, reports for labs)
+  odds: 0.1, // while saving for something, this share of income goes on odds and ends that count towards finishing
+  horizon: 5 * 24 * 3600, // what doesn't pay back within this long isn't worth saving for
+  rpDays: 1, // labs get enough of the output to afford the next research within this many days
+  rpOdds: 0.25, // while saving for research, this share of research income goes on upgrades
+  wages: 0.15, // staff are hired only while the wage bill stays under this share of income
+  assayer: 6, // purity points staff add to purchases once there are any
+};
+
+/* The building that makes each good. Blast furnaces and recyclers are second ways to make iron ingots. */
+const MAKER = {};
+for (const [k, m] of Object.entries(MACHINES)) if (m.out && k !== 'blast' && k !== 'recycler') MAKER[m.out] = k;
+const ORES = Object.keys(BUY_COST), KINDS = Object.keys(MACHINES), WASTE = ['slag', 'scrap'];
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const add = (o, k, n) => { o[k] = (o[k] || 0) + n; };
+const area = k => { const f = F.FOOT[k]; return f ? f[0] * f[1] : 1; };
+const OPEN = ROOMS.map((_, r) => F.emptyRoom(r).filter(c => !c).length);
+// The partition stretches of each room, each blasted open as one.
+const PARTS = ROOMS.map((def, r) => {
+  const s = F.newState(); s.rooms = ROOMS.map((_, k) => F.emptyRoom(k));
+  const seen = new Set(), out = [];
+  s.rooms[r].forEach((c, i) => {
+    if (!c || c.t !== 'partition' || seen.has(i)) return;
+    const b = F.blastArea(s, r, i); b.tiles.forEach(j => seen.add(j)); out.push({ r, tiles: b.tiles, cost: b.cost });
+  });
+  return out;
+});
+const gapsOf = sch => sch.map(([h, len], k) => ((sch[(k + 1) % sch.length][0] - h - len + 24) % 24 || 24) * HOUR);
+
+function pace(opts = {}) {
+  const o = Object.assign({ days: 60, schedule: SCHEDULE, step: 60, player: PLAYER }, opts);
+  const P = Object.assign({}, PLAYER, o.player);
+  const floorOf = k => area(k) + (area(k) > 1 ? P.bigBelts : P.belts);
+  const s = F.newState();
+  s.rooms = [F.emptyRoom(0)];
+  const grade = {}, bought = {};
+  for (const ore of ORES) { grade[ore] = 0; bought[ore] = 0; }
+  bought.iron_ore = 1;
+  const tiles = { iron_ingot: 5 };
+  let free = OPEN[0] - 5, odds = 0, rpOdds = 0, lab = 0, hires = 0, legends = 0, active = 0, now = 0, labor = 0, machines = 0;
+  const hirePaid = [], events = [], done = new Set();
+  let legendPaid = 0;
+  const spending = {}, spent = (what, n) => add(spending, what.split(' ')[0], n); // where the money went, by kind of purchase
+  const note = (kind, id, text) => { const key = kind + ':' + id; if (!done.has(key)) { done.add(key); events.push({ t: now, kind, id, text }); } };
+
+  /* ---- a line of each product, at today's speeds: per good a second, its machines, purchasers and floor ---- */
+  let B = F.bonuses(s), cache = null;
+  const orePurity = ore => { const [a, b] = F.purityRange(s, grade[ore]); return Math.min(100, (a + b) / 2 + (hires ? P.assayer : 0)); };
+  function line(G, memo) {
+    if (memo[G]) return memo[G];
+    let out;
+    if (WASTE.includes(G)) { // refuse comes off other lines for nothing; it only needs belts
+      out = { mach: {}, fl: {}, buy: {}, w: {}, floor: 0.3, by: {}, made: {}, runs: {}, pu: 30, ok: true };
+    } else if (own(BUY_COST, G)) {
+      const n = 1 / F.buyRate(s, null);
+      out = { mach: {}, fl: {}, buy: { [G]: n }, w: { [G]: 1 }, floor: n * (1 + P.belts), by: {}, made: { [G]: 1 }, runs: {}, pu: orePurity(G), ok: F.oreList(s).includes(G) };
+    } else {
+      const k = MAKER[G], m = MACHINES[k];
+      if (!k || !F.unlocked(s, k)) return (memo[G] = { ok: false });
+      const cycles = 1 / F.makes(m), n = cycles / F.craftRate(s, k, null, B);
+      out = { mach: { [k]: n }, fl: { [k]: n * floorOf(k) }, buy: {}, w: {}, floor: n * floorOf(k), by: {}, made: { [G]: 1 }, runs: { [k]: cycles }, pu: 0, ok: true };
+      let sum = 0, cnt = 0;
+      for (const x of m.in) {
+        const q = F.need(m, x) * cycles, sub = line(x, memo);
+        if (!sub.ok || sub.pu < m.min) return (memo[G] = { ok: false });
+        sum += sub.pu * F.need(m, x); cnt += F.need(m, x);
+        for (const f of ['mach', 'fl', 'buy', 'by', 'made', 'runs']) for (const key in sub[f]) add(out[f], key, sub[f][key] * q);
+        for (const key in sub.w) add(out.w, key, sub.w[key] * F.need(m, x));
+        out.floor += sub.floor * q;
+      }
+      for (const key in out.w) out.w[key] /= cnt; // purity is the average of what goes in
+      out.pu = Math.round(sum / cnt);
+      if (m.by) add(out.by, m.by, cycles / m.every);
+    }
+    return (memo[G] = out);
+  }
+  const staffBoost = () => 1 + Math.min(P.staffCap, P.staff * Math.min(hires, P.roster));
+  function measure() {
+    B = F.bonuses(s);
+    const memo = {}, list = {}, bulk = F.unlocked(s, 'bigsell') ? F.BULK : 1;
+    for (const G of Object.keys(MAKER).concat(ORES)) {
+      const l = line(G, memo);
+      if (!l.ok) continue;
+      let value = F.saleValue(s, G, l.pu, null, B);
+      for (const x in l.by) value += l.by[x] * F.saleValue(s, x, Math.round(l.pu * 0.6), null, B);
+      const study = F.REPORTS.includes(G) && F.unlocked(s, 'center') ? F.CENTER_RP : F.unlocked(s, 'biglab') ? F.BULK : 1;
+      const per = P.eff * staffBoost() / l.floor; // goods a second per floor tile
+      let price = 0;
+      for (const m in l.mach) price += l.mach[m] * F.BUILD[m].cost;
+      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, l.pu, null, B) * study * per, cpt: price / l.floor };
+    }
+    return list;
+  }
+  const prod = () => cache || (cache = measure());
+  const dirty = () => { cache = null; };
+
+  /* ---- purchasers: each more of one ore costs 15% more, and joins on the contract the others have ---- */
+  function buyerCost(ore, from, to) {
+    if (to <= from) return 0;
+    let up = 0; for (let g = 0; g < grade[ore]; g++) up += F.upgradeCost(ore, g);
+    return BUY_COST[ore] * (Math.pow(1.15, to) - Math.pow(1.15, from)) / 0.15 + up * (to - from);
+  }
+  function buildCost(G, n) { // n more floor tiles of G
+    const p = prod()[G];
+    let cost = (p.cpt + 1) * n; // machines, and a dollar a tile of belt
+    for (const ore in p.l.buy) cost += buyerCost(ore, bought[ore], bought[ore] + p.l.buy[ore] * n / p.l.floor);
+    return cost;
+  }
+  function build(G, n) {
+    const p = prod()[G];
+    for (const ore in p.l.buy) bought[ore] += p.l.buy[ore] * n / p.l.floor;
+    tiles[G] = (tiles[G] || 0) + n; free -= n; labor -= n;
+  }
+
+  /* ---- earnings, and what the factory makes, sells and runs a second ---- */
+  function rates() {
+    const list = prod();
+    let money = 0, rp = 0;
+    const made = {}, sold = {}, runs = {}, study = {};
+    machines = 0;
+    for (const G in tiles) {
+      const p = list[G];
+      if (!p || !tiles[G]) continue;
+      const units = tiles[G] * p.per;
+      money += tiles[G] * p.ipt * (1 - lab); rp += tiles[G] * p.rpt * lab;
+      for (const x in p.l.made) add(made, x, units * p.l.made[x]);
+      for (const x in p.l.by) { add(made, x, units * p.l.by[x]); add(sold, x, units * p.l.by[x]); }
+      for (const k in p.l.runs) add(runs, k, units * p.l.runs[k]);
+      for (const k in p.l.mach) machines += tiles[G] * p.l.mach[k] / p.l.floor;
+      add(sold, G, units * (1 - lab)); add(study, G, units * lab);
+    }
+    // The player keeps the cheapest hires and every Legendary, who is paid as the three promoted into one.
+    const wages = (hirePaid.slice(0, P.roster).reduce((t, x) => t + x, 0) + legendPaid) / F.WAGE.every * 0.7;
+    return { money, rp, made, sold, runs, study, wages };
+  }
+
+  /* ---- research clues: a trickle of goods sent to a lab, or made on the side ---- */
+  function makeable() {
+    const have = new Set(F.oreList(s));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [k, m] of Object.entries(MACHINES)) {
+        if (!F.unlocked(s, k) || !m.in.every(x => have.has(x))) continue;
+        for (const x of [m.out, m.by]) if (x && !have.has(x)) { have.add(x); grew = true; }
+      }
+    }
+    return have;
+  }
+  function chase(dt) {
+    const have = makeable();
+    for (const t of RESEARCH) {
+      if (s.research[t.id] || !t.req.every(q => s.research[q])) continue;
+      for (const [kind, item, n] of t.clue) {
+        if (item === '*' || !have.has(item)) continue;
+        const book = s[{ study: 'study', make: 'made', sell: 'sales' }[kind]];
+        if ((book[item] || 0) < n) book[item] = Math.min(n, (book[item] || 0) + P.trickle * dt);
+      }
+    }
+  }
+  /* Machines no line needs still get run: a strong player tries each one, crushes and recycles the refuse its
+     lines make, and washes some ore once it can. */
+  function sideRuns(dt, r) {
+    for (const k of KINDS) if (F.unlocked(s, k) && (s.runs[k] || 0) < TUNE.after) add(s.runs, k, P.trickle * dt);
+    if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
+    if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
+    if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
+  }
+  /* Milestones that count goods made or studied get a small side line once they are in sight. */
+  const SIDE = { automaton: ['made', 'robot'], workforce: ['made', 'robot'], swarm: ['made', 'drone'], liftoff: ['made', 'satellite'],
+    constellation: ['made', 'satellite'], titanic: ['made', 'titanium'], escape: ['made', 'rocket'], program: ['made', 'rocket'],
+    armada: ['made', 'rocket'], peer: ['study', 'assay_report'], archivist: ['study', 'dossier'], thinktank: ['study', 'iron_ingot'] };
+  function sideGoals(dt) {
+    const list = prod(), used = Object.values(tiles).reduce((a, b) => a + b, 0);
+    for (const m of MILESTONES) {
+      const goal = SIDE[m.id];
+      if (!goal || s.mile[m.id] || !F.mileShown(s, m) || !list[goal[1]]) continue;
+      add(s[goal[0]], goal[1], P.side * used * list[goal[1]].per * dt);
+      if (goal[0] === 'made') add(s.made, goal[1], 0); // made counts only; selling them is in the line's pay
+    }
+  }
+  /* Milestones that look at the floor see stand-ins: the purchasers on their contracts, and machines kept busy. */
+  function syncFloor() {
+    const total = s.rooms.reduce((t, _, r) => t + OPEN[r], 0);
+    s.rooms = s.rooms.map((_, r) => {
+      const cells = F.emptyRoom(r, s.open[r]), share = OPEN[r] / total;
+      for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
+      for (let k = Math.round(machines * share); k > 0; k--) cells.push({ t: 'smelter', u: 0.97 });
+      return cells;
+    });
+    s.staff = [...Array(legends)].map((_, k) => ({ id: k, rar: F.RARITY.length - 1, perks: [] }));
+  }
+
+  /* ---- what money can buy, and how fast each pays back ---- */
+  function options() {
+    const list = prod(), out = [];
+    const avail = Object.keys(list).filter(G => list[G].ipt > 0);
+    const best = avail.reduce((a, G) => !a || list[G].ipt > list[a].ipt ? G : a, null);
+    const used = Object.values(tiles).reduce((a, b) => a + b, 0), chunk = Math.min(labor, Math.max(2, Math.ceil(used * 0.05)));
+    if (chunk >= 1 && free > 0.5) for (const G of avail) {
+      const n = Math.min(free, chunk);
+      out.push({ what: 'build ' + G, cost: buildCost(G, n), gain: n * list[G].ipt * (1 - lab), go: () => build(G, n) });
+    } else if (chunk >= 1 && best) { // the floor is full: rebuild the poorest line as the best
+      const worst = Object.keys(tiles).filter(G => tiles[G] > 0.5).reduce((a, G) => !a || (list[G] ? list[G].ipt : 0) < (list[a] ? list[a].ipt : 0) ? G : a, null);
+      if (worst && worst !== best) {
+        const n = Math.min(tiles[worst], chunk), was = list[worst] ? list[worst] : { ipt: 0, cpt: 0 };
+        out.push({ what: `rebuild ${worst} as ${best}`, cost: Math.max(1, buildCost(best, n) - was.cpt * n), gain: n * (list[best].ipt - was.ipt) * (1 - lab),
+          go: () => { tiles[worst] -= n; free += n; build(best, n); } });
+      }
+    }
+    const fill = n => best ? { cost: buildCost(best, n), gain: n * list[best].ipt * (1 - lab) } : { cost: 0, gain: 0 };
+    const next = ROOMS[s.rooms.length];
+    if (next && F.roomShown(s)) {
+      const n = OPEN[s.rooms.length], f = fill(n);
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); } });
+    }
+    for (let r = 0; r < s.rooms.length; r++) for (const p of PARTS[r]) {
+      if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;
+      const f = fill(p.tiles.length);
+      out.push({ what: 'blast', cost: p.cost + f.cost, price: p.cost, gain: f.gain, go: () => {
+        while (s.open.length <= r) s.open.push([]);
+        s.open[r].push(...p.tiles); free += p.tiles.length;
+      } });
+    }
+    // Tuning one kind frees the floor its machines took: the same lines then earn more per tile.
+    for (const k of KINDS) {
+      const lvl = s.tune[k] || 0;
+      if (!F.unlocked(s, k) || !F.tuneOpen(s, k) || lvl >= F.tuneMax(s)) continue;
+      const f = (1 + TUNE.step * (lvl + 1)) / (1 + TUNE.step * lvl);
+      let gain = 0;
+      for (const G in tiles) { const p = list[G]; if (p && p.l.fl[k]) gain += tiles[G] * p.ipt * (p.l.floor / (p.l.floor - p.l.fl[k] * (1 - 1 / f)) - 1); }
+      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, go: () => { s.tune[k] = lvl + 1; dirty(); } });
+    }
+    // A better contract raises the purity, and so the worth, of everything made from that ore.
+    for (const ore of ORES) {
+      const n = Math.ceil(bought[ore] - 1e-9);
+      if (!n || grade[ore] >= F.MAX_GRADE) continue;
+      const [a, b] = F.purityRange(s, grade[ore]), [c, d] = F.purityRange(s, grade[ore] + 1), dp = (c + d - a - b) / 2;
+      let gain = 0;
+      for (const G in tiles) { const p = list[G]; if (p && p.l.w[ore]) gain += tiles[G] * p.ipt * (F.worth(Math.min(100, p.l.pu + p.l.w[ore] * dp)) / F.worth(p.l.pu) - 1); }
+      out.push({ what: 'contract ' + ore, cost: n * F.upgradeCost(ore, grade[ore]), gain: gain * (1 - lab) + 1e-12, go: () => { grade[ore]++; dirty(); } });
+    }
+    if (F.feature(s, 'away')) for (const u of AWAY) if (s.away[u.id] < u.max) {
+      const before = awayPerDay(); s.away[u.id]++; const after = awayPerDay(); s.away[u.id]--;
+      out.push({ what: 'away ' + u.id, cost: F.awayCost(s, u), gain: (after - before) * income() / DAY + 1e-12, go: () => { s.away[u.id]++; } });
+    }
+    return out;
+  }
+  const income = () => { let m = 0; const list = prod(); for (const G in tiles) if (list[G]) m += tiles[G] * list[G].ipt; return m * (1 - lab); };
+  const awayPerDay = () => gapsOf(o.schedule).reduce((t, g) => t + Math.min(g, F.awayHours(s) * HOUR) * F.awayRate(s), 0);
+  const priceOf = x => x.price !== undefined ? x.price : x.cost;
+  // Things that earn little or nothing but count towards finishing: odds and ends bought when they are small next
+  // to what the player is saving for, or freely once nothing left pays back within a few days. Staff are hired
+  // whenever they are cheap next to the bank.
+  function extras() {
+    const out = [];
+    if (F.feature(s, 'staff')) {
+      if (s.seats < F.SEATS.max) out.push({ cost: F.seatCost(s), go: () => { s.seats++; } });
+      const c = F.recruitCost({ hires });
+      const bill = (hirePaid.slice(0, P.roster).reduce((t, x) => t + x, 0) + legendPaid + (hires < P.roster ? c : 0) + ((hires + 1) % P.legend === 0 ? 3 * c : 0)) / F.WAGE.every * 0.7;
+      if ((hires < P.roster || legends < 3) && bill < P.wages * income()) out.push({ cost: c, staff: true, go: () => {
+        hirePaid.push(c); hires++;
+        if (hires % P.legend === 0) { legends++; legendPaid += 3 * c; }
+        dirty();
+      } });
+    }
+    for (const k of KINDS) if (F.unlocked(s, k) && F.tuneOpen(s, k) && (s.tune[k] || 0) < F.tuneMax(s)) out.push({ cost: F.tuneCost(s, k), go: () => { s.tune[k] = (s.tune[k] || 0) + 1; dirty(); } });
+    if (F.feature(s, 'away')) for (const u of AWAY) if (s.away[u.id] < u.max) out.push({ cost: F.awayCost(s, u), go: () => { s.away[u.id]++; } });
+    for (const ore of ORES) if (bought[ore] > 0 && grade[ore] < F.MAX_GRADE) out.push({ cost: Math.ceil(bought[ore] - 1e-9) * F.upgradeCost(ore, grade[ore]), go: () => { grade[ore]++; dirty(); } });
+    return out.sort((a, b) => a.cost - b.cost);
+  }
+
+  /* ---- research points: research first, then the cheapest upgrade, saving up when research is near ---- */
+  function rpGoal() { // the cheapest open research; else the cheapest whose clue is still to meet, unless already afforded
+    const ideas = RESEARCH.filter(t => !s.research[t.id] && t.req.every(q => s.research[q])).sort((a, b) => a.cost - b.cost);
+    const goal = ideas.find(t => F.clueMet(s, t)) || ideas.find(t => t.cost > s.rp);
+    if (goal) return { cost: goal.cost, research: true };
+    const ups = REPEAT.filter(u => F.upOpen(s, u.id) && s.rep[u.id] < u.max).map(u => F.repeatCost(s, u));
+    return ups.length ? { cost: Math.min(...ups) } : null;
+  }
+  function spendRp(r) {
+    for (let guard = 0; guard < 100; guard++) {
+      const open = RESEARCH.filter(t => F.ideaState(s, t) === 'open').sort((a, b) => a.cost - b.cost);
+      if (open.length && s.rp >= open[0].cost) { F.buyResearch(s, open[0].id); note('research', open[0].id, open[0].n); dirty(); continue; }
+      const goal = rpGoal(), ups = REPEAT.filter(u => F.upOpen(s, u.id) && s.rep[u.id] < u.max).sort((a, b) => F.repeatCost(s, a) - F.repeatCost(s, b));
+      if (!ups.length) return;
+      // While saving for research, a share of research income goes on upgrades; with no research left, all of it.
+      const c = F.repeatCost(s, ups[0]), budget = goal && goal.research ? rpOdds : s.rp;
+      if (s.rp < c || c > budget) return;
+      F.buyRepeat(s, ups[0].id); rpOdds = Math.max(0, rpOdds - c); dirty();
+      if (s.rep[ups[0].id] >= ups[0].max) note('maxed', ups[0].id, ups[0].n + ' maxed');
+    }
+  }
+  function spend(r) {
+    rpOdds = Math.min(s.rp, rpOdds + P.rpOdds * r.rp * o.step);
+    spendRp(r);
+    let list = [];
+    const net = Math.max(1e-9, r.money - r.wages);
+    // The best buy is the one that pays for itself soonest, counting the wait to afford it.
+    const score = x => Math.max(0, priceOf(x) - s.money) / net + x.cost / x.gain;
+    for (let guard = 0; guard < 300; guard++) {
+      // Rooms count towards finishing, whatever they pay; anything else must pay back within the horizon.
+      list = options().filter(x => x.gain > 0 && (x.cost / x.gain < P.horizon || x.what === 'room' || x.what === 'blast')).sort((a, b) => score(a) - score(b));
+      const pick = list[0];
+      if (pick && s.money >= priceOf(pick)) { s.money -= priceOf(pick); spent(pick.what, priceOf(pick)); pick.go(); continue; }
+      // While saving, a share of income goes on odds and ends that count towards finishing; with nothing to save
+      // for, all of it can.
+      const budget = pick ? odds : s.money;
+      const extra = extras().find(x => x.cost <= s.money && (x.staff ? x.cost < s.money * 0.02 : x.cost <= budget));
+      if (extra) { s.money -= extra.cost; spent(extra.what || 'extra', extra.cost); if (!extra.staff && pick) odds -= extra.cost; extra.go(); continue; }
+      break;
+    }
+    odds = Math.min(s.money, odds + P.odds * net * o.step);
+    // Send enough of the output to labs to afford the next research (or upgrade) within `rpDays`, between 5% and 75%.
+    const goal = rpGoal(), was = lab;
+    if (!goal) lab = Math.max(0, lab - 0.05);
+    else if (F.feature(s, 'labs')) {
+      let full = 0; const list = prod(); for (const G in tiles) if (list[G]) full += tiles[G] * list[G].rpt; // RP a second if every good went to a lab
+      const want = Math.max(0, goal.cost - s.rp) / Math.max(1e-9, P.rpDays * DAY * full * awayShare() * (1 - P.rpOdds));
+      lab = Math.max(0.05, Math.min(0.75, lab + Math.max(-0.02, Math.min(0.02, want - lab))));
+    }
+    if (lab !== was) dirty();
+  }
+  const awayShare = () => (gapsOf(o.schedule).reduce((t, g) => t + Math.min(g, F.awayHours(s) * HOUR) * F.awayRate(s), 0) + o.schedule.reduce((t, x) => t + x[1] * HOUR, 0)) / DAY;
+
+  /* ---- the clock ---- */
+  function check() {
+    syncFloor();
+    for (const n of F.discover(s)) {
+      if (n.k === 'mile') { note('mile', n.id, MILESTONES.find(x => x.id === n.id).n); dirty(); }
+      if (n.k === 'idea') dirty();
+    }
+    for (const k of KINDS) if ((s.tune[k] || 0) >= TUNE.max + TUNE.fine) note('tuned', k, MACHINES[k].n + ' fully tuned');
+  }
+  function play(seconds) {
+    for (let t = 0, n = 0; t < seconds; t += o.step, n++) {
+      const dt = Math.min(o.step, seconds - t), r = rates();
+      s.money = Math.max(0, s.money + (r.money - r.wages) * dt); s.earned += r.money * dt; s.rp += r.rp * dt;
+      for (const x in r.made) add(s.made, x, r.made[x] * dt);
+      for (const x in r.sold) add(s.sales, x, r.sold[x] * dt);
+      for (const x in r.study) add(s.study, x, r.study[x] * dt);
+      for (const k in r.runs) add(s.runs, k, r.runs[k] * dt);
+      for (const G in tiles) { const p = prod()[G]; if (p && tiles[G] && p.l.pu > s.best) s.best = Math.min(100, p.l.pu); }
+      chase(dt); sideRuns(dt, r); sideGoals(dt);
+      now += dt; active += dt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
+      if (n % 5 === 0) check();
+      spend(r);
+    }
+    check();
+  }
+  function away(seconds) {
+    const r = rates(), used = Math.min(seconds, F.awayHours(s) * HOUR) * F.awayRate(s);
+    const money = Math.max(-s.money, (r.money - r.wages) * used);
+    s.money += money; s.earned += Math.max(0, money); s.rp += r.rp * used;
+    now += seconds;
+    check();
+  }
+  const sch = o.schedule, gaps = gapsOf(sch), log = [];
+  for (let day = 0, k = sch.length - 1; day < o.days; ) {
+    play(sch[k][1] * HOUR);
+    if (k === sch.length - 1) log.push({ day, t: now, money: rates().money, rp: rates().rp, share: F.completion(s).share, bank: s.money, lab });
+    if (F.completion(s).share >= 1 - 1e-9) { note('end', 'all', 'Everything done'); break; }
+    away(gaps[k]);
+    k = (k + 1) % sch.length; if (k === sch.length - 1) day++;
+  }
+  return { events, s, active, now, rates: rates(), lab, tiles, grade, bought, hires, log, spending };
+}
+
+/* A readable time: minutes, then hours, then days. */
+function when(t) {
+  if (t < 2 * HOUR) return Math.round(t / 60) + ' min';
+  if (t < 2 * DAY) return (t / HOUR).toFixed(1) + ' h';
+  return (t / DAY).toFixed(1) + ' d';
+}
+
+if (require.main === module) {
+  const all = process.argv.includes('--all'), sci = n => n < 1e4 ? n.toFixed(1) : n.toExponential(2);
+  const t0 = Date.now(), r = pace();
+  for (const e of r.events) if (all || ['room', 'end', 'mile'].includes(e.kind)) console.log(when(e.t).padStart(9), ' ', e.kind.padEnd(8), e.text);
+  console.log('\nEach evening:');
+  for (const d of r.log.filter((_, k) => k < 5 || k % 5 === 4)) console.log(`  day ${String(d.day + 1).padStart(2)}: $${sci(d.money)}/s, ${sci(d.rp)} RP/s, ${Math.round(d.share * 100)}% complete`);
+  const c = F.completion(r.s);
+  console.log(`\nAfter ${when(r.now)} (${(r.active / HOUR).toFixed(0)} h played): ${Math.round(c.share * 100)}% complete. ` + c.parts.map(([n, h, of]) => `${n} ${Math.floor(h)}/${of}`).join(', '));
+  console.log(`Missing milestones: ${MILESTONES.filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
+}
+
+module.exports = { pace, when, SCHEDULE, PLAYER, MAKER };
