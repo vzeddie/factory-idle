@@ -1382,6 +1382,57 @@ test('with Load balancing, each good goes down the line with the most room, and 
   assert.strictEqual(ahead(E).room, ahead(Wd).room, 'sellers and labs never fill, so they tie');
 });
 
+/* ---------- undo ---------- */
+// Do an edit the way the interface does: remember the floor and the money, edit, and note what changed.
+function edit(s, fn) {
+  const before = JSON.parse(JSON.stringify(s.rooms)), m = s.money;
+  fn();
+  return { tiles: F.editDiff(before, s), spent: m - s.money };
+}
+test('undoing a delete puts the building back with what it held, and takes the refund back', () => {
+  const s = rich(); put(s, 2, 2, 'crucible', E); cell(s, 2, 2).inv.copper_ore = [70]; F.setOp(s, 0, at(2, 2), 'clean');
+  const m = s.money, e = edit(s, () => F.remove(s, 0, at(2, 2)));
+  assert.strictEqual(e.tiles.length, 1); assert(e.spent < 0);
+  assert(F.undoEdit(s, e).ok);
+  assert.strictEqual(cell(s, 2, 2).t, 'crucible'); assert.deepStrictEqual(cell(s, 2, 2).inv.copper_ore, [70]); assert.strictEqual(cell(s, 2, 2).op, 'clean');
+  assert.strictEqual(s.money, m);
+});
+test('undoing a purchase removes it and refunds exactly what it cost', () => {
+  const s = rich(); dig(s, 0, 0, E); dig(s, 0, 1, E); const m = s.money;
+  const e = edit(s, () => dig(s, 0, 2, E)); // the third purchaser costs more than the first
+  assert(F.undoEdit(s, e).ok); assert.strictEqual(cell(s, 0, 2), null); assert.strictEqual(s.money, m);
+});
+test('undo brings back a whole big building, and both ends of a lift', () => {
+  const s = rich(2); put(s, 2, 2, 'dronebay', E); put(s, 0, 0, 'lift', E, { to: 1, at: at(3, 3, 1) });
+  const e = edit(s, () => { F.remove(s, 0, at(3, 3)); F.remove(s, 0, at(0, 0)); });
+  assert(F.undoEdit(s, e).ok);
+  assert(cell(s, 2, 2).t === 'dronebay' && subOf(s, 3, 3, 2, 2)); assert.strictEqual(s.rooms[1][at(3, 3, 1)].t, 'exit');
+  assert(F.revive(JSON.parse(JSON.stringify(s))), 'still a sound factory');
+});
+test('goods moving on a tile are not a change, but a new building there blocks the undo', () => {
+  const s = rich(); put(s, 2, 2, 'belt', E);
+  const a = JSON.parse(JSON.stringify(cell(s, 2, 2))); cell(s, 2, 2).q.push(goods('plate', 50));
+  assert.strictEqual(F.layoutSig(a), F.layoutSig(cell(s, 2, 2)));
+  const e = edit(s, () => F.remove(s, 0, at(2, 2)));
+  put(s, 2, 2, 'seller', 0);
+  assert(!F.undoEdit(s, e).ok); assert.strictEqual(cell(s, 2, 2).t, 'seller');
+});
+test('an undo that cannot be paid for waits, and staff are never in two places', () => {
+  const s = rich(); put(s, 2, 2, 'compute', E);
+  const e = edit(s, () => F.remove(s, 0, at(2, 2)));
+  s.money = 10; assert(!F.undoEdit(s, e).ok); s.money = 1e6; assert(F.undoEdit(s, e).ok);
+  s.staff.push({ id: 5, name: 'Opal', title: 'Fitter', rar: 0, perks: [{ k: 'speed', t: 'any', m: .1 }], look: 1, paid: 0 });
+  const p = edit(s, () => F.place(s, 0, at(5, 5), { t: 'staff', sid: 5 }));
+  const q = edit(s, () => F.move(s, 0, at(5, 5), 0, at(6, 6)));
+  assert(F.undoEdit(s, q).ok); assert.strictEqual(cell(s, 5, 5).t, 'staff'); assert.strictEqual(cell(s, 6, 6), null);
+  assert(F.undoEdit(s, p).ok); assert.strictEqual(cell(s, 5, 5), null); assert.strictEqual(F.staffPos(s, 5), null, 'back on the bench');
+});
+test('you can undo 5 edits, 10 with Second thoughts and 15 with Hindsight', () => {
+  const s = F.newState(); assert.strictEqual(F.undoCap(s), 5);
+  s.research.undo2 = true; assert.strictEqual(F.undoCap(s), 10);
+  s.research.undo3 = true; assert.strictEqual(F.undoCap(s), 15);
+});
+
 /* ---------- stalls and warp ---------- */
 test('a machine with nothing coming in is starved, and stops being once supplied', () => {
   const s = rich(); put(s, 1, 0, 'smelter', E);

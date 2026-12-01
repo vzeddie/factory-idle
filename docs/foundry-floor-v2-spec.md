@@ -215,3 +215,9 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 
 - **Clog sensing** (1,500 RP, after Smart routing): a splitter looks up to six tiles down each line, following belts, through bridges and on through other splitters, and skips lines that have backed up while any other is moving. A priority side that has backed up spills to the others. If every line is backed up it takes turns as before.
 - **Load balancing** (9,000 RP, after Clog sensing, Motors and Rolled steel): each good goes down the line with the most free room within those six tiles; ties take turns. Sellers and labs never fill, so lines that end in them count as equally roomy; a machine counts the free places in its input buffers.
+
+### Undo and greyed buttons (added after v2)
+
+- **Undo** (the ↶ button in the top bar, with a count): each touch that changes the floor (a placement, a delete, a whole belt or erase drag, a move, turn, retool, stamp, nudge or blast) is one undoable edit. Undo puts back only the tiles that edit changed and exactly the money it cost or refunded; money earned since stays, and so does everything else on the floor. An undo is refused if those tiles have changed since, and waits if it can't be paid for. Research, upgrades, hiring and rooms are not floor edits.
+- 5 edits can be undone; **Second thoughts** (2,000 RP, after Time and motion) raises it to 10 and **Hindsight** (15,000 RP, after Second thoughts and Motors) to 15.
+- Every button that costs money or research points is greyed while you can't afford it, and stays up to date as money comes in.

@@ -428,6 +428,7 @@ const RESEARCH = [
   T('dock3', 'Wide intake', 12000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
   T('dock4', 'Open floor', 40000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
   T('timing', 'Time and motion', 120, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
+  T('undo2', 'Second thoughts', 2000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
   T('retool', 'Retooling', 800, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
   T('recycling', 'Recycling', 90, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
   T('alloys', 'Alloys', 100, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
@@ -439,6 +440,7 @@ const RESEARCH = [
   T('ledger', 'Bookkeeping', 400, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
   T('circuits', 'Circuits', 350, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
   T('gold', 'Gold and chips', 700, ['circuits'], [['study', 'circuit', 10]], { ores: ['gold_ore'], machines: ['refinery', 'chipfab'] }),
+  T('undo3', 'Hindsight', 15000, ['undo2', 'motors'], [['make', '*', 200000]], { feature: 'undo3' }),
   T('balance', 'Load balancing', 9000, ['sensing', 'motors', 'beams'], [['make', '*', 60000]], { feature: 'balance' }),
   T('assembly', 'Assembly', 900, ['motors', 'beams'], [['study', 'motor', 10], ['study', 'beam', 10]], { machines: ['motorshop'] }),
   T('appraisal', 'Appraisal', 2000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
@@ -1156,6 +1158,38 @@ function shift(s, r, a, d) {
   }
   return { ok: true, area: { x0: a.x0 + DX[d], x1: a.x1 + DX[d], y0: a.y0 + DY[d], y1: a.y1 + DY[d] } };
 }
+/* ---------- undo ---------- */
+// An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
+// A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
+const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
+  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'sent', 'flow', 'last']);
+const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
+const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
+/* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
+function editDiff(before, s) {
+  const tiles = [];
+  before.forEach((cells, r) => cells.forEach((c, i) => {
+    const now = s.rooms[r] && s.rooms[r][i];
+    if (layoutSig(c) !== layoutSig(now)) tiles.push({ r, i, before: c ? JSON.parse(JSON.stringify(c)) : null, after: layoutSig(now) });
+  }));
+  return tiles;
+}
+/* Undo an edit: { tiles, spent } with `spent` the money it cost (negative for a refund). */
+function undoEdit(s, edit) {
+  if (edit.tiles.some(t => !s.rooms[t.r] || layoutSig(s.rooms[t.r][t.i]) !== t.after)) return no('Something has changed there since');
+  if (edit.spent < 0 && s.money < -edit.spent) return no('Undoing that costs $' + Math.ceil(-edit.spent));
+  const back = new Set(edit.tiles.map(t => t.r + ':' + t.i));
+  for (const t of edit.tiles) {
+    let c = t.before ? JSON.parse(JSON.stringify(t.before)) : null;
+    if (c && c.t === 'staff') {
+      if (!s.staff.some(a => a.id === c.sid)) c = null; // they have left since
+      else { const at = staffPos(s, c.sid); if (at && !back.has(at.r + ':' + at.i)) s.rooms[at.r][at.i] = null; } // one place at a time
+    }
+    s.rooms[t.r][t.i] = c;
+  }
+  s.money += edit.spent;
+  return { ok: true };
+}
 function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
   if (!def) return no('You own every room');
@@ -1748,7 +1782,7 @@ const api = {
   tuneOpen, tuneCost, buyTune,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  setSort, setPrio, setOp, setBelt, turn, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  setSort, setPrio, setOp, setBelt, turn, layoutSig, editDiff, undoEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
