@@ -54,12 +54,14 @@ const PARTS = ROOMS.map((def, r) => {
 });
 const gapsOf = sch => sch.map(([h, len], k) => ((sch[(k + 1) % sch.length][0] - h - len + 24) % 24 || 24) * HOUR);
 
+/* opts: `days` to play at most; `until`, an event id to stop at (e.g. 'Hangar'); `prestige`, the level to play
+   (pollution from 1), starting with a kept Legendary on a beginner's wage. */
 function pace(opts = {}) {
-  const o = Object.assign({ days: 60, schedule: SCHEDULE, step: 60, player: PLAYER }, opts);
+  const o = Object.assign({ days: 60, schedule: SCHEDULE, step: 60, player: PLAYER, prestige: 0 }, opts);
   const P = Object.assign({}, PLAYER, o.player);
   const floorOf = k => area(k) + (area(k) > 1 ? P.bigBelts : P.belts);
   const s = F.newState();
-  s.rooms = [F.emptyRoom(0)];
+  s.rooms = [F.emptyRoom(0)]; s.prestige = o.prestige;
   const grade = {}, bought = {};
   for (const ore of ORES) { grade[ore] = 0; bought[ore] = 0; }
   bought.iron_ore = 1;
@@ -67,10 +69,12 @@ function pace(opts = {}) {
   let free = OPEN[0] - 5, odds = 0, rpOdds = 0, lab = 0, hires = 0, legends = 0, active = 0, now = 0, labor = 0, machines = 0;
   const hirePaid = [], events = [], done = new Set();
   let legendPaid = 0, wait = 0, legendOdds = 0;
+  if (o.prestige) { legends = 1; legendPaid = F.recruitCost(s); } // the star kept from the last run, re-signed cheaply
   // Staff kept besides Legendaries, from the cheapest hires: the rest are let go, as their wages follow their price.
   const regulars = () => Math.min(hires, P.keep - legends), crew = () => regulars() + legends;
   const spending = {}, spent = (what, n) => add(spending, what.split(' ')[0], n); // where the money went, by kind of purchase
-  const note = (kind, id, text) => { const key = kind + ':' + id; if (!done.has(key)) { done.add(key); events.push({ t: now, kind, id, text }); } };
+  let stop = false;
+  const note = (kind, id, text) => { const key = kind + ':' + id; if (!done.has(key)) { done.add(key); events.push({ t: now, kind, id, text }); if (id === o.until) stop = true; } };
 
   /* ---- a line of each product, at today's speeds: per good a second, its machines, purchasers and floor ---- */
   let B = F.bonuses(s), cache = null;
@@ -78,16 +82,18 @@ function pace(opts = {}) {
   function line(G, memo) {
     if (memo[G]) return memo[G];
     let out;
+    // `pos` and `neg`: smog made and taken out for each good a second, by the purchasers and machines at work (pollution only).
     if (WASTE.includes(G)) { // refuse comes off other lines for nothing; it only needs belts
-      out = { mach: {}, fl: {}, buy: {}, w: {}, floor: 0.3, by: {}, made: {}, runs: {}, pu: 30, ok: true };
+      out = { mach: {}, fl: {}, buy: {}, w: {}, floor: 0.3, by: {}, made: {}, runs: {}, pu: 30, ok: true, pos: 0, neg: 0 };
     } else if (own(BUY_COST, G)) {
       const n = 1 / F.buyRate(s, null);
-      out = { mach: {}, fl: {}, buy: { [G]: n }, w: { [G]: 1 }, floor: n * (1 + P.belts), by: {}, made: { [G]: 1 }, runs: {}, pu: orePurity(G), ok: F.oreList(s).includes(G) };
+      out = { mach: {}, fl: {}, buy: { [G]: n }, w: { [G]: 1 }, floor: n * (1 + P.belts), by: {}, made: { [G]: 1 }, runs: {}, pu: orePurity(G), ok: F.oreList(s).includes(G), pos: F.SMOG.buy * n, neg: 0 };
     } else {
       const k = MAKER[G], m = MACHINES[k];
       if (!k || !F.unlocked(s, k)) return (memo[G] = { ok: false });
-      const cycles = 1 / F.makes(m), n = cycles / F.craftRate(s, k, null, B);
-      out = { mach: { [k]: n }, fl: { [k]: n * floorOf(k) }, buy: {}, w: {}, floor: n * floorOf(k), by: {}, made: { [G]: 1 }, runs: { [k]: cycles }, pu: 0, ok: true };
+      const cycles = 1 / F.makes(m), n = cycles / F.craftRate(s, k, null, B), sm = F.smogOf(k, 'std') * n;
+      out = { mach: { [k]: n }, fl: { [k]: n * floorOf(k) }, buy: {}, w: {}, floor: n * floorOf(k), by: {}, made: { [G]: 1 }, runs: { [k]: cycles }, pu: 0, ok: true,
+        pos: Math.max(0, sm), neg: Math.min(0, sm) };
       let sum = 0, cnt = 0;
       for (const x of m.in) {
         const q = F.need(m, x) * cycles, sub = line(x, memo);
@@ -95,7 +101,7 @@ function pace(opts = {}) {
         sum += sub.pu * F.need(m, x); cnt += F.need(m, x);
         for (const f of ['mach', 'fl', 'buy', 'by', 'made', 'runs']) for (const key in sub[f]) add(out[f], key, sub[f][key] * q);
         for (const key in sub.w) add(out.w, key, sub.w[key] * F.need(m, x));
-        out.floor += sub.floor * q;
+        out.floor += sub.floor * q; out.pos += sub.pos * q; out.neg += sub.neg * q;
       }
       for (const key in out.w) out.w[key] /= cnt; // purity is the average of what goes in
       out.pu = Math.round(sum / cnt);
@@ -106,7 +112,7 @@ function pace(opts = {}) {
   const staffBoost = () => 1 + P.staff * regulars() + P.legendBoost * legends;
   function measure() {
     B = F.bonuses(s);
-    const memo = {}, list = {}, bulk = F.unlocked(s, 'bigsell') ? F.BULK : 1;
+    const memo = {}, list = {}, bulk = F.unlocked(s, 'bigsell') ? F.BULK : 1, recycle = F.unlocked(s, 'crusher');
     for (const G of Object.keys(MAKER).concat(ORES)) {
       const l = line(G, memo);
       if (!l.ok) continue;
@@ -116,12 +122,41 @@ function pace(opts = {}) {
       const per = P.eff * staffBoost() / l.floor; // goods a second per floor tile
       let price = 0;
       for (const m in l.mach) price += l.mach[m] * F.BUILD[m].cost;
-      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, l.pu, null, B) * study * per, cpt: price / l.floor };
+      // Refuse is dumped, the dirtiest thing of all, until slag crushers and recyclers can take it (and take smog out).
+      let pos = l.pos, neg = l.neg;
+      for (const x in l.by) if (recycle) { const k = x === 'slag' ? 'crusher' : 'recycler'; neg += l.by[x] * (F.SMOG.green[k] / F.craftRate(s, k, null, B) + F.SMOG.sale); } else pos += l.by[x] * F.SMOG.dump;
+      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, l.pu, null, B) * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per };
     }
     return list;
   }
   const prod = () => cache || (cache = measure());
   const dirty = () => { cache = null; };
+
+  /* ---- pollution: smog from the lines, the air of the rooms, and the levy on sales ---- */
+  // Once researched, scrubbers cover every line, at a cost in floor: a scrubber and its share of a flux mill and belts
+  // for every 8 tiles it reaches. The player scrubs whenever that leaves more money after the levy.
+  const smoggy = () => F.mech(s, 'pollution'), SCRUB_FLOOR = 1.3 / 8;
+  const spt = (p, scrub) => (p.pos + (1 - lab) * F.SMOG.sale * p.per) * Math.max(0, 1 - B.smog) * (scrub ? F.SMOG.scrub : 1) + p.neg; // smog a second per tile
+  const roomAir = r => (F.AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (ROOMS[r].outdoor ? F.SMOG.outdoor : 1) * F.SMOG.air * (1 + B.air);
+  function air() {
+    if (!smoggy()) return { f: 1, L: 0, smog: 0, clear: 1, scrub: false };
+    const list = prod(), clear = F.clearing(s, B), gross = income();
+    const at = scrub => {
+      let smog = 0; for (const G in tiles) if (list[G] && tiles[G]) smog += tiles[G] * spt(list[G], scrub);
+      const f = scrub ? 1 / (1 + SCRUB_FLOOR) : 1, L = F.levyOf(Math.max(0, smog * f), clear);
+      return { f, L, smog, clear, scrub, net: gross * f * (1 - L) };
+    };
+    const plain = at(false);
+    if (!F.unlocked(s, 'scrubber')) return plain;
+    const scrubbed = at(true);
+    return scrubbed.net > plain.net ? scrubbed : plain;
+  }
+  /* What a purchase earns after the levy: g more gross income a second, dS more smog, dC more air, given the air `a`
+     and gross income `inc` as they are. */
+  function afterLevy(a, inc, g, dS = 0, dC = 0) {
+    const L2 = F.levyOf(Math.max(0, (a.smog + dS) * a.f), a.clear + dC);
+    return (inc + g) * a.f * (1 - L2) - inc * a.f * (1 - a.L);
+  }
 
   /* ---- purchasers: each more of one ore costs 15% more, and joins on the contract the others have ---- */
   function buyerCost(ore, from, to) {
@@ -160,7 +195,9 @@ function pace(opts = {}) {
     }
     // The player keeps the cheapest hires and every Legendary, who is paid as the three promoted into one.
     const wages = (hirePaid.slice(0, regulars()).reduce((t, x) => t + x, 0) + legendPaid) / F.WAGE.every * 0.7;
-    return { money, rp, made, sold, runs, study, wages };
+    const a = air(), scale = o => { for (const k in o) o[k] *= a.f; };
+    [made, sold, runs, study].forEach(scale);
+    return { money: money * a.f * (1 - a.L), rp: rp * a.f, made, sold, runs, study, wages, levy: money * a.f * a.L, smog: a.smog * a.f, clear: a.clear, scrub: a.scrub };
   }
 
   /* ---- research clues: a trickle of goods sent to a lab, or made on the side ---- */
@@ -177,7 +214,7 @@ function pace(opts = {}) {
   }
   function chase(dt) {
     const have = makeable();
-    for (const t of RESEARCH) {
+    for (const t of F.ideas(s)) {
       if (s.research[t.id] || !t.req.every(q => s.research[q])) continue;
       for (const [kind, item, n] of t.clue) {
         if (item === '*' || !have.has(item)) continue;
@@ -200,7 +237,7 @@ function pace(opts = {}) {
     armada: ['made', 'rocket'], peer: ['study', 'assay_report'], archivist: ['study', 'dossier'], thinktank: ['study', 'iron_ingot'] };
   function sideGoals(dt) {
     const list = prod(), used = Object.values(tiles).reduce((a, b) => a + b, 0);
-    for (const m of MILESTONES) {
+    for (const m of F.goals(s)) {
       const goal = SIDE[m.id];
       if (!goal || s.mile[m.id] || !F.mileShown(s, m) || !list[goal[1]]) continue;
       add(s[goal[0]], goal[1], P.side * used * list[goal[1]].per * dt);
@@ -221,31 +258,31 @@ function pace(opts = {}) {
 
   /* ---- what money can buy, and how fast each pays back ---- */
   function options() {
-    const list = prod(), out = [];
+    const list = prod(), out = [], A = air(), inc0 = income(), sptNow = G => list[G] ? spt(list[G], A.scrub) : 0;
     const avail = Object.keys(list).filter(G => list[G].ipt > 0);
     const best = avail.reduce((a, G) => !a || list[G].ipt > list[a].ipt ? G : a, null);
     const used = Object.values(tiles).reduce((a, b) => a + b, 0), chunk = Math.min(labor, Math.max(2, Math.ceil(used * 0.05)));
     if (chunk >= 1 && free > 0.5) for (const G of avail) {
       const n = Math.min(free, chunk);
-      out.push({ what: 'build ' + G, cost: buildCost(G, n), gain: n * list[G].ipt * (1 - lab), go: () => build(G, n) });
+      out.push({ what: 'build ' + G, cost: buildCost(G, n), gain: n * list[G].ipt * (1 - lab), dS: n * sptNow(G), go: () => build(G, n) });
     } else if (chunk >= 1 && best) { // the floor is full: rebuild the poorest line as the best
       const worst = Object.keys(tiles).filter(G => tiles[G] > 0.5).reduce((a, G) => !a || (list[G] ? list[G].ipt : 0) < (list[a] ? list[a].ipt : 0) ? G : a, null);
       if (worst && worst !== best) {
         const n = Math.min(tiles[worst], chunk), was = list[worst] ? list[worst] : { ipt: 0, cpt: 0 };
         out.push({ what: `rebuild ${worst} as ${best}`, cost: Math.max(1, buildCost(best, n) - was.cpt * n), gain: n * (list[best].ipt - was.ipt) * (1 - lab),
-          go: () => { tiles[worst] -= n; free += n; build(best, n); } });
+          dS: n * (sptNow(best) - sptNow(worst)), go: () => { tiles[worst] -= n; free += n; build(best, n); } });
       }
     }
-    const fill = n => best ? { cost: buildCost(best, n), gain: n * list[best].ipt * (1 - lab) } : { cost: 0, gain: 0 };
+    const fill = n => best ? { cost: buildCost(best, n), gain: n * list[best].ipt * (1 - lab), dS: n * sptNow(best) } : { cost: 0, gain: 0, dS: 0 };
     const next = ROOMS[s.rooms.length];
     if (next && F.roomShown(s)) {
       const n = OPEN[s.rooms.length], f = fill(n);
-      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); } });
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dC: roomAir(s.rooms.length), go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); } });
     }
     for (let r = 0; r < s.rooms.length; r++) for (const p of PARTS[r]) {
       if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;
       const f = fill(p.tiles.length);
-      out.push({ what: 'blast', cost: p.cost + f.cost, price: p.cost, gain: f.gain, go: () => {
+      out.push({ what: 'blast', cost: p.cost + f.cost, price: p.cost, gain: f.gain, dS: f.dS, dC: p.tiles.length * roomAir(r) / Math.max(1, F.AIR[r] + (s.open[r] ? s.open[r].length : 0)), go: () => {
         while (s.open.length <= r) s.open.push([]);
         s.open[r].push(...p.tiles); free += p.tiles.length;
       } });
@@ -257,7 +294,7 @@ function pace(opts = {}) {
       const f = (1 + TUNE.step * (lvl + 1)) / (1 + TUNE.step * lvl);
       let gain = 0;
       for (const G in tiles) { const p = list[G]; if (p && p.l.fl[k]) gain += tiles[G] * p.ipt * (p.l.floor / (p.l.floor - p.l.fl[k] * (1 - 1 / f)) - 1); }
-      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, go: () => { s.tune[k] = lvl + 1; dirty(); } });
+      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, dS: A.smog * gain * (1 - lab) / Math.max(1e-9, inc0), go: () => { s.tune[k] = lvl + 1; dirty(); } });
     }
     // A better contract raises the purity, and so the worth, of everything made from that ore.
     for (const ore of ORES) {
@@ -272,6 +309,8 @@ function pace(opts = {}) {
       const before = awayPerDay(); s.away[u.id]++; const after = awayPerDay(); s.away[u.id]--;
       out.push({ what: 'away ' + u.id, cost: F.awayCost(s, u), gain: (after - before) * income() / DAY + 1e-12, go: () => { s.away[u.id]++; } });
     }
+    // With pollution, what each buy earns is counted after the levy it adds or lifts.
+    if (smoggy()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC);
     return out;
   }
   const income = () => { let m = 0; const list = prod(); for (const G in tiles) if (list[G]) m += tiles[G] * list[G].ipt; return m * (1 - lab); };
@@ -303,7 +342,7 @@ function pace(opts = {}) {
 
   /* ---- research points: research first, then the cheapest upgrade, saving up when research is near ---- */
   function rpGoal() { // the cheapest open research; else the cheapest whose clue is still to meet, unless already afforded
-    const ideas = RESEARCH.filter(t => !s.research[t.id] && t.req.every(q => s.research[q])).sort((a, b) => a.cost - b.cost);
+    const ideas = F.ideas(s).filter(t => !s.research[t.id] && t.req.every(q => s.research[q])).sort((a, b) => a.cost - b.cost);
     const goal = ideas.find(t => F.clueMet(s, t)) || ideas.find(t => t.cost > s.rp);
     if (goal) return { cost: goal.cost, research: true };
     const ups = REPEAT.filter(u => F.upOpen(s, u.id) && s.rep[u.id] < u.max).map(u => F.repeatCost(s, u));
@@ -375,6 +414,7 @@ function pace(opts = {}) {
       chase(dt); sideRuns(dt, r); sideGoals(dt);
       now += dt; active += dt; wait -= dt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
       if (n % 5 === 0) check();
+      if (o.trace) o.trace({ t: now, r, bank: s.money, free, rooms: s.rooms.length, s });
       spend(r);
     }
     check();
@@ -391,6 +431,7 @@ function pace(opts = {}) {
     play(sch[k][1] * HOUR);
     if (k === sch.length - 1) log.push({ day, t: now, money: rates().money, rp: rates().rp, share: F.completion(s).share, bank: s.money, lab });
     if (F.completion(s).share >= 1 - 1e-9) { note('end', 'all', 'Everything done'); break; }
+    if (stop) break;
     away(gaps[k]);
     k = (k + 1) % sch.length; if (k === sch.length - 1) day++;
   }
@@ -412,7 +453,7 @@ if (require.main === module) {
   for (const d of r.log.filter((_, k) => k < 5 || k % 5 === 4)) console.log(`  day ${String(d.day + 1).padStart(2)}: $${sci(d.money)}/s, ${sci(d.rp)} RP/s, ${Math.round(d.share * 100)}% complete`);
   const c = F.completion(r.s);
   console.log(`\nAfter ${when(r.now)} (${(r.active / HOUR).toFixed(0)} h played): ${Math.round(c.share * 100)}% complete. ` + c.parts.map(([n, h, of]) => `${n} ${Math.floor(h)}/${of}`).join(', '));
-  console.log(`Missing milestones: ${MILESTONES.filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
+  console.log(`Missing milestones: ${F.goals(r.s).filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
 }
 
 module.exports = { pace, when, SCHEDULE, PLAYER, MAKER };
