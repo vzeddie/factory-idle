@@ -1631,10 +1631,31 @@ function devBody() {
   return [el('h3', {}, 'Dev tools'),
     el('p', { class: 'dim' }, 'This dev build saves apart from the game. The speed button goes up to 10×, no warp needed. Skipping ahead pays what the floor earns now (as measured for $/s) and counts the goods it makes, sells and studies.'),
     el('div', { class: 'row' }, skip(3600, 'Skip 1 hour'), skip(8 * 3600, 'Skip 8 hours'), skip(86400, 'Skip 1 day')),
-    el('p', { class: 'dim' }, `Prestige ${F.level(S)}. Prestiging here skips the wait for the Hangar and keeps your best ${many(F.keepCount(S), 'member')} of staff.`),
+    ...devLevels(),
+    el('p', { class: 'dim' }, `Prestiging here goes through the real fresh start, skipping the wait for the Hangar and keeping your best ${many(F.keepCount(S), 'member')} of staff.`),
     btn(ui.arm === 'devprestige' ? 'Tap again' : `Prestige now (to ${F.level(S) + 1})`, () => {
       if (!armed('devprestige')) return renderPanel();
       startOver(S.staff.slice().sort((x, y) => y.rar - x.rar).slice(0, F.keepCount(S)).map(a => a.id), true);
+    }, { class: 'danger' })];
+}
+/* Hop between prestige levels: tap a level to switch this factory to it as it stands, or start a fresh one there. */
+function devLevels() {
+  const lvl = F.level(S), top = F.LEVELS.length + 1; // one past the last mechanic: speed only
+  const label = n => n === 0 ? 'Base game' : F.LEVELS[n - 1] ? F.LEVELS[n - 1].n : 'Speed only';
+  const go = (n, fresh) => {
+    const res = F.setLevel(S, n, fresh, Date.now());
+    if (!result(res)) return;
+    if (fresh) backup(); // the factory left behind is in Backups
+    res.state.lastSeen = Date.now();
+    adopt(res.state, false); persist(true); renderPanel();
+    toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ×${F.speedOf(n).toFixed(2)} speed`);
+  };
+  return [el('h3', {}, 'Prestige level'),
+    el('p', { class: 'dim' }, `At prestige ${lvl} (${F.LEVELS.slice(0, lvl).map(L => L.n).join(', ') || 'no mechanics'}${S.always.length ? `, plus ${S.always.join(', ')} kept from an old save` : ''}). A level keeps this factory as it is and switches only the mechanics and speed; a fresh start begins a new one at that level.`),
+    el('div', { class: 'row wrap' }, [...Array(top + 1).keys()].map(n => btn(`${n} · ${label(n)}`, () => go(n, false), { class: 'chip', 'aria-pressed': String(n === lvl && !S.always.length) }))),
+    btn(ui.arm === 'devfresh' ? 'Tap again: this factory goes to Backups' : `Fresh start at prestige ${lvl}`, () => {
+      if (!armed('devfresh')) return renderPanel();
+      go(lvl, true);
     }, { class: 'danger' })];
 }
 function menuBody() {

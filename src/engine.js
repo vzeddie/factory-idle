@@ -1025,6 +1025,22 @@ function prestigeInfo(s) {
    milestones found in any run, a record of each run, the tutorial as seen, banked warp up to the new cap, and the
    chosen staff (up to keepCount), who rejoin on the bench at a beginner's wage, so a run never starts in debt to
    its stars. Blueprints are kept on the device, apart from the save, so they come along by themselves. */
+/* For the dev build: put this factory at prestige level n as it stands, or (`fresh`) start a new one at that level.
+   Switching keeps the floor, money and research and changes only the level, and so the mechanics and speed that come
+   with it; `always` is cleared so the level alone decides. Things a level doesn't have stay where they are but count
+   for nothing (research), sit idle (a washer with nothing to wash) or stop mattering (purity, smog). A fresh factory
+   keeps what earlier runs found and nothing else. */
+function setLevel(s, n, fresh = false, now = 0) {
+  if (!int(n, 999)) return no('No such level');
+  if (fresh) {
+    const next = newState();
+    Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen });
+    return { ok: true, state: next };
+  }
+  s.prestige = n; s.always = [];
+  if (!mech(s, 'pollution')) s.smog = 0;
+  return { ok: true, state: s };
+}
 function prestige(s, keep = [], now = 0, force = false) {
   if (!force && !canPrestige(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
   const ids = [...new Set(keep)], kept = ids.map(id => s.staff.find(a => a.id === id));
@@ -2266,7 +2282,7 @@ const api = {
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };

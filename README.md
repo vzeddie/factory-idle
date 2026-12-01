@@ -6,7 +6,7 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would, or prestiges at once without waiting for the Hangar. It keeps its own save, separate from the game's, and never uses the account save.
+Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. It keeps its own save, separate from the game's, and never uses the account save.
 
 Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
 

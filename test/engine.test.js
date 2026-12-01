@@ -1902,6 +1902,19 @@ test('each building keeps its own smog reading for the overlay, and readings and
   const t = F.newState(); F.createSim(t).run(30);
   assert(t.rooms[0].every(c => !c || c.sm === undefined), 'no readings without pollution');
 });
+test('the dev build can put a factory at any prestige level as it stands, or start a fresh one there', () => {
+  const s = rich(); s.always = ['purity']; s.prestige = 0; s.legacy.goods = ['plate']; s.smog = 5;
+  put(s, 3, 3, 'smelter', E);
+  assert(F.setLevel(s, SMOGGY).ok); assert(F.mech(s, 'pollution') && F.pure(s) && F.clock(s) > 1.2);
+  assert(F.setLevel(s, 0).ok); assert(!F.pure(s) && !F.mech(s, 'pollution'), 'the level alone decides');
+  assert.strictEqual(s.smog, 0); assert.strictEqual(cell(s, 3, 3).t, 'smelter', 'the floor stays');
+  assert(F.setLevel(s, 1).ok && F.pure(s) && !F.mech(s, 'pollution'));
+  assert(!F.setLevel(s, -1).ok);
+  const res = F.setLevel(s, 3, true, 99);
+  assert(res.ok && res.state !== s && res.state.prestige === 3 && res.state.rooms.length === 1 && res.state.money === F.newState().money);
+  assert.deepStrictEqual(res.state.legacy.goods, ['plate']); assert(F.mech(res.state, 'pollution') && F.pure(res.state));
+  F.createSim(res.state).run(5);
+});
 test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
   const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;
   put(s, 2, 2, 'scrubber', 0); Object.assign(cell(s, 2, 2), { fx: 3, burn: 4 });
