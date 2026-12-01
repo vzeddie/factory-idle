@@ -1,12 +1,12 @@
 # Foundry Floor
 
-A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. Getting everything takes about a month of regular play: the first rooms come within the hour, the last after three weeks. The whole game compiles to one HTML file that runs offline.
+A phone-first idle factory game about layout optimization and discovery. Purchasers buy ore, belts carry it, machines process it, sellers pay for it and labs study it. Most of the game starts hidden: labs, research, upgrades, staff and the later rooms turn up as the factory grows. Getting everything takes about a month of regular play: the first rooms come within the hour, the last after three weeks. Once the Hangar is bought you can start over at a prestige level, faster and with a new mechanic each time. The whole game compiles to one HTML file that runs offline.
 
 ## Play
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It keeps its own save, separate from the game's, and never uses the account save.
+Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. It keeps its own save, separate from the game's, and never uses the account save.
 
 Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
 
@@ -23,14 +23,17 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 
 - **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms. A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
 - **Eight rooms:** a small first floor, a much bigger second one, then larger and oddly shaped floors with walls and pillars, up to an outdoor yard, a works and a launch site. Each costs far more than the last. Pinch to zoom, drag to pan.
-- **Ore purchasers:** each buys one ore at a steady rate, at a random purity within its contract's range. Contract upgrades raise the range.
-- **Purity:** purer goods sell for more, and advanced machines refuse inputs below their minimum. A sorter splits a line at a chosen purity.
+- **Ore purchasers:** each buys one ore at a steady rate. From prestige 1, at a random purity within its contract's range, and contract upgrades raise the range.
 - **One building per product:** 38 machines and 45 goods, from ore to drones, robots, satellites and rockets. Several machines also emit a byproduct (slag or scrap) that needs somewhere to go; it is next to worthless until a crusher, recycler or flux mill makes it into something.
+- **Sorters:** in the base game they arrive with Smart routing and send one good (slag and scrap, unless you pick another) aside.
 - **Throughput:** each belt tile queues three goods. Overfeed a line and it visibly backs up, turns red and stalls the machines behind it.
 - **Staff:** random rarities and perks. They occupy a floor tile and boost only the tiles in reach. Three benched staff of one rarity promote into one of the next. Each recruit makes the next wait (1 minute, ×3 for everyone on staff), and the odds of rare applicants grow with what the factory has earned.
 - **Idle:** away earnings from a measured copy of your factory (50% rate for up to 8 hours, both upgradable).
 - **Ledger:** once Bookkeeping is researched, the Journal's Ledger graphs earnings (or research) a second over the factory's whole life, totals what was earned and spent and where, and shows what each good brings in now.
-- **Optimization tools:** projected $/s after every change, a per-machine load overlay and a recipe table. No timers and no fail state.
+- **Optimization tools:** projected $/s after every change, per-building overlays (load, and smog once pollution is in play: tap the Loads button to cycle) and a recipe table. No timers and no fail state.
+- **Prestige:** once you own the Hangar, the Journal offers a fresh start, with a hint of what the next level brings and a count of what this run still hides. Confirming starts the factory over one level up: everything runs 10% faster (compounding, idle time included) and a new mechanic switches on. Blueprints, the names of everything found and some of your staff come along: one member at the first prestige, one more each time after, up to six.
+- **Purity (prestige 1):** every good gets a purity. Purer goods sell and teach for more, up to 2.3 times as much, advanced machines refuse inputs below their minimum, sorters can split a line at a chosen purity, and the flux washer cleans ore. Without it, in the base game, a good's worth simply rises the further up the chain it is. Saves from before purity moved keep it.
+- **Pollution (prestige 2):** purchasers and machines make smog while they work, sales a little and dumped slag or scrap a lot. The air of your rooms clears some; each 10% over it takes 5% of every sale, up to 90%, so it can thin your profit but never sink you. Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine's, and scrubbers fed with flux halve it for the tiles around them. A meter in the rooms bar shows where you stand.
 
 ## Develop
 
@@ -39,7 +42,7 @@ Needs Node. No dependencies.
 ```sh
 node test/engine.test.js   # simulation tests
 node build.js              # dist/factory-idle.html and dist/factory-idle-dev.html
-node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too)
+node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too, --prestige 1 for a prestige run)
 bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
 ```
 
@@ -57,7 +60,7 @@ Balance numbers (room plans, item values, recipe times, costs, purity ranges, ra
 
 ## Releases
 
-Every push to `main` runs the tests, builds the single file and publishes a release. The first is `v0.1`; each later one raises the minor number of the newest major. To start a new major, tag it by hand (`git tag v1.0 && git push origin v1.0`); the next push to `main` releases `v1.1`.
+Every push to `main` runs the tests, builds the single file and publishes a release. The first is `v0.1`; each later one raises the minor number of the newest major. To start a new major, set the number in `.github/major` (for example to `2`) in the commit that should begin it: its release is `v2.0`, and later pushes count up from there. Tagging `vN.0` by hand also works; the next push to `main` then releases `vN.1`.
 
 ## Credits
 

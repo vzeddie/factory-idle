@@ -11,7 +11,7 @@ const LOCAL = DEV ? 'foundry-floor-dev-save' : 'foundry-floor-save';
 const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const ui = {
-  room: 0, tool: 'select', dir: -1, sel: null, loads: false, moveFrom: null, staffId: null, liftTo: null, lift: null,
+  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time, half speed is free
@@ -154,7 +154,7 @@ function draw(alpha, time) {
         }
         if (c.t === 'staff' && sim.unpaid) sg.globalAlpha = .45; // off work until paid
         A.tile(sg, c, {
-          ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.isMachine(c.t) && c.p !== null,
+          ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : c.t === 'scrubber' ? F.scrubbing(c) : F.isMachine(c.t) && c.p !== null,
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
         });
         sg.globalAlpha = 1;
@@ -187,8 +187,9 @@ function draw(alpha, time) {
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
-  const mods = sim.mods[r];
+  const mods = sim.mods[r], ov = overlay();
   const flash = Math.floor(time * 3) % 2 === 0;
+  if (ov && ov.tint) ov.tint(cells, r, (j, color) => at(j, () => { sg.fillStyle = color; sg.fillRect(1, 1, T - 2, T - 2); }));
   cells.forEach((c, i) => {
     if (!c || F.isFixed(c) || c.t === 'sub') return;
     const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
@@ -198,7 +199,8 @@ function draw(alpha, time) {
       at(p.j, () => A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'));
     }
     at(i, () => {
-      if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || c.t === 'scrubber' ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (c.t === 'scrubber' && !F.scrubbing(c)) A.starve(sg); // waiting for flux
       if (mods[i] && !sim.unpaid) A.boost(sg);
       if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
       if (c.op) A.mode(sg, c.op);
@@ -206,7 +208,8 @@ function draw(alpha, time) {
       else if (c.starved && !rejecting(c) && !refusing(c)) A.starve(sg);
       if (refusing(c)) A.wrong(sg, c.oddIt, time);
       else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
-      if (ui.loads && maker) A.loadBadge(sg, F.load(c), F.load(c) >= .85 ? '#8dff96' : why ? '#ff8066' : '#ffd23f');
+      const fig = ov && ov.badge(c);
+      if (fig) A.badge(sg, fig[0], fig[1]);
     });
   });
   const sel = ui.sel && ui.sel.r === r ? ui.sel.i : null;
@@ -217,6 +220,13 @@ function draw(alpha, time) {
       sg.fillStyle = '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
     });
   }
+  if (sel !== null && cells[sel] && cells[sel].t === 'scrubber') for (const j of F.reachCells(r, sel, F.SCRUB.reach)) if (!F.isFixed(cells[j])) at(j, () => {
+    sg.fillStyle = 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
+    sg.fillStyle = '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
+  });
+  // Smog over what the air clears hangs over the floor as a brown haze, thicker as the levy grows.
+  const haze = F.levy(S);
+  if (haze > 0) { sg.fillStyle = `rgba(92,70,44,${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
   const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
   if (sel !== null) frameOf(sel, '#ffffff');
   const coached = r === 0 && coaching() && TUTORIAL[S.tut].tile;
@@ -286,7 +296,7 @@ function result(res) { if (!res.ok) toast(res.err); return res.ok; }
 
 // Does tile j (any part of any building) take goods arriving from `side`? Splitters count as taking from anywhere.
 const takes = (r, j, side) => { const c = S.rooms[r][j]; return !!c && (c.t === 'split' || F.takesAt(S.rooms[r], r, j, side)); };
-const anySide = t => t === 'lift' || t === 'center'; // sellers and labs only take goods through their open sides
+const anySide = t => t === 'lift' || t === 'center' || t === 'scrubber'; // sellers and labs only take goods through their open sides
 /* Guess the facing that connects best to what is already next to the tile. */
 function autoDir(r, i, t) {
   const cells = S.rooms[r], ins = fedSides(r, i);
@@ -612,10 +622,12 @@ function hud() {
   $('rp').textContent = fmt(S.rp) + ' RP';
   $('rate').textContent = ui.proj ? '$' + per(ui.proj.money) + ' /s' : '…';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
-  const cells = S.rooms[ui.room], eff = F.efficiency(cells), jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
-  $('eff').textContent = eff === null ? '' : pct(eff);
-  $('loads').classList.toggle('jam', jams > 0);
-  $('loads').setAttribute('aria-label', `Show loads. Room efficiency ${eff === null ? 'unknown' : pct(eff)}, ${jams} blocked`);
+  const cells = S.rooms[ui.room], jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
+  const ov = overlay(), face = ov || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show()).length > 1;
+  $('eff').textContent = head; $('ovl').textContent = face.n;
+  $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
+  $('loads').setAttribute('aria-pressed', String(!!ov));
+  $('loads').setAttribute('aria-label', `${ov ? 'Showing ' + ov.n.toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`);
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
   $('undo').hidden = !ui.undo.length; $('undon').textContent = ui.undo.length;
@@ -624,6 +636,11 @@ function hud() {
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
   if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
+  smogMeter();
+  if (F.canPrestige(S) && !S.told.prestige) { // the first time the Hangar is owned in a run
+    S.told.prestige = 1; ui.jping = true;
+    toast(`A fresh start is open: see the Journal. Prestige ${F.level(S) + 1} runs everything faster and adds something new.`);
+  }
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
@@ -640,13 +657,59 @@ function hud() {
   $('pausex').textContent = ui.paused ? '▶' : '⏸';
   $('pause').setAttribute('aria-pressed', String(ui.paused));
   $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
-  const ready = F.RESEARCH.some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
+  const ready = F.ideas(S).some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
   const log = $('tabs').querySelector('[data-tab="journal"]');
   if (log) log.classList.toggle('ping', ui.jping);
 }
+/* Smog as a share of what the air of the rooms clears, and the levy it takes, on the meter in the rooms bar. */
+function smogMeter() {
+  const m = $('smog');
+  if (!m) return;
+  const share = Math.max(0, S.smog) / F.clearing(S, sim.B), L = F.levy(S);
+  $('smogx').textContent = pct(share); $('smogl').textContent = L > 0 ? ' smog · levy ' + pct(L) : ' smog';
+  m.classList.toggle('over', L > 0); m.classList.toggle('near', !L && share > 0.85);
+  m.setAttribute('aria-label', `Smog at ${pct(share)} of what the air clears${L > 0 ? `, taking ${pct(L)} of sales` : ''}. Tap for details`);
+}
+function smogTip() {
+  const clear = F.clearing(S, sim.B), made = Math.max(0, S.smog), L = F.levy(S);
+  toggleTip($('smog'), `Your factory makes ${per(made)} smog a second and the air of your rooms clears ${per(clear)} (${pct(made / clear)}). ` +
+    `Each 10% over takes 5% of every sale, up to 90%${L > 0 ? `: now ${pct(L)}` : ''}. ` +
+    'Purchasers and machines make smog while they work, smelters most; each good sold makes a little, and dumped slag or scrap a lot. ' +
+    'Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine\'s, scrubbers halve it for the tiles around them, and every room adds air.');
+}
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+/* ---- overlays: the Loads button cycles through them, then off ---- */
+// Each puts one figure on every building it applies to, with a headline for the room on the button. A mechanic that
+// gives every building a figure of its own (power, wear, rust) adds an entry; `show` keeps it out of the cycle until
+// it applies to this run. `tint`, if any, shades tiles under the figures.
+const OK_INK = '#8dff96', MID_INK = '#ffd23f', BAD_INK = '#ff8066', COOL_INK = '#8fd8ff';
+const smogFig = n => Math.abs(n) >= 9.95 ? String(Math.round(n)) : n.toFixed(1);
+const OVERLAYS = [
+  { id: 'loads', n: 'Loads', show: () => true,
+    head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
+    say: head => `Room efficiency ${head || 'unknown'}`,
+    badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
+  { id: 'smog', n: 'Smog', show: () => F.mech(S, 'pollution'),
+    head: cells => smogFig(cells.reduce((t, c) => t + (c && c.sm || 0), 0)),
+    say: head => `This room makes ${head} smog a second`,
+    badge: c => { // every building that can make smog shows a figure, idle ones 0.0
+      if (!(F.isMaker(c.t) || ['seller', 'bigsell', 'lab', 'biglab', 'center'].includes(c.t))) return null;
+      const n = Math.abs(c.sm || 0) < 0.05 ? 0 : c.sm;
+      return [smogFig(n), n < 0 ? COOL_INK : n < 0.3 ? OK_INK : n < 0.8 ? MID_INK : BAD_INK];
+    },
+    tint: (cells, r, paint) => { // the tiles a burning scrubber is halving, so gaps in the cover show
+      const done = new Set();
+      cells.forEach((c, i) => { if (F.scrubbing(c)) for (const j of F.reachCells(r, i, F.SCRUB.reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(120,210,255,.2)'); } });
+    } },
+];
+const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
+function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
+  const list = OVERLAYS.filter(o => o.show()), k = list.findIndex(o => o.id === ui.overlay);
+  ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
+  buzz(); hud();
+}
 /* Half speed is always there; 2x and 4x join it once warp time is banked. The dev build goes up to 10x, free. */
 const DEV_SPEEDS = [0.5, 1, 2, 5, 10];
 function cycleSpeed() {
@@ -668,6 +731,7 @@ function goRoom(k) {
 }
 function renderRooms() {
   const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room) }));
+  if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   const next = F.roomShown(S) && ROOMS[S.rooms.length];
   if (next) kids.push(btn(ui.arm === 'room' ? 'Tap again to buy' : `+ ${next.n} ${money(next.cost)}`, () => {
     if (S.money < next.cost) return toast(`${next.n} costs ${money(next.cost)}`);
@@ -689,8 +753,8 @@ function icon(size, paint, art = T) {
 const itemIcon = (id, size, pu) => icon(size || 24, x => A.item(x, id, 6, 6, pu), 12);
 const mysteryIcon = size => icon(size || 24, x => A.unknown(x, 6, 6), 12);
 /* A good's picture, or a question mark until one has been made, bought, sold or studied. */
-const goodIcon = (id, size) => F.seen(S, id) ? itemIcon(id, size) : mysteryIcon(size);
-const goodName = id => F.seen(S, id) ? ITEMS[id].n : '???';
+const goodIcon = (id, size) => F.known(S, id) ? itemIcon(id, size) : mysteryIcon(size); // names found in an earlier run show too
+const goodName = id => F.known(S, id) ? ITEMS[id].n : '???';
 const gemIcon = (min, size) => icon(size || 14, x => A.gem(x, 0, 0, F.tierOf(min)), 7);
 /* The picture of something you can build. */
 function buildIcon(t, size, ore) {
@@ -704,7 +768,7 @@ function buildIcon(t, size, ore) {
     else if (t === 'bridge') A.bridge(x, 0, 3, 0);
     else if (t === 'lift') A.tile(x, { t: 'lift', to: 1, d: 0 });
     else {
-      const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? { min: S.pick.sorter } : {});
+      const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? (F.pure(S) ? { min: S.pick.sorter } : { mode: 'item', item: F.WASTE }) : {});
       if (t === 'split') x.drawImage(A.track([3], [0, 1, 2], 0), 0, 0);
       if (t === 'sorter') x.drawImage(A.track([3], F.outDirs(c), 0), 0, 0);
       A.tile(x, c);
@@ -719,10 +783,11 @@ function recipe(t, size) {
   if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and flux make the same ore ${m.wash}% purer` },
     itemIcon('iron_ore', size), el('i', {}, '+'), itemIcon('flux', size), el('i', {}, '→'), itemIcon('iron_ore', size), el('b', {}, `+${m.wash}%`));
   const n = k => F.need(m, k), made = F.makes(m), many = (k, c) => c > 1 ? [el('b', { class: 'qty' }, c + '×'), itemIcon(k, size)] : itemIcon(k, size);
-  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
+  const min = F.minPu(S, t);
+  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${min ? `, inputs ${min}% or purer` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
     m.in.map(k => many(k, n(k))), el('i', {}, '→'), many(m.out, made),
-    m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], m.min ? minTag(m.min) : null);
+    m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], min ? minTag(min) : null);
 }
 /* ---- rates, once Time and motion has been researched ---- */
 /* What one machine of kind t eats each second at full speed. How many of each to build is left to the player:
@@ -744,6 +809,7 @@ const MENUS = [
   { id: 'make', n: 'Make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', n: 'Route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
   { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
+  { id: 'air', n: 'Air', show: 'scrubber', list: () => ['scrubber'] },
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -901,10 +967,11 @@ function renderContext() {
     if (a) kids.push(chip([icon(24, x => A.portrait(x, a)), `${a.name}  ✕`], () => setTool('select')));
   } else if (t === 'buyer') {
     const o = S.pick.buyer, r = F.purityRange(S, 0);
-    kids.push(facing(), info(el('span', {}, `${ITEMS[o].n} ${money(F.price(S, 'buyer', o))}`), purityBar(r), el('span', {}, range(r))));
+    kids.push(facing(), info(el('span', {}, `${ITEMS[o].n} ${money(F.price(S, 'buyer', o))}`), F.pure(S) && purityBar(r), F.pure(S) && el('span', {}, range(r))));
   } else if (F.isMachine(t)) kids.push(facing(), info(recipe(t, 24), el('span', {}, money(F.BUILD[t].cost))));
   else if (t === 'sorter') {
-    kids.push(facing(), ...F.THRESHOLDS.map(m => chip(minTag(m), () => { S.pick.sorter = m; renderTools(); renderContext(); }, { 'aria-pressed': String(S.pick.sorter === m) })), info(el('span', {}, money(F.BUILD.sorter.cost))));
+    kids.push(facing(), ...(F.pure(S) ? F.THRESHOLDS.map(m => chip(minTag(m), () => { S.pick.sorter = m; renderTools(); renderContext(); }, { 'aria-pressed': String(S.pick.sorter === m) }))
+      : [info(el('span', {}, 'Sends slag and scrap aside; pick another good in the inspector'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
   } else if (t === 'lift') {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
@@ -952,7 +1019,8 @@ const HELP = {
   bigsell: ['Sells, 15% dearer', 'A wide seller: takes goods along both long sides, up to four belts, and pays 15% more for everything.'],
   biglab: ['Research, 15% more', 'A wide lab: takes goods along both long sides, up to four belts, and earns 15% more research.'],
   center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
-  buyer: [null, 'Buys ore and sends it out of the front. Upgrading its contract buys purer ore.'],
+  buyer: [null, 'Buys ore and sends it out of the front.'],
+  scrubber: ['Halves smog nearby', 'Burns flux, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their smog.'],
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
@@ -976,7 +1044,7 @@ function machineTip(t, c) {
     lines.push(`Makes: ${F.makes(m) > 1 ? F.makes(m) + ' × ' : ''}${product}`);
   }
   if (m.by) lines.push(`Waste: ${byName}${m.every > 1 ? `, every ${nth(m.every)} run` : ' every run'}`);
-  if (m.min) lines.push(`Inputs must be ${m.min}% pure or better`);
+  if (F.minPu(S, t)) lines.push(`Inputs must be ${m.min}% pure or better`);
   // Where goods go in and come out.
   const big = F.isBig(t);
   if (big) {
@@ -1042,7 +1110,9 @@ function sideEditor(p, kind, onChange) {
 const PIECE_HINT = { belt: 'A belt needs one way out and at least one way in', split: 'A splitter needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
+const opText = op => op === 'over' && !F.pure(S) ? '33% faster, double waste' : OP_TEXT[op];
 function status(c, r, i) {
+  if (c.t === 'scrubber') return F.scrubbing(c) ? ['Scrubbing', 'good'] : ['Out of flux', 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
@@ -1081,7 +1151,8 @@ function renderInspector() {
   const title = staff ? `${staff.name}, ${staff.title}` : c.t === 'exit' ? 'Lift exit' : c.t === 'buyer' ? ITEMS[c.ore].n + ' purchaser' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
-  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n);
+  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
+    + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its contract buys purer ore.' : '');
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
@@ -1090,9 +1161,9 @@ function renderInspector() {
   else {
     if (c.t === 'buyer') {
       const now = F.purityRange(S, c.g);
-      kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
+      if (F.pure(S)) kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
       kids.push(rate(F.buyRate(S, mod)));
-      if (c.g < F.MAX_GRADE) {
+      if (F.pure(S) && c.g < F.MAX_GRADE) {
         const cost = F.upgradeCost(c.ore, c.g);
         actions.push(btn(`▲ ${range(F.purityRange(S, c.g + 1))} ${money(cost)}`, () => { if (result(F.upgradeBuyer(S, r, i))) changed(); }, { class: 'primary', 'data-cost': cost, 'data-act': 'upgrade' }));
       }
@@ -1103,7 +1174,7 @@ function renderInspector() {
       if (F.feature(S, 'modes')) {
         const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
-          el('span', { class: 'dim' }, OP_TEXT[c.op || 'std'])));
+          el('span', { class: 'dim' }, opText(c.op || 'std'))));
       }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
@@ -1117,10 +1188,11 @@ function renderInspector() {
     }
     if (c.t === 'sorter') {
       const item = c.mode === 'item';
-      if (F.feature(S, 'routing')) kids.push(line(
+      if (F.feature(S, 'routing') && F.pure(S)) kids.push(line(
         btn('By purity', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
         btn('By good', () => { if (result(F.setSort(S, r, i, 'item', c.item || F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(item) }),
         el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
+      if (!F.pure(S)) kids.push(line(el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
       if (!item) kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
       else kids.push(el('div', { class: 'row line picks' },
         btn([itemIcon('slag', 22), 'Waste'], () => { if (result(F.setSort(S, r, i, 'item', F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(c.item === F.WASTE) }),
@@ -1137,6 +1209,9 @@ function renderInspector() {
     if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' },
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
+    if (c.t === 'scrubber') kids.push(line(el('span', { id: 'i-flux' })));
+    const smog = smogText(c, r, i);
+    if (smog) kids.push(line(el('span', { class: 'dim' }, smog)));
     if (F.isDoor(c.t)) {
       const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
       if (L < 2 || L >= 4) kids.push(line(el('span', { class: 'dim' }, L >= 4 ? 'Open on every side' : `Open on the ${sides}`)));
@@ -1194,6 +1269,22 @@ function renderInspector() {
   goodsSig = '';
   liveInspector();
 }
+/* What a building does to the air, as plain facts (pollution only). */
+function smogText(c, r, i) {
+  if (!F.mech(S, 'pollution')) return '';
+  const by = sim.cover && sim.cover[r] && sim.cover[r].get(i), scrubbed = by && by.some(k => F.scrubbing(S.rooms[r][k]));
+  const half = scrubbed ? ' (halved: a scrubber is at work)' : by ? ' (a scrubber is in reach, but out of flux)' : '';
+  const n = x => per(x * Math.max(0, 1 - sim.B.smog));
+  if (c.t === 'buyer') return `Smog: ${n(F.SMOG.buy)} a second while buying${half}`;
+  if (F.isMachine(c.t)) {
+    const x = F.smogOf(c.t, c.op);
+    return x < 0 ? `Takes ${per(-x)} smog a second out of the air while it runs` : `Smog: ${n(x)} a second while running${half}`;
+  }
+  if (c.t === 'seller' || c.t === 'bigsell') return `Smog: ${n(F.SMOG.sale)} for each good sold, ${n(F.SMOG.dump)} for slag or scrap${half}`;
+  if (c.t === 'lab' || c.t === 'biglab') return `Smog: none for study, but ${n(F.SMOG.dump)} for each slag or scrap${half}`;
+  if (c.t === 'scrubber') return 'Its reach shows on the floor while it is selected.';
+  return '';
+}
 let goodsSig = '';
 function liveInspector() {
   const c = ui.sel && S.rooms[ui.sel.r][ui.sel.i], e = $('i-status');
@@ -1202,18 +1293,19 @@ function liveInspector() {
   e.textContent = text; e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
   if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
+  if ($('i-flux')) $('i-flux').textContent = `Flux ${c.fx} of ${F.SCRUB.hold}${F.scrubbing(c) ? ` · ${Math.ceil(c.burn)}s left on this one` : ''}`;
   const box = $('i-goods');
   if (!box) return;
   const held = holding(c), sig = JSON.stringify(held);
   if (sig === goodsSig) return;
   goodsSig = sig;
-  box.replaceChildren(...held.map(([k, pu]) => el('span', {}, itemIcon(k, 20, pu), pu + '%')));
+  box.replaceChildren(...held.map(([k, pu]) => el('span', {}, itemIcon(k, 20, pu), F.pure(S) ? pu + '%' : '')));
 }
 
 /* ================= panels ================= */
 // Screens appear as they are discovered: research with labs, staff with the payroll milestone.
 const TABS = [
-  ['floor', 'Floor', () => true], ['research', 'Research', () => researching()], ['staff', 'Staff', () => F.feature(S, 'staff')],
+  ['floor', 'Floor', () => true], ['research', 'Research', () => researching()], ['staff', 'Staff', () => F.feature(S, 'staff') || S.staff.length > 0],
   ['journal', 'Journal', () => true], ['menu', 'Menu', () => true],
 ];
 function openPanel(id) {
@@ -1232,18 +1324,18 @@ function renderTabs() {
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that have backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
   intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of machine' };
-const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research' };
+const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research', air: 'smog the air clears' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
   const out = [];
   if (g.feature) out.push(FEATURE_NAME[g.feature]);
   for (const id of [].concat(g.up || [], g.ups || [])) out.push('New upgrade: ' + F.REPEAT.find(u => u.id === id).n);
-  if (g.bonus) for (const k in g.bonus) out.push(`+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
+  if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} smog` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
   return out;
 }
 const unlocks = t => el('div', { class: 'unlocks' },
   t.ores.map(o => el('span', {}, buildIcon('buyer', 28, o), ITEMS[o].n)),
-  t.machines.map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
+  t.machines.filter(m => F.live(S, F.BUILD[m]) && !F.unlocked(S, m)).map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
   gifts(t).map(text => el('span', { class: 'gift' }, '✦ ' + text)));
 const CLUE_VERB = { study: 'lab study', make: 'make', sell: 'sell' };
 /* One line of a clue: the good, what to do with it, and how far along it is. Kept current by liveMeters. */
@@ -1257,18 +1349,19 @@ function clueLine([kind, item, n]) {
 }
 function treeBody() {
   const by = { open: [], clue: [], known: [], done: [], hidden: [] };
-  for (const t of F.RESEARCH) by[F.ideaState(S, t)].push(t);
+  const list = F.ideas(S);
+  for (const t of list) by[F.ideaState(S, t)].push(t);
   by.open.sort((a, b) => a.cost - b.cost);
-  const found = F.RESEARCH.length - by.hidden.length - by.clue.length;
+  const found = list.length - by.hidden.length - by.clue.length;
   const fresh = t => ui.fresh.has(t.id) ? el('span', { class: 'new' }, 'NEW') : null;
   const open = t => el('div', { class: 'card' },
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, t.n, fresh(t)),
       btn(fmt(t.cost) + ' RP', () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); ui.fresh.delete(t.id); changed(); renderPanel(); } }, { 'data-rp': t.cost, class: 'primary', disabled: S.rp < t.cost })),
     unlocks(t), el('div', { class: 'meter rp' }, el('i', { 'data-need': t.cost, style: `width:${pct(Math.min(1, S.rp / t.cost))}` })));
   const clue = t => el('div', { class: 'card clue-card' },
-    el('div', { class: 'row' }, el('h3', { class: 'grow' }, '???'), el('span', { class: 'tag' }, 'An idea is forming')), t.clue.map(clueLine));
+    el('div', { class: 'row' }, el('h3', { class: 'grow' }, F.knownIdea(S, t.id) ? t.n : '???'), el('span', { class: 'tag' }, F.knownIdea(S, t.id) ? 'Known from an earlier run' : 'An idea is forming')), t.clue.map(clueLine));
   const known = t => el('div', { class: 'card locked' }, el('h3', {}, t.n), unlocks(t), el('p', { class: 'dim' }, 'Needs earlier research first'));
-  const out = [el('p', { class: 'dim' }, `Ideas found: ${found} of ${F.RESEARCH.length}. Labs turn goods into research points, and studying new goods gives people ideas.`)];
+  const out = [el('p', { class: 'dim' }, `Ideas found: ${found} of ${list.length}. Labs turn goods into research points, and studying new goods gives people ideas.`)];
   if (by.open.length) out.push(el('h3', {}, 'Ready to research'), ...by.open.map(open));
   if (by.clue.length) out.push(el('h3', {}, 'Ideas forming'), ...by.clue.map(clue));
   if (by.known.length) out.push(el('h3', {}, 'Waiting'), ...by.known.map(known));
@@ -1276,7 +1369,8 @@ function treeBody() {
   if (by.hidden.length) out.push(el('p', { class: 'dim' }, `${by.hidden.length} more ${by.hidden.length === 1 ? 'idea hasn’t' : 'ideas haven’t'} occurred to anyone yet.`));
   return out;
 }
-const openUps = () => F.REPEAT.filter(u => F.upOpen(S, u.id));
+const openUps = () => F.REPEAT.filter(u => F.live(S, u) && F.upOpen(S, u.id));
+const upsHere = () => F.REPEAT.filter(u => F.live(S, u)); // the upgrades this run has
 function upgradesBody() {
   const list = openUps();
   return [...list.map(u => {
@@ -1284,18 +1378,18 @@ function upgradesBody() {
     return el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
       btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', 'data-rp': max ? 0 : cost, disabled: max || S.rp < cost })));
-  }), list.length < F.REPEAT.length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${F.REPEAT.length}. Milestones and research turn up the rest.`)];
+  }), list.length < upsHere().length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${upsHere().length}. Milestones and research turn up the rest.`)];
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
 function bookBody() {
-  const out = [], ratio = F.feature(S, 'ratios'), pu = 35 + 2 * S.rep.assay;
+  const out = [], ratio = F.feature(S, 'ratios'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
   if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per machine. Somebody may yet work out how they fit together.'));
   else out.push(el('p', { class: 'dim' }, `Each machine at full speed, with your research and tuning. A purchaser delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.tuneMax(S)}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${lvl ? ` · tuned ${lvl}/${F.tuneMax(S)}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
@@ -1306,20 +1400,92 @@ function bookBody() {
 const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : fmt(n);
 const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
 function goalsBody() {
-  const list = F.MILESTONES, done = list.filter(m => S.mile[m.id]), sight = list.filter(m => !S.mile[m.id] && F.mileShown(S, m));
+  const list = F.goals(S), done = list.filter(m => S.mile[m.id]), sight = list.filter(m => !S.mile[m.id] && F.mileShown(S, m));
   const goal = m => {
     const [have, need] = m.progress(S);
     return el('div', { class: 'card' },
       el('div', { class: 'row' }, el('h3', { class: 'grow' }, m.n), el('span', { class: 'tag', 'data-mile': m.id }, mileText(m))),
       el('p', {}, m.goal), el('div', { class: 'meter' }, el('i', { 'data-mile': m.id, style: `width:${pct(Math.min(1, have / need))}` })),
-      el('p', { class: 'dim' }, 'Reward: ???'));
+      el('p', { class: 'dim' }, 'Reward: ' + (S.legacy.miles.includes(m.id) ? gifts(m.gives).join(', ') : '???')));
   };
   const reached = m => el('div', { class: 'card done' }, el('h3', {}, '★ ' + m.n), el('p', { class: 'dim' }, m.goal), el('p', { class: 'gift' }, gifts(m.gives).join(', ')));
   const hidden = list.length - done.length - sight.length;
-  return [completionCard(), el('p', { class: 'dim' }, `Milestones reached: ${done.length} of ${list.length}`),
+  return [prestigeCard(), completionCard(), el('p', { class: 'dim' }, `Milestones reached: ${done.length} of ${list.length}`),
     sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
     done.length && el('h3', {}, 'Reached'), ...done.slice().reverse().map(reached),
     hidden > 0 && el('p', { class: 'dim' }, `${hidden} more not yet in sight.`)];
+}
+/* ---- prestige ---- */
+const many = (n, word) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`;
+/* The way to a fresh start: a hint of what the next level brings, what comes along, and what this run still hides.
+   What a mechanic actually does stays a surprise until the player has started over (see levelCard). */
+const teaseOf = info => info.mech ? info.mech.tease : 'No new mechanic yet: everything just runs faster.';
+function prestigeCard() {
+  const info = F.prestigeInfo(S), lvl = F.level(S);
+  if (!info.ready && !lvl) return null;
+  const on = F.LEVELS.slice(0, lvl), runs = S.legacy.runs.length;
+  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? `Prestige ${lvl}` : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `×${F.speedOf(lvl).toFixed(2)} speed`) : null)];
+  if (lvl) kids.push(...on.map(L => el('p', { class: 'dim' }, `${L.n}: ${L.d}`)),
+    el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`));
+  if (info.ready) kids.push(
+    el('div', { class: 'tease' }, el('b', {}, `Prestige ${info.next}: ???`), el('p', {}, teaseOf(info))),
+    el('p', { class: 'dim' }, `Starting over runs everything ${pct(F.PRESTIGE.speed - 1)} faster again (×${info.speed.toFixed(2)} in all). Blueprints, the names of everything found and up to ${many(info.keep, 'member')} of staff come along.`),
+    el('p', { class: 'dim' }, `Still to find in this run: ${many(info.goods, 'good')}, ${many(info.ideas, 'idea')} and ${many(info.goals, 'milestone')}.`),
+    btn('Start over…', prestigeModal, { class: 'primary' }));
+  else kids.push(el('p', { class: 'dim' }, `The next fresh start opens with the ${ROOMS[F.PRESTIGE.gate - 1].n}.`));
+  return el('div', { class: 'card prestige' }, kids);
+}
+/* Starting over takes two steps: who comes along (when there is anyone), then a last look at what ends, what comes
+   along and a hint of what is next, with the one button that does it. */
+function prestigeModal() {
+  const info = F.prestigeInfo(S), m = $('modal'), pick = new Set(), staff = S.staff.slice().sort((x, y) => y.rar - x.rar || x.id - y.id);
+  let step = staff.length ? 'staff' : 'sure';
+  const close = btn('Not yet', () => { m.hidden = true; });
+  const render = () => {
+    let body;
+    if (step === 'staff') body = [
+      el('h2', {}, 'Who comes along?'),
+      el('p', { class: 'dim' }, `Pick up to ${many(info.keep, 'member')} of staff. They rejoin on the bench, on a beginner's wage; the rest leave.`),
+      el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${a.name}, ${RARITY[a.rar].n}`)], () => {
+        if (pick.has(a.id)) pick.delete(a.id); else if (pick.size < info.keep) pick.add(a.id); else return toast(`You can bring ${info.keep}: tap a chosen one to swap`);
+        render();
+      }, { class: 'chip', 'aria-pressed': String(pick.has(a.id)) }))),
+      el('div', { class: 'row' }, close, btn(pick.size ? 'Next' : 'Next, with nobody', () => { step = 'sure'; render(); }, { class: 'primary' }))];
+    else {
+      const kept = staff.filter(a => pick.has(a.id)).map(a => `${a.name} (${RARITY[a.rar].n})`);
+      body = [
+        el('h2', {}, `Start over at prestige ${info.next}?`),
+        el('p', {}, `This factory ends here: ${money(S.money)}, ${many(S.rooms.length, 'room')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, 'milestone')}, with every upgrade${F.pure(S) ? ', tuning level and contract' : ' and tuning level'}.`),
+        el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. Everything runs ×${info.speed.toFixed(2)} as fast.`),
+        el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
+        el('p', { class: 'dim' }, 'A copy of this factory is kept in Menu → Backups.'),
+        el('div', { class: 'row' }, staff.length ? btn('Back', () => { step = 'staff'; render(); }) : close,
+          btn(`Yes, start prestige ${info.next}`, () => startOver([...pick], false), { class: 'danger' }))];
+    }
+    m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Start over' }, body));
+    m.hidden = false;
+  };
+  render();
+}
+function startOver(keep, force) {
+  const res = F.prestige(S, keep, Date.now(), force);
+  if (!result(res)) return;
+  backup(); // the factory left behind can be restored from the Menu
+  const next = res.state; next.lastSeen = Date.now();
+  $('modal').hidden = true;
+  adopt(next, false); persist(true); openPanel('floor'); levelCard();
+}
+/* What the new level brings, shown once as it starts. */
+function levelCard() {
+  const lvl = F.level(S), L = F.LEVELS[lvl - 1], m = $('modal');
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Prestige ' + lvl },
+    el('h2', {}, `Prestige ${lvl}${L ? ': ' + L.n : ''}`),
+    el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
+    el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(a => a.name))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
+    L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The smog meter is first in the rooms bar: tap it for the numbers. Each building\'s smog shows when you inspect it.'),
+    L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. Assaying brings sorters that split a line by purity.'),
+    btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
+  m.hidden = false;
 }
 /* How much of everything there is to get has been got: research, milestones, goods, rooms, upgrades, tuning. */
 const donePct = share => Math.floor(share * 100 + 1e-9) + '%';
@@ -1342,7 +1508,8 @@ function ledgerBody() {
       itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts && counts[k] ? ` · ${per(counts[k])}/s at $${per(v / counts[k])}` : '')),
       el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
   };
-  return [...past, el('h3', {}, 'Right now'), el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
+  const levy = p.levy ? `, $${per(p.levy)} /s of pollution levy` : '';
+  return [...past, el('h3', {}, 'Right now'), el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}${levy}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
     ...table('Sales a second', p.value, p.sold, v => '$' + per(v)), ...table('Research a second', p.rpBy, null, v => per(v) + ' RP')];
 }
 const signed = n => n < 0 ? '−' + money(-n) : money(n);
@@ -1417,7 +1584,8 @@ function staffBody() {
     el('div', { class: 'grow' }, el('h3', {}, `Bench ${F.benchCount(S)} of ${F.benchCap(S)}`),
       el('p', { class: sim.unpaid ? 'bad' : 'dim' }, `Wages ${pay(F.payroll(S))} /s${sim.unpaid ? '. Unpaid: staff have stopped work' : ''}. Benched staff get half pay.`)),
     more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat }))));
-  if (S.applicants) {
+  if (!F.feature(S, 'staff')) out.push(el('p', { class: 'dim' }, 'Hiring opens again as the factory starts to earn. Your staff from the last run are on the bench: place them on the floor.'));
+  else if (S.applicants) {
     out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
       el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
   } else {
@@ -1462,7 +1630,33 @@ function devBody() {
   });
   return [el('h3', {}, 'Dev tools'),
     el('p', { class: 'dim' }, 'This dev build saves apart from the game. The speed button goes up to 10×, no warp needed. Skipping ahead pays what the floor earns now (as measured for $/s) and counts the goods it makes, sells and studies.'),
-    el('div', { class: 'row' }, skip(3600, 'Skip 1 hour'), skip(8 * 3600, 'Skip 8 hours'), skip(86400, 'Skip 1 day'))];
+    el('div', { class: 'row' }, skip(3600, 'Skip 1 hour'), skip(8 * 3600, 'Skip 8 hours'), skip(86400, 'Skip 1 day')),
+    ...devLevels(),
+    el('p', { class: 'dim' }, `Prestiging here goes through the real fresh start, skipping the wait for the Hangar and keeping your best ${many(F.keepCount(S), 'member')} of staff.`),
+    btn(ui.arm === 'devprestige' ? 'Tap again' : `Prestige now (to ${F.level(S) + 1})`, () => {
+      if (!armed('devprestige')) return renderPanel();
+      startOver(S.staff.slice().sort((x, y) => y.rar - x.rar).slice(0, F.keepCount(S)).map(a => a.id), true);
+    }, { class: 'danger' })];
+}
+/* Hop between prestige levels: tap a level to switch this factory to it as it stands, or start a fresh one there. */
+function devLevels() {
+  const lvl = F.level(S), top = F.LEVELS.length + 1; // one past the last mechanic: speed only
+  const label = n => n === 0 ? 'Base game' : F.LEVELS[n - 1] ? F.LEVELS[n - 1].n : 'Speed only';
+  const go = (n, fresh) => {
+    const res = F.setLevel(S, n, fresh, Date.now());
+    if (!result(res)) return;
+    if (fresh) backup(); // the factory left behind is in Backups
+    res.state.lastSeen = Date.now();
+    adopt(res.state, false); persist(true); renderPanel();
+    toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ×${F.speedOf(n).toFixed(2)} speed`);
+  };
+  return [el('h3', {}, 'Prestige level'),
+    el('p', { class: 'dim' }, `At prestige ${lvl} (${F.LEVELS.slice(0, lvl).map(L => L.n).join(', ') || 'no mechanics'}${S.always.length ? `, plus ${S.always.join(', ')} kept from an old save` : ''}). A level keeps this factory as it is and switches only the mechanics and speed; a fresh start begins a new one at that level.`),
+    el('div', { class: 'row wrap' }, [...Array(top + 1).keys()].map(n => btn(`${n} · ${label(n)}`, () => go(n, false), { class: 'chip', 'aria-pressed': String(n === lvl && !S.always.length) }))),
+    btn(ui.arm === 'devfresh' ? 'Tap again: this factory goes to Backups' : `Fresh start at prestige ${lvl}`, () => {
+      if (!armed('devfresh')) return renderPanel();
+      go(lvl, true);
+    }, { class: 'danger' })];
 }
 function menuBody() {
   const out = DEV ? devBody() : [];
@@ -1562,10 +1756,10 @@ $('importsave').addEventListener('change', e => {
 let panelSig = '';
 /* Anything that would change what a panel shows; it is rebuilt when this differs. Progress bars update in place. */
 function panelSignature() {
-  if (ui.panel === 'research') return [ui.rtab, F.RESEARCH.map(t => F.ideaState(S, t)[0] + +(S.rp >= t.cost)).join(''),
+  if (ui.panel === 'research') return [ui.rtab, F.ideas(S).map(t => F.ideaState(S, t)[0] + +(S.rp >= t.cost)).join(''),
     F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length].join('|');
-  if (ui.panel === 'journal') return [ui.jtab, F.MILESTONES.map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : ''].join('|');
-  if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0);
+  if (ui.panel === 'journal') return [ui.jtab, F.goals(S).map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), +F.canPrestige(S), S.staff.length, ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : ''].join('|');
+  if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0) + +F.feature(S, 'staff');
   if (ui.panel === 'menu') return +F.feature(S, 'away') + F.AWAY.map(u => +(S.money >= F.awayCost(S, u))).join('');
   return '';
 }
@@ -1668,6 +1862,7 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
+  A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
@@ -1707,7 +1902,7 @@ function awayCard() {
 const TUTORIAL = [
   { n: 'Purchasers', tile: 'buyer', text: 'This hatch is an ore purchaser. It buys iron ore and sends it out of its yellow arrow onto the belt. More are under Ores; each costs a little more than the last. Drag with the Belt tool to join things up.' },
   { n: 'Machines', tile: 'smelter', text: 'The smelter turns ore into iron ingots. Goods go in at green arrows and come out at yellow ones. One purchaser keeps two smelters busy, so this line has room for another. Every machine is under Make.' },
-  { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last, and purer goods sell for more. Your money, and what you earn a second, are at the top.' },
+  { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last. Your money, and what you earn a second, are at the top.' },
   { n: 'Pause and speed', text: '⏸ stops the floor so you can plan: you can still build and delete. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×.' },
   { n: 'Unlocking more', text: 'Most of the game is hidden at first. Goals turn up in the Journal, and reaching one unlocks something new, starting with labs. Labs turn goods into research points, and ideas show up as ??? clues to chase. Tap any i for help.' },
 ];
@@ -1819,7 +2014,7 @@ $('speed').addEventListener('click', cycleSpeed);
 $('pause').addEventListener('click', togglePause);
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
-$('loads').addEventListener('click', () => { ui.loads = !ui.loads; $('loads').setAttribute('aria-pressed', String(ui.loads)); });
+$('loads').addEventListener('click', cycleOverlay);
 new ResizeObserver(() => resize()).observe(stageEl);
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
 const sizeBars = () => {

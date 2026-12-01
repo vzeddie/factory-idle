@@ -6,7 +6,7 @@ let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('ok -', name); }
 /* Everything unlocked, but none of the research or milestones that add a bonus, so rates stay at their base. */
 function rich(rooms = 1) {
-  const s = F.newState();
+  const s = F.newState(); s.always = ['purity']; // purity on at level 0, as in a save from before it moved to prestige 1
   s.money = 1e15; s.rooms = [F.emptyRoom(0)];
   for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true;
   for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
@@ -508,7 +508,7 @@ function makeable(have) {
 }
 const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
-  const s = F.newState(); s.rp = 1e12; everywhere(s);
+  const s = F.newState(); s.rp = 1e12; everywhere(s); s.prestige = F.LEVELS.length; // every mechanic's research too
   let progress = true;
   while (progress) { progress = false; for (const t of F.RESEARCH) if (F.buyResearch(s, t.id).ok) progress = true; }
   assert(F.RESEARCH.every(t => s.research[t.id]));
@@ -603,7 +603,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
@@ -828,8 +828,8 @@ test('an item sorter sends one kind ahead and everything else aside', () => {
   assert(F.sortsAhead(cell(s, 2, 2), 'slag', 0) && F.sortsAhead(cell(s, 2, 2), 'scrap', 0) && !F.sortsAhead(cell(s, 2, 2), 'sand', 0));
   assert(F.setSort(s, 0, at(2, 2), 'purity').ok); assert.strictEqual(cell(s, 2, 2).mode, undefined);
 });
-test('item sorting and splitter priority need Smart routing', () => {
-  const s = F.newState(); s.money = 1e6; s.research.logistics = true; s.research.assaying = true;
+test('item sorting and splitter priority need Smart routing (with purity, sorters come with Assaying)', () => {
+  const s = F.newState(); s.always = ['purity']; s.money = 1e6; s.research.logistics = true; s.research.assaying = true;
   put(s, 1, 4, 'sorter', E); put(s, 3, 4, 'split', E);
   assert(!F.setSort(s, 0, at(1, 4), 'item', 'wire').ok);
   assert(!F.setPrio(s, 0, at(3, 4), 1).ok);
@@ -1720,6 +1720,225 @@ test('the income history keeps at most 120 points, averaging as it thins out', (
   const back = F.revive(JSON.parse(JSON.stringify(s))); assert.deepStrictEqual(back.hist, s.hist);
   const old = JSON.parse(JSON.stringify(F.newState())); for (const k of ['hist', 'spent', 'rpEarned', 'wait']) delete old[k]; old.rp = 42;
   const o = F.revive(old); assert.deepStrictEqual(o.hist.pts, []); assert.deepStrictEqual(o.spent, {}); assert.strictEqual(o.rpEarned, 42); assert.strictEqual(o.wait, 0);
+});
+/* ---------- prestige ---------- */
+const SMOGGY = F.LEVELS.findIndex(L => L.mech === 'pollution') + 1; // the first level with pollution
+const hangar = s => { while (s.rooms.length < F.PRESTIGE.gate) { s.money = 1e15; assert(F.buyRoom(s).ok); } };
+test('prestige opens with the Hangar and starts over one level up, keeping names, a record and chosen staff', () => {
+  const s = rich(); s.earned = 5e9; s.research.shaping = true; s.made.plate = 10; s.mile.black = 1;
+  for (let k = 0; k < 3; k++) s.staff.push(F.makeStaff(s, 4, Math.random));
+  s.staff.forEach(a => { a.paid = 1e6; });
+  assert(!F.canPrestige(s)); assert(!F.prestige(s, []).ok, 'not before the Hangar');
+  hangar(s);
+  const info = F.prestigeInfo(s);
+  assert(info.ready && info.next === 1 && info.mech.mech === 'purity' && info.keep === 1);
+  assert(info.goods > 0 && info.ideas > 0 && info.goals > 0, 'a few things are still to find');
+  assert(!F.prestige(s, [s.staff[0].id, s.staff[1].id]).ok, 'only one at the first prestige');
+  const res = F.prestige(s, [s.staff[0].id], 1234);
+  assert(res.ok);
+  const n = res.state;
+  assert.strictEqual(n.prestige, 1); assert.strictEqual(n.rooms.length, 1); assert.strictEqual(n.money, F.newState().money);
+  assert.deepStrictEqual(n.research, {}); assert.deepStrictEqual(n.mile, {});
+  assert.strictEqual(n.staff.length, 1); assert.strictEqual(n.staff[0].name, s.staff[0].name);
+  assert.strictEqual(n.staff[0].paid, F.recruitCost(n), 'kept staff start on a beginner\'s wage');
+  assert(!F.staffPos(n, n.staff[0].id), 'on the bench');
+  assert(F.known(n, 'plate') && !F.seen(n, 'plate'), 'the name is known, the good is not yet found this run');
+  assert(F.knownIdea(n, 'shaping') && n.legacy.miles.includes('black'));
+  assert.strictEqual(n.legacy.runs.length, 1); assert.strictEqual(n.legacy.runs[0].earned, 5e9);
+  // Each later prestige keeps one more, up to the most the bench can ever hold.
+  const t = F.newState(); t.prestige = 3; assert.strictEqual(F.keepCount(t), 4); t.prestige = 50; assert.strictEqual(F.keepCount(t), F.BENCH + F.SEATS.max);
+});
+test('without purity (prestige 0) every purity system is gone, and it all comes back at prestige 1', () => {
+  const s = F.newState(); s.money = 1e9;
+  for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true; // even Assaying marked done counts for nothing here
+  for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
+  assert(!F.pure(s));
+  // Goods: bought at par, worth their value times their stage's markup; no minimums, no contracts.
+  const sim = F.createSim(s); sim.run(20);
+  const sold = []; for (const c of s.rooms[0]) if (c && c.q) sold.push(...c.q.map(g => g.pu));
+  assert(sold.length && sold.every(pu => pu === F.PAR), 'everything at par');
+  near(F.saleValue(s, 'iron_ingot', 99, null), F.ITEMS.iron_ingot.v, 1e-9, 'an ingot sells for its value, whatever its purity');
+  near(F.saleValue(s, 'robot', 10, null), F.ITEMS.robot.v * F.ITEMS.robot.std, 1e-6, 'a late good carries its markup');
+  assert(F.ITEMS.iron_ore.std === 1 && F.ITEMS.rocket.std > 2.5 && F.ITEMS.chip.std > F.ITEMS.gear.std);
+  assert(!F.upgradeBuyer(s, 0, at(1, 1)).ok, 'no contracts');
+  assert.strictEqual(F.minPu(s, 'rocketyard'), 0);
+  put(s, 3, 4, 'satbay', E); assert(F.canTake(cell(s, 3, 4), -1, 'computer', 1, s), 'any purity goes in');
+  // Research and buildings: no Assaying, Better suppliers or washer; sorters come with Smart routing and sort by good.
+  for (const id of ['assaying']) assert.strictEqual(F.ideaState(s, F.RESEARCH.find(t => t.id === id)), 'hidden');
+  assert.deepStrictEqual(F.reqs(s, F.RESEARCH.find(t => t.id === 'routing')), ['logistics', 'copper'], 'a missing prerequisite is replaced by its own');
+  assert(!F.unlocked(s, 'washer') && F.unlocked(s, 'sorter') && !F.upOpen(s, 'assay'));
+  assert(F.REPEAT.every(u => u.id !== 'assay' || !F.live(s, u)) && F.upMax(s) === F.upMax() - F.REPEAT.find(u => u.id === 'assay').max);
+  put(s, 5, 7, 'sorter', E); assert.strictEqual(cell(s, 5, 7).mode, 'item'); assert.strictEqual(cell(s, 5, 7).item, F.WASTE);
+  assert(!F.setSort(s, 0, at(5, 7), 'purity').ok && !F.setMin(s, 0, at(5, 7), 55).ok);
+  assert(F.goals(s).every(m => m.mech !== 'purity') && F.kindsOf(s).length === Object.keys(F.MACHINES).length - 1);
+  // Staff: no Assayers.
+  for (let k = 0; k < 300; k++) assert(F.makeStaff(s, 4, Math.random).perks.every(p => p.k !== 'purity'));
+  // Overdrive costs no purity.
+  s.research.modes = true; put(s, 6, 0, 'crucible', S); assert(F.setOp(s, 0, at(6, 0), 'over').ok);
+  const c = cell(s, 6, 0); c.inv = { copper_ore: [35, 35] }; F.createSim(s).step(); assert.strictEqual(c.cur, F.PAR);
+  // Prestige 1 brings it all back.
+  const t = F.newState(); t.prestige = F.LEVELS.findIndex(L => L.mech === 'purity') + 1;
+  assert(F.pure(t) && F.minPu(t, 'rocketyard') === 85 && F.live(t, F.RESEARCH.find(x => x.id === 'assaying')) && F.goals(t).some(m => m.id === 'pristine'));
+  near(F.saleValue(t, 'iron_ingot', 100, null), F.ITEMS.iron_ingot.v * F.worth(100), 1e-9);
+  // A factory saved before purity moved keeps it.
+  const old = JSON.parse(JSON.stringify(F.newState())); delete old.prestige; delete old.always;
+  assert(F.pure(F.revive(old))); assert(!F.pure(F.revive(JSON.parse(JSON.stringify(F.newState())))), 'a new one doesn\'t');
+});
+test('each prestige level runs the whole floor 10% faster, so ratios hold and away pay follows', () => {
+  const a = F.newState(), b = F.newState(); b.prestige = 1;
+  near(F.craftRate(b, 'smelter', null) / F.craftRate(a, 'smelter', null), 1.1, 1e-9);
+  near(F.buyRate(b, null) / F.buyRate(a, null), 1.1, 1e-9);
+  near(F.beltSpeed(b) / F.beltSpeed(a), 1.1, 1e-9);
+  b.prestige = 2; near(F.clock(b), 1.21, 1e-9); b.prestige = 1;
+  const pa = F.project(a), pb = F.project(b);
+  near(pb.money / pa.money, 1.1, 0.03, 'the starter line earns 10% more');
+  assert.strictEqual(pb.levy, 0, 'one small line is well within what the air clears');
+  near(F.awayGain(b, 3600, pb).money / F.awayGain(a, 3600, pa).money, 1.1, 0.03, 'and so does time away');
+});
+test('pollution exists only from its prestige level: its research, milestones and scrubbers', () => {
+  const s = rich(); s.research.scrubbing = true;
+  const ids = F.RESEARCH.filter(t => t.mech).map(t => t.id);
+  assert(F.LEVELS.every(L => L.mech && L.n && L.tease && L.d), 'every level has a name, a teaser and an explanation');
+  assert(ids.includes('scrubbing') && F.MILESTONES.some(m => m.mech === 'pollution'));
+  assert(F.ideas(s).every(t => t.mech !== 'pollution') && F.goals(s).every(m => m.mech !== 'pollution'));
+  assert(!F.unlocked(s, 'scrubber')); assert(!F.place(s, 0, at(3, 3), { t: 'scrubber', d: 0 }).ok);
+  assert.strictEqual(F.ideaState(s, F.RESEARCH.find(t => t.id === 'catalysts')), 'hidden');
+  F.createSim(s).run(30); assert.strictEqual(s.smog, 0, 'prestige 0 has no smog');
+  s.prestige = SMOGGY;
+  assert(F.unlocked(s, 'scrubber')); assert(F.ideas(s).length === F.RESEARCH.length && F.goals(s).length === F.MILESTONES.length);
+  const parts = Object.fromEntries(F.completion(s).parts.map(([n, , of]) => [n, of]));
+  assert.strictEqual(parts.Research, F.RESEARCH.length); assert.strictEqual(parts.Milestones, F.MILESTONES.length);
+});
+test('the levy is a straight line: each 10% of smog over what the air clears takes 5% of sales, up to 90%', () => {
+  near(F.levyOf(50, 100), 0, 1e-12); near(F.levyOf(100, 100), 0, 1e-12); near(F.levyOf(110, 100), 0.05, 1e-12);
+  near(F.levyOf(200, 100), 0.5, 1e-12); near(F.levyOf(1e6, 100), 0.9, 1e-12);
+  const s = F.newState(); near(F.clearing(s), F.AIR[0] * F.SMOG.air, 1e-9);
+  hangar(s); assert(F.clearing(s) > F.AIR.slice(0, 5).reduce((a, b) => a + b, 0) * F.SMOG.air - 1e-9);
+  const out = F.newState(); out.rooms = F.ROOMS.slice(0, 6).map((_, r) => F.emptyRoom(r));
+  near(F.clearing(out) - F.clearing(Object.assign(F.newState(), { rooms: out.rooms.slice(0, 5) })), F.AIR[5] * F.SMOG.air * F.SMOG.outdoor, 1e-9, 'the Yard is open air');
+});
+test('smog takes its share of every sale, counted as spending, and never more than sales bring in', () => {
+  const s = F.newState(); s.prestige = SMOGGY;
+  const sim = F.createSim(s); sim.run(60); // the starter line, running
+  const before = { money: s.money, earned: s.earned };
+  for (let k = 0; k < 400; k++) { s.smog = 2 * F.clearing(s); sim.step(); } // held at twice what the air clears
+  const got = s.money - before.money, gross = s.earned - before.earned;
+  assert(gross > 0, 'something sold'); near(got / gross, 0.5, 1e-6, 'half the sales go on the levy');
+  near(s.spent.levy, gross - got, 1e-9);
+  // Measured on a copy, the levy shows in the money rate, so away pay is after the levy too.
+  const t = F.newState(); t.prestige = SMOGGY; t.rooms[0][at(4, 1)] = null; t.rooms[0][at(3, 1)] = null; // a purchaser selling raw ore
+  t.rooms[0][at(4, 1)] = F.newCell('belt', 1); t.rooms[0][at(3, 1)] = F.newCell('belt', 1);
+  const p = F.project(t);
+  near(p.money + p.levy, p.value.iron_ore, 1e-9);
+  const m0 = t.money; F.credit(t, 100, { money: -5, wages: 10, levy: 5, rp: 0 }); assert(t.money >= 0 && t.money <= m0 + 1e-9);
+});
+test('working buildings make smog a second, whatever their speed; Clean halves it and Overdrive doubles it', () => {
+  const smog = (op, tune) => {
+    const s = rich(); s.prestige = SMOGGY; s.research.modes = true; if (tune) s.tune.crucible = 10;
+    put(s, 1, 0, 'crucible', E); // nothing to sell to, so only the crucible makes smog
+    if (op) assert(F.setOp(s, 0, at(1, 0), op).ok);
+    const c = cell(s, 1, 0); c.inv = { copper_ore: new Array(8).fill(60) };
+    const sim = F.createSim(s);
+    let made = 0;
+    for (let k = 0; k < 10; k++) { sim.step(); made += sim.smog; }
+    return { made };
+  };
+  const std = smog(), fast = smog(null, true), clean = smog('clean'), over = smog('over');
+  near(std.made, F.SMOG.run.smelt * F.DT * 10, 1e-9, 'one smog a second while smelting');
+  near(fast.made, std.made, 1e-9, 'tuning makes no more smog a second');
+  near(clean.made, std.made * 0.5, 1e-9); near(over.made, std.made * 2, 1e-9);
+});
+test('dumped slag and scrap are dirty, sold goods a little, and crushers take smog out', () => {
+  const dump = (it, t) => {
+    const s = rich(); s.prestige = SMOGGY;
+    put(s, 0, 0, 'belt', E); put(s, 1, 0, t, 0); cell(s, 1, 0).ins = [3];
+    cell(s, 0, 0).q = [goods(it, 30)];
+    const sim = F.createSim(s); sim.step();
+    assert.strictEqual(cell(s, 0, 0).q.length, 0, it + ' was taken');
+    return sim.smog;
+  };
+  near(dump('slag', 'seller'), F.SMOG.dump, 1e-9); near(dump('scrap', 'lab'), F.SMOG.dump, 1e-9, 'studying refuse is dumping it too');
+  near(dump('iron_ingot', 'seller'), F.SMOG.sale, 1e-9); near(dump('iron_ingot', 'lab'), 0, 1e-9);
+  const s = rich(); s.prestige = SMOGGY; put(s, 1, 2, 'crusher', E); cell(s, 1, 2).inv = { slag: [30, 30, 30] };
+  const sim = F.createSim(s); sim.step();
+  near(sim.smog, F.SMOG.green.crusher * F.DT, 1e-9, 'a crusher at work takes smog out');
+});
+test('a scrubber with flux halves the smog of the buildings around it, and burns one flux every 8 seconds', () => {
+  const run = flux => {
+    const s = rich(); s.prestige = SMOGGY; s.research.scrubbing = true;
+    put(s, 1, 1, 'smelter', E); put(s, 2, 2, 'scrubber', 0); put(s, 5, 5, 'smelter', E);
+    if (flux) Object.assign(cell(s, 2, 2), { fx: 2, burn: 5 }); // already burning
+    for (const [x, y] of [[1, 1], [5, 5]]) cell(s, x, y).inv = { iron_ore: new Array(8).fill(40) };
+    const sim = F.createSim(s);
+    let made = 0;
+    for (let k = 0; k < 10; k++) { sim.step(); made += sim.smog; }
+    return { made, s, sc: cell(s, 2, 2) };
+  };
+  const off = run(false), on = run(true);
+  near(off.made, 2 * F.SMOG.run.smelt * F.DT * 10, 1e-9, 'two smelters at a smog a second each');
+  near(on.made, off.made * 0.75, 1e-9, 'the one in reach makes half');
+  assert.strictEqual(on.sc.fx, 2); near(on.sc.burn, 4, 1e-9);
+  assert(F.canTake(on.sc, 0, 'flux', 50) && !F.canTake(on.sc, 0, 'slag', 50));
+  on.sc.fx = F.SCRUB.hold; assert(!F.canTake(on.sc, 0, 'flux', 50), 'it holds four');
+  on.sc.burn = 0; const sim = F.createSim(on.s); sim.run(F.SCRUB.every * 3.5);
+  assert.strictEqual(on.sc.fx, 0, 'four flux in 28 s'); assert(F.scrubbing(on.sc)); sim.run(F.SCRUB.every); assert(!F.scrubbing(on.sc), 'out of flux');
+});
+test('each building keeps its own smog reading for the overlay, and readings and flux are not floor edits', () => {
+  const s = rich(); s.prestige = SMOGGY; s.research.scrubbing = true;
+  put(s, 1, 1, 'smelter', E); put(s, 2, 1, 'seller', Wd); put(s, 2, 2, 'scrubber', 0);
+  put(s, 5, 5, 'smelter', E); put(s, 6, 5, 'seller', Wd); put(s, 5, 7, 'crusher', E); put(s, 6, 7, 'seller', Wd);
+  const sc = cell(s, 2, 2), sigs = () => [[1, 1], [2, 2], [5, 5]].map(([x, y]) => F.layoutSig(cell(s, x, y))), before = sigs();
+  const sim = F.createSim(s);
+  for (let k = 0; k < 1500; k++) {
+    for (const [x, y] of [[1, 1], [5, 5]]) cell(s, x, y).inv = { iron_ore: [40, 40] };
+    cell(s, 5, 7).inv = { slag: [30, 30] }; sc.fx = F.SCRUB.hold;
+    sim.step();
+  }
+  near(cell(s, 5, 5).sm, F.SMOG.run.smelt, 0.02, 'a smelter at work');
+  near(cell(s, 1, 1).sm, F.SMOG.run.smelt * F.SMOG.scrub, 0.02, 'a scrubbed smelter');
+  near(cell(s, 5, 7).sm, F.SMOG.green.crusher, 0.02, 'a crusher takes smog out');
+  assert(cell(s, 6, 5).sm > 0 && cell(s, 6, 5).sm < 0.2, 'a seller makes a little: ' + cell(s, 6, 5).sm);
+  assert.deepStrictEqual(sigs(), before, 'undo still sees the same floor');
+  const t = F.newState(); F.createSim(t).run(30);
+  assert(t.rooms[0].every(c => !c || c.sm === undefined), 'no readings without pollution');
+});
+test('the dev build can put a factory at any prestige level as it stands, or start a fresh one there', () => {
+  const s = rich(); s.always = ['purity']; s.prestige = 0; s.legacy.goods = ['plate']; s.smog = 5;
+  put(s, 3, 3, 'smelter', E);
+  assert(F.setLevel(s, SMOGGY).ok); assert(F.mech(s, 'pollution') && F.pure(s) && F.clock(s) > 1.2);
+  assert(F.setLevel(s, 0).ok); assert(!F.pure(s) && !F.mech(s, 'pollution'), 'the level alone decides');
+  assert.strictEqual(s.smog, 0); assert.strictEqual(cell(s, 3, 3).t, 'smelter', 'the floor stays');
+  assert(F.setLevel(s, 1).ok && F.pure(s) && !F.mech(s, 'pollution'));
+  assert(!F.setLevel(s, -1).ok);
+  const res = F.setLevel(s, 3, true, 99);
+  assert(res.ok && res.state !== s && res.state.prestige === 3 && res.state.rooms.length === 1 && res.state.money === F.newState().money);
+  assert.deepStrictEqual(res.state.legacy.goods, ['plate']); assert(F.mech(res.state, 'pollution') && F.pure(res.state));
+  F.createSim(res.state).run(5);
+});
+test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
+  const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;
+  put(s, 2, 2, 'scrubber', 0); Object.assign(cell(s, 2, 2), { fx: 3, burn: 4 });
+  s.legacy = { goods: ['plate', 'nonsense'], ideas: ['shaping'], miles: ['black'], runs: [{ level: 0, earned: 1, rp: 2, born: 3, end: 4, share: 0.5 }, { level: 'x' }] };
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.prestige, 2); assert.strictEqual(back.smog, 12.5);
+  assert.deepStrictEqual(back.legacy.goods, ['plate']); assert.strictEqual(back.legacy.runs.length, 1);
+  assert.strictEqual(back.rooms[0][at(2, 2)].fx, 3);
+  const old = JSON.parse(JSON.stringify(F.newState())); delete old.prestige; delete old.legacy; delete old.smog;
+  const o = F.revive(old); assert.strictEqual(o.prestige, 0); assert.deepStrictEqual(o.legacy.runs, []); assert.strictEqual(o.smog, 0);
+});
+test('prestige levels are balanced: purity speeds a strong player up, pollution takes the next level\'s gains back', () => {
+  const { pace } = require('../tools/pacing.js');
+  const DAY = 86400, at = (r, id) => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; };
+  const PURE = F.LEVELS.findIndex(L => L.mech === 'purity') + 1;
+  const base = pace({ until: 'Hangar' }), one = pace({ prestige: PURE, until: 'Hangar' }), two = pace({ prestige: SMOGGY, until: 'Hangar' });
+  const [t0, t1, t2] = [base, one, two].map(r => at(r, 'Hangar'));
+  console.log(`   the Hangar at ${[t0, t1, t2].map(t => (t / DAY).toFixed(1)).join(', ')} days at prestige 0, ${PURE} and ${SMOGGY}`);
+  assert(t1 / t0 > 0.6 && t1 / t0 < 1, `purity, speed and a kept star make prestige ${PURE} quicker, not trivial: ${(t1 / t0).toFixed(2)}`);
+  assert(t2 / t1 > 0.85 && t2 / t1 < 1.3, `pollution costs about what prestige ${SMOGGY}'s speed and star give: ${(t2 / t1).toFixed(2)}`);
+  assert(at(two, 'scrubbing') > at(two, 'Annex') && at(two, 'scrubbing') < at(two, 'Foundry'), 'scrubbers come in the mid game');
+  // At the gate there is still plenty left to find, so playing on is a real choice.
+  const left = F.prestigeInfo(base.s);
+  assert(left.ready && left.goods >= 8 && left.ideas >= 8, `still to find at the Hangar: ${left.goods} goods, ${left.ideas} ideas`);
 });
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
