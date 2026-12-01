@@ -1268,6 +1268,24 @@ test('a recipe waits for the full amount of each input, and can make more than o
   F.createSim(t).run(10);
   assert.deepStrictEqual(b.out, [60, 60]); assert.strictEqual(t.made.beam, 2);
 });
+test('a good a machine has no use for blocks its line, says so, and can be cleared', () => {
+  // A stray iron ingot at the head of a steel line: the beam mill can never take it, so steel queues behind it.
+  const s = rich(); line(s, [[0, 1, E], [1, 1, E]]); put(s, 2, 1, 'beammill', E, { side: 1 }); put(s, 3, 1, 'seller', Wd);
+  put(s, 2, 2, 'seller', N_);
+  cell(s, 1, 1).q.push(goods('iron_ingot', 50), Object.assign(goods('steel', 50), { p: 0.6 }));
+  cell(s, 0, 1).q.push(goods('steel', 50), Object.assign(goods('steel', 50), { p: 0.6 }));
+  const sim = F.createSim(s); sim.run(10);
+  const mill = cell(s, 2, 1);
+  assert.strictEqual(mill.inv.steel ? mill.inv.steel.length : 0, 0, 'no steel gets past the ingot');
+  assert.strictEqual(cell(s, 1, 1).q[0].i, 'iron_ingot');
+  assert.strictEqual(F.stall(s, mill), 'wrong'); assert(F.refusing(s, mill)); assert.strictEqual(mill.oddIt, 'iron_ingot');
+  const res = F.clearGoods(s, 0, at(1, 1));
+  assert(res.ok); assert.strictEqual(res.n, 3, 'the ingot and the steel queued behind it'); assert.strictEqual(cell(s, 1, 1).q.length, 0);
+  assert(!F.clearGoods(s, 0, at(2, 1)).ok, 'a machine is not a belt');
+  sim.run(10);
+  assert(!F.refusing(s, mill), 'the warning goes once nothing is turned away');
+  assert.strictEqual(mill.inv.steel.length, 1, 'the steel left behind gets through');
+});
 test('an input buffer holds two cycles of each input', () => {
   const s = rich(); put(s, 1, 1, 'motorshop', E); // takes 3 gears a cycle
   const c = cell(s, 1, 1);

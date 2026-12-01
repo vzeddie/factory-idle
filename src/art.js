@@ -622,6 +622,14 @@ function reject(g, need, time) {
   px(g, 0, 15, 9, 9, LINE); px(g, 1, 16, 7, 7, lit ? '#ff4f3d' : '#b3261a');
   for (let k = 0; k < 5; k++) { px(g, 2 + k, 17 + k, 1, 1, '#ffffff'); px(g, 6 - k, 17 + k, 1, 1, '#ffffff'); }
 }
+/* A machine being offered a good it has no use for: a flashing red cross beside the good in the way. */
+function wrong(g, it, time) {
+  const lit = Math.floor(time * 4) % 2 === 0;
+  px(g, 11, 12, 12, 12, LINE); px(g, 12, 13, 10, 10, lit ? '#ff4f3d' : '#b3261a');
+  item(g, it, 17, 18);
+  px(g, 0, 15, 9, 9, LINE); px(g, 1, 16, 7, 7, lit ? '#ff4f3d' : '#b3261a');
+  for (let k = 0; k < 5; k++) { px(g, 2 + k, 17 + k, 1, 1, '#ffffff'); px(g, 6 - k, 17 + k, 1, 1, '#ffffff'); }
+}
 /* A machine's operating mode, top centre: a blue drop for Clean, red chevrons for Overdrive. */
 function mode(g, op) {
   if (op === 'clean') {
@@ -775,7 +783,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, mode, lock, loadBadge, brackets, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, wrong, mode, lock, loadBadge, brackets, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

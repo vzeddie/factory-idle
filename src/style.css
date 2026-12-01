@@ -195,7 +195,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .pick { position: relative; }
 .tip-i.corner { position: absolute; top: 4px; right: 4px; margin: 0; }
 #tip { position: absolute; z-index: 12; padding: 8px 11px 10px; background: var(--cream); color: var(--ink); border: 2px solid var(--line); border-radius: 3px;
-  box-shadow: 3px 3px 0 rgba(20, 8, 4, .45); font-size: 15px; line-height: 1.25; }
+  box-shadow: 3px 3px 0 rgba(20, 8, 4, .45); font-size: 15px; line-height: 1.25; white-space: pre-line; }
 .recipe b.qty { font-size: 13px; margin-right: -2px; color: var(--ink); }
 #inspector { z-index: 10; bottom: calc(-1 * var(--tabs-h, 47px)); } /* it covers the tab bar while open; Close is at its top */
 #undo { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
