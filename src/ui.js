@@ -685,9 +685,10 @@ function recipe(t, size) {
   const m = MACHINES[t], name = k => ITEMS[k].n;
   if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and flux make the same ore ${m.wash}% purer` },
     itemIcon('iron_ore', size), el('i', {}, '+'), itemIcon('flux', size), el('i', {}, '→'), itemIcon('iron_ore', size), el('b', {}, `+${m.wash}%`));
-  const label = `${m.in.map(name).join(' and ')} makes ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
+  const n = k => F.need(m, k), made = F.makes(m), many = (k, c) => c > 1 ? [el('b', { class: 'qty' }, c + '×'), itemIcon(k, size)] : itemIcon(k, size);
+  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${m.min ? `, inputs ${m.min}% or purer` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
-    m.in.map(k => itemIcon(k, size)), el('i', {}, '→'), itemIcon(m.out, size),
+    m.in.map(k => many(k, n(k))), el('i', {}, '→'), many(m.out, made),
     m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], m.min ? minTag(m.min) : null);
 }
 /* ---- rates and ratios, once Time and motion has been researched ---- */
@@ -696,7 +697,7 @@ function supplier(item) {
   if (F.BUY_COST[item]) return { n: 'purchaser', rate: F.buyRate(S, null) };
   const kinds = Object.keys(MACHINES).filter(k => F.unlocked(S, k));
   const main = kinds.filter(k => MACHINES[k].out === item).sort((a, b) => MACHINES[a].cost - MACHINES[b].cost)[0];
-  if (main) return { n: MACHINES[main].n, rate: F.craftRate(S, main, null) };
+  if (main) return { n: MACHINES[main].n, rate: F.craftRate(S, main, null) * F.makes(MACHINES[main]) };
   const by = kinds.find(k => MACHINES[k].by === item);
   return by ? { n: MACHINES[by].n, rate: F.craftRate(S, by, null) / MACHINES[by].every } : null;
 }
@@ -705,7 +706,8 @@ function ratios(t) {
   const rate = F.craftRate(S, t, null);
   return MACHINES[t].in.map(k => {
     const sup = supplier(k);
-    return el('span', { class: 'ratio' }, itemIcon(k, 18), `${per(rate)}/s`, sup && el('b', {}, `= ${per(rate / sup.rate)} ${sup.n}`));
+    const use = rate * F.need(MACHINES[t], k); // one cycle may take several
+    return el('span', { class: 'ratio' }, itemIcon(k, 18), `${per(use)}/s`, sup && el('b', {}, `= ${per(use / sup.rate)} ${sup.n}`));
   });
 }
 /* The five purity tiers with a contract's range marked on them. */
@@ -962,7 +964,7 @@ function renderInspector() {
     }
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
-      kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed));
+      kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed * F.makes(MACHINES[c.t])));
       if (F.feature(S, 'modes')) {
         const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
@@ -1116,7 +1118,7 @@ function bookBody() {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null))} /s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
+        el('p', { class: 'dim' }, `${per(F.craftRate(S, t, null) * F.makes(m))} /s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each at ${pu}%` : ''}${lvl ? ` · tuned ${lvl}/${F.TUNE.max}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));

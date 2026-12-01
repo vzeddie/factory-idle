@@ -88,13 +88,13 @@ test('purity sets the sale price, and sellers pay it', () => {
     near(t.money - before, F.saleValue(t, 'gear', pu, null), 1e-6);
   }
 });
-test('products are as pure as the average of what went in, byproducts dirtier', () => {
-  const s = rich(); put(s, 1, 1, 'converter', E);
-  cell(s, 1, 1).inv = { iron_ingot: [80, 80], coal: [40, 40] };
+test('products are as pure as the average of every good that went in, byproducts dirtier', () => {
+  const s = rich(); put(s, 1, 1, 'converter', E); // 2 iron ingots and 1 coal make a steel
+  cell(s, 1, 1).inv = { iron_ingot: [80, 80, 80, 80], coal: [40, 40] };
   const sim = F.createSim(s); sim.run(10);
   const c = cell(s, 1, 1);
-  assert.deepStrictEqual(c.out, [60, 60]);
-  assert.deepStrictEqual(c.by, [36], 'one slag per two steel, at 0.6 of the purity');
+  assert.deepStrictEqual(c.out, [67, 67], '(80 + 80 + 40) / 3');
+  assert.deepStrictEqual(c.by, [40], 'one slag per two steel, at 0.6 of the purity');
 });
 test('sorter sends goods at or above its mark ahead, the rest aside', () => {
   const s = rich();
@@ -336,7 +336,8 @@ test('full motor chain produces motors', () => {
   dig(s, 0, 2, E, 'copper_ore'); put(s, 1, 2, 'crucible', E, { side: 1 }); put(s, 1, 3, 'seller', 0);
   put(s, 2, 2, 'drawer', E); line(s, [[3, 2, E], [4, 2, N_]]); put(s, 5, 1, 'seller', 0);
   const p = F.project(s);
-  near(p.sold.motor, 1 / 3, 0.04, 'motors/s'); assert(p.sold.scrap > 0.1 && p.sold.slag > 0.1, JSON.stringify(p.sold));
+  // A motor takes 2 wire, and one copper line draws 0.5 wire/s, so the winder (0.30/s flat out) is held to 0.25/s.
+  near(p.sold.motor, 0.25, 0.03, 'motors/s'); assert(p.sold.scrap > 0.1 && p.sold.slag > 0.1, JSON.stringify(p.sold));
 });
 
 /* ---------- saturation, byproducts and the blast furnace ---------- */
@@ -425,7 +426,9 @@ test('blast furnace coal can feed a steel converter', () => {
   let sim = F.createSim(s); sim.run(60);
   assert.strictEqual(sim.sold.steel, 4, 'its own slag stops it after four');
   put(s, 2, 1, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(60); // slag leaves from the back
-  assert(sim.sold.steel > 10 && sim.sold.slag > 4, JSON.stringify(sim.sold));
+  // It keeps going now, but slowly: the furnace makes a coal per ingot and a steel burns one coal per two
+  // ingots, so spare coal backs up and stalls the furnace unless it is sent somewhere else.
+  assert(sim.sold.steel >= 4 && sim.sold.slag >= 2, JSON.stringify(sim.sold));
 });
 
 /* ---------- staff ---------- */
@@ -1186,6 +1189,53 @@ test('belt pieces are checked, turn with the belt, and survive saves and bluepri
   assert.deepStrictEqual([F.rotateBp(bp).cells[0].d, F.rotateBp(bp).cells[0].from], [S, N_]);
   assert.deepStrictEqual([F.mirrorBp(bp).cells[0].d, F.mirrorBp(bp).cells[0].from], [Wd, E]);
   assert(F.stamp(s, 0, 4, 4, bp).ok); assert.strictEqual(cell(s, 4, 4).from, Wd);
+});
+
+/* ---------- ratios ---------- */
+// How many suppliers of `item` one machine of kind t needs, at base speed.
+const GARAGE = ['smelter', 'blast', 'crucible', 'press', 'drawer', 'cutter'];
+function supplyRatio(t, item) {
+  const m = F.MACHINES[t], use = F.need(m, item) / m.t;
+  if (F.BUY_COST[item]) return use;
+  const k = Object.keys(F.MACHINES).find(k => F.MACHINES[k].out === item && k !== 'blast' && k !== 'recycler');
+  return k ? use / (F.makes(F.MACHINES[k]) / F.MACHINES[k].t) : null;
+}
+// The fewest machines, suppliers and users together, that balance within 2%.
+function fewest(x) { for (let b = 1; b <= 40; b++) { const a = Math.round(x * b); if (a && Math.abs(a / b - x) / x <= 0.02) return a + b; } return Infinity; }
+test('the Garage keeps the clean ratios that teach the idea', () => {
+  near(supplyRatio('smelter', 'iron_ore'), 1 / 2, 1e-9); near(supplyRatio('crucible', 'copper_ore'), 1 / 2, 1e-9);
+  near(supplyRatio('press', 'iron_ingot'), 4 / 3, 1e-9); near(supplyRatio('drawer', 'copper_ingot'), 4 / 3, 1e-9);
+  near(supplyRatio('cutter', 'plate'), 1, 1e-9);
+});
+test('past the Garage, no line balances without at least seven machines', () => {
+  for (const [t, m] of Object.entries(F.MACHINES)) {
+    if (GARAGE.includes(t) || !m.out) continue;
+    for (const item of m.in) {
+      const x = supplyRatio(t, item);
+      if (x === null) continue; // waste that only comes as a byproduct
+      assert(fewest(x) >= 7, `${t} on ${item}: ${x.toFixed(3)} balances with ${fewest(x)} machines`);
+    }
+  }
+});
+test('a recipe waits for the full amount of each input, and can make more than one', () => {
+  const s = rich(); put(s, 1, 1, 'winder', E); // a gear and 2 wire make a motor
+  const c = cell(s, 1, 1); c.inv = { gear: [50], wire: [50] };
+  const sim = F.createSim(s); sim.run(10);
+  assert.strictEqual(c.out.length, 0, 'one wire is not enough'); assert.strictEqual(c.p, null);
+  c.inv.wire.push(50); sim.run(10);
+  assert.deepStrictEqual(c.out, [50]); assert.deepStrictEqual(c.inv, { gear: [], wire: [] });
+  const t = rich(); put(t, 1, 1, 'beammill', E, { side: 1 }); // 3 steel make 2 beams
+  const b = cell(t, 1, 1); b.inv = { steel: [30, 60, 90] };
+  F.createSim(t).run(10);
+  assert.deepStrictEqual(b.out, [60, 60]); assert.strictEqual(t.made.beam, 2);
+});
+test('an input buffer holds two cycles of each input', () => {
+  const s = rich(); put(s, 1, 1, 'motorshop', E); // takes 3 gears a cycle
+  const c = cell(s, 1, 1);
+  c.inv = { gear: [50, 50, 50, 50, 50] };
+  assert(F.canTake(c, Wd, 'gear', 50));
+  c.inv.gear.push(50);
+  assert(!F.canTake(c, Wd, 'gear', 50), 'six is full');
 });
 
 /* ---------- stalls and warp ---------- */
