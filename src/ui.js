@@ -1130,7 +1130,7 @@ const HELP = {
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
-  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the {belt} is full and the other is stuck behind it, the line jams until you clear it or balance the {belt}. {research:overflow} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
+  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the {belt} is full and the other is stuck behind it, the line jams until you clear it or balance the {belt}. {research:routing} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
@@ -1291,7 +1291,7 @@ function renderInspector() {
           el('span', { class: 'dim' }, opText(c.op || 'std'))));
       }
       if (MACHINES[c.t].mixed) { // what happens to a good it has no room for
-        if (F.feature(S, 'spill')) kids.push(line(
+        if (F.feature(S, 'routing')) kids.push(line(
           btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
           btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
           el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the {belt} waits`)));
@@ -1504,7 +1504,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', spill: '{Machine:converter/s} can pass spare goods out of their side', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
 /* What a milestone or research gives, in words. */
