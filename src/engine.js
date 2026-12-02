@@ -556,6 +556,7 @@ const RESEARCH = [
   T('timing', 960, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
   T('undo2', 200000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
   T('retool', 6400, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
+  T('drafting', 64000, ['timing'], [['make', '*', 8000]], { feature: 'bp10' }), // blueprint slots: 5, then 10, then 20 (bpCap)
   T('recycling', 720, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
   T('alloys', 800, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
   T('lube', 2400, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
@@ -573,6 +574,7 @@ const RESEARCH = [
   T('appraisal', 3000000, ['gold'], [['sell', 'gold_ingot', 100]], { bonus: { value: 0.1 } }),
   T('aluminium', 2300000, ['gold'], [['study', 'gold_ingot', 15]], { ores: ['bauxite'], machines: ['electro', 'roller'] }),
   T('computing', 4200000, ['aluminium', 'assembly'], [['study', 'chip', 10], ['study', 'foil', 10]], { machines: ['compute'] }),
+  T('archives', 9000000, ['drafting', 'computing'], [['make', '*', 120000]], { feature: 'bp20' }),
   T('batteries', 6000000, ['aluminium'], [['study', 'foil', 25]], { ores: ['lithium'], machines: ['cellplant'] }),
   T('optics', 6800000, ['gold'], [['study', 'lens', 20], ['study', 'chip', 5]], { machines: ['bench'] }),
   T('fluxing', 40000, ['recycling', 'alloys'], [['make', 'slag', 200]], { machines: ['fluxmill', 'washer'] }),
@@ -1039,6 +1041,7 @@ function newState() {
     lost: { rust: 0, brown: 0 }, // what rust has cost sales ($), and the floor's output lost to brownouts (seconds of full output)
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
+    chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -1241,8 +1244,17 @@ const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milest
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate;
-// Skins (words.js) open once the factory has prestiged: every skin at once, none worth more than another.
+/* Skins (words.js). A new factory picks one of the first skins (`first`), and once it has prestiged every skin opens
+   at once, none worth more than another. Until then the factory keeps the skin it picked. */
 const skinsOpen = s => level(s) >= 1 || s.legacy.runs.length > 0;
+const skinOpen = (s, id) => skinsOpen(s) || id === s.skin || (!s.chosen && Words.SKINS.some(k => k.id === id && k.first));
+function chooseSkin(s, id, final = false) { // `final` settles a new factory's pick
+  if (!Words.SKINS.some(k => k.id === id)) return no('No such look');
+  if (!skinOpen(s, id)) return no('That look opens at prestige 1');
+  s.skin = id;
+  if (final) s.chosen = true;
+  return { ok: true };
+}
 const keepCount = s => Math.min(PRESTIGE.keepMax, level(s) + 1); // staff the next fresh start keeps: 1, then 1 more each time
 const speedOf = n => Math.pow(PRESTIGE.speed, n);
 // Names found in any run show in later runs (as names, not as discoveries: milestones still count this run's finds).
@@ -1270,7 +1282,7 @@ function setLevel(s, n, fresh = false, now = 0) {
   if (!int(n, 999)) return no('No such level');
   if (fresh) {
     const next = newState();
-    Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin });
+    Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
     return { ok: true, state: next };
   }
   s.prestige = n; s.always = [];
@@ -1290,7 +1302,7 @@ function prestige(s, keep = [], now = 0, force = false) {
     miles: union(L.miles, Object.keys(s.mile)),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share }]),
   };
-  Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin });
+  Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
   next.staff = kept.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
   fitRoster(next);
@@ -1665,11 +1677,18 @@ function mirrorBp(bp) {
   });
   return { w: bp.w, h: bp.h, cells };
 }
+/* A blueprint can hold buildings this run hasn't unlocked yet (it may come from before a fresh start). Stamping
+   builds the rest and leaves those out, so `usableBp` is the part that can be built now, with how many it skips. */
+const bpLocked = (s, e) => !own(BUILD, e.t) || !unlocked(s, e.t) || (e.t === 'buyer' && !oreList(s).includes(e.ore));
+function usableBp(s, bp) {
+  const cells = bp.cells.filter(e => !bpLocked(s, e));
+  return { w: bp.w, h: bp.h, cells, skip: bp.cells.length - cells.length };
+}
 /* What stamping a blueprint costs: purchasers get dearer one by one, as when they are built singly. */
 function stampCost(s, bp) {
   const extra = {};
   let total = 0;
-  for (const e of bp.cells) {
+  for (const e of usableBp(s, bp).cells) {
     if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
     else total += BUILD[e.t].cost;
     if (e.inRel && isMachine(e.t)) total += retoolCost(e.t);
@@ -1679,7 +1698,7 @@ function stampCost(s, bp) {
 /* Can the blueprint go here with its corner at (x, y)? Returns the tiles in the way (empty when it fits). */
 function stampClash(s, r, x, y, bp) {
   const W = ROOMS[r].w, H = ROOMS[r].h, cells = s.rooms[r], clash = [];
-  for (const e of bp.cells) for (const [tx, ty] of bpTiles(e)) {
+  for (const e of usableBp(s, bp).cells) for (const [tx, ty] of bpTiles(e)) {
     const X = x + tx, Y = y + ty;
     if (X < 0 || Y < 0 || X >= W || Y >= H) clash.push(-1);
     else if (cells[Y * W + X]) clash.push(Y * W + X);
@@ -1688,13 +1707,13 @@ function stampClash(s, r, x, y, bp) {
 }
 function stamp(s, r, x, y, bp) {
   if (!bp.cells.length) return no('Nothing to build');
-  const locked = bp.cells.find(e => !own(BUILD, e.t) || !unlocked(s, e.t) || (e.t === 'buyer' && !oreList(s).includes(e.ore)));
-  if (locked) return no(`${locked.t === 'buyer' ? 'That ore' : BUILD[locked.t] ? BUILD[locked.t].n : 'Something'} isn't unlocked yet`);
+  const use = usableBp(s, bp);
+  if (!use.cells.length) return no('Nothing in it is unlocked yet');
   if (stampClash(s, r, x, y, bp).length) return no('Something is in the way');
   const cost = stampCost(s, bp);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
   const W = ROOMS[r].w;
-  for (const e of bp.cells) {
+  for (const e of use.cells) {
     const i = (y + e.dy) * W + x + e.dx, res = place(s, r, i, { t: e.t, d: e.d, side: e.side, ore: e.ore, min: e.min, mode: e.mode === 'item' ? 'item' : 'purity', item: e.item });
     if (!res.ok) return res; // cannot happen once the checks above pass
     const c = s.rooms[r][i];
@@ -1709,7 +1728,7 @@ function stamp(s, r, x, y, bp) {
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
     if (isMachine(e.t) && MACHINES[e.t].mixed && e.spill === true && feature(s, 'routing')) c.spill = true;
   }
-  return { ok: true, cost, n: bp.cells.length };
+  return { ok: true, cost, n: use.cells.length, skip: use.skip };
 }
 /* A blueprint from storage, checked and cleaned, or null. */
 function cleanBp(bp) {
@@ -1753,6 +1772,9 @@ const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p'
   'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
+/* How many blueprints can be saved. Blueprints live on the device, so after a fresh start there can be more than
+   this: they all stay and can be placed, and saving waits until there is room. */
+const bpCap = s => feature(s, 'bp20') ? 20 : feature(s, 'bp10') ? 10 : 5;
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
 function editDiff(before, s) {
   const tiles = [];
@@ -2716,6 +2738,7 @@ function revive(raw) {
   if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
   if (!Number.isFinite(s.smog)) s.smog = 0;
   if (!Words.SKINS.some(k => k.id === s.skin)) s.skin = 'industrial'; // a skin this version doesn't know, or none
+  s.chosen = raw.chosen !== false; // a factory from before the pick has its skin already
   s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown) } : { rust: 0, brown: 0 };
   s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen) } : { use: 0, gen: 0 };
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
@@ -2818,13 +2841,13 @@ const api = {
   tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setPorts, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setPorts, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, chooseSkin, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

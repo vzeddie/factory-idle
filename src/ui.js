@@ -265,13 +265,9 @@ function draw(alpha, time) {
   }
   if (ui.stamp && ui.stamp.x !== undefined && ui.tool === 'move') { // a ghost of the blueprint, red where it won't fit
     const st = ui.stamp;
+    drawBp(sg, st.bp, st.x, st.y, .6);
     for (const e of st.bp.cells) {
-      const x = st.x + e.dx, y = st.y + e.dy;
-      sg.save(); sg.globalAlpha = .6; sg.translate(x * T, y * T);
-      if (e.t === 'belt') sg.drawImage(A.track(e.ins || [opp(e.d)], [e.d], 0), 0, 0);
-      else if (e.t === 'bridge') A.bridge(sg, 0, 3, 0);
-      else A.tile(sg, F.newCell(e.t, e.d, { side: e.side, ore: e.ore, min: e.min === undefined ? S.pick.sorter : e.min, mode: e.mode, item: e.item }), { ports: false });
-      sg.restore();
+      if (F.bpLocked(S, e)) continue; // needs no room: it won't be built
       for (const [tx, ty] of F.bpTiles(e)) {
         const X = st.x + tx, Y = st.y + ty, inside = X >= 0 && Y >= 0 && X < def.w && Y < def.h;
         if (!inside || cells[Y * def.w + X]) { sg.fillStyle = 'rgba(255,60,40,.45)'; sg.fillRect(X * T, Y * T, T, T); }
@@ -999,12 +995,43 @@ function nudge(d) {
   const res = F.shift(S, ui.area.r, ui.area, d);
   if (result(res)) { ui.area = Object.assign({ r: ui.area.r }, res.area); buzz(); changed(); }
 }
+/* A blueprint drawn with its corner at tile (x, y): what this run hasn't unlocked is a faint, hatched ghost. */
+function drawBp(g, bp, x0, y0, alpha) {
+  for (const e of bp.cells) {
+    const x = x0 + e.dx, y = y0 + e.dy, locked = F.bpLocked(S, e);
+    g.save(); g.globalAlpha = locked ? .22 : alpha; g.translate(x * T, y * T);
+    if (e.t === 'belt') g.drawImage(A.track(e.ins || [opp(e.d)], [e.d], 0), 0, 0);
+    else if (e.t === 'bridge') A.bridge(g, 0, 3, 0);
+    else if (F.BUILD[e.t]) A.tile(g, F.newCell(e.t, e.d, { side: e.side, ore: e.ore, min: e.min === undefined ? S.pick.sorter : e.min, mode: e.mode, item: e.item }), { ports: false });
+    g.restore();
+    if (locked) {
+      g.fillStyle = 'rgba(160,160,170,.55)';
+      for (const [tx, ty] of F.bpTiles(e)) for (let k = 0; k < T; k += 5) g.fillRect((x0 + tx) * T + k, (y0 + ty) * T + (T - 1 - k), 2, 2);
+    }
+  }
+}
+/* A small picture of a blueprint, for telling them apart in the Menu. */
+function bpPreview(bp, box = 72) {
+  const k = Math.min(box / (bp.w * T), box / (bp.h * T), 1);
+  const c = el('canvas', { width: bp.w * T, height: bp.h * T, class: 'bp-preview', 'aria-hidden': 'true' });
+  c.style.width = Math.round(bp.w * T * k) + 'px'; c.style.height = Math.round(bp.h * T * k) + 'px';
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  drawBp(g, bp, 0, 0, 1);
+  return c;
+}
+/* Start placing a saved blueprint, saying what it will leave out. */
+function pickBp(bp) {
+  const use = F.usableBp(S, bp);
+  if (!use.cells.length) return toast('Nothing in this blueprint is unlocked yet');
+  toast(use.skip ? `Tap where it goes. It leaves out ${many(use.skip, 'building')} not unlocked yet` : 'Tap where it goes');
+  ui.stamp = { bp }; renderContext();
+}
 function copyArea() {
   const bp = F.capture(S, ui.area.r, ui.area);
   if (!bp.cells.length) return toast('Nothing to copy here. {Staff} and {build:lift/sl} are never copied.');
   ui.stamp = { bp }; ui.area = null; toast('Tap where the copy goes'); renderContext();
 }
-const BP_KEY = LOCAL + '-bp', BP_MAX = 8;
+const BP_KEY = LOCAL + '-bp';
 function loadBps() {
   try { return (JSON.parse(localStorage.getItem(BP_KEY)) || []).map(b => b && { name: String(b.name || 'Blueprint').slice(0, 24), bp: F.cleanBp(b.bp) }).filter(b => b && b.bp); }
   catch (e) { return []; }
@@ -1013,7 +1040,7 @@ function saveBps(list) { try { localStorage.setItem(BP_KEY, JSON.stringify(list)
 function saveArea() {
   const bp = F.capture(S, ui.area.r, ui.area), list = loadBps();
   if (!bp.cells.length) return toast('Nothing to save here');
-  if (list.length >= BP_MAX) return toast(`All ${BP_MAX} blueprint slots are full. Delete one in the Menu.`);
+  if (list.length >= F.bpCap(S)) return toast(`All ${F.bpCap(S)} blueprint slots are full. Delete one in the Menu.`);
   let n = list.length + 1;
   while (list.some(b => b.name === 'Blueprint ' + n)) n++;
   list.push({ name: 'Blueprint ' + n, bp });
@@ -1033,13 +1060,14 @@ function renderContext() {
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
   if (ui.lift) kids.push(chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => { const back = ui.lift.r; ui.lift = null; goRoom(back); }));
   else if (t === 'move' && ui.stamp) {
-    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined;
+    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined, skip = F.usableBp(S, st.bp).skip;
     kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
       chip('⇋', () => { st.bp = F.mirrorBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Mirror blueprint' }),
       placed ? chip(`Build ${money(cost)}`, () => {
         const res = F.stamp(S, ui.room, st.x, st.y, st.bp);
-        if (result(res)) { buzz(); toast(`Built ${res.n} for ${money(res.cost)}`); st.x = undefined; changed(); }
+        if (result(res)) { buzz(); toast(`Built ${res.n} for ${money(res.cost)}` + (res.skip ? `, leaving out ${res.skip} not unlocked yet` : '')); st.x = undefined; changed(); }
       }, { class: 'chip big primary', 'data-cost': cost }) : info(el('span', {}, `Tap where its top-left goes · ${money(cost)}`)),
+      skip ? info(el('span', {}, `🔒 ${skip} locked: left out`)) : null,
       chip('✕', () => { ui.stamp = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Stop placing' }));
   } else if (t === 'move' && ui.area) {
     kids.push(...[3, 0, 2, 1].map(d => chip(ARROWS[d], () => nudge(d), { class: 'chip big', 'aria-label': 'Nudge ' + DIRS[d] })),
@@ -1048,7 +1076,7 @@ function renderContext() {
       chip('✕', () => { ui.area = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Clear selection' }));
   } else if (t === 'move' && !ui.moveFrom) {
     kids.push(info(el('span', {}, 'Tap one to move it, or drag an area')),
-      ...loadBps().map(b => chip('▦ ' + b.name, () => { ui.stamp = { bp: b.bp }; renderContext(); })));
+      ...loadBps().map(b => chip('▦ ' + b.name, () => pickBp(b.bp))));
   } else if (t === 'move' && ui.moveFrom) {
     const c = S.rooms[ui.moveFrom.r][ui.moveFrom.i];
     const a = c && c.t === 'staff' && S.staff.find(x => x.id === c.sid), name = !c ? '' : a ? who(a) : c.t === 'exit' ? '{build:exit}' : F.BUILD[c.t].n;
@@ -1559,7 +1587,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id]) => btn(FW.word('tab', id), () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
+const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
   intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
@@ -1698,6 +1726,7 @@ function prestigeModal() {
         el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
         el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. Everything runs ×${info.speed.toFixed(2)} as fast.`),
         el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
+        bpNote(),
         el('p', { class: 'dim' }, 'A copy of this {factory} is kept in Menu → Backups.'),
         el('div', { class: 'row' }, staff.length ? btn('Back', () => { step = 'staff'; render(); }) : close,
           btn(`Yes, start prestige ${info.next}`, () => startOver([...pick], false), { class: 'danger' }))];
@@ -1706,6 +1735,19 @@ function prestigeModal() {
     m.hidden = false;
   };
   render();
+}
+/* Before the floor is cleared: a nudge to save the layouts worth keeping as blueprints, which come along. */
+function bpNote() {
+  const n = loadBps().length, cap = F.bpCap(S), next = F.bpCap(F.newState());
+  const review = () => { $('modal').hidden = true; openPanel('menu'); const h = $('blueprints'); if (h) h.scrollIntoView({ block: 'start' }); };
+  return el('div', { class: 'card' },
+    el('b', {}, 'Like a layout? Save it first.'),
+    el('p', { class: 'dim' }, `Blueprints come along (${n} of ${cap} slots used). With the Move tool, drag an area and tap Save. ` +
+      'They can hold buildings you will have to unlock again: pasting leaves those out until you do.' +
+      (cap > next ? ` The next run starts with ${next} slots again: every blueprint stays and still places, but saving new ones waits until there are fewer than ${next}.` : '')),
+    el('div', { class: 'row' },
+      n < cap ? btn('Save some first', () => { $('modal').hidden = true; openPanel('floor'); setTool('move'); toast('Drag an area, then tap Save'); }) : null,
+      n ? btn('Review them', review) : null));
 }
 function startOver(keep, force) {
   const res = F.prestige(S, keep, Date.now(), force);
@@ -1994,11 +2036,16 @@ function menuBody() {
       backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor'); toast('Backup restored');
     })))));
   const bps = loadBps();
-  out.push(el('h3', {}, 'Blueprints'), el('p', { class: 'dim' }, `${bps.length} of ${BP_MAX}. Drag an area with the Move tool to save one.`));
+  const cap = F.bpCap(S);
+  out.push(el('h3', { id: 'blueprints' }, 'Blueprints'), el('p', { class: 'dim' }, bps.length > cap
+    ? `${bps.length} saved, room for ${cap}. They all still place; delete ${bps.length - cap + 1} to save a new one.`
+    : `${bps.length} of ${cap} slots. Drag an area with the Move tool to save one.`));
   bps.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
-    el('input', { class: 'grow', value: b.name, maxlength: 24, 'aria-label': 'Blueprint name', onchange: e => { const l = loadBps(); if (l[k]) { l[k].name = e.target.value.trim() || l[k].name; saveBps(l); } } }),
-    el('span', { class: 'dim' }, `${b.bp.cells.length} · ${b.bp.w}×${b.bp.h}`),
-    btn('Place', () => { setTool('move'); ui.stamp = { bp: b.bp }; openPanel('floor'); renderContext(); toast('Tap where it goes'); }, { class: 'primary' }),
+    bpPreview(b.bp, 56),
+    el('div', { class: 'grow' },
+      el('input', { value: b.name, maxlength: 24, 'aria-label': 'Blueprint name', onchange: e => { const l = loadBps(); if (l[k]) { l[k].name = e.target.value.trim() || l[k].name; saveBps(l); } } }),
+      el('div', { class: 'dim' }, `${many(b.bp.cells.length, 'building')} · ${b.bp.w}×${b.bp.h}` + (F.usableBp(S, b.bp).skip ? ` · 🔒 ${F.usableBp(S, b.bp).skip} locked` : ''))),
+    btn('Place', () => { if (!F.usableBp(S, b.bp).cells.length) return toast('Nothing in this blueprint is unlocked yet'); setTool('move'); openPanel('floor'); pickBp(b.bp); }, { class: 'primary' }),
     btn(ui.arm === 'bp' + k ? 'Tap again' : '✕', () => {
       if (!armed('bp' + k)) return renderPanel();
       const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
@@ -2007,16 +2054,48 @@ function menuBody() {
   return out;
 }
 /* ---- skins ---- */
-// Every skin opens at once with the first prestige, so none is worth more than another. The dev build has them all
-// from the start. A skin whose art isn't drawn yet (`ready` false in words.js) shows only in the dev build.
+// A new factory picks one of the first skins (`first` in words.js); the rest open together with the first prestige,
+// so none is worth more than another. The dev build has them all from the start. A skin whose art isn't drawn yet
+// (`ready` false in words.js) shows only in the dev build.
 const skinsHere = () => FW.SKINS.filter(k => k.ready || DEV);
+const skinOpen = id => DEV || F.skinOpen(S, id);
+const COSMETIC = 'A look is purely cosmetic: it has no effect on gameplay, only on how the game looks and what everything is called.';
 function skinBody() {
-  const list = skinsHere(), open = DEV || F.skinsOpen(S);
-  if (list.length < 2 || !open) return [];
-  return [el('h3', {}, 'Look'), el('p', { class: 'dim' }, 'Change how the game looks and what everything is called. Nothing else changes, and any save works with any look.'),
-    ...list.map(k => el('div', { class: 'card' }, el('div', { class: 'row' },
+  const list = skinsHere(), open = list.filter(k => skinOpen(k.id)), shut = list.filter(k => !skinOpen(k.id));
+  if (list.length < 2) return [];
+  return [el('h3', {}, 'Look'), el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look.`),
+    ...open.map(k => el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, k.n), el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)'))),
-      btn(S.skin === k.id ? 'In use' : 'Use', () => { S.skin = k.id; persist(true); applySkin(); }, { class: 'primary', disabled: S.skin === k.id }))))];
+      btn(S.skin === k.id ? 'In use' : 'Use', () => { if (result(F.chooseSkin(S, k.id))) { persist(true); applySkin(); } }, { class: 'primary', disabled: S.skin === k.id })))),
+    shut.length > 0 && el('p', { class: 'dim' }, `${andList(shut.map(k => k.n))} ${shut.length > 1 ? 'open' : 'opens'} at prestige 1. To pick again before then, start over under Your save.`)];
+}
+/* A new factory's first question: which look to play in. Tapping one puts it on at once, behind the card; Start
+   settles it. Each choice shows that look's first line: its purchaser, first machine and seller, and their goods. */
+function skinPicker() {
+  const m = $('modal'), first = skinsHere().filter(k => k.first), later = skinsHere().filter(k => !k.first);
+  if (first.length < 2) { F.chooseSkin(S, S.skin, true); return; }
+  const pick = id => { if (S.skin !== id && result(F.chooseSkin(S, id))) { applySkin(); draw(); } };
+  const draw = () => {
+    const looks = first.map(k => {
+      FW.use(k.id); A.useSkin(k.id); // drawn and named in that look, whatever is in use
+      const arrow = () => el('span', { class: 'dim' }, '→');
+      const look = el('div', { class: 'look', role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
+        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(k.id); } } },
+        el('h3', {}, k.n), el('p', { class: 'dim' }, k.d),
+        el('div', { class: 'row' }, buildIcon('buyer', 32, 'iron_ore'), arrow(), buildIcon('smelter', 32), arrow(), buildIcon('seller', 32)),
+        el('p', { class: 'dim' }, `${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}`));
+      return look;
+    });
+    FW.use(S.skin); A.useSkin(S.skin);
+    m.replaceChildren(el('div', { class: 'card picker', role: 'dialog', 'aria-label': 'Choose a look' },
+      el('h2', {}, 'Choose a look'),
+      el('p', {}, `Pick the one you like. ${COSMETIC}`),
+      el('div', { role: 'radiogroup', 'aria-label': 'Looks', class: 'looks' }, looks),
+      later.length > 0 && el('p', { class: 'dim' }, `${andList(later.map(k => k.n))} ${later.length > 1 ? 'open' : 'opens'} at your first prestige.`),
+      btn('Start', () => { F.chooseSkin(S, S.skin, true); persist(true); m.hidden = true; renderPanel(); renderCoach(); }, { class: 'primary' })));
+    m.hidden = false; renderCoach(); // the tutorial waits behind it
+  };
+  draw();
 }
 /* Put the save's skin in use: its words everywhere, then everything drawn again. */
 function applySkin() {
@@ -2195,6 +2274,7 @@ function adopt(next, withAway) {
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
   applySkin(); scheduleProject(50);
+  if (!S.chosen) skinPicker(); // a new factory picks its look first
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
 /* A short absence is simply played through. A long one is owed until the player picks how to take it. */

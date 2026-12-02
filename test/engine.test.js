@@ -1253,7 +1253,25 @@ test('stamping is all or nothing', () => {
   assert(!F.stamp(s, 0, 6, 5, bp).ok, 'off the floor');
   s.money = 1; assert(!F.stamp(s, 0, 0, 6, bp).ok, 'too poor');
   const t = F.newState(); t.money = 1e6;
-  assert(!F.stamp(t, 0, 0, 6, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'chipfab', d: E }] }).ok, 'locked');
+  assert(!F.stamp(t, 0, 0, 6, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'chipfab', d: E }] }).ok, 'nothing unlocked');
+});
+test('blueprint slots: 5 to start, 10 with Drafting, 20 with the late research, and back to 5 after a fresh start', () => {
+  const s = F.newState(); assert.strictEqual(F.bpCap(s), 5);
+  s.research.timing = true; s.research.drafting = true; assert.strictEqual(F.bpCap(s), 10);
+  s.research.computing = true; s.research.archives = true; assert.strictEqual(F.bpCap(s), 20);
+  while (s.rooms.length < F.PRESTIGE.gate) { s.money = 1e15; assert(F.buyRoom(s).ok); }
+  const res = F.prestige(s, []); assert(res.ok, res.err); assert.strictEqual(F.bpCap(res.state), 5);
+});
+test('a blueprint from an earlier run builds what is unlocked and leaves the rest out', () => {
+  const t = F.newState(); t.money = 1e6;
+  const bp = { w: 4, h: 1, cells: [{ dx: 0, dy: 0, t: 'buyer', d: E, ore: 'iron_ore' }, { dx: 1, dy: 0, t: 'chipfab', d: E },
+    { dx: 2, dy: 0, t: 'buyer', d: E, ore: 'copper_ore' }, { dx: 3, dy: 0, t: 'seller', d: E }] };
+  assert.strictEqual(F.usableBp(t, bp).skip, 2);
+  assert.strictEqual(F.stampCost(t, bp), F.price(t, 'buyer', 'iron_ore') + F.BUILD.seller.cost, 'locked parts cost nothing');
+  put(t, 1, 6, 'belt', E); put(t, 2, 6, 'belt', E); // where the locked parts would go: no clash
+  const res = F.stamp(t, 0, 0, 6, bp);
+  assert(res.ok, res.err); assert.deepStrictEqual([res.n, res.skip], [2, 2]);
+  assert.deepStrictEqual([cell(t, 0, 6).t, cell(t, 1, 6).t, cell(t, 2, 6).t, cell(t, 3, 6).t], ['buyer', 'belt', 'belt', 'seller']);
 });
 test('a blueprint keeps its settings, and big buildings stretch it to fit', () => {
   const s = rich(); put(s, 0, 0, 'sorter', E); F.setSort(s, 0, at(0, 0), 'item', 'wire'); put(s, 1, 0, 'split', E); F.setPrio(s, 0, at(1, 0), S);
@@ -2698,6 +2716,29 @@ test('the skin is kept in the save, carries across prestige, and changes nothing
   assert.strictEqual(next.skin, 'fantasy', 'the look carries over a fresh start');
   assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
   assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1 })), 'a factory at prestige 1 has skins');
+});
+test('a new factory picks Foundry Floor or Harvest Home; the rest open at prestige 1', () => {
+  assert.deepStrictEqual(FW.SKINS.filter(k => k.first).map(k => k.id), ['industrial', 'agrarian'], 'the two first skins');
+  const s = F.newState();
+  assert(!s.chosen, 'a new factory has not picked yet');
+  assert(F.skinOpen(s, 'agrarian') && F.skinOpen(s, 'industrial'), 'both first skins are on offer');
+  assert(!F.skinOpen(s, 'scifi') && !F.skinOpen(s, 'fantasy'), 'the others are not');
+  assert.strictEqual(F.chooseSkin(s, 'fantasy').err, 'That look opens at prestige 1');
+  assert.strictEqual(F.chooseSkin(s, 'steampunk').err, 'No such look');
+  assert(F.chooseSkin(s, 'agrarian').ok && s.skin === 'agrarian' && !s.chosen, 'trying one on does not settle it');
+  assert(F.chooseSkin(s, 'industrial').ok, 'so the other can still be tried');
+  assert(F.chooseSkin(s, 'agrarian', true).ok && s.chosen, 'Start settles it');
+  assert.strictEqual(F.chooseSkin(s, 'industrial').err, 'That look opens at prestige 1', 'after that the other first skin waits for prestige 1 too');
+  assert(F.chooseSkin(s, 'agrarian').ok, 'the skin in use stays open');
+  assert(F.revive(JSON.parse(JSON.stringify(s))).chosen, 'the pick is saved');
+  const unpicked = F.revive(JSON.parse(JSON.stringify(F.newState())));
+  assert(unpicked && !unpicked.chosen, 'a new factory saved before picking still asks');
+  const old = JSON.parse(JSON.stringify(rich(5))); delete old.chosen;
+  assert(F.revive(old).chosen, 'a factory from before the pick never asks');
+  const next = F.prestige(s, [], 0, true).state;
+  assert(next.chosen && next.skin === 'agrarian', 'a fresh start keeps the pick and does not ask again');
+  assert(['scifi', 'fantasy', 'industrial'].every(id => F.chooseSkin(next, id).ok), 'and every skin opens with it');
+  assert(F.setLevel(s, 2, true).state.chosen, 'nor does a fresh factory from the dev tools');
 });
 test('staff keep industrial names and titles in the save, whatever the skin, and show the skin\'s', () => {
   const s = rich(); s.prestige = 3; s.always = [];

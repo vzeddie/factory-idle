@@ -16,10 +16,11 @@
 
 const SKINS = [
   // `ready`: its art is drawn (art-<id>.js). Until then a skin shows only in the dev build, with the industrial art.
-  { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true },
+  // `first`: a new factory can pick it; the rest open at prestige 1.
+  { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true, first: true },
   { id: 'scifi', n: 'Star Foundry', d: 'An orbital fabrication station, mining asteroids to build starships.', ready: true },
   { id: 'fantasy', n: 'Arcane Works', d: 'An enchanted workshop of forges and familiars, building sky galleons.', ready: true },
-  { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true },
+  { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true, first: true },
 ];
 
 const DICT = {
@@ -169,6 +170,7 @@ const DICT = {
     timing: ['Time and motion', 'Throughput sims', 'Hourglass study', 'Field notes'],
     undo2: ['Second thoughts', 'Rollback', 'Second sight', 'Rethinking'],
     retool: ['Retooling', 'Reconfiguring', 'Rebinding', 'Rearranging'],
+    drafting: ['Drafting', 'Schematics', 'Glyph copying', 'Pattern books'],
     recycling: ['Recycling', 'Reclamation', 'Mending', 'Gleaning'],
     alloys: ['Alloys', 'Composites', 'Transmutation', 'Ovens'],
     lube: ['Lubrication', 'Nano-lubricant', 'Unguents', 'Goose grease'],
@@ -180,6 +182,7 @@ const DICT = {
     circuits: ['Circuits', 'Wafers', 'Runes', 'Sauces'],
     gold: ['Gold and chips', 'Aurite and qubits', 'Gold and sigils', 'Honey and glazes'],
     undo3: ['Hindsight', 'Deep rollback', 'Time weaving', 'Long memory'],
+    archives: ['Plan library', 'Pattern vaults', 'Grimoires', 'Seed catalogues'],
     balance: ['Load balancing', 'Flow AI', 'Balance charms', 'Even loads'],
     assembly: ['Assembly', 'Integration', 'Craftsmanship', 'Hampers'],
     appraisal: ['Appraisal', 'Market analysis', 'Haggling', 'Market sense'],
