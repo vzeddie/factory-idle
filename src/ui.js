@@ -1251,7 +1251,7 @@ function holding(c) {
 function renderInspector() {
   const box = $('inspector');
   const c = ui.sel && S.rooms[ui.sel.r] && S.rooms[ui.sel.r][ui.sel.i];
-  if (!c || F.isFixed(c)) { ui.sel = null; box.hidden = true; return; }
+  if (!c || F.isFixed(c)) { ui.sel = null; box.hidden = true; inspectorScroll(); return; }
   const { r, i } = ui.sel, mod = sim.mods[r][i], kids = [], actions = [], line = (...content) => el('div', { class: 'row line' }, content);
   const staff = c.t === 'staff' && S.staff.find(a => a.id === c.sid);
   const title = staff ? `${staff.name}, ${staff.title}` : c.t === 'exit' ? 'Lift exit' : c.t === 'buyer' ? ITEMS[c.ore].n + ' purchaser' : F.BUILD[c.t].n;
@@ -1383,12 +1383,30 @@ function renderInspector() {
   actions.push(staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
     : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
   kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
-  const scroll = box.querySelector('.actions'), left = scroll ? scroll.scrollLeft : 0, top = box.scrollTop;
+  const top = box.scrollTop;
   box.replaceChildren(...kids); box.hidden = false; box.scrollTop = top;
-  box.querySelector('.actions').scrollLeft = left;
   goodsSig = '';
   liveInspector();
+  inspectorScroll();
 }
+/* Show the inspector's scrollbar and arrows only while it has more than fits, the up arrow faint at the top and
+   the down arrow faint at the bottom. */
+function inspectorScroll() {
+  const box = $('inspector'), bar = $('iscroll');
+  const more = !box.hidden && box.scrollHeight > box.clientHeight + 2;
+  box.classList.toggle('scrolls', more); bar.hidden = !more;
+  if (!more) return;
+  const max = box.scrollHeight - box.clientHeight, top = Math.min(box.scrollTop, max);
+  $('iup').classList.toggle('off', top <= 1); $('idown').classList.toggle('off', top >= max - 1);
+  const track = $('itrack').clientHeight, h = Math.max(14, track * box.clientHeight / box.scrollHeight), thumb = $('ithumb');
+  thumb.style.height = h + 'px'; thumb.style.top = (track - h) * top / max + 'px';
+}
+$('inspector').addEventListener('scroll', inspectorScroll, { passive: true });
+new ResizeObserver(inspectorScroll).observe($('inspector'));
+for (const [id, dir] of [['iup', -1], ['idown', 1]]) $(id).addEventListener('click', () => {
+  const box = $('inspector');
+  box.scrollBy({ top: dir * Math.max(40, box.clientHeight * 0.7), behavior: 'smooth' });
+});
 /* What a building does to the air, as plain facts (pollution only). */
 function smogText(c, r, i) {
   if (!F.mech(S, 'pollution')) return '';
