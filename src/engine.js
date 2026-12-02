@@ -325,7 +325,8 @@ const holdOf = (rec, it) => Math.max(rec.mixed ? MIX_HOLD : 0, 2 * need(rec, it)
 const makes = rec => rec.makes || 1;
 // [id, heading, the work as a noun, the work as a verb], all but the id from the dictionary
 const GROUPS = ['smelt', 'parts', 'combine', 'assemble'].map(id => Words.named([id], 'group', id, ['1', '2', '3']));
-const isMachine = t => own(MACHINES, t);
+const MACHINE_IDS = new Set(Object.keys(MACHINES)); // a Set: checked for every tile, every tick
+const isMachine = t => MACHINE_IDS.has(t);
 const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
 const family = t => isMachine(t) ? MACHINES[t].group : t === 'center' || t === 'biglab' ? 'lab' : t === 'bigsell' ? 'seller' : t;
 const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
@@ -1072,7 +1073,8 @@ const clueMet = (s, t) => t.clue.every(([kind, item, n]) => tally(s, kind, item)
    clue not met yet) or 'hidden'. */
 /* An idea's prerequisites in this run. One that belongs to a mechanic the run doesn't have is replaced by its own
    prerequisites, so the tree holds together at every prestige level. */
-const byId = id => RESEARCH.find(t => t.id === id);
+const RESEARCH_ID = new Map(RESEARCH.map(t => [t.id, t]));
+const byId = id => RESEARCH_ID.get(id);
 const reqs = (s, t) => t.req.flatMap(q => live(s, byId(q)) ? [q] : reqs(s, byId(q)));
 function ideaState(s, t) {
   if (!live(s, t)) return 'hidden'; // belongs to a prestige mechanic this run doesn't have
@@ -1193,11 +1195,11 @@ const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= 
 function bonuses(s) {
   const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0, power: 0, gen: 0, wear: 0 }; // smog: less made; air: more cleared; power: less drawn; gen: more made; wear: less speed lost
   const add = x => { if (x) for (const k in x) b[k] += x[k]; };
-  for (const t of RESEARCH) if (s.research[t.id] && live(s, t)) add(t.bonus);
-  for (const m of MILESTONES) if (s.mile[m.id]) add(m.gives.bonus);
+  for (const t of RESEARCH) if (t.bonus && s.research[t.id] && live(s, t)) add(t.bonus);
+  for (const m of MILESTONES) if (m.gives.bonus && s.mile[m.id]) add(m.gives.bonus);
   return b;
 }
-const feature = (s, f) => RESEARCH.some(t => s.research[t.id] && t.feature === f && live(s, t)) || MILESTONES.some(m => s.mile[m.id] && m.gives.feature === f);
+const feature = (s, f) => RESEARCH.some(t => t.feature === f && s.research[t.id] && live(s, t)) || MILESTONES.some(m => m.gives.feature === f && s.mile[m.id]);
 /* Everything there is to get, as [name, have, of]: finishing the game is having all of it. */
 function completion(s) {
   const kinds = kindsOf(s).length, cap = TUNE.max + TUNE.fine;
@@ -1233,7 +1235,8 @@ const PRESTIGE = { gate: 5, speed: 1.1, keepMax: 6 }; // gate: rooms owned (the 
 // `tease` is all a player sees of a mechanic before choosing to start over; `d` explains it once they have.
 const LEVELS = ['purity', 'pollution', 'power', 'wear', 'rust'].map(mech => Words.named({ mech }, 'level', mech, ['n', 'tease', 'd', 'staff']));
 const level = s => s.prestige || 0;
-const mech = (s, id) => LEVELS.slice(0, level(s)).some(L => L.mech === id) || (!!s.always && s.always.includes(id));
+const MECHS = LEVELS.map(L => L.mech); // in the order the levels bring them
+const mech = (s, id) => { const n = MECHS.indexOf(id); return (n >= 0 && n < level(s)) || (!!s.always && s.always.includes(id)); };
 const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milestone or building exist in this run?
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
@@ -2811,19 +2814,19 @@ function revive(raw) {
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
-  MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
-  tuneOpen, tuneCost, buyTune, tuneMax, tunedTo, PARTITIONS, blasted, goodsSeen, upLevels, upMax, bestGrade, completion,
-  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitOrder, splitAim, tierOf, worth, purityRange, upgradeCost,
+  MILESTONES, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
+  tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
+  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, fixJam, jamsIn, clearJams, FIXER, fixTier, fixerStat, fixReach, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setPorts, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
-  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, REROLL, promote, WAGE, wageOf, wageWeight, wageRate, payroll, onFloor, FREE_SEATS, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
-  FLAWS, FLAW, flawOf, perkTitle, flawTitle, staffTitle, fitStaff, fitRoster, ROOM_RAR, CAPS, FLOOR, BELTS, hits, clash, staffStat, perkPay, roomsOf,
+  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
+  FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, skinsOpen, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
-  SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
-  POWER, mains, drawOf, supplied, voltage, powerOK, conditions, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
+  POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
