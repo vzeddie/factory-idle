@@ -213,6 +213,17 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
   box-shadow: 3px 3px 0 rgba(20, 8, 4, .45); font-size: 15px; line-height: 1.25; white-space: pre-line; }
 .recipe b.qty { font-size: 13px; margin-right: -2px; color: var(--ink); }
 #inspector { z-index: 10; bottom: calc(-1 * var(--tabs-h, 47px)); } /* it covers the tab bar while open; Close is at its top */
+/* When the inspector runs longer than its space, a slim scrollbar with arrows sits in a right margin of its own,
+   so it never covers a button; phones hide their own scrollbars until you scroll. */
+#inspector.scrolls { padding-right: 26px; }
+#iscroll { position: absolute; z-index: 11; right: 3px; top: 8px; bottom: calc(5px - var(--tabs-h, 47px)); width: 20px; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
+#iscroll[hidden] { display: none; }
+#iscroll button { pointer-events: auto; width: 20px; height: 20px; min-height: 0; padding: 0 0 1px; font-size: 11px; line-height: 1; box-shadow: none; transition: opacity .15s; }
+#iscroll button.off { opacity: .25; }
+#idown:not(.off) { animation: nudge 1.1s ease-in-out 3; }
+@keyframes nudge { 50% { transform: translateY(3px); } }
+#itrack { position: relative; flex: 1; width: 6px; border-radius: 3px; background: rgba(36, 20, 16, .18); }
+#ithumb { position: absolute; left: -1px; right: -1px; min-height: 14px; border: 1px solid var(--line); border-radius: 3px; background: var(--wood); }
 /* Undo and redo get a row above the floor while paused (a row, not laid over the floor, so every tile stays in reach).
    Both are always there and only grey out, at fixed widths with the label between them, so nothing moves under a
    finger tapping undo again and again. */
