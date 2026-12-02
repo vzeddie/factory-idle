@@ -201,7 +201,7 @@ function draw(alpha, time) {
     at(i, () => {
       if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
-      if (mods[i] && !sim.unpaid) A.boost(sg);
+      if (mods[i] && !sim.unpaid) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
       if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
@@ -215,10 +215,14 @@ function draw(alpha, time) {
   const sel = ui.sel && ui.sel.r === r ? ui.sel.i : null;
   if (sel !== null && cells[sel] && cells[sel].t === 'staff') {
     const a = S.staff.find(x => x.id === cells[sel].sid);
-    if (a) for (const j of F.reachCells(r, sel, RARITY[a.rar].reach)) if (!F.isFixed(cells[j])) at(j, () => {
-      sg.fillStyle = 'rgba(120,255,140,.28)'; sg.fillRect(1, 1, T - 2, T - 2);
-      sg.fillStyle = '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
-    });
+    const flaw = a && a.flaw && a.flaw.k !== 'wage' ? a.flaw : null; // buildings its flaw reaches show red
+    if (a) for (const j of F.reachCells(r, sel, RARITY[a.rar].reach)) if (!F.isFixed(cells[j])) {
+      const b = cells[F.anchorOf(cells, j)], hit = flaw && b && F.hits(flaw.t, b.t);
+      at(j, () => {
+        sg.fillStyle = hit ? 'rgba(255,96,72,.34)' : 'rgba(120,255,140,.28)'; sg.fillRect(1, 1, T - 2, T - 2);
+        sg.fillStyle = hit ? '#ffd9d2' : '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
+      });
+    }
   }
   if (sel !== null && cells[sel] && F.BURNERS[cells[sel].t] && F.reachOf(S, cells[sel].t)) for (const j of F.reachCells(r, sel, F.reachOf(S, cells[sel].t))) if (!F.isFixed(cells[j])) at(j, () => {
     sg.fillStyle = 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
@@ -667,7 +671,7 @@ function hud() {
 function smogMeter() {
   const m = $('smog');
   if (!m) return;
-  const share = Math.max(0, S.smog) / F.clearing(S, sim.B), L = F.levy(S);
+  const clear = F.clearing(S, sim.B, roomNow()), share = Math.max(0, S.smog) / clear, L = F.levyOf(Math.max(0, S.smog), clear);
   $('smogx').textContent = pct(share); $('smogl').textContent = L > 0 ? ' smog · levy ' + pct(L) : ' smog';
   m.classList.toggle('over', L > 0); m.classList.toggle('near', !L && share > 0.85);
   m.setAttribute('aria-label', `Smog at ${pct(share)} of what the air clears${L > 0 ? `, taking ${pct(L)} of sales` : ''}. Tap for details`);
@@ -676,24 +680,26 @@ function smogMeter() {
 function powerMeter() {
   const m = $('pow');
   if (!m) return;
-  const have = F.supplied(S), want = S.pw.use, v = F.voltage(S);
+  const have = F.supplied(S, roomNow()), want = S.pw.use, v = F.voltage(S, roomNow());
   $('powx').textContent = '⚡' + pct(want > 0 ? Math.min(9.99, have / want) : 1); $('powl').textContent = v < 1 ? ' brownout' : ' power';
   m.classList.toggle('over', v < 1); m.classList.toggle('near', v >= 1 && want > have * 0.85);
   m.setAttribute('aria-label', `Power: ${per(have)} kW for ${per(want)} kW drawn${v < 1 ? `, everything at ${pct(v)} speed` : ''}. Tap for details`);
 }
 function powerTip() {
-  const v = F.voltage(S), plants = Math.max(0, S.pw.gen);
-  toggleTip($('pow'), `Your floor draws ${per(S.pw.use)} kW. The mains give ${per(F.mains(S))} kW and your generators and panels ${per(plants)} kW. ` +
+  const v = F.voltage(S, roomNow()), plants = Math.max(0, S.pw.gen);
+  toggleTip($('pow'), `Your floor draws ${per(S.pw.use)} kW. The mains give ${per(F.mains(S, roomNow()))} kW and your generators and panels ${per(plants)} kW. ` +
     (v < 1 ? `That is not enough, so everything that draws power runs at ${pct(v)} of its speed. ` : 'That is enough to run everything at full speed. ') +
     'Purchasers and machines draw power while they work: smelting 2 kW, shaping 1, combining 1.5, assembling 3, a purchaser 0.5. ' +
-    'Solar panels make 2 kW each; coal generators 8 kW while they burn, and smog. Every room adds mains.');
+    'Solar panels make 2 kW each; coal generators 8 kW while they burn, and smog. Every room adds mains. ' +
+    'Electricians on staff cut what the buildings around them draw, and a Grid boss raises the mains of their room.');
 }
 function smogTip() {
-  const clear = F.clearing(S, sim.B), made = Math.max(0, S.smog), L = F.levy(S);
+  const clear = F.clearing(S, sim.B, roomNow()), made = Math.max(0, S.smog), L = F.levyOf(made, clear);
   toggleTip($('smog'), `Your factory makes ${per(made)} smog a second and the air of your rooms clears ${per(clear)} (${pct(made / clear)}). ` +
     `Each 10% over takes 5% of every sale, up to 90%${L > 0 ? `: now ${pct(L)}` : ''}. ` +
     'Purchasers and machines make smog while they work, smelters most; each good sold makes a little, and dumped slag or scrap a lot. ' +
-    'Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine\'s, scrubbers halve it for the tiles around them, and every room adds air.');
+    'Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine\'s, scrubbers halve it for the tiles around them, and every room adds air. ' +
+    'Stewards on staff cut the smog of the buildings around them, and an Air warden clears more in their room.');
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
 /* ---- overlays: the Loads button cycles through them, then off ---- */
@@ -1039,9 +1045,56 @@ function renderContext() {
 const pay = n => n < 1 ? '$' + n.toFixed(2) : money(n); // wages are cents a second early on
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: 'research', purity: 'purity' };
-const TARGET_NAME = { buyer: 'purchasers', smelt: 'smelting', parts: 'shaping', combine: 'combining', assemble: 'assembly', any: 'purchasers and machines', seller: 'sellers', lab: 'labs' };
-const amount = p => p.k === 'purity' ? `+${Math.round(p.m * F.PURITY_POINTS)}%` : `+${pct(p.m)}`;
-const perkText = p => `${amount(p)} ${BOOST_NAME[p.k]} for ${TARGET_NAME[p.t]}`;
+const TARGET_NAME = { buyer: 'purchasers', smelt: 'smelting', parts: 'shaping', combine: 'combining', assemble: 'assembly', any: 'purchasers and machines',
+  seller: 'sellers', lab: 'labs', machine: 'machines', all: 'every building', belt: 'belts' };
+const points = m => Math.round(Math.abs(m) * F.PURITY_POINTS) + '%';
+/* A perk or flaw in words, for staff cards. A flaw's strength is below zero, which turns the words around. */
+function perkText(p) {
+  const t = perkWords(p);
+  return p.t === 'room' ? 'Whole room: ' + t : t[0].toUpperCase() + t.slice(1);
+}
+function perkWords(p) {
+  const up = p.m >= 0, x = pct(Math.abs(p.m)), on = TARGET_NAME[p.t];
+  switch (p.k) {
+    case 'purity': return `+${points(p.m)} purity for ${on}`;
+    case 'refine': return `${up ? '+' : '−'}${points(p.m)} purity in what machines make`;
+    case 'grade': return `machines take goods ${points(p.m)} under their minimum purity`;
+    case 'smog': return `${up ? '−' : '+'}${x} smog from ${on}`;
+    case 'power': return `${up ? '−' : '+'}${x} power drawn by ${on}`;
+    case 'wear': return `worn machines lose ${x} ${up ? 'less' : 'more'} speed`;
+    case 'rust': return up && p.m >= 1 ? 'no rust on belts' : `belts rust ${x} ${up ? 'slower' : 'faster'}`;
+    case 'air': return `the air clears ${x} more smog`;
+    case 'mains': return `the mains give ${x} more power`;
+    case 'wage': return `paid ${x} more`;
+    default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[p.k]} for ${on}`;
+  }
+}
+/* The same, short, for a building's inspector: what one member of staff does to it. */
+function effectText(b) {
+  const up = b.m >= 0, x = pct(Math.abs(b.m));
+  switch (b.k) {
+    case 'purity': return `+${points(b.m)} purity`;
+    case 'refine': return `${up ? '+' : '−'}${points(b.m)} purity out`;
+    case 'grade': return `takes goods ${points(b.m)} under its minimum`;
+    case 'smog': return `${up ? '−' : '+'}${x} smog`;
+    case 'power': return `${up ? '−' : '+'}${x} power drawn`;
+    case 'wear': return `${up ? '−' : '+'}${x} speed lost to wear`;
+    case 'rust': return `rusts ${x} ${up ? 'slower' : 'faster'}`;
+    default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[b.k]}`;
+  }
+}
+const flawName = a => { const f = F.flawOf(a.flaw); return f ? f[4] : 'Flaw'; };
+const flawLine = a => a.flaw && el('p', { class: 'bad' }, `${flawName(a)}: ${perkText(a.flaw)}`);
+const staffMods = () => sim.unpaid ? null : sim.mods; // what staff give now: nothing while unpaid
+const roomNow = () => sim.unpaid ? null : sim.mods.room;
+/* Who on staff does what to the building at r, i: from those in reach, and whole-room perks that apply to it. */
+function staffOn(c, r, i) {
+  const m = sim.mods[r] && sim.mods[r][i], R = sim.mods.room && sim.mods.room[r];
+  const room = R ? R.by.filter(b => (b.k === 'wear' && F.isMachine(c.t)) || (b.k === 'rust' && F.BELTS.has(c.t))).map(b => Object.assign({ room: true }, b)) : [];
+  const say = b => `${effectText(b)} (${b.name}${b.room ? ', whole room' : ''})`;
+  const all = (m ? m.by : []).concat(room);
+  return { good: all.filter(b => !b.flaw).map(say).join(', '), bad: all.filter(b => b.flaw).map(say).join(', ') };
+}
 const reachText = rar => ['', 'Reaches 4 tiles', 'Reaches 8 tiles', 'Reaches 12 tiles'][RARITY[rar].reach];
 const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
@@ -1200,9 +1253,8 @@ function renderInspector() {
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its contract buys purer ore.' : '');
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
-  const boost = mod ? mod.by.map(b => `${amount(b)} ${BOOST_NAME[b.k]} (${b.name})`).join(', ') : '';
-  const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), boost && el('span', { class: 'dim' }, boost));
-  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))),
+  const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
+  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))), flawLine(staff),
     el('p', { class: sim.unpaid ? 'bad' : 'dim' }, sim.unpaid ? 'Unpaid: not working until wages can be met' : `Paid ${pay(F.wageOf(staff))} /s`)));
   else {
     if (c.t === 'buyer') {
@@ -1256,14 +1308,17 @@ function renderInspector() {
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
-    const rust = rustText(c);
+    const rust = rustText(c, r, i);
     if (rust) kids.push(line(el('span', { class: 'dim' }, rust)));
     const worn = wearText(c, r, i);
     if (worn) kids.push(line(el('span', { class: 'dim', id: 'i-wear' }, worn)));
-    const power = powerText(c);
+    const power = powerText(c, r, i);
     if (power) kids.push(line(el('span', { class: 'dim' }, power)));
     const smog = smogText(c, r, i);
     if (smog) kids.push(line(el('span', { class: 'dim' }, smog)));
+    const crew = staffOn(c, r, i);
+    if (crew.good) kids.push(line(el('span', { class: 'dim' }, 'Staff: ' + crew.good)));
+    if (crew.bad) kids.push(el('p', { class: 'bad' }, 'Flaws: ' + crew.bad));
     if (F.isDoor(c.t)) {
       const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
       if (L < 2 || L >= 4) kids.push(line(el('span', { class: 'dim' }, L >= 4 ? 'Open on every side' : `Open on the ${sides}`)));
@@ -1307,7 +1362,6 @@ function renderInspector() {
       if (result(res)) { toast(res.n ? `Threw away ${res.n} ${res.n === 1 ? 'good' : 'goods'}` : 'Nothing to clear'); changed(); }
     }, { 'data-act': 'clear' }));
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
-    if (boost && !F.isMaker(c.t)) kids.push(line(el('span', { class: 'dim' }, boost)));
     if (c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
@@ -1326,7 +1380,7 @@ function smogText(c, r, i) {
   if (!F.mech(S, 'pollution')) return '';
   const by = sim.cover && sim.cover[r] && sim.cover[r].get(i), scrubbed = by && by.some(k => F.scrubbing(S.rooms[r][k]));
   const half = scrubbed ? ' (halved: a scrubber is at work)' : by ? ' (a scrubber is in reach, but out of flux)' : '';
-  const n = x => per(x * Math.max(0, 1 - sim.B.smog));
+  const n = x => per(x * Math.max(0, 1 - sim.B.smog) * (1 - F.staffStat(staffMods(), r, i, 'smog')));
   if (c.t === 'buyer') return `Smog: ${n(F.SMOG.buy)} a second while buying${half}`;
   if (F.isMachine(c.t)) {
     const x = F.smogOf(c.t, c.op);
@@ -1339,9 +1393,13 @@ function smogText(c, r, i) {
   return '';
 }
 /* What rust does here (rust only): how much purity goods lose on the way, or how fast a belt rusts them. */
-function rustText(c) {
+function rustText(c, r, i) {
   if (!F.mech(S, 'rust')) return '';
-  if (c.t === 'belt' || c.t === 'split' || c.t === 'sorter') return `Rust: goods lose a point of purity for every ${F.rustTiles(S)} tiles of belt`;
+  if (F.BELTS.has(c.t)) {
+    const k = F.staffStat(staffMods(), r, i, 'rust');
+    if (k >= 1) return 'Rust: none here, while staff look after it';
+    return `Rust: goods lose a point of purity for every ${per(F.rustTiles(S) / (1 - k))} tiles of belt${k ? ' like this one' : ''}`;
+  }
   if (c.rl !== undefined) return `Rust: goods arrive ${per(c.rl)} points less pure, on average`;
   return '';
 }
@@ -1349,16 +1407,17 @@ function rustText(c) {
 function wearText(c, r, i) {
   if (!F.mech(S, 'wear') || !F.isMachine(c.t)) return '';
   const by = sim.depots && sim.depots[r] && sim.depots[r].get(i), fixing = by && by.some(k => F.burning(S.rooms[r][k]));
-  return `Wear: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B))} of its speed${fixing ? ' · a depot is keeping it in repair' : by ? ' · a depot is in reach, but out of gears' : ''}`;
+  return `Wear: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B, F.staffStat(staffMods(), r, i, 'wear')))} of its speed${fixing ? ' · a depot is keeping it in repair' : by ? ' · a depot is in reach, but out of gears' : ''}`;
 }
 /* What a building does to the power, as plain facts (power only). */
-function powerText(c) {
+function powerText(c, r, i) {
   if (!F.mech(S, 'power')) return '';
-  const draw = F.drawOf(c.t) * Math.max(0, 1 - sim.B.power), make = x => per(x * (1 + sim.B.gen));
+  const draw = F.drawOf(c.t) * Math.max(0, 1 - sim.B.power) * (1 - F.staffStat(staffMods(), r, i, 'power')), make = x => per(x * (1 + sim.B.gen));
   if (c.t === 'generator') return `Makes ${make(F.POWER.gen)} kW while it burns coal`;
   if (c.t === 'solar') return `Makes ${make(F.POWER.solar)} kW, always`;
   if (!draw) return '';
-  return `Power: draws ${per(draw)} kW while ${F.isMachine(c.t) ? 'running' : c.t === 'buyer' ? 'buying' : 'burning'}${F.voltage(S) < 1 ? ` · brownout: running at ${pct(F.voltage(S))}` : ''}`;
+  const v = F.voltage(S, roomNow());
+  return `Power: draws ${per(draw)} kW while ${F.isMachine(c.t) ? 'running' : c.t === 'buyer' ? 'buying' : 'burning'}${v < 1 ? ` · brownout: running at ${pct(v)}` : ''}`;
 }
 let goodsSig = '';
 function liveInspector() {
@@ -1522,7 +1581,7 @@ function prestigeModal() {
     if (step === 'staff') body = [
       el('h2', {}, 'Who comes along?'),
       el('p', { class: 'dim' }, `Pick up to ${many(info.keep, 'member')} of staff. They rejoin on the bench, on a beginner's wage; the rest leave.`),
-      el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${a.name}, ${RARITY[a.rar].n}`)], () => {
+      el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${a.name}, ${RARITY[a.rar].n}${a.flaw ? ' · ' + flawName(a) : ''}`)], () => {
         if (pick.has(a.id)) pick.delete(a.id); else if (pick.size < info.keep) pick.add(a.id); else return toast(`You can bring ${info.keep}: tap a chosen one to swap`);
         render();
       }, { class: 'chip', 'aria-pressed': String(pick.has(a.id)) }))),
@@ -1557,6 +1616,9 @@ function levelCard() {
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Prestige ' + lvl },
     el('h2', {}, `Prestige ${lvl}${L ? ': ' + L.n : ''}`),
     el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
+    L && L.staff && el('p', {}, L.staff),
+    lvl === F.FLAW.from && el('p', {}, 'From now on most applicants have a flaw, shown in red: something they make worse on the tiles around them or, for the Pricey, a bigger wage. ' +
+      `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; Legendaries never have one.`),
     el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(a => a.name))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
     L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The smog meter is first in the rooms bar: tap it for the numbers. Each building\'s smog shows when you inspect it.'),
     L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows Rust to see how much purity goods lose on the way to each building. Lifts and bridges don\'t rust; Coated belts (research) halve it.'),
@@ -1675,7 +1737,7 @@ function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, icon(48, x => A.portrait(x, a)),
       el('div', { class: 'grow' }, el('h3', {}, `${a.name}, ${a.title}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a.rar)))),
-    a.perks.map(p => el('p', {}, perkText(p))),
+    a.perks.map(p => el('p', {}, perkText(p))), flawLine(a),
     el('div', { class: 'row' }, actions));
 }
 const clock = sec => sec >= 3600 ? span(sec) : `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`; // a countdown
@@ -1698,7 +1760,10 @@ function staffBody() {
         : btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
       el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
       el('p', { class: 'dim' }, `Each recruit makes the next wait 1 minute, ×3 for everyone on staff, on the floor or benched. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
-      el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the factory earns more.')));
+      el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the factory earns more.'),
+      F.level(S) >= F.FLAW.from && el('p', { class: 'dim' }, 'Most applicants have a flaw (in red): ' +
+        F.FLAW.odds.map((p, k) => `${RARITY[k].n} ${p ? oddsPct(p) : 'never'}`).join(' · ') +
+        `. Staff with a flaw are ${pct(F.FLAW.boost - 1)} better at their job, and paid less unless Pricey: place them where the flaw does least harm.`)));
   }
   for (let rar = 0; rar < RARITY.length - 1; rar++) {
     if (F.benched(S, rar).length < 3) continue;

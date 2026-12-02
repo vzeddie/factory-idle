@@ -450,7 +450,7 @@ test('perks cover whole machine families', () => {
   put(s, 1, 2, 'staff', 0, { sid: 99 });
   const m = F.computeMods(s)[0];
   assert.strictEqual(m[at(1, 1)].speed, 0.3); assert.strictEqual(m[at(2, 2)], null);
-  for (const p of F.PERKS) assert(['buyer', 'seller', 'lab', 'any'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
+  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
 });
 test('a yield perk adds output without extra input', () => {
   const s = F.newState(), before = F.project(s).money;
@@ -2064,6 +2064,146 @@ test('prestige, smog, scrubbers and what earlier runs found survive a save', () 
   assert.strictEqual(back.rooms[0][at(2, 2)].fx, 3);
   const old = JSON.parse(JSON.stringify(F.newState())); delete old.prestige; delete old.legacy; delete old.smog;
   const o = F.revive(old); assert.strictEqual(o.prestige, 0); assert.deepStrictEqual(o.legacy.runs, []); assert.strictEqual(o.smog, 0);
+});
+/* ---------- staff perks for each mechanic, and flaws ---------- */
+const TOP = F.LEVELS.length;
+const seeded = (n = 1) => () => { n = (n * 16807) % 2147483647; return (n - 1) / 2147483646; };
+// A member of staff with the given rarity, perks and flaw, placed at x, y.
+const crew = (s, x, y, rar, perks, flaw, r = 0) => {
+  const a = { id: 900 + s.staff.length, name: 'C' + s.staff.length, title: 'T', rar, perks, look: 1, paid: 0 };
+  if (flaw) a.flaw = flaw;
+  s.staff.push(a); put(s, x, y, 'staff', 0, { sid: a.id }, r);
+  return a;
+};
+test('flaws come from prestige 1: most applicants have one, fewer the rarer, never a Legendary', () => {
+  const s = rich(), rng = seeded(7); // purity kept from before prestige, at level 0: no flaws
+  for (let rar = 0; rar < F.RARITY.length; rar++) for (let k = 0; k < 50; k++) assert(!F.makeStaff(s, rar, rng).flaw, 'none at prestige 0');
+  s.prestige = 1;
+  F.FLAW.odds.forEach((p, rar) => {
+    let n = 0; for (let k = 0; k < 2000; k++) if (F.makeStaff(s, rar, rng).flaw) n++;
+    near(n / 2000, p, 0.04, F.RARITY[rar].n);
+  });
+  assert.strictEqual(F.FLAW.odds[F.RARITY.length - 1], 0, 'no Legendary has a flaw');
+  for (let k = 0; k < 3; k++) s.staff.push(Object.assign(F.makeStaff(s, 3, rng), { flaw: { k: 'wage', t: 'self', m: 0.5 } }));
+  const r = F.promote(s, 3); assert(r.ok && r.staff.rar === 4 && !r.staff.flaw, 'promotion rolls afresh: a Legendary comes clean');
+});
+test('flawed staff are better at their job, and a flaw never works against their own perks', () => {
+  const s = rich(); s.prestige = TOP; const rng = seeded(3), clean = [], flawed = [];
+  for (let k = 0; k < 4000; k++) {
+    const a = F.makeStaff(s, 1, rng), p = a.perks[0];
+    (a.flaw ? flawed : clean).push(p.m / F.PERKS.find(x => x[0] === p.k && x[1] === p.t)[2]);
+    if (a.flaw) {
+      assert(!a.perks.some(q => F.clash(q, a.flaw)), JSON.stringify(a));
+      assert(a.flaw.k === 'wage' ? a.flaw.m === 0.5 : a.flaw.m < 0, 'a flaw takes away');
+      assert(F.flawOf(a.flaw), 'every flaw has a name');
+    }
+  }
+  const avg = l => l.reduce((t, x) => t + x, 0) / l.length;
+  near(avg(flawed) / avg(clean), F.FLAW.boost, 0.05, 'perks roll stronger');
+  assert(F.clash({ k: 'speed', t: 'smelt' }, { k: 'speed', t: 'smelt' }) && F.clash({ k: 'speed', t: 'any' }, { k: 'speed', t: 'assemble' }));
+  assert(F.clash({ k: 'smog', t: 'all' }, { k: 'smog', t: 'all' }) && F.clash({ k: 'wear', t: 'room' }, { k: 'wear', t: 'machine' }));
+  assert(!F.clash({ k: 'speed', t: 'smelt' }, { k: 'smog', t: 'all' }) && !F.clash({ k: 'purity', t: 'buyer' }, { k: 'value', t: 'seller' }));
+});
+test('mechanic perks come only with their mechanic, and whole-room perks only to Epic and Legendary staff', () => {
+  const kinds = (level, rar) => {
+    const s = rich(); s.always = []; s.prestige = level; const rng = seeded(11), out = new Set();
+    for (let k = 0; k < 1500; k++) for (const p of F.makeStaff(s, rar, rng).perks) out.add(p.k + ':' + p.t);
+    return out;
+  };
+  const base = kinds(0, 4);
+  for (const k of ['purity', 'refine', 'grade', 'smog', 'power', 'wear', 'rust', 'air', 'mains']) assert(![...base].some(x => x.startsWith(k + ':')), k + ' at prestige 0');
+  const rare = kinds(TOP, 2), legend = kinds(TOP, 4), smoggy = kinds(SMOGGY, 4);
+  for (const k of ['refine:machine', 'grade:machine', 'smog:all', 'power:all', 'wear:machine', 'rust:belt']) assert(rare.has(k), k);
+  assert(![...rare].some(x => x.endsWith(':room')), 'no whole-room perks below Epic');
+  for (const k of ['air:room', 'mains:room', 'wear:room', 'rust:room']) assert(legend.has(k), k);
+  assert(smoggy.has('air:room') && !smoggy.has('mains:room') && smoggy.has('smog:all') && !smoggy.has('power:all'), 'only what is in play');
+});
+test('a flaw works like a perk turned around, on the tiles in reach, within limits; wages pay for it', () => {
+  const s = rich(); s.prestige = 1;
+  put(s, 1, 1, 'seller', 0); dig(s, 2, 0, E); put(s, 6, 6, 'seller', 0);
+  const a = crew(s, 2, 1, 0, [{ k: 'purity', t: 'buyer', m: 0.2 }], { k: 'value', t: 'seller', m: -0.15 }); // an Assayer and Pushover
+  let m = F.computeMods(s)[0];
+  assert.strictEqual(m[at(1, 1)].value, -0.15); assert.strictEqual(m[at(2, 0)].purity, 0.2); assert.strictEqual(m[at(6, 6)], null);
+  assert(m[at(1, 1)].by[0].flaw && !m[at(2, 0)].by[0].flaw);
+  near(F.saleValue(s, 'iron_ingot', 50, m[at(1, 1)]), F.saleValue(s, 'iron_ingot', 50, null) * 0.85, 1e-9);
+  for (const [x, y] of [[0, 1], [1, 0], [1, 2]]) crew(s, x, y, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'value', t: 'seller', m: -0.3 });
+  m = F.computeMods(s)[0]; assert.strictEqual(m[at(1, 1)].value, F.FLOOR.value, 'flaws stack only so far');
+  const w = { paid: 2400, rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.5 }] };
+  near(F.wageOf(w), 1, 1e-9);
+  near(F.wageOf(Object.assign({}, w, { flaw: { k: 'value', t: 'seller', m: -0.1 } })), 1 - F.FLAW.cut * F.RARITY[0].m, 1e-9, 'a flaw comes off the wage');
+  near(F.wageOf(Object.assign({}, w, { flaw: { k: 'wage', t: 'self', m: 0.5 } })), 1.5, 1e-9, 'Pricey: paid half as much again');
+  near(F.wageOf({ paid: 2400, rar: 0, perks: [{ k: 'rust', t: 'belt', m: 0.9 }] }), 0.8, 1e-9, 'a Greaser is paid for a third of their big figure');
+  assert(a.flaw);
+});
+test('Refiners make goods purer, Sloppy staff less pure, and Graders let machines take goods under their minimum', () => {
+  const made = (perks, flaw) => {
+    const s = rich(); s.prestige = 1; put(s, 1, 1, 'converter', E);
+    if (perks) crew(s, 1, 2, 0, perks, flaw);
+    cell(s, 1, 1).inv = { iron_ingot: [80, 80, 80, 80], coal: [40, 40] };
+    F.createSim(s).run(10);
+    return cell(s, 1, 1).out;
+  };
+  assert.deepStrictEqual(made(), [67, 67]);
+  assert.deepStrictEqual(made([{ k: 'refine', t: 'machine', m: 0.2 }]), [77, 77], 'ten points purer');
+  assert.deepStrictEqual(made([{ k: 'rp', t: 'lab', m: 0.2 }], { k: 'refine', t: 'machine', m: -0.1 }), [62, 62], 'five points less');
+  const s = rich(); s.prestige = 1; put(s, 1, 0, 'belt', S); put(s, 1, 1, 'etcher', E);
+  crew(s, 0, 1, 0, [{ k: 'grade', t: 'machine', m: 0.4 }]);
+  cell(s, 1, 0).q = [goods('wire', 20)]; cell(s, 1, 0).q[0].f = N_;
+  F.createSim(s).run(6);
+  assert.deepStrictEqual(cell(s, 1, 1).inv.wire, [20], 'twenty points of slack: a 20% wire goes in');
+});
+test('Stewards and Smokers change what a building makes in smog; Electricians and Wasteful staff what it draws', () => {
+  const run = (perks, flaw) => {
+    const s = rich(); s.prestige = TOP; put(s, 1, 0, 'crucible', E);
+    if (perks) crew(s, 1, 1, 0, perks, flaw);
+    const sim = F.createSim(s); let smog = 0;
+    for (let k = 0; k < 600; k++) { const c = cell(s, 1, 0); c.inv = { copper_ore: new Array(8).fill(60) }; c.out = []; c.by = []; c.wr = 0; sim.step(); smog += sim.smog; }
+    return { smog, kw: cell(s, 1, 0).pk };
+  };
+  const base = run(), steward = run([{ k: 'smog', t: 'all', m: 0.3 }]), smoker = run([{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'smog', t: 'all', m: -0.3 });
+  near(steward.smog / base.smog, 0.7, 1e-6); near(smoker.smog / base.smog, 1.3, 1e-6);
+  const sparky = run([{ k: 'power', t: 'all', m: 0.25 }]), waste = run([{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'power', t: 'all', m: -0.25 });
+  near(sparky.kw / base.kw, 0.75, 0.01); near(waste.kw / base.kw, 1.25, 0.01);
+});
+test('Mechanics lessen what wear costs, Heavy-handed staff add to it, and the strongest Crew boss covers the whole room', () => {
+  const s = rich(); s.prestige = TOP; put(s, 1, 1, 'smelter', E); put(s, 5, 7, 'smelter', E);
+  cell(s, 1, 1).wr = 1; cell(s, 5, 7).wr = 1;
+  const keep = (x, y) => F.wornSpeed(s, cell(s, x, y), F.bonuses(s), F.staffStat(F.computeMods(s), 0, at(x, y), 'wear'));
+  near(keep(1, 1), 1 - F.WEAR.loss, 1e-9);
+  crew(s, 1, 2, 0, [{ k: 'wear', t: 'machine', m: 0.5 }]);
+  near(keep(1, 1), 1 - F.WEAR.loss * 0.5, 1e-9, 'half the loss'); near(keep(5, 7), 1 - F.WEAR.loss, 1e-9, 'out of reach');
+  crew(s, 3, 4, 3, [{ k: 'wear', t: 'room', m: 0.3 }]); crew(s, 4, 3, 4, [{ k: 'wear', t: 'room', m: 0.2 }]);
+  near(keep(5, 7), 1 - F.WEAR.loss * 0.7, 1e-9, 'the whole room, strongest only'); near(keep(1, 1), 1 - F.WEAR.loss * 0.2, 1e-9, 'with a Mechanic too');
+  crew(s, 6, 7, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'wear', t: 'machine', m: -0.5 });
+  near(keep(5, 7), 1 - F.WEAR.loss * 1.2, 1e-9, 'Heavy-handed staff add to it, past what the room takes off');
+  const c = F.conditions(s); near(c.keep, (keep(1, 1) + keep(5, 7)) / 2, 1e-9, 'the Ledger counts staff');
+});
+test('Greasers and Line bosses slow rust on belts; Careless staff speed it up', () => {
+  assert.strictEqual(ride(RUSTY, 6).best, 58);
+  assert.strictEqual(ride(RUSTY, 6, s => crew(s, 1, 1, 0, [{ k: 'rust', t: 'belt', m: 1 }], null, 1)).best, 59, 'one tile free: five tiles, a point');
+  assert.strictEqual(ride(RUSTY, 6, s => crew(s, 8, 2, 3, [{ k: 'rust', t: 'room', m: 0.5 }], null, 1)).best, 59, 'half rate all room: three tiles, a point');
+  assert.strictEqual(ride(RUSTY, 5).best, 59);
+  assert.strictEqual(ride(RUSTY, 5, s => { for (const x of [1, 2]) crew(s, x, 1, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'rust', t: 'belt', m: -1 }, 1); }).best, 58, 'two tiles count double');
+});
+test('an Air warden clears more smog in their room and a Grid boss gives more mains; the strongest counts, and only when paid', () => {
+  const s = rich(2); s.prestige = TOP; const air = F.clearing(s), kw = F.mains(s);
+  crew(s, 5, 5, 3, [{ k: 'air', t: 'room', m: 0.3 }, { k: 'mains', t: 'room', m: 0.4 }]);
+  near(F.clearing(s) - air, F.AIR[0] * F.SMOG.air * 0.3, 1e-9); near(F.mains(s) - kw, F.AIR[0] * F.POWER.mains * 0.4, 1e-9);
+  crew(s, 6, 6, 3, [{ k: 'air', t: 'room', m: 0.2 }]); near(F.clearing(s) - air, F.AIR[0] * F.SMOG.air * 0.3, 1e-9, 'one per room');
+  crew(s, 2, 2, 4, [{ k: 'air', t: 'room', m: 0.2 }], null, 1);
+  near(F.clearing(s) - air, (F.AIR[0] * 0.3 + F.AIR[1] * 0.2) * F.SMOG.air, 1e-9, 'each room its own');
+  near(F.clearing(s, undefined, null), air, 1e-9);
+  s.smog = 1.5 * air; const sim = F.createSim(s); sim.step(); const paid = sim.share;
+  s.staff.forEach(a => { a.paid = 1e9; }); s.money = 0; sim.refresh(); sim.step(); sim.step();
+  assert(sim.unpaid && sim.share > paid + 0.05, 'unpaid, the room perks stop: ' + paid + ' then ' + sim.share);
+});
+test('flaws and whole-room perks are saved, and a bad flaw makes a bad save', () => {
+  const s = rich(); s.prestige = 1; const a = F.makeStaff(s, 0, () => 0.01); s.staff.push(a);
+  assert(a.flaw);
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(back.staff[0].flaw, a.flaw);
+  a.flaw = { k: 'bogus', t: 'seller', m: -1 }; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))), null);
+  a.flaw = { k: 'value', t: 'seller', m: 'lots' }; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))), null);
 });
 test('prestige levels are balanced: purity speeds a strong player up, each later mechanic takes its level\'s gains back', () => {
   const { pace } = require('../tools/pacing.js');

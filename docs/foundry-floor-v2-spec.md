@@ -346,7 +346,7 @@ Purity was in the base game from the start; it is now the prestige 1 mechanic, s
 | Research | no Assaying: Circuits takes its prerequisites instead | Assaying (Better suppliers, purity sorting) |
 | Upgrades | no Better suppliers | Better suppliers |
 | Flux washer | doesn't exist (Fluxing gives the flux mill only) | as before |
-| Staff | no Assayers rolled | Assayers |
+| Staff | no Assayers, Refiners or Graders rolled | Assayers, Refiners and Graders (see Staff perks and flaws) |
 | Overdrive | faster and dirtier only | also −10 purity |
 | Milestones | 44: none of Fine work, Pristine, Top grade, Hundred percent, Clean ore, Clean sweep | all 50 |
 | Interface | no purity pips on goods, gems on machines, purity bars, contract buttons, thresholds or purity figures | as before |
@@ -417,6 +417,50 @@ Purchasers and machines draw power while they work, like smog: by the second, no
 - **Right now** in the Ledger gains a **Conditions** card, one line for each mechanic in play, measured with everything else over the same three minutes: the purity of goods sold and what it makes them worth; smog against the air and the levy it takes; power drawn against the mains and plants, and the speed a shortfall leaves; machines' average wear, the speed they keep and how many depots keep in repair; how much purity goods lose on the way and what that costs at the sellers; and any generator, scrubber or depot out of fuel. Problems show in red. In the base game there is nothing to show.
 - **Totals** gain what rust has cost at the sellers (`s.lost.rust`, the money goods would have fetched without the points they lost on the way) and the full output lost to brownouts (`s.lost.brown`, seconds of the whole floor's output). Time away counts both, at the measured rates. The pollution levy was already there, under spending.
 
+### Staff perks and flaws (added after the Ledger's conditions)
+
+Each mechanic brings staff who help with it, and from prestige 1 most applicants come with a flaw.
+
+**Perks for each mechanic.** A perk carries the mechanic it belongs to (`PERKS`, sixth column) and is rolled only while that mechanic is in play, as the Assayer always was. Like every perk they work on the tiles in reach, except whole-room perks.
+
+| Mechanic | In reach (any rarity) | Whole room (Epic and Legendary only) |
+|---|---|---|
+| Purity | Assayer: purchasers buy purer (as before). Refiner: machines' goods come out purer (strength × 50 points, ×0.6). Grader: machines take goods that many points under their minimum (×1). | none |
+| Pollution | Steward: buildings make less smog (×1.5, up to −60%) | Air warden: the room's air clears more (×0.8) |
+| Power | Electrician: buildings draw less (×1.5, up to −60%) | Grid boss: the room's mains give more (×1) |
+| Wear | Mechanic: worn machines lose less speed (×2.5, up to all of it) | Crew boss: the same for every machine in the room (×0.8) |
+| Rust | Greaser: goods rust slower on belts, splitters and sorters (×3, up to not at all) | Line boss: the same for every belt in the room (×0.8) |
+
+- New targets: `machine` (machines, not purchasers), `all` (purchasers, machines, sellers, labs and burners) and `belt` (belts, splitters and sorters). Belts can now carry staff figures, so rust counts a fraction of a tile where staff slow it (`g.w` is no longer a whole number).
+- **Whole room.** `computeMods` also returns `mods.room[r]`: for each kind, the strongest whole-room perk placed in that room; two Air wardens in one room don't add up. A tile's wear and rust are what staff in reach give plus the room's, within the caps (`staffStat`). Air and mains are worked out per room (`clearing`, `mains`), so the smog and power meters, the levy and the brownout all follow.
+- **Wages.** Perks with a big multiplier are paid for their strength before it (`PERKS`, seventh column): a Greaser costs about what a Smelter of the same rarity does, not three times as much. Whole-room perks are paid a quarter more.
+- Unpaid staff give nothing, whole-room perks included.
+
+**Flaws, from prestige 1** (`FLAWS`, `FLAW`). A flaw works like a perk turned around, on the tiles in the staffer's reach, with a negative strength:
+
+| Flaw | Does | From |
+|---|---|---|
+| Pushover | sellers pay less (×0.8) | prestige 1 |
+| Chatterbox | labs study less (×1) | prestige 1 |
+| Slowcoach | one family (purchasers, smelting, shaping, combining or assembly) runs slower (×1) | prestige 1 |
+| Pricey | paid half as much again; touches nothing on the floor | prestige 1 |
+| Sloppy | machines' goods come out less pure (×0.6) | purity |
+| Smoker | buildings make more smog (×1.5) | pollution |
+| Wasteful | buildings draw more power (×1.5) | power |
+| Heavy-handed | worn machines lose more speed (×2.5) | wear |
+| Careless | goods rust faster on belts (×3) | rust |
+
+- **Odds.** Common 70%, Uncommon 55%, Rare 35%, Epic 20%, Legendary never. At today's hiring odds that is about two applicants in three early in a run and one in two late. Prestige 0, including old saves that kept purity, has none.
+- **The trade.** A flawed staffer's perks roll 35% stronger, and their wage drops by their rarity's strength (Pricey's rises by half instead). Placed so the flaw touches nothing that matters, they beat a clean staffer; placed carelessly, they cost more than they give.
+- **Never against themselves.** A flaw is never the same figure as one of the staffer's perks on targets that overlap (`clash`): a Smelter is never slow at smelting, a Foreman never slow at anything, a Steward never a Smoker, a Crew boss never Heavy-handed. Other pairings are fair: a Smelter can be a Smoker, so their smelters run faster and dirtier.
+- **Limits.** A tile's figures are summed, then held between `FLOOR` and `CAPS`: flaws can take at most half of a tile's speed, sale value or research, 20 points of purity, or double its smog, power drawn, wear loss or rust.
+- **Getting rid of one.** Promotion makes a new staffer at the next rarity, rolled at that rarity's odds, so three flawed Epics promote into a Legendary with no flaw. There is no other way to remove one.
+- **Carried over.** Kept staff keep their flaws at prestige; staff from before this change have none. `revive` checks a flaw's kind and strength.
+
+**Interface.** Staff cards (applicants, your staff, the inspector) list the flaw in red under the perks, by name ("Pushover: −16% sale value for sellers"). Selected staff shade their reach green, and red where the flaw reaches a building it affects. A tile a flaw reaches shows a red minus on the floor, beside the green plus of a boost. A building's inspector lists who does what to it ("Staff: +24% speed (Moss), −41% smog (Cleo)") and, in red, the flaws ("Flaws: +20% smog (Moss)"); its smog, power, wear and rust lines include staff. The Staff page gives the flaw odds from prestige 1, the welcome card of each level names its new staff, and prestige 1's explains flaws. The keep picker shows each staffer's flaw.
+
+**Balance.** The pacing model counts staff in aggregate (a share of output for each member, more for Legendaries) rather than perk by perk, so these change none of its numbers. A strong player can usually pick a clean applicant (one of three is clean about 70% of the time early in a run) or place a flawed one where the flaw touches nothing, and then the stronger perks come out a little ahead; the mechanic perks make each mechanic a little cheaper. Both are small next to what the model already gives staff, so the level-to-level bands stand as they were.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
@@ -431,6 +475,7 @@ Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the fi
 | A burner (`BURNERS`): a good fed from any side, burned to do a job, maybe for the tiles in reach | scrubber (flux), generator (coal), depot (gears) | |
 | Bonus kinds in `bonuses()` | smog, air, power, gen, wear | charters |
 | Choices made at prestige time, kept in the new state | the staff who come along | charters |
+| Staff perks with a `mech`, rolled only while it is in play, and whole-room perks (`mods.room`) | Assayer, Refiner, Grader; Steward, Air warden; Electrician, Grid boss; Mechanic, Crew boss; Greaser, Line boss | each new mechanic |
 | Pacing model: a per-good cost on each line, and gains judged after it | smog and kW per good; the levy, plants, depots and rust | charters |
 | An entry in `OVERLAYS`: a figure per building, cycled on the Loads button | Smog, Power, Wear, Rust | |
 
