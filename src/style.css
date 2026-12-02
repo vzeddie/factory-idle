@@ -282,6 +282,11 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #pausebar .label { color: var(--cream); font-size: 17px; text-shadow: 2px 2px 0 var(--line); padding: 0 6px 2px; }
 #pausebar button { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; width: 96px; min-height: 40px; font-size: 17px; line-height: 1; }
 #pausebar button b { font-size: 19px; }
+#unjam:not(:disabled) b { color: #ff4f3d; text-shadow: 1px 1px 0 var(--line); }
+/* A room with a jammed machine: a red flag with "!" on its button, like the one on the machine. */
+#rooms button { position: relative; }
+#rooms button.jammed::after { content: '!'; position: absolute; top: -3px; right: -3px; width: 12px; height: 15px; line-height: 14px; text-align: center;
+  font-size: 13px; color: #fff; background: #d8322a; border: 2px solid var(--line); border-radius: 2px; box-sizing: border-box; }
 #pausebar button span { display: inline-block; min-width: 2ch; text-align: left; font-variant-numeric: tabular-nums; }
 #app.paused #news { top: 138px; } /* below the bar */
 [data-cost].poor, [data-rp].poor { filter: grayscale(.85); opacity: .55; } /* can't afford it yet */

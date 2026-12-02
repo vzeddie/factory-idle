@@ -132,6 +132,7 @@ const DICT = {
     generator: ['Coal generator', 'Carbon reactor', 'Ember well', 'Traction engine'],
     depot: ['Maintenance depot', 'Repair bay', 'Tinkery|Tinkeries', 'Tool rack'],
     solar: ['Solar panel', 'Solar array', 'Sun altar', 'Treadwheel'],
+    fixer: ['Tool crib', 'Service hub', 'Gnome nook', 'Bell post'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
@@ -152,6 +153,9 @@ const DICT = {
     shaping: ['Shaping', 'Fabrication', 'Smithing', 'Kneading'],
     copper: ['Copper', 'Cuprite', 'Malachite', 'Vineyards'],
     logistics: ['Logistics', 'Rail networks', 'Leycraft', 'Cart tracks'],
+    fixing: ['Troubleshooting', 'Fault response', 'Gnome lore', 'Odd jobs'],
+    fixarm: ['Robot arms', 'Manipulator arms', 'Spectral hands', 'Grapple forks'],
+    fixdrone: ['Fix-it drones', 'Repair swarms', 'Pixie swarms', 'Carrier pigeons'],
     assaying: ['Assaying', 'Spectrometry', 'Scrying', 'Ripeness tests'],
     turbo: ['Blast smelting', 'Arc smelting', 'Bellows', 'Water power'],
     wire: ['Wire drawing', 'Filament spinning', 'Filigree', 'Winemaking'],
@@ -167,7 +171,6 @@ const DICT = {
     retool: ['Retooling', 'Reconfiguring', 'Rebinding', 'Rearranging'],
     recycling: ['Recycling', 'Reclamation', 'Mending', 'Gleaning'],
     alloys: ['Alloys', 'Composites', 'Transmutation', 'Ovens'],
-    overflow: ['Overflow valves', 'Overflow vents', 'Spillways', 'Overflow chutes'],
     lube: ['Lubrication', 'Nano-lubricant', 'Unguents', 'Goose grease'],
     modes: ['Operating modes', 'Run profiles', 'Temperaments', 'Farming methods'],
     glass: ['Glassworks', 'Silicon', 'Crystalcraft', 'Dairying'],
@@ -409,6 +412,7 @@ const DICT = {
     'mains:room': ['Grid boss|Grid bosses', 'Reactor chief', 'Wellwarden', 'Horsemaster'],
     'wear:room': ['Crew boss|Crew bosses', 'Chief engineer', 'Grand tinker', 'Master smith'],
     'rust:room': ['Line boss|Line bosses', 'Rail chief', 'Pathmaster', 'Cellarer'],
+    'fix:fixer': ['Troubleshooter', 'Fault tech', 'Hearthkeeper', 'Handyman|Handymen'],
   },
   // Flaws, by stat and target. Several targets can share a name.
   flaw: {
@@ -425,6 +429,7 @@ const DICT = {
     'power:all': ['Wasteful', 'Power hog', 'Drainer', 'Overfeeder'],
     'wear:machine': ['Heavy-handed', 'Butterfingers', 'Ham-fisted', 'Clumsy'],
     'rust:belt': ['Careless', 'Scatterbrain', 'Forgetful', 'Dozy'],
+    'fix:fixer': ['Butterfingers', 'Fumbler', 'Clumsy', 'All thumbs'],
   },
   // Staff names, by position: a save keeps the industrial name and each skin shows the name in the same place.
   names: [
@@ -470,6 +475,7 @@ const DICT = {
     wages: ['Wages', 'Wages', 'Wages', 'Wages'],
     levy: ['Pollution levy', 'Radiation fines', 'Miasma tithe', 'Vermin damage'],
     night: ['Night shift', 'Night cycle', 'Moonlight', 'Lamplight'],
+    fixes: ['Fixers', 'Service fees', 'Gnome wages', 'Odd-job pay'],
   },
   part: { // what counts toward having everything
     research: ['Research', 'Research', 'Lore', 'Know-how'],
@@ -508,6 +514,7 @@ const DICT = {
     study: ['lab study', 'analysis', 'study', 'taste'],
     make: ['make', 'make', 'craft', 'make'],
     sell: ['sell', 'sell', 'sell', 'sell'],
+    jam: ['seconds jammed', 'seconds jammed', 'seconds stuck', 'seconds stuck'],
   },
   // The tutorial: [title, text] for each card, in order.
   tutorial: {

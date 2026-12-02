@@ -266,6 +266,8 @@ function pace(opts = {}) {
     for (const t of F.ideas(s)) {
       if (s.research[t.id] || !F.reqs(s, t).every(q => s.research[q])) continue;
       for (const [kind, item, n] of t.clue) {
+        // Even a strong player jams a converter now and then: a few seconds of it, soon after Alloys.
+        if (kind === 'jam') { if (F.unlocked(s, 'converter')) s.jammed.converter = Math.min(n, (s.jammed.converter || 0) + P.trickle * dt); continue; }
         if (item === '*' || !have.has(item)) continue;
         const book = s[{ study: 'study', make: 'made', sell: 'sales' }[kind]];
         if ((book[item] || 0) < n) book[item] = Math.min(n, (book[item] || 0) + P.trickle * dt);

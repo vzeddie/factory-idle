@@ -471,13 +471,41 @@ function textures() {
 }
 
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: SUN, e: LEAF });
+/* ---------- fixers ---------- */
+function fixer(g, c, time, on) { // a bell post: the handyman's hat hangs on its peg while they are home; while they are out the peg is bare and the bell swings
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+  px(g, 5, 19, 14, 4, L); px(g, 6, 20, 12, 2, OAK); px(g, 6, 20, 12, 1, OAK_HI); // the foot
+  px(g, 10, 2, 4, 18, L); px(g, 11, 2, 2, 18, OAK); px(g, 11, 2, 1, 18, OAK_HI); // the post
+  px(g, 13, 3, 7, 3, L); px(g, 13, 4, 6, 1, OAK_HI); // the bracket
+  const sw = on ? [-1, 0, 1, 0][step(time, 6, 4)] : 0;
+  px(g, 17, 6, 1, 2, L); px(g, 15 + sw, 8, 5, 5, L); px(g, 16 + sw, 8, 3, 4, '#e8b23a'); px(g, 16 + sw, 8, 1, 4, '#ffe08a'); px(g, 17 + sw, 13, 1, 1, L); // the bell
+  if (on && sw) { px(g, 21, 7, 1, 1, '#ffffff'); px(g, 21, 11, 1, 1, '#ffffff'); }
+  px(g, 6, 11, 4, 1, L); // the peg
+  if (!on) { px(g, 4, 7, 5, 4, L); px(g, 5, 8, 3, 2, STRAW); px(g, 5, 9, 3, 1, BARN); px(g, 2, 11, 9, 2, L); px(g, 3, 11, 7, 1, STRAW); } // the hat on it
+  for (let k = 0; k < 3; k++) px(g, 4 + k * 2, 16, 1, 3, OAK_HI); // tally marks of jobs done
+}
+const FARMHAND = ['...oooo...', '..oyyyyo..', 'ooyyyyyyoo', 'oyyyyyyyyo', 'oooooooooo', '..osesso..', '..osssso..', '.obbbbbbo.',
+  'osbBbbBbso', '.obbbbbbo.', '..oboobo..']; // a straw hat with a wide brim, and overalls
+function pigeon(g, time, o) { // a carrier pigeon, wings beating; what it carries hangs below in its feet
+  const up = step(time, 12, 2), y = o.moving || o.work ? Math.round(Math.sin(time * 6)) : 0, wy = (up ? -7 : -3) + y;
+  for (const x of [-9, 4]) { px(g, x, wy, 6, 2, L); px(g, x + 1, wy, 4, 1, '#c8ccd4'); }
+  px(g, -4, -5 + y, 8, 6, L); px(g, -3, -4 + y, 6, 4, '#9aa0aa'); px(g, -3, -4 + y, 6, 1, '#c8ccd4');
+  const hx = o.dir < 0 ? -6 : 3;
+  px(g, hx, -7 + y, 4, 4, L); px(g, hx + 1, -6 + y, 2, 2, '#8a90a0'); px(g, hx + 1, -4 + y, 2, 1, '#5a9a7a'); // the head, a green sheen at the neck
+  px(g, o.dir < 0 ? hx - 1 : hx + 4, -6 + y, 1, 1, '#ffb02e'); // the beak
+  if (o.work && step(time, 8, 2)) { px(g, -2, 3, 1, 1, '#ffffff'); px(g, 2, 4, 1, 1, '#e8d4a0'); }
+  if (o.carry) item(g, o.carry, 0, 7 + y);
+}
+const HELPER_INK = { figure: FARMHAND, y: STRAW, s: '#e0a878', e: '#1b1210', b: '#4a6a9a', B: '#34507a', k: '#6a4a2a', r: '#b08040', m: OAK, l: '#d8d8e0' };
+
 A.addSkin('agrarian', {
   line: L, gold: '#e8b23a', glow: SUN, ink: { e: LEAF },
   belt: { surface: '#7a5a38', chevron: '#e8d4a0', rail: '#5a8a3a', railHi: '#8ab85a' },
   deck: ['#d8b07a', '#8a5e2e'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  helpers: { walker: K.walker, claw: K.claw, drone: pigeon, ink: HELPER_INK }, boom: [OAK, OAK_HI], // a farmhand, a grapple fork on a wooden boom, a carrier pigeon
   person: { rows: PERSON, shirts: SHIRTS, mat: '#3a2a18' },
   coin: COINJAR, flask: TASTE, spark: COIN,
   floors: FLOORS, wall, textures, haze: [110, 90, 50],
