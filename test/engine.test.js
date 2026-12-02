@@ -922,8 +922,8 @@ test('every building has its own look', () => {
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
 });
 test('every skin draws every good, machine and building, and the rest of its look', () => {
-  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js');
-  const known = new Set('.omldwkysbrg'), hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
+  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js');
+  const base = '.omldwkysbrg', hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
   const parts = ['line', 'gold', 'glow', 'belt', 'deck', 'shapes', 'body', 'bigBody', 'hatch', 'looks', 'trim', 'buyer', 'seller', 'lift', 'split', 'sorter',
@@ -937,6 +937,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       const [shape, col] = S.items ? S.items[id] : [F.ITEMS[id].shape, F.ITEMS[id].c], rows = S.shapes[shape] || A.SHAPES[shape];
       assert(rows, `${sk.id}: ${id} has no sprite (${shape})`);
       grid(rows, 10, 10, `${sk.id}: ${shape}`);
+      const known = new Set(base + Object.keys(S.ink || {}).join(''));
       for (const row of rows) for (const ch of row) assert(known.has(ch), `${sk.id}: ${shape} has an unknown pixel ${ch}`);
       assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
     }

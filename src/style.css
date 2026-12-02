@@ -33,6 +33,20 @@
   --tease: #1a1440; --tease-edge: #5a4ab8; --tease-ink: #e4e0ff; --tease-head: #8fe8ff; --prestige-edge: #9a8cff; --tip: #2f7fd4;
   --graph-grid: #b6cbe0; --graph-text: #3a5070; --track: rgba(7, 11, 24, .2);
 }
+/* Harvest Home: red barn boards, oak, green paint and cream cloth, lit straw gold. */
+:root[data-skin="agrarian"] {
+  --line: #2a1a0e; --ink: #2e2214; --cream: #f6ecd0; --paper: #fbf4e0;
+  --wood: #b8864a; --wood-hi: #dcae6c; --wood-lo: #8a5e2e; --gold: #e8b23a; --gold-lo: #b07a14;
+  --dim: #6a5a3a; --good: #3a7a2a; --bad: #b03a2a; --accent: #8a3a1a; --rp: #2a6a8a;
+  --brick-bg: var(--tx-brick, none) #8a2e22; --wood-bg: var(--tx-wood, none) #b8864a;
+  --board-bg: var(--tx-board, none) #2e4a2a; --paper-bg: var(--tx-paper, none) #fbf4e0;
+  --chrome: #2e4a2a; --wood-top: #f2cf96; --gold-top: #fff0b8; --money: #ffd86a; --rp-ink: #bfe8a0;
+  --cream-hi: #fffaea; --cream-lo: #c8a46a; --label: #fff4d8; --card-edge: #e0c088; --cost: #6a4420; --field: #fffaf0;
+  --locked: #d4bc90; --locked-edge: #b49a6c; --locked-ink: #4a3420; --clue: #ead8b0; --clue-edge: #c8ac7c; --clue-ink: #5a3a2a;
+  --well: #5a4630; --buy: #c8a878; --buy-lo: #8a6a40; --shade: rgba(30, 16, 6, .45); --shade-lo: rgba(30, 16, 6, .3); --scrim: rgba(30, 16, 6, .75);
+  --tease: #2e4a2a; --tease-edge: #6a9a4a; --tease-ink: #f0f8e0; --tease-head: #ffe27a; --prestige-edge: #a8d080; --tip: #5a8a3a;
+  --graph-grid: #e0c898; --graph-text: #6a4a30; --track: rgba(42, 26, 14, .18);
+}
 /* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
 :root[data-skin="fantasy"] {
   --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;
