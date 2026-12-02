@@ -352,7 +352,7 @@ function buildSpec(r, i, t) {
     return { t, d: order.reduce((best, d) => score(d) > score(best) ? d : best, order[0]) };
   }
   const d = ui.dir < 0 ? autoDir(r, i, t) : ui.dir;
-  return { t, d, side: F.hasSide(t) ? autoSide(r, i, d) : undefined, ore: S.pick.buyer, min: S.pick.sorter };
+  return { t, d, side: F.hasSide(t) ? autoSide(r, i, d) : undefined, ore: S.pick.buyer, min: S.pick.sorter, mode: S.pick.sort };
 }
 
 /* ---- belt drawing by dragging ---- */
@@ -806,14 +806,14 @@ function buildIcon(t, size, ore) {
     else if (t === 'bridge') A.bridge(x, 0, 3, 0);
     else if (t === 'lift') A.tile(x, { t: 'lift', to: 1, d: 0 });
     else {
-      const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? (F.pure(S) ? { min: S.pick.sorter } : { mode: 'item', item: F.WASTE }) : {});
+      const c = F.newCell(t, 1, t === 'buyer' ? { ore: ore || S.pick.buyer } : t === 'sorter' ? (F.puritySort(S) && S.pick.sort === 'purity' ? { min: S.pick.sorter } : { mode: 'item', item: F.WASTE }) : {});
       if (t === 'split') x.drawImage(A.track([3], [0, 1, 2], 0), 0, 0);
       if (t === 'sorter') x.drawImage(A.track([3], F.outDirs(c), 0), 0, 0);
       A.tile(x, c);
     }
   });
 }
-const minTag = min => el('span', { class: 'min' }, gemIcon(min), min + '%+');
+const minTag = (min, short) => el('span', { class: 'min' }, gemIcon(min), min + (short ? '%' : '%+'));
 /* Inputs, an arrow, the product, then any byproduct and purity requirement. A byproduct nobody has seen yet
    is a question mark: the building's name gives away its product, but not what else comes out. */
 function recipe(t, size) {
@@ -860,7 +860,7 @@ function setTool(t) {
 let toolSig = '';
 function renderTools() {
   const menus = MENUS.filter(m => m.list().some(t => F.unlocked(S, t)));
-  const sig = [ui.tool, ui.menu, S.pick.buyer, S.pick.sorter, menus.map(m => m.id)].join();
+  const sig = [ui.tool, ui.menu, S.pick.buyer, S.pick.sorter, S.pick.sort, menus.map(m => m.id)].join();
   if (sig === toolSig) return;
   toolSig = sig;
   const tool = (iconEl, name, onclick, pressed, id) => btn([iconEl, el('span', {}, name)], onclick, { class: 'tool', 'aria-pressed': String(pressed), 'data-tool': id });
@@ -1008,8 +1008,10 @@ function renderContext() {
     kids.push(facing(), info(el('span', {}, `${ITEMS[o].n} ${money(F.price(S, 'buyer', o))}`), F.pure(S) && purityBar(r), F.pure(S) && el('span', {}, range(r))));
   } else if (F.isMachine(t)) kids.push(facing(), info(recipe(t, 24), el('span', {}, money(F.BUILD[t].cost))));
   else if (t === 'sorter') {
-    kids.push(facing(), ...(F.pure(S) ? F.THRESHOLDS.map(m => chip(minTag(m), () => { S.pick.sorter = m; renderTools(); renderContext(); }, { 'aria-pressed': String(S.pick.sorter === m) }))
-      : [info(el('span', {}, 'Sends slag and scrap aside; pick another good in the inspector'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
+    const byPu = F.puritySort(S) && S.pick.sort === 'purity';
+    kids.push(facing(), ...(F.puritySort(S) ? [chip(itemIcon('slag', 22), () => { S.pick.sort = 'item'; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(!byPu), 'aria-label': 'Waste aside', title: 'Waste aside' }),
+      ...F.THRESHOLDS.map(m => chip(minTag(m, true), () => { S.pick.sort = 'purity'; S.pick.sorter = m; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(byPu && S.pick.sorter === m), 'aria-label': m + '% or purer ahead' }))]
+      : [info(el('span', {}, 'Sends slag and scrap aside; tap it to change'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
   } else if (t === 'lift') {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
@@ -1232,11 +1234,11 @@ function renderInspector() {
     }
     if (c.t === 'sorter') {
       const item = c.mode === 'item';
-      if (F.feature(S, 'routing') && F.pure(S)) kids.push(line(
+      if (F.puritySort(S)) kids.push(line(
         btn('By purity', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
         btn('By good', () => { if (result(F.setSort(S, r, i, 'item', c.item || F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(item) }),
         el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
-      if (!F.pure(S)) kids.push(line(el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
+      else kids.push(line(el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
       if (!item) kids.push(line(F.THRESHOLDS.map(m => btn(minTag(m), () => { if (result(F.setMin(S, r, i, m))) changed(); }, { class: 'chip', 'aria-pressed': String(c.min === m) }))));
       else kids.push(el('div', { class: 'row line picks' },
         btn([itemIcon('slag', 22), 'Waste'], () => { if (result(F.setSort(S, r, i, 'item', F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(c.item === F.WASTE) }),
@@ -1396,7 +1398,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that have backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
-  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Sorters can pick goods by kind, and splitters can favour one side', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Splitters can favour one side', puritysort: 'Sorters can split a line by purity instead', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of machine' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research', air: 'smog the air clears' };
 /* What a milestone or research gives, in words. */
@@ -1560,7 +1562,7 @@ function levelCard() {
     L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows Rust to see how much purity goods lose on the way to each building. Lifts and bridges don\'t rust; Coated belts (research) halve it.'),
     L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect a machine to see how worn it is, or tap the Loads button until it shows Wear. Upkeep (research) brings maintenance depots, in the Plant menu.'),
     L && L.mech === 'power' && el('p', { class: 'dim' }, 'The power meter is first in the rooms bar: tap it for the numbers. Solar panels come early, coal generators with Alloys; both are in the Plant menu.'),
-    L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. Assaying brings sorters that split a line by purity.'),
+    L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. With Assaying, a sorter can split a line by purity instead of by good.'),
     btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
   m.hidden = false;
 }

@@ -342,8 +342,8 @@ Purity was in the base game from the start; it is now the prestige 1 mechanic, s
 | Purchases | everything bought at par (35%) | at a random purity in the contract's range |
 | Contracts | none | six grades, as before |
 | Machines' minimum purity | none (`minPu` is 0) | as before (40% up to 85% for the rocket yard) |
-| Sorters | arrive with Smart routing and sort by good (slag and scrap aside by default) | arrive with Assaying, by purity; Smart routing adds by good |
-| Research | no Assaying: Smart routing and Circuits take its prerequisites instead | Assaying |
+| Sorters | arrive with Smart routing and sort by good (slag and scrap aside by default) | the same; Assaying also lets a sorter split a line by purity (picked when placing it, or in its inspector) |
+| Research | no Assaying: Circuits takes its prerequisites instead | Assaying (Better suppliers, purity sorting) |
 | Upgrades | no Better suppliers | Better suppliers |
 | Flux washer | doesn't exist (Fluxing gives the flux mill only) | as before |
 | Staff | no Assayers rolled | Assayers |
@@ -425,7 +425,7 @@ Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the fi
 |---|---|---|
 | `LEVELS` entry: name, teaser, description | Purity, Pollution | every level |
 | `mech` on research, milestones, upgrades and buildings | Assaying, Better suppliers, the washer, six purity milestones; Scrubbing, Catalysts, Tall stacks, three milestones, the scrubber | every level |
-| `reqs`: prerequisites from a mechanic not in play are replaced by their own | Smart routing and Circuits without Assaying | any research a later mechanic inserts |
+| `reqs`: prerequisites from a mechanic not in play are replaced by their own | Circuits without Assaying | any research a later mechanic inserts |
 | `mech(s, id)` checks in the simulation | purity's worth, minimums and purchases; smog and the levy; brownout; wear; rust | charters |
 | A factory-wide reading worked out at the start of each tick | smog → levy on sales; power → voltage | |
 | A burner (`BURNERS`): a good fed from any side, burned to do a job, maybe for the tiles in reach | scrubber (flux), generator (coal), depot (gears) | |

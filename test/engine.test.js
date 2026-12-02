@@ -99,7 +99,7 @@ test('products are as pure as the average of every good that went in, byproducts
 });
 test('sorter sends goods at or above its mark ahead, the rest aside', () => {
   const s = rich();
-  dig(s, 0, 2, E, 'iron_ore', 1); line(s, [[1, 2, E]]); put(s, 2, 2, 'sorter', E, { min: 55, side: 1 });
+  dig(s, 0, 2, E, 'iron_ore', 1); line(s, [[1, 2, E]]); put(s, 2, 2, 'sorter', E, { mode: 'purity', min: 55, side: 1 });
   line(s, [[3, 2, E], [4, 2, E], [2, 3, S], [2, 4, S]]); // dead ends, so goods stay visible
   F.createSim(s).run(60);
   const ahead = [...cell(s, 3, 2).q, ...cell(s, 4, 2).q].map(g => g.pu), aside = [...cell(s, 2, 3).q, ...cell(s, 2, 4).q].map(g => g.pu);
@@ -108,7 +108,7 @@ test('sorter sends goods at or above its mark ahead, the rest aside', () => {
 });
 test('sorter splits a stream in the expected proportion and can be retuned', () => {
   const s = rich();
-  dig(s, 0, 2, E, 'iron_ore', 1); put(s, 1, 2, 'sorter', E, { min: 55, side: 3 }); put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'lab', 0);
+  dig(s, 0, 2, E, 'iron_ore', 1); put(s, 1, 2, 'sorter', E, { mode: 'purity', min: 55, side: 3 }); put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'lab', 0);
   const p = F.project(s, 30, 600);
   near(p.sold.iron_ore, 1 * 8 / 29, 0.05, 'share at 55%+ of a 34-62 contract'); // 55..62 of 34..62
   assert(F.setMin(s, 0, at(1, 2), 40).ok); assert.strictEqual(s.pick.sorter, 40);
@@ -830,14 +830,33 @@ test('an item sorter sends one kind ahead and everything else aside', () => {
   assert(F.sortsAhead(cell(s, 2, 2), 'slag', 0) && F.sortsAhead(cell(s, 2, 2), 'scrap', 0) && !F.sortsAhead(cell(s, 2, 2), 'sand', 0));
   assert(F.setSort(s, 0, at(2, 2), 'purity').ok); assert.strictEqual(cell(s, 2, 2).mode, undefined);
 });
-test('item sorting and splitter priority need Smart routing (with purity, sorters come with Assaying)', () => {
-  const s = F.newState(); s.always = ['purity']; s.money = 1e6; s.research.logistics = true; s.research.assaying = true;
-  put(s, 1, 4, 'sorter', E); put(s, 3, 4, 'split', E);
-  assert(!F.setSort(s, 0, at(1, 4), 'item', 'wire').ok);
-  assert(!F.setPrio(s, 0, at(3, 4), 1).ok);
-  s.research.routing = true;
-  assert(F.setSort(s, 0, at(1, 4), 'item', 'wire').ok); assert(F.setPrio(s, 0, at(3, 4), 1).ok);
-  assert(!F.setSort(s, 0, at(1, 4), 'item', 'unobtainium').ok);
+test('sorters and splitter priority come with Smart routing; with purity, Assaying lets sorters split by purity', () => {
+  const s = F.newState(); s.always = ['purity']; s.money = 1e6; s.research.logistics = true; s.research.copper = true; s.research.assaying = true;
+  // Assaying alone brings no sorters, and Smart routing no longer waits for it.
+  assert(!F.unlocked(s, 'sorter')); assert.deepStrictEqual(F.RESEARCH.find(t => t.id === 'routing').req, ['logistics', 'copper']);
+  put(s, 3, 4, 'split', E); assert(!F.setPrio(s, 0, at(3, 4), 1).ok);
+  s.research.routing = true; assert(F.setPrio(s, 0, at(3, 4), 1).ok);
+  // A new sorter sorts by good unless purity was picked; either kind can be switched.
+  put(s, 1, 4, 'sorter', E); assert.strictEqual(cell(s, 1, 4).mode, 'item'); assert.strictEqual(cell(s, 1, 4).item, F.WASTE);
+  assert(F.setSort(s, 0, at(1, 4), 'item', 'wire').ok); assert(!F.setSort(s, 0, at(1, 4), 'item', 'unobtainium').ok);
+  assert(F.setSort(s, 0, at(1, 4), 'purity').ok); assert.strictEqual(cell(s, 1, 4).mode, undefined);
+  assert(F.setMin(s, 0, at(1, 4), 70).ok);
+  s.pick.sort = 'purity'; put(s, 1, 6, 'sorter', E); assert.strictEqual(cell(s, 1, 6).mode, undefined); assert.strictEqual(cell(s, 1, 6).min, 70);
+  // Without Assaying, purity can't be picked and a request for it gives a sorter by good.
+  delete s.research.assaying; assert(!F.puritySort(s));
+  assert(!F.setSort(s, 0, at(1, 4), 'purity').ok); assert(!F.setMin(s, 0, at(1, 4), 40).ok);
+  put(s, 1, 8, 'sorter', E, { mode: 'purity' }); assert.strictEqual(cell(s, 1, 8).mode, 'item');
+  // The pick survives a save; junk becomes 'item'.
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).pick.sort, 'purity');
+  const junk = JSON.parse(JSON.stringify(s)); junk.pick.sort = 'weird'; assert.strictEqual(F.revive(junk).pick.sort, 'item');
+});
+test('a blueprint keeps each sorter\'s kind, falling back to by good without Assaying', () => {
+  const s = rich(); put(s, 0, 0, 'sorter', E, { mode: 'purity', min: 70 }); put(s, 1, 0, 'sorter', E); F.setSort(s, 0, at(1, 0), 'item', 'wire');
+  const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 1, y1: 0 });
+  assert(F.stamp(s, 0, 0, 2, bp).ok);
+  assert.strictEqual(cell(s, 0, 2).mode, undefined); assert.strictEqual(cell(s, 0, 2).min, 70); assert.strictEqual(cell(s, 1, 2).item, 'wire');
+  delete s.research.assaying; assert(F.stamp(s, 0, 0, 4, bp).ok);
+  assert.strictEqual(cell(s, 0, 4).mode, 'item'); assert.strictEqual(cell(s, 0, 4).item, F.WASTE); assert.strictEqual(cell(s, 1, 4).item, 'wire');
 });
 test('a priority splitter fills its chosen side first and only spills the overflow', () => {
   const s = rich(); twin(s);
