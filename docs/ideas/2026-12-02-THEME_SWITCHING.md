@@ -1,6 +1,6 @@
-# Switching looks: pay instead of wait, hide what's locked, and a Look sub-menu
+# Switching looks: pay to switch, "???" for locked looks, and a Look sub-menu
 
-Covers four of the 2026-12-02 ideas: switching costs money, a greyed button when you can't pay, "???" for locked looks, and a sub-menu for looks. Nothing here is built.
+Covers four of the 2026-12-02 ideas. Nothing here is built. **Agreed with the user on 2026-12-02**, including the answers below.
 
 ## Today
 
@@ -8,49 +8,48 @@ Covers four of the 2026-12-02 ideas: switching costs money, a greyed button when
 - Until prestige 1 the factory keeps that look (`skinOpen` in `src/engine.js`). From prestige 1 every look is open and switching is free.
 - The Menu's Look section (`skinBody` in `src/ui.js`) and the new-game picker (`skinPicker`) both name the locked looks: "Star Foundry and Arcane Works open at prestige 1."
 
-## Proposal
+## Plan
 
-### 1. Switching costs money at prestige 0
+### 1. Switching always costs money
 
-- Only between the starting looks (`first`). Star Foundry, Arcane Works and the other prestige-time looks stay locked until prestige 1, as you said.
-- Price by how many times this factory has switched (`s.skinBuys`, a new save field defaulting to 0):
+- **At every prestige level** (user's decision). Prestige 1 only changes *which* looks you can switch to: it opens the fun looks (Star Foundry, Arcane Works, and later Encore and Lullaby Works). At prestige 0 you can switch only between the starting looks.
+- Price by how many times you've switched **this run** (`s.skinBuys`, a new save field defaulting to 0, reset at each fresh start):
 
-  | Switch | Price | When a strong player has earned that much (pacing model, rough) |
+  | Switch this run | Price | When a strong player has earned that much (pacing model, rough) |
   |---|---|---|
   | 1st | $50K | ~15 min (the Annex is $100K at 19 min) |
   | 2nd | $500K | ~35 min |
   | 3rd | $5M | ~2 h |
   | 4th and after | $50M | ~10 h |
 
-  ×10 a time and then flat: it bites in the first hour or two and is pocket change by mid game, which is what I took "hard to get to later but mid game is trivial" to mean. If you meant it should keep climbing, make it ×10 with no ceiling and it stops being affordable around the 6th switch.
-- **From prestige 1, switching is free** (as now). Charging for a cosmetic once everything is open is just a tax. Say if you'd rather it cost money at every level.
-- Money is spent through `pay(s, cost, 'look')` so it shows in the Ledger like any other spending.
-- Engine: `skinCost(s)` → 0 at prestige 1+, else the table above; `chooseSkin` checks and charges it. The new-game pick (`final`) stays free.
+  ×10 a time, then flat: it bites in the first hour or two and is pocket change by mid game. It resets each run because money does; otherwise a veteran's first switch after a prestige would cost $50M at minute one.
+- Spent through `pay(s, cost, 'look')`, so it shows in the Ledger like any other spending.
+- Engine: `skinCost(s)` gives the table; `chooseSkin` checks and charges it. The new-game pick (`final`) stays free.
 
 ### 2. "Are you sure?" the first time
 
-Before the first paid switch: a modal (same as the other two-step confirms) saying "Switching costs $50K. The next switch will cost $500K." with Switch / Cancel. Later switches use the normal two-tap `armed()` confirm so the price is still seen before it's paid.
+Before the first paid switch ever (a flag kept across prestige, in `legacy`): a modal saying "Switching costs $50K. The next switch this run will cost $500K." with Switch / Cancel. Later switches use the usual two-tap `armed()` confirm, so the price is always seen before it's paid.
 
 ### 3. Greyed button when you can't pay
 
-The Use button gets `data-cost` like every other priced button, so it greys out by itself through the existing "greyed buttons" code, and its label is the price ("Use · $500K").
+The Use button gets `data-cost` like every other priced button, so the existing greyed-button code greys it out, and its label shows the price ("Use · $500K").
 
-### 4. "???" for locked looks
+### 4. "???" for locked looks, with a count
 
-- Menu, prestige 0: one line, "??? More looks open later." No names, no count. (You said "??? Themes"; I'd avoid the count because it gives away how many there are, but it's one word to change.)
-- New-game picker: the same line in place of the names.
-- `tools/skin-check.js` or a test should assert that no locked look's name (`n`) appears in any prestige-0 screen text.
-- The prestige teaser and the welcome card at prestige 1 can then reveal them: "New looks open: Star Foundry, Arcane Works, …" — a small reward moment.
+- Menu and new-game picker at prestige 0: one line, "??? · 2 more looks open later" (the count is `ready` looks that aren't open yet). No names.
+- A test asserts that no locked look's name (`n`) appears in any prestige-0 screen text.
+- The welcome card at prestige 1 reveals them by name: "New looks open: Star Foundry, Arcane Works."
 
 ### 5. Look sub-menu
 
-The Menu shows one row: "Look: Foundry Floor ›". Tapping it opens a sub-panel with the cards (a compact two-column grid, small art preview, name, price/In use). Back returns to the Menu. The same grid is what the new-game picker needs once there are more than three starting looks (see 2026-12-02-NEW_THEMES.md).
+The Menu shows one row: "Look: Foundry Floor ›". Tapping it opens a sub-panel with the cards in a compact two-column grid (small art preview, name, price or "In use"). Back returns to the Menu. The new-game picker uses the same grid, which it needs once there are five starting looks (see 2026-12-02-NEW_THEMES.md).
 
 ## Tests
 
-- `skinCost` table; free at prestige 1+; refused without money; `s.skinBuys` counts; old saves load with 0.
-- No locked look named at prestige 0.
+- `skinCost` table; resets at a fresh start; refused without money; old saves load with 0.
+- At prestige 0 only `first` looks can be bought; at prestige 1 every `ready` look can.
+- No locked look named at prestige 0; the count is right.
 
 ## Size
 
-Small: ~60 lines of engine and UI, one save field. No pacing change (cosmetic spending; the model never switches).
+Small: ~60 lines of engine and UI, two save fields. No pacing change (the model never switches).

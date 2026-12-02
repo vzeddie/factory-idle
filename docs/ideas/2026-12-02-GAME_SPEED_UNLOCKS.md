@@ -1,42 +1,55 @@
-# Faster game speed: 2× at $250K, 4× at $1M, 8× at $1B
+# Game speed: skip the beginning fast, struggle in the middle
 
-Covers two of the 2026-12-02 ideas: unlocking speed-ups by money earned, and keeping 2× after prestige. Nothing here is built.
+Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prestige. Nothing here is built.
+
+## What the user wants
+
+"Strong players basically run the game fast enough to skip the beginning part of the game quickly but still struggle with the mid and late game. 1× speed is pretty slow. I play the dev version at 2× speed at least." On the first round they leaned towards keeping banked warp time ("Banked time, I think").
 
 ## Today
 
-- The speed button cycles ½× and 1×. Once warp time is banked it also offers 2× and 4× (`cycleSpeed`, `src/ui.js`).
-- Faster than 1× **spends warp**: at 4× each real second uses three banked seconds (`spendWarp`). Warp comes only from time away, banked instead of collected (up to `warpCap`, 4 h plus 4 h per Night shift).
-- So speed is never free: it replays time you were away.
+- The speed button cycles ½× and 1×. With warp banked it also offers 2× and 4× (`cycleSpeed`, `src/ui.js`).
+- Faster than 1× **spends warp** (`spendWarp`): at 4× each real second uses three banked seconds. Warp comes only from time away, banked instead of collected.
 
-## Pushback: free speed-ups would cut the month to about a week or two
+## What the pacing model says (measured 2026-12-02)
 
-If 2×/4×/8× are free (no warp spent), every hour of active play becomes 2–8 hours of factory time. The pacing model gets its month from ~3 h of play a day plus time away at a reduced rate. When a strong player crosses your thresholds in the model:
+I ran `tools/pacing.js` with the play-time speed changed (a copy in the scratchpad, not committed). The model's player plays 3 h a day; build speed stays real time, production and waits run at the game speed.
 
-| Earned | Model time | Your speed |
-|---|---|---|
-| $250K | ~25 min | 2× |
-| $1M | 41 min (Tycoon) | 4× |
-| $1B | ~1.5 days | 8× |
+| Case | Annex | Mill | Foundry | Hangar | Yard | Works | Launch site | Everything |
+|---|---|---|---|---|---|---|---|---|
+| Today (1×) | 19 min | 51 min | 37.5 h | 3.6 d | 8.8 d | 16.6 d | 28.0 d | **38.8 d** |
+| Free 2× always (from $250K) | 19 min | 41 min | 37.5 h | 3.0 d | 8.6 d | 15.6 d | 25.6 d | **34.1 d** |
+| Free 2×/4× always | 19 min | 38 min | 18.5 h | 2.6 d | 6.6 d | 12.0 d | 21.6 d | **28.8 d** |
+| Free 2×/4×/8× always | 19 min | 38 min | 18.5 h | 2.0 d | 4.8 d | 9.0 d | 16.0 d | **21.1 d** |
+| Free 2×/4× **until the Foundry**, then warp | 19 min | 38 min | 18.5 h | 3.0 d | 8.6 d | 15.8 d | 27.6 d | **37.8 d** |
+| Free 2×/4× until the Hangar, then warp | 19 min | 38 min | 18.5 h | 2.6 d | 7.8 d | 15.6 d | 27.6 d | **38.6 d** |
+| 2× from minute 1, 4× at $1M, until the Foundry | 12 min | 29 min | 18.5 h | 3.0 d | 8.6 d | 15.6 d | 27.0 d | **37.1 d** |
+| Prestige 1, today | 18 min | 42 min | 37.5 h | 3.0 d | 7.0 d | 13.8 d | 25.0 d | **35.8 d** |
+| Prestige 1, 2× from minute 1, 4× at $1M, until the Foundry | 11 min | 24 min | 13.5 h | 2.6 d | 7.0 d | 13.8 d | 26.0 d | **36.8 d** |
 
-From day 1.5 the 3 h of play would count as 24 h, so a day of play-plus-away would be worth several times what it is now. I haven't run it, but I'd expect "everything" to land well under the 24-day floor of the pacing test, and the room waits (minutes, then days, then weeks) would collapse. It also makes away pay and Night shift upgrades much less worth buying.
+**Correction to my first write-up:** I said free speed would cut the month to a week or two. It doesn't: even free 8× forever ends at 21 days, because time away (21 h a day) and building speed dominate. Free 2× forever (34 days) would still pass the 24–40-day test. The model is a strong, tireless player, so treat these as relative, not absolute.
 
-## Recommendation: unlock the speeds, keep spending warp
+## Recommendation: a free "fast start", then warp
 
-- The thresholds unlock **which speeds the button offers**: 2× at $250K earned, 4× at $1M, 8× at $1B. 8× is new.
-- Using them still spends warp, as now. Pacing stays where it is, because warp is time you already earned by being away.
-- To make 8× worth having, warp needs to be easier to bank: e.g. warpCap 8 h base, and let the "collect or bank" choice bank the whole absence rather than only what fits.
-- "After prestige, leave 2× available": 2× stays unlocked through prestige (a `legacy` flag), and the button shows it from the first minute of the new run. 4× and 8× unlock again by earnings.
-- The unlock is a toast ("2× speed unlocked: tap the speed button") the first time each crosses, which covers "auto discover".
+This is exactly "skip the beginning, struggle in the middle":
 
-If you do want free speed, the honest version is: free 2× only, and rebalance (raise room prices and machine paybacks ~2×) so the month holds. That's a large balance pass; I'd only do it after play-testing the warp version.
+- **Free 2×** from $250K earned at prestige 0 (after the ~30 minutes of learning at 1× that the Annex price was set for), and **from minute one in every run after a prestige** (the "leave 2× available after prestige" idea).
+- **Free 4×** from $1M earned.
+- Both stay free **until the Foundry is bought**. That's where the model's mid game starts: the Foundry halves from 37.5 h to 18.5 h, and everything after it is within a day of today.
+- After the Foundry, faster than 1× spends warp as today. **8× unlocks at $1B** and is warp-only.
+- A toast the first time each speed unlocks ("2× speed unlocked: tap the speed button"), and another when the free window closes ("From here on, speeding up uses {warp}").
+- Total: 37–38 days, inside the band, with the early game about twice as fast for anyone who wants it. A new player who never taps the button plays exactly as today.
+
+If you'd rather keep it purely banked time: unlocks only decide which speeds the button offers, and all of them spend warp. That changes nothing in the pacing table above (today's row).
 
 ## Notes
 
-- 8× runs eight simulation steps per frame per room. There's already a drop-a-notch-on-lag guard; check it on a mid-range phone with eight rooms.
-- Animations already cap at `ANIM_MAX`, so 8× won't strobe.
-- Dev build keeps its free 10×.
+- Each extra step of game speed runs one more simulation step per frame. The drop-a-notch-on-lag guard already exists; check 8× with eight rooms on a mid-range phone.
+- Animations are capped at `ANIM_MAX` (3×), so higher speeds don't strobe.
+- The dev build keeps its free 10×.
+- See 2026-12-02-PRESTIGE_SPEED.md for how this meets prestige speed.
 
 ## Tests
 
-- Speeds offered by earnings; 2× kept after prestige; warp spent at 8× is 7 s per second.
-- Pacing unchanged (it never uses warp).
+- Speeds offered by earnings, level and rooms; free before the Foundry, warp after; 8× spends 7 s of warp a second.
+- Pacing: teach the model the free window and keep the band.

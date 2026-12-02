@@ -2,10 +2,11 @@
 
 Ideas for a later prestige level, kept for later. Nothing here is built.
 
-## Where it sits
+## Where it sits (agreed 2026-12-02: prestige 7, after Charters)
 
-- Levels 1–5 are built (purity, pollution, power, wear, rust). **Prestige 6 is already planned as Charters** (pick one of three run modifiers at each fresh start; cheap to build, in the spec's "Plan: prestige 6 and beyond").
-- So the expansion fits at **prestige 7**, as you guessed, if Charters ships first. If you'd rather skip Charters, it can be prestige 6. The order only lives in `LEVELS`, so it can move later.
+- Levels 1–5 are built: purity, pollution, power, wear, rust.
+- **Prestige 6 is Charters**, already planned in the spec ("Plan: prestige 6 and beyond"): at each fresh start from prestige 6 on, the last confirmation screen offers three charters and the player picks one for the run. A charter is a trade-off that makes the run play differently, e.g. "Electronics sell for 50% more, but smelting runs 20% slower", or "Belts run 25% faster, but every machine draws 20% more power". It lives in the save and works through the existing bonus code (`bonuses()`, `saleValue`, `craftRate`). Cheap to build: no new buildings or art beyond names.
+- **The expansion is prestige 7.** The order lives only in `LEVELS`, so it can still move.
 - Working name for the level: **Megaworks**. Teaser: "Bigger than anything you've built."
 
 ## Rules it has to keep

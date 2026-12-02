@@ -1,37 +1,34 @@
-# Selling raw ore: barely worth it
+# Selling raw goods and refuse: barely worth it
 
-Nothing here is built.
+Nothing here is built. **Agreed with the user on 2026-12-02.**
 
 ## Today
 
-A raw good sells for its full value (`ITEMS[].v`, markup 1): iron ore $1, coal and sand $2, rare earth $6. Purchasers charge nothing per ore after they're built. So a purchaser next to a seller is a two-tile line that earns:
+A raw good sells for its full value (`ITEMS[].v`, markup 1): iron ore $1, coal and sand $2, rare earth $6. Purchasers charge nothing per ore once built. So a purchaser next to a seller is a two-tile line:
 
-| Line | Earns per purchaser | Note |
-|---|---|---|
-| iron ore → seller | ~$1/s | 1 ore/s |
-| iron ore → 2 smelters → seller | ~$4/s | the tutorial's line |
+| Line | Earns per purchaser |
+|---|---|
+| iron ore → seller | ~$1/s (1 ore/s) |
+| iron ore → 2 smelters → seller | ~$4/s (the tutorial's line) |
 
-25% of the real line for no machines is the cheese you spotted. Labs are the same: iron ore gives 0.3 RP, an ingot ~1.06.
+25% of a real line with no machines at all is the cheese. Labs are the same: iron ore gives 0.3 RP, an ingot ~1.06.
 
-## Proposal
+Refuse is already near worthless: slag $0.05 (0.02 RP), scrap $0.10 (0.03 RP).
 
-- A raw good (anything a purchaser sells, `BUY_COST`) sells and studies for **10%** of its value: iron ore $0.10, 0.03 RP. One `RAW = 0.1` factor in `saleValue` and `labValue`.
-- That makes the bare line ~2.5% of the smelting line. It still earns something, so a player with room for nothing else isn't stuck at $0, but nobody would choose it.
-- The seller's tip and the item's info say so as a fact: "Raw goods fetch a tenth of their value. Make something of them."
+## Plan
 
-## Watch out: byproducts that are also raw
+- **Raw goods** (anything a purchaser sells, `BUY_COST`, which includes coal and sand when they come out as byproducts) sell and study for **10%** of their value: iron ore $0.10, 0.03 RP. One `RAW = 0.1` factor in `saleValue` and `labValue`.
+- **Refuse drops by the same 10%** so it stays below raw ore: slag $0.005 (0.002 RP), scrap $0.01 (0.003 RP). Otherwise scrap would sell for as much as iron ore. (User: "scrap and slag should also generate very small amounts of money.")
+- The bare ore line becomes ~2.5% of the smelting line: it earns something, so nobody is stuck at $0, but nobody would choose it.
+- The seller's tip and the goods' info say so as a fact: "Raw goods fetch a tenth of their value. Make something of them."
+- At prestige 1+ purity scales value first and the 10% applies after it, so washed ore isn't a back door.
 
-Coal (from the blast furnace) and sand (from the refinery, grinder and crusher) are raw goods **and** byproducts. Players sell them today, and so does the pacing model (`tools/pacing.js`, where each line's byproducts are priced with `saleValue`). Two options:
+## Byproduct coal and sand
 
-1. Only bought ore is discounted: mark goods with a flag when a purchaser makes them. Accurate, but a good would then carry a hidden "where from" — confusing.
-2. Discount coal and sand everywhere too (my pick). Byproduct income drops a little; the crusher (slag → sand) becomes worth less as a money-maker. Re-run pacing and nudge if needed. This also pushes byproducts into recipes, which fits the game.
-
-## Prestige note
-
-At prestige 1+ purity scales value. The 10% applies after it, so washed ore isn't a back door.
+Coal (blast furnace) and sand (refinery, grinder, crusher) are raw goods **and** byproducts, so their sale value drops too. Players sell them today, and so does the pacing model (`tools/pacing.js` prices each line's byproducts with `saleValue`). Expect a small income drop; re-run pacing and nudge if needed. It also pushes byproducts into recipes, which fits the game. Pollution already counts selling slag or scrap as dumping; unchanged.
 
 ## Tests
 
-- `saleValue` of each raw good is 10% of value × markup; `labValue` likewise.
-- Every recipe still at least doubles its inputs' value (it will: inputs only got cheaper).
+- `saleValue` / `labValue` of each raw good is 10% of before; slag and scrap likewise.
+- Every recipe still at least doubles its inputs' value (inputs only got cheaper).
 - Pacing band still passes.
