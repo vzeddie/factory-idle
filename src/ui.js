@@ -1,7 +1,9 @@
 /* Foundry Floor interface: canvas drawing, touch input, panels and saving. */
 (function () {
 'use strict';
-const F = window.FF, A = window.FFArt, { DT, ITEMS, MACHINES, ROOMS, RARITY, TIERS, opp } = F;
+const F = window.FF, A = window.FFArt, FW = window.FW, { DT, ITEMS, MACHINES, ROOMS, RARITY, TIERS, opp } = F;
+// Every word on screen goes through tr, which fills in the skin's words (see words.js): el, toast and tips call it.
+const tr = FW.tr;
 const VERSION = '@@VERSION@@';
 // The dev build (factory-idle-dev.html) plays at up to 10x for free and can skip ahead, to reach and test the late
 // game quickly. It keeps its own save on the device and never touches the account's.
@@ -29,10 +31,16 @@ function fmt(n) {
   let k = 0; while (n >= 999.5 && k < SUFFIX.length - 1) { n /= 1000; k++; }
   return (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2)) + SUFFIX[k];
 }
-const money = n => '$' + fmt(n);
+const money = n => FW.cash(fmt(n));
+const cash = text => FW.cash(text); // a figure already formatted, as the skin shows money
+const rp = text => text + ' ' + FW.rpUnit(); // research points, as the skin calls them
+const who = a => FW.staffName(a.name); // a save keeps the industrial name: show the skin's
+const gerund = (g, verb) => F.GROUPS.find(x => x[0] === g)[verb ? 3 : 2]; // a kind of machine's work: smelting, assembly (or assembling)
+const title = (key, many) => many ? FW.plural('perk', key) : FW.word('perk', key); // a job title, by stat:target
 const per = n => n < 10 ? n.toFixed(2) : n < 100 ? n.toFixed(1) : fmt(n);
 const pct = n => Math.round(n * 100) + '%';
 const range = r => `${r[0]}–${r[1]}%`;
+const TEXT_ATTRS = new Set(['aria-label', 'title', 'placeholder']);
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const k in props || {}) {
@@ -40,15 +48,15 @@ function el(tag, props, ...kids) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'class') e.className = v;
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else e.setAttribute(k, v === true ? '' : v);
+    else e.setAttribute(k, v === true ? '' : TEXT_ATTRS.has(k) ? tr(String(v)) : v);
   }
-  for (const kid of kids.flat(2)) if (kid !== null && kid !== undefined && kid !== false && kid !== 0) e.append(kid.nodeType ? kid : String(kid));
+  for (const kid of kids.flat(2)) if (kid !== null && kid !== undefined && kid !== false && kid !== 0) e.append(kid.nodeType ? kid : tr(String(kid)));
   return e;
 }
 const btn = (label, onclick, props) => el('button', Object.assign({ type: 'button', onclick }, props), label);
 let toastTimer;
 function toast(msg) {
-  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  const t = $('toast'); t.textContent = tr(msg); t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 const buzz = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) { /* optional */ } };
@@ -232,7 +240,7 @@ function draw(alpha, time) {
   });
   // Smog over what the air clears hangs over the floor as a brown haze, thicker as the levy grows.
   const haze = F.levy(S);
-  if (haze > 0) { sg.fillStyle = `rgba(92,70,44,${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
+  if (haze > 0) { sg.fillStyle = `rgba(${A.haze().join(',')},${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
   const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
   if (sel !== null) frameOf(sel, '#ffffff');
   const coached = r === 0 && coaching() && TUTORIAL[S.tut].tile;
@@ -400,7 +408,7 @@ function strokeStep(n) {
   if (src && src.t === 'belt') {
     const prev = st.path.length > 1 ? dirTo(r, st.path[st.path.length - 2].i, a) : -1;
     if (last.existed && prev === dir && (src.d & 1) !== (dir & 1)) { // straight over another line
-      if (!F.unlocked(S, 'bridge')) return fail('Belts can’t cross');
+      if (!F.unlocked(S, 'bridge')) return fail('{Belt/s} can’t cross');
       const goods = src.q.filter(x => x.f === src.q[0].f);
       F.remove(S, r, a);
       const res = F.place(S, r, a, { t: 'bridge', d: 0 });
@@ -482,8 +490,8 @@ function blastTap(r, i) {
   const b = F.blastArea(S, r, i);
   if (!b) return;
   const key = 'blast:' + r + ':' + Math.min(...b.tiles);
-  if (!armed(key)) { buzz(); return toast(`Blast open ${b.tiles.length} tiles of wall for ${money(b.cost)}? Tap it again.`); }
-  if (result(F.blast(S, r, i))) { buzz(); toast(`Blasted open ${b.tiles.length} tiles`); changed(); }
+  if (!armed(key)) { buzz(); return toast(`{Blast} open ${b.tiles.length} tiles of {wall} for ${money(b.cost)}? Tap it again.`); }
+  if (result(F.blast(S, r, i))) { buzz(); toast(`{Blasted} open ${b.tiles.length} tiles`); changed(); }
 }
 function select(r, i) {
   ui.draft = null;
@@ -625,15 +633,15 @@ for (const type of ['touchstart', 'touchend']) stageEl.addEventListener(type, e 
 function hud() {
   if (!S) return;
   $('money').textContent = money(S.money);
-  $('rp').textContent = fmt(S.rp) + ' RP';
-  $('rate').textContent = ui.proj ? '$' + per(ui.proj.money) + ' /s' : '…';
+  $('rp').textContent = rp(fmt(S.rp));
+  $('rate').textContent = ui.proj ? cash(per(ui.proj.money)) + ' /s' : '…';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
   const cells = S.rooms[ui.room], jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
   const ov = overlay(), face = ov || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show()).length > 1;
-  $('eff').textContent = head; $('ovl').textContent = face.n;
+  $('eff').textContent = head; $('ovl').textContent = tr(face.n);
   $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
   $('loads').setAttribute('aria-pressed', String(!!ov));
-  $('loads').setAttribute('aria-label', `${ov ? 'Showing ' + ov.n.toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`);
+  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`));
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
   $('pausebar').hidden = !ui.paused; $('app').classList.toggle('paused', ui.paused);
@@ -646,14 +654,14 @@ function hud() {
   smogMeter(); powerMeter();
   if (F.canPrestige(S) && !S.told.prestige) { // the first time the Hangar is owned in a run
     S.told.prestige = 1; ui.jping = true;
-    toast(`A fresh start is open: see the Journal. Prestige ${F.level(S) + 1} runs everything faster and adds something new.`);
+    toast(`A fresh start is open: see the {tab:journal}. Prestige ${F.level(S) + 1} runs everything faster and adds something new.`);
   }
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
   $('speedx').textContent = (ui.speed === 0.5 ? '½' : ui.speed) + '×';
   $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : 'speed';
-  $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of warp banked` : ''}`);
+  $('speed').setAttribute('aria-label', tr(`Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
   $('pausex').textContent = ui.paused ? '▶' : '⏸';
   $('pause').setAttribute('aria-pressed', String(ui.paused));
   $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
@@ -668,34 +676,34 @@ function smogMeter() {
   const m = $('smog');
   if (!m) return;
   const clear = F.clearing(S, sim.B, roomNow()), share = Math.max(0, S.smog) / clear, L = F.levyOf(Math.max(0, S.smog), clear);
-  $('smogx').textContent = pct(share); $('smogl').textContent = L > 0 ? ' smog · levy ' + pct(L) : ' smog';
+  $('smogx').textContent = pct(share); $('smogl').textContent = tr(L > 0 ? ' {smog} · {levy} ' + pct(L) : ' {smog}');
   m.classList.toggle('over', L > 0); m.classList.toggle('near', !L && share > 0.85);
-  m.setAttribute('aria-label', `Smog at ${pct(share)} of what the air clears${L > 0 ? `, taking ${pct(L)} of sales` : ''}. Tap for details`);
+  m.setAttribute('aria-label', tr(`{Smog} at ${pct(share)} of what the {air} clears${L > 0 ? `, taking ${pct(L)} of sales` : ''}. Tap for details`));
 }
 /* Power: what the floor has against what it draws, and the brownout when it falls short. */
 function powerMeter() {
   const m = $('pow');
   if (!m) return;
   const have = F.supplied(S, roomNow()), want = S.pw.use, v = F.voltage(S, roomNow());
-  $('powx').textContent = '⚡' + pct(want > 0 ? Math.min(9.99, have / want) : 1); $('powl').textContent = v < 1 ? ' brownout' : ' power';
+  $('powx').textContent = '⚡' + pct(want > 0 ? Math.min(9.99, have / want) : 1); $('powl').textContent = tr(v < 1 ? ' {brownout}' : ' {power}');
   m.classList.toggle('over', v < 1); m.classList.toggle('near', v >= 1 && want > have * 0.85);
-  m.setAttribute('aria-label', `Power: ${per(have)} kW for ${per(want)} kW drawn${v < 1 ? `, everything at ${pct(v)} speed` : ''}. Tap for details`);
+  m.setAttribute('aria-label', tr(`{Power}: ${per(have)} {kW} for ${per(want)} {kW} drawn${v < 1 ? `, everything at ${pct(v)} speed` : ''}. Tap for details`));
 }
 function powerTip() {
   const v = F.voltage(S, roomNow()), plants = Math.max(0, S.pw.gen);
-  toggleTip($('pow'), `Your floor draws ${per(S.pw.use)} kW. The mains give ${per(F.mains(S, roomNow()))} kW and your generators and panels ${per(plants)} kW. ` +
-    (v < 1 ? `That is not enough, so everything that draws power runs at ${pct(v)} of its speed. ` : 'That is enough to run everything at full speed. ') +
-    'Purchasers and machines draw power while they work: smelting 2 kW, shaping 1, combining 1.5, assembling 3, a purchaser 0.5. ' +
-    'Solar panels make 2 kW each; coal generators 8 kW while they burn, and smog. Every room adds mains. ' +
-    'Electricians on staff cut what the buildings around them draw, and a Grid boss raises the mains of their room.');
+  toggleTip($('pow'), `Your {floor} draws ${per(S.pw.use)} {kW}. The {mains} {mainsgive} ${per(F.mains(S, roomNow()))} {kW} and your {generator/s} and {panel/s} ${per(plants)} {kW}. ` +
+    (v < 1 ? `That is not enough, so everything that draws {power} runs at ${pct(v)} of its speed. ` : 'That is enough to run everything at full speed. ') +
+    `{Purchaser/s} and {machine/s} draw {power} while they work: ${gerund('smelt', 1)} 2 {kW}, ${gerund('parts', 1)} 1, ${gerund('combine', 1)} 1.5, ${gerund('assemble', 1)} 3, {purchaser/a} 0.5. ` +
+    '{Build:solar/s} make 2 {kW} each; {build:generator/sl} 8 {kW} while they burn, and {smog}. Every {room} adds {mains}. ' +
+    `${title('power:all', true)} {onstaff} cut what the buildings around them draw, and ${FW.article(title('mains:room'))} raises the {mains} of their {room}.`);
 }
 function smogTip() {
   const clear = F.clearing(S, sim.B, roomNow()), made = Math.max(0, S.smog), L = F.levyOf(made, clear);
-  toggleTip($('smog'), `Your factory makes ${per(made)} smog a second and the air of your rooms clears ${per(clear)} (${pct(made / clear)}). ` +
+  toggleTip($('smog'), `Your {factory} makes ${per(made)} {smog} a second and the {air} of your {room/s} clears ${per(clear)} (${pct(made / clear)}). ` +
     `Each 10% over takes 5% of every sale, up to 90%${L > 0 ? `: now ${pct(L)}` : ''}. ` +
-    'Purchasers and machines make smog while they work, smelters most; each good sold makes a little, and dumped slag or scrap a lot. ' +
-    'Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine\'s, scrubbers halve it for the tiles around them, and every room adds air. ' +
-    'Stewards on staff cut the smog of the buildings around them, and an Air warden clears more in their room.');
+    `{Purchaser/s} and {machine/s} make {smog} while they work, {smelter/s} most; each good sold makes a little, and dumped {item:slag/l} or {item:scrap/l} a lot. ` +
+    `{Machine:recycler/s}, {machine:crusher/sl} and {machine:fluxmill/sl} take {smog} out, ${F.OPS.clean.n} mode halves {machine/a}'s, {build:scrubber/sl} halve it for the tiles around them, and every {room} adds {air}. ` +
+    `${title('smog:all', true)} {onstaff} cut the {smog} of the buildings around them, and ${FW.article(title('air:room'))} clears more in their {room}.`);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
 /* ---- overlays: the Loads button cycles through them, then off ---- */
@@ -708,11 +716,11 @@ const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
     head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
-    say: head => `Room efficiency ${head || 'unknown'}`,
+    say: head => `{Room} efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
-  { id: 'smog', n: 'Smog', show: () => F.mech(S, 'pollution'),
+  { id: 'smog', n: '{Smog}', show: () => F.mech(S, 'pollution'),
     head: cells => smogFig(cells.reduce((t, c) => t + (c && c.sm || 0), 0)),
-    say: head => `This room makes ${head} smog a second`,
+    say: head => `This {room} makes ${head} {smog} a second`,
     badge: c => { // every building that can make smog shows a figure, idle ones 0.0
       if (!(F.isMaker(c.t) || ['seller', 'bigsell', 'lab', 'biglab', 'center'].includes(c.t))) return null;
       const n = Math.abs(c.sm || 0) < 0.05 ? 0 : c.sm;
@@ -722,25 +730,25 @@ const OVERLAYS = [
       const done = new Set();
       cells.forEach((c, i) => { if (F.scrubbing(c)) for (const j of F.reachCells(r, i, F.SCRUB.reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(120,210,255,.2)'); } });
     } },
-  { id: 'power', n: 'Power', show: () => F.mech(S, 'power'),
+  { id: 'power', n: '{Power}', show: () => F.mech(S, 'power'),
     head: cells => per(Math.max(0, cells.reduce((t, c) => t + (c && c.pk > 0 ? c.pk : 0), 0))),
-    say: head => `This room draws ${head} kW`,
+    say: head => `This {room} draws ${head} {kW}`,
     badge: c => { // what each building draws (kW), and what plants make as +kW
       if (!(F.isMaker(c.t) || F.BURNERS[c.t] || c.t === 'solar')) return null;
       const n = Math.abs(c.pk || 0) < 0.05 ? 0 : c.pk;
       return n < 0 ? ['+' + smogFig(-n), COOL_INK] : [smogFig(n), n < 1 ? OK_INK : n < 2.5 ? MID_INK : BAD_INK];
     } },
-  { id: 'wear', n: 'Wear', show: () => F.mech(S, 'wear'),
+  { id: 'wear', n: '{Wear}', show: () => F.mech(S, 'wear'),
     head: cells => { const m = cells.filter(c => c && F.isMachine(c.t)); return m.length ? pct(m.reduce((t, c) => t + F.wearOf(c), 0) / m.length) : ''; },
-    say: head => `Machines in this room are ${head || 'not'} worn on average`,
+    say: head => `{Machine/s} in this {room} are ${head || 'not'} {worn} on average`,
     badge: c => F.isMachine(c.t) ? [pct(F.wearOf(c)), F.wearOf(c) < 0.25 ? OK_INK : F.wearOf(c) < 0.75 ? MID_INK : BAD_INK] : null,
     tint: (cells, r, paint) => { // the tiles a working depot keeps in repair
       const done = new Set(), reach = F.reachOf(S, 'depot');
       cells.forEach((c, i) => { if (c && c.t === 'depot' && F.burning(c)) for (const j of F.reachCells(r, i, reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(255,210,63,.22)'); } });
     } },
-  { id: 'rust', n: 'Rust', show: () => F.mech(S, 'rust'),
+  { id: 'rust', n: '{Rust}', show: () => F.mech(S, 'rust'),
     head: cells => { const m = cells.filter(c => c && c.rl !== undefined); return m.length ? lostFig(m.reduce((t, c) => t + c.rl, 0) / m.length) : ''; },
-    say: head => head ? `Goods reach buildings in this room ${head.replace('-', '')} points less pure on average` : 'Nothing has arrived anywhere yet',
+    say: head => head ? `Goods reach buildings in this {room} ${head.replace('-', '')} points less {pure} on average` : 'Nothing has arrived anywhere yet',
     badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
 ];
 const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
@@ -820,11 +828,11 @@ const minTag = (min, short) => el('span', { class: 'min' }, gemIcon(min), min + 
    is a question mark: the building's name gives away its product, but not what else comes out. */
 function recipe(t, size) {
   const m = MACHINES[t], name = k => ITEMS[k].n;
-  if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and flux make the same ore ${m.wash}% purer` },
+  if (m.wash) return el('span', { class: 'recipe', role: 'img', 'aria-label': `Any ore and {item:flux/l} make the same ore ${m.wash}% {purer}` },
     itemIcon('iron_ore', size), el('i', {}, '+'), itemIcon('flux', size), el('i', {}, '→'), itemIcon('iron_ore', size), el('b', {}, `+${m.wash}%`));
   const n = k => F.need(m, k), made = F.makes(m), many = (k, c) => c > 1 ? [el('b', { class: 'qty' }, c + '×'), itemIcon(k, size)] : itemIcon(k, size);
   const min = F.minPu(S, t);
-  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${min ? `, inputs ${min}% or purer` : ''}`;
+  const label = `${m.in.map(k => (n(k) > 1 ? n(k) + ' × ' : '') + name(k)).join(' and ')} make${made > 1 ? ' ' + made + ' ×' : 's'} ${name(m.out)}${m.by ? ' and ' + (F.seen(S, m.by) ? name(m.by) : 'something unknown') : ''}${min ? `, inputs ${min}% or {purer}` : ''}`;
   return el('span', { class: 'recipe', role: 'img', 'aria-label': label },
     m.in.map(k => many(k, n(k))), el('i', {}, '→'), many(m.out, made),
     m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], min ? minTag(min) : null);
@@ -839,17 +847,17 @@ function ratios(t) {
 /* The five purity tiers with a contract's range marked on them. */
 function purityBar(r) {
   const segs = TIERS.map((t, k) => el('i', { style: `left:${t.min}%;width:${(TIERS[k + 1] ? TIERS[k + 1].min : 100) - t.min}%;background:${t.c}` }));
-  return el('span', { class: 'purity', role: 'img', 'aria-label': 'Purity ' + range(r) }, segs, el('b', { style: `left:${r[0]}%;width:${Math.max(2, r[1] - r[0])}%` }));
+  return el('span', { class: 'purity', role: 'img', 'aria-label': '{Purity} ' + range(r) }, segs, el('b', { style: `left:${r[0]}%;width:${Math.max(2, r[1] - r[0])}%` }));
 }
 
 /* ================= toolbar and build menus ================= */
-const PINNED = [['select', 'Inspect'], ['move', 'Move'], ['erase', 'Delete'], ['belt', 'Belt']];
+const PINNED = ['select', 'move', 'erase', 'belt']; // named in the dictionary's `tool`
 const MENUS = [
-  { id: 'ores', n: 'Ores', show: 'buyer', list: () => ['buyer'] },
-  { id: 'make', n: 'Make', show: 'smelter', list: () => Object.keys(MACHINES) },
-  { id: 'route', n: 'Route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
-  { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', n: 'Plant', show: null, list: () => ['solar', 'generator', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
+  { id: 'ores', show: 'buyer', list: () => ['buyer'] }, // named in the dictionary's `menu`
+  { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
+  { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
+  { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
+  { id: 'plant', show: null, list: () => ['solar', 'generator', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -862,16 +870,16 @@ function setTool(t) {
 let toolSig = '';
 function renderTools() {
   const menus = MENUS.filter(m => m.list().some(t => F.unlocked(S, t)));
-  const sig = [ui.tool, ui.menu, S.pick.buyer, S.pick.sorter, S.pick.sort, menus.map(m => m.id)].join();
+  const sig = [FW.skin(), ui.tool, ui.menu, S.pick.buyer, S.pick.sorter, S.pick.sort, menus.map(m => m.id)].join();
   if (sig === toolSig) return;
   toolSig = sig;
   const tool = (iconEl, name, onclick, pressed, id) => btn([iconEl, el('span', {}, name)], onclick, { class: 'tool', 'aria-pressed': String(pressed), 'data-tool': id });
   $('tools').replaceChildren(
-    ...PINNED.map(([id, name]) => tool(buildIcon(id, 28), name, () => setTool(id), ui.tool === id && !ui.menu, id)),
+    ...PINNED.map(id => tool(buildIcon(id, 28), FW.word('tool', id), () => setTool(id), ui.tool === id && !ui.menu, id)),
     el('span', { class: 'sep' }),
     ...menus.map(m => {
       const mine = menuOf(ui.tool) === m.id;
-      return tool(buildIcon(mine ? ui.tool : m.show || m.list().find(t => F.unlocked(S, t)), 28), m.n, () => { ui.menu = ui.menu === m.id ? null : m.id; ui.sel = null; renderInspector(); renderTools(); renderSheet(); hud(); }, ui.menu ? ui.menu === m.id : mine, m.id);
+      return tool(buildIcon(mine ? ui.tool : m.show || m.list().find(t => F.unlocked(S, t)), 28), FW.word('menu', m.id), () => { ui.menu = ui.menu === m.id ? null : m.id; ui.sel = null; renderInspector(); renderTools(); renderSheet(); hud(); }, ui.menu ? ui.menu === m.id : mine, m.id);
     }));
 }
 function pickCard(t, name, cost, pressed, onclick, ore, extra) {
@@ -883,7 +891,7 @@ function renderSheet() {
   if (!menu) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
   const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
-    F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner')] : HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'corner'));
+    F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner')] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
   const kids = [];
   if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
   else if (menu.id === 'make') {
@@ -950,7 +958,7 @@ function nudge(d) {
 }
 function copyArea() {
   const bp = F.capture(S, ui.area.r, ui.area);
-  if (!bp.cells.length) return toast('Nothing to copy here. Staff and lifts are never copied.');
+  if (!bp.cells.length) return toast('Nothing to copy here. {Staff} and {build:lift/sl} are never copied.');
   ui.stamp = { bp }; ui.area = null; toast('Tap where the copy goes'); renderContext();
 }
 const BP_KEY = LOCAL + '-bp', BP_MAX = 8;
@@ -1000,11 +1008,11 @@ function renderContext() {
       ...loadBps().map(b => chip('▦ ' + b.name, () => { ui.stamp = { bp: b.bp }; renderContext(); })));
   } else if (t === 'move' && ui.moveFrom) {
     const c = S.rooms[ui.moveFrom.r][ui.moveFrom.i];
-    const name = !c ? '' : c.t === 'staff' ? (S.staff.find(a => a.id === c.sid) || {}).name : c.t === 'exit' ? 'Lift exit' : F.BUILD[c.t].n;
+    const a = c && c.t === 'staff' && S.staff.find(x => x.id === c.sid), name = !c ? '' : a ? who(a) : c.t === 'exit' ? '{build:exit}' : F.BUILD[c.t].n;
     kids.push(chip(`Moving ${name}  ✕`, () => { ui.moveFrom = null; renderContext(); }));
   } else if (t === 'staff') {
     const a = S.staff.find(x => x.id === ui.staffId);
-    if (a) kids.push(chip([icon(24, x => A.portrait(x, a)), `${a.name}  ✕`], () => setTool('select')));
+    if (a) kids.push(chip([icon(24, x => A.portrait(x, a)), `${who(a)}  ✕`], () => setTool('select')));
   } else if (t === 'buyer') {
     const o = S.pick.buyer, r = F.purityRange(S, 0);
     kids.push(facing(), info(el('span', {}, `${ITEMS[o].n} ${money(F.price(S, 'buyer', o))}`), F.pure(S) && purityBar(r), F.pure(S) && el('span', {}, range(r))));
@@ -1012,14 +1020,14 @@ function renderContext() {
   else if (t === 'sorter') {
     const byPu = F.puritySort(S) && S.pick.sort === 'purity';
     kids.push(facing(), ...(F.puritySort(S) ? [chip(itemIcon('slag', 22), () => { S.pick.sort = 'item'; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(!byPu), 'aria-label': 'Waste aside', title: 'Waste aside' }),
-      ...F.THRESHOLDS.map(m => chip(minTag(m, true), () => { S.pick.sort = 'purity'; S.pick.sorter = m; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(byPu && S.pick.sorter === m), 'aria-label': m + '% or purer ahead' }))]
-      : [info(el('span', {}, 'Sends slag and scrap aside; tap it to change'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
+      ...F.THRESHOLDS.map(m => chip(minTag(m, true), () => { S.pick.sort = 'purity'; S.pick.sorter = m; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(byPu && S.pick.sorter === m), 'aria-label': m + '% or {purer} ahead' }))]
+      : [info(el('span', {}, 'Sends {item:slag/l} and {item:scrap/l} aside; tap it to change'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
   } else if (t === 'lift') {
     const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
     kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.BUILD.lift.cost))), tipBtn(TOOL_HINT.lift, 'chip'));
   } else if (t === 'erase') {
-    kids.push(...[['all', 'Everything'], ['belts', 'Belts only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
+    kids.push(...[['all', 'Everything'], ['belts', '{Belt/s} only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
       ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
       renderContext();
     }, { 'aria-pressed': String(ui.eraseFilter === k) })));
@@ -1028,9 +1036,9 @@ function renderContext() {
     const manual = !!ui.piece;
     kids.push(tipBtn(TOOL_HINT.belt, 'chip'),
       chip(manual ? 'Manual' : 'Auto', () => { ui.piece = manual ? null : { ins: [3], outs: [1] }; renderContext(); },
-        { 'aria-pressed': String(manual), 'aria-label': manual ? 'Manual belts: tap for automatic' : 'Automatic belts: tap for manual' }),
+        { 'aria-pressed': String(manual), 'aria-label': manual ? 'Manual {belt/s}: tap for automatic' : 'Automatic {belt/s}: tap for manual' }),
       ...(manual ? sideEditor(ui.piece, 'belt', p => { ui.piece = p; renderContext(); }) : []));
-  } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the {room}', 'another room'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
+  } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
   else if (TOOL_HINT[t] && !(t === 'move' && ui.moveFrom)) kids.unshift(tipBtn(TOOL_HINT[t], 'chip'));
   const keep = $('context').scrollLeft;
   $('context').classList.toggle('tall', t === 'move' && !!(ui.stamp || ui.area));
@@ -1038,29 +1046,30 @@ function renderContext() {
 }
 
 /* ================= inspector ================= */
-const pay = n => n < 1 ? '$' + n.toFixed(2) : money(n); // wages are cents a second early on
+const pay = n => n < 1 ? cash(n.toFixed(2)) : money(n); // wages are cents a second early on
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
-const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: 'research', purity: 'purity' };
-const TARGET_NAME = { buyer: 'purchasers', smelt: 'smelting', parts: 'shaping', combine: 'combining', assemble: 'assembly', any: 'purchasers and machines',
-  seller: 'sellers', lab: 'labs', machine: 'machines', all: 'every building', belt: 'belts' };
+const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: '{research}', purity: '{purity}' };
+const TARGET_NAME = { buyer: '{purchaser/s}', any: '{purchaser/s} and {machine/s}', seller: '{build:seller/sl}', lab: '{build:lab/sl}',
+  machine: '{machine/s}', all: 'every building', belt: '{belt/s}' };
+const targetName = t => F.GROUPS.some(g => g[0] === t) ? gerund(t) : TARGET_NAME[t]; // a kind of machine is named for its work
 const points = m => Math.round(Math.abs(m) * F.PURITY_POINTS) + '%';
 /* A perk or flaw in words, for staff cards. A flaw's strength is below zero, which turns the words around. */
 function perkText(p) {
-  const t = perkWords(p);
-  return p.t === 'room' ? 'Whole room: ' + t : t[0].toUpperCase() + t.slice(1);
+  const t = tr(perkWords(p));
+  return p.t === 'room' ? tr('Whole {room}: ') + t : FW.upperFirst(t);
 }
 function perkWords(p) {
-  const up = p.m >= 0, x = pct(Math.abs(p.m)), on = TARGET_NAME[p.t];
+  const up = p.m >= 0, x = pct(Math.abs(p.m)), on = targetName(p.t);
   switch (p.k) {
-    case 'purity': return `+${points(p.m)} purity for ${on}`;
-    case 'refine': return `${up ? '+' : '−'}${points(p.m)} purity in what machines make`;
-    case 'grade': return `machines take goods ${points(p.m)} under their minimum purity`;
-    case 'smog': return `${up ? '−' : '+'}${x} smog from ${on}`;
-    case 'power': return `${up ? '−' : '+'}${x} power drawn by ${on}`;
-    case 'wear': return `worn machines lose ${x} ${up ? 'less' : 'more'} speed`;
-    case 'rust': return up && p.m >= 1 ? 'no rust on belts' : `belts rust ${x} ${up ? 'slower' : 'faster'}`;
-    case 'air': return `the air clears ${x} more smog`;
-    case 'mains': return `the mains give ${x} more power`;
+    case 'purity': return `+${points(p.m)} {purity} for ${on}`;
+    case 'refine': return `${up ? '+' : '−'}${points(p.m)} {purity} in what {machine/s} make`;
+    case 'grade': return `{machine/s} take goods ${points(p.m)} under their minimum {purity}`;
+    case 'smog': return `${up ? '−' : '+'}${x} {smog} from ${on}`;
+    case 'power': return `${up ? '−' : '+'}${x} {power} drawn by ${on}`;
+    case 'wear': return `{worn} {machine/s} lose ${x} ${up ? 'less' : 'more'} speed`;
+    case 'rust': return up && p.m >= 1 ? 'no {rust} on {belt/s}' : `{belt/s} {rustverb} ${x} ${up ? 'slower' : 'faster'}`;
+    case 'air': return `the {air} clears ${x} more {smog}`;
+    case 'mains': return `${x} more {power} from the {mains}`;
     case 'wage': return `paid ${x} more`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[p.k]} for ${on}`;
   }
@@ -1069,17 +1078,17 @@ function perkWords(p) {
 function effectText(b) {
   const up = b.m >= 0, x = pct(Math.abs(b.m));
   switch (b.k) {
-    case 'purity': return `+${points(b.m)} purity`;
-    case 'refine': return `${up ? '+' : '−'}${points(b.m)} purity out`;
+    case 'purity': return `+${points(b.m)} {purity}`;
+    case 'refine': return `${up ? '+' : '−'}${points(b.m)} {purity} out`;
     case 'grade': return `takes goods ${points(b.m)} under its minimum`;
-    case 'smog': return `${up ? '−' : '+'}${x} smog`;
-    case 'power': return `${up ? '−' : '+'}${x} power drawn`;
-    case 'wear': return `${up ? '−' : '+'}${x} speed lost to wear`;
-    case 'rust': return `rusts ${x} ${up ? 'slower' : 'faster'}`;
+    case 'smog': return `${up ? '−' : '+'}${x} {smog}`;
+    case 'power': return `${up ? '−' : '+'}${x} {power} drawn`;
+    case 'wear': return `${up ? '−' : '+'}${x} speed lost to {wear}`;
+    case 'rust': return `{rusts} ${x} ${up ? 'slower' : 'faster'}`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[b.k]}`;
   }
 }
-const flawName = a => { const f = F.flawOf(a.flaw); return f ? f[4] : 'Flaw'; };
+const flawName = a => F.flawOf(a.flaw) ? F.flawTitle(a.flaw) : 'Flaw';
 const flawLine = a => a.flaw && el('p', { class: 'bad' }, `${flawName(a)}: ${perkText(a.flaw)}`);
 const staffMods = () => sim.mods; // what staff give now
 const roomNow = () => sim.mods.room;
@@ -1092,7 +1101,7 @@ const wageText = (a, bench) => `Takes ${share(F.wageOf(S, a, bench))} of sales${
 function staffOn(c, r, i) {
   const m = sim.mods[r] && sim.mods[r][i], R = sim.mods.room && sim.mods.room[r];
   const room = R ? R.by.filter(b => (b.k === 'wear' && F.isMachine(c.t)) || (b.k === 'rust' && F.BELTS.has(c.t))).map(b => Object.assign({ room: true }, b)) : [];
-  const say = b => `${effectText(b)} (${b.name}${b.room ? ', whole room' : ''})`;
+  const say = b => `${effectText(b)} (${FW.staffName(b.name)}${b.room ? ', whole {room}' : ''})`;
   const all = (m ? m.by : []).concat(room);
   return { good: all.filter(b => !b.flaw).map(say).join(', '), bad: all.filter(b => b.flaw).map(say).join(', ') };
 }
@@ -1100,28 +1109,28 @@ const reachText = rar => ['', 'Reaches 4 tiles', 'Reaches 8 tiles', 'Reaches 12 
 const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
 /* What the buildings without a recipe do: a few words for the build menu, a sentence for the inspector.
-   {room} is the room at the other end of a lift. Machines explain themselves with their recipe. */
+   @ROOM is the room at the other end of a lift. Machines explain themselves with their recipe. */
 const HELP = {
-  belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap a belt to turn it.'],
+  belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap {belt/a} to turn it.'],
   split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that are queuing or backed up, and later to pick the emptiest line.'],
   sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
-  bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
-  lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
-  exit: [null, 'Goods sent up the lift in the {room} come out here, heading the way it faces. Turn it to aim.'],
-  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your belt; research opens more sides. Purer goods fetch more.'],
-  lab: ['Turns goods into research', 'Studies anything fed into its open side (the green arrow), for research points. Turn it to face your belt; research opens more sides. Valuable, pure goods teach more.'],
-  bigsell: ['Sells, 15% dearer', 'A wide seller: takes goods along both long sides, up to four belts, and pays 15% more for everything.'],
-  biglab: ['Research, 15% more', 'A wide lab: takes goods along both long sides, up to four belts, and earns 15% more research.'],
-  center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
+  bridge: ['Lets two {belt/s} cross', 'Two {belt/s} cross here without mixing: one runs up and down, the other left and right.'],
+  lift: ['Carries goods between {room/s}', 'Goods fed in here come out of its exit in the @ROOM. {Build:lift/s} come in pairs: the entry in one {room}, the exit in another.'],
+  exit: [null, 'Goods {sentup} the {build:lift/l} in the @ROOM come out here, heading the way it faces. Turn it to aim.'],
+  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your {belt}; {research} opens more sides. {Purer} goods fetch more.'],
+  lab: ['Turns goods into {research}', 'Studies anything fed into its open side (the green arrow), for {rp}. Turn it to face your {belt}; {research} opens more sides. Valuable, {pure} goods teach more.'],
+  bigsell: ['Sells, 15% dearer', 'A wide {build:seller/l}: takes goods along both long sides, up to four {belt/s}, and pays 15% more for everything.'],
+  biglab: ['{Research}, 15% more', 'A wide {build:lab/l}: takes goods along both long sides, up to four {belt/s}, and earns 15% more {research}.'],
+  center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
   buyer: [null, 'Buys ore and sends it out of the front.'],
-  depot: ['Keeps machines in repair', 'Uses a gear, fed from any side, every 10 seconds. While it works, machines on the 8 tiles around it don\'t wear, and worn ones come back to new.'],
-  generator: ['Coal into power', 'Burns coal, fed from any side, one every 4 seconds. While it burns it makes 8 kW of power, and smog.'],
-  solar: ['Power, always', 'Makes 2 kW of power, day and night, with nothing to feed it. It takes a tile of floor.'],
-  scrubber: ['Halves smog nearby', 'Burns flux, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their smog.'],
+  depot: ['Keeps {machine/s} in repair', 'Uses {item:gear/la}, fed from any side, every 10 seconds. While it works, {machine/s} on the 8 tiles around it don\'t {wear}, and {worn} ones come back to new.'],
+  generator: ['{Item:coal} into {power}', 'Burns {item:coal/l}, fed from any side, one every 4 seconds. While it burns it makes 8 {kW} of {power}, and {smog}.'],
+  solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
+  scrubber: ['Halves {smog} nearby', 'Burns {item:flux/l}, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their {smog}.'],
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
-  converter: `Iron ingots and coal arrive together on one belt. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the belt is full and the other is stuck behind it, the line jams until you clear it or balance the belt. Overflow valves lets it pass spares out of the side with the slag instead. Turn and flip it to fit.`,
+  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the {belt} is full and the other is stuck behind it, the line jams until you clear it or balance the {belt}. {research:overflow} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
@@ -1135,13 +1144,13 @@ function machineTip(t, c) {
   const waste = m.by ? `, waste${m.mixed && c && c.spill ? ' and spare goods' : ''}` : '';
   const product = m.out ? lower(m.out) : 'the washed ore';
   const lines = [];
-  if (m.wash) lines.push(`Eats: 1 flux and 1 of any ore per run`, `Makes: the same ore, ${m.wash}% purer`);
+  if (m.wash) lines.push(`Eats: 1 {item:flux/l} and 1 of any ore per run`, `Makes: the same ore, ${m.wash}% {purer}`);
   else {
     lines.push(`Eats: ${andList(m.in.map(qty))} per run`);
     lines.push(`Makes: ${F.makes(m) > 1 ? F.makes(m) + ' × ' : ''}${product}`);
   }
   if (m.by) lines.push(`Waste: ${byName}${m.every > 1 ? `, every ${nth(m.every)} run` : ' every run'}`);
-  if (F.minPu(S, t)) lines.push(`Inputs must be ${m.min}% pure or better`);
+  if (F.minPu(S, t)) lines.push(`Inputs must be ${m.min}% {pure} or better`);
   // Where goods go in and come out.
   const big = F.isBig(t);
   if (big) {
@@ -1149,11 +1158,11 @@ function machineTip(t, c) {
     lines.push(`Size: ${w} × ${h} tiles`, `In: any outer edge`, `Out: ${product}${waste} from the front-right corner`);
   } else if (c) {
     const ins = [0, 1, 2, 3].filter(k => F.takesFrom(c, k)).map(k => SIDE_NAME[k]);
-    lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${m.mixed ? ', everything on one belt' : ''}`);
+    lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${m.mixed ? ', everything on one {belt}' : ''}`);
     lines.push(`Out: ${product} on the ${SIDE_NAME[c.d]}${m.by ? waste + ' on the ' + SIDE_NAME[F.byDir(c)] : ''}`);
   } else {
     const rel = F.portsOf(t) === 1 ? [2] : F.portsOf(t) === 2 ? [1, 3] : [1, 2, 3];
-    lines.push(`In: from ${andList(rel.map(k => REL_NAME[k]))}${m.mixed ? ', everything on one belt' : ''}`);
+    lines.push(`In: from ${andList(rel.map(k => REL_NAME[k]))}${m.mixed ? ', everything on one {belt}' : ''}`);
     const side = F.portsOf(t) === 1 ? 'a side' : F.portsOf(t) === 2 ? 'behind' : 'the side left over';
     lines.push(`Out: ${product} from the front${m.by ? waste + ' from ' + side : ''}`);
   }
@@ -1162,8 +1171,8 @@ function machineTip(t, c) {
 }
 const TOOL_HINT = {
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
-  belt: 'Drag to lay a line of belts; they bend to follow your finger. Tap a belt to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes a belt already there, from a straight to a three-way merge. A belt set by hand takes goods only through its in sides, so a line running past cannot merge into it.',
-  lift: 'Tap a tile for the lift entry, then tap where its exit goes in the room picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
+  belt: 'Drag to lay a line of {belt/s}; they bend to follow your finger. Tap {belt/a} to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes {belt/a} already there, from a straight to a three-way merge. {Belt/a} set by hand takes goods only through its in sides, so a line running past cannot merge into it.',
+  lift: 'Tap a tile for the {build:lift/l} entry, then tap where its exit goes in the {room} picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
 function tipBtn(text, cls) {
@@ -1173,7 +1182,7 @@ function tipBtn(text, cls) {
 function toggleTip(anchor, text) {
   const tip = $('tip');
   if (!tip.hidden && tip.dataset.text === text) return hideTip();
-  tip.textContent = text; tip.dataset.text = text; tip.hidden = false;
+  tip.textContent = tr(text); tip.dataset.text = text; tip.hidden = false;
   const app = $('app').getBoundingClientRect(), a = anchor.getBoundingClientRect(), w = Math.min(290, app.width - 24);
   tip.style.width = w + 'px';
   const h = tip.offsetHeight, left = Math.max(12, Math.min(app.width - w - 12, a.left + a.width / 2 - w / 2 - app.left));
@@ -1204,15 +1213,15 @@ function sideEditor(p, kind, onChange) {
   const preview = kind === 'belt' && pieceOk(p, kind) && icon(26, x => x.drawImage(A.track(p.ins, p.outs, 0), 0, 0));
   return [preview, ...chips];
 }
-const PIECE_HINT = { belt: 'A belt needs one way out and at least one way in', split: 'A splitter needs at least one way in and one way out' };
+const PIECE_HINT = { belt: '{Belt/a} needs one way out and at least one way in', split: '{Build:split/la} needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
-const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% purity' };
+const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% {purity}' };
 const opText = op => op === 'over' && !F.pure(S) ? '33% faster, double waste' : OP_TEXT[op];
 function status(c, r, i) {
-  if (c.t === 'scrubber') return F.scrubbing(c) ? ['Scrubbing', 'good'] : ['Out of flux', 'bad'];
-  if (c.t === 'generator') return F.burning(c) ? ['Making power', 'good'] : ['Out of coal', 'bad'];
-  if (c.t === 'solar') return ['Making power', 'good'];
-  if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of gears', 'bad'];
+  if (c.t === 'scrubber') return F.scrubbing(c) ? ['{Scrubbing}', 'good'] : ['Out of {item:flux/l}', 'bad'];
+  if (c.t === 'generator') return F.burning(c) ? ['Making {power}', 'good'] : ['Out of {item:coal/l}', 'bad'];
+  if (c.t === 'solar') return ['Making {power}', 'good'];
+  if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {item:gear/sl}', 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
     const m = MACHINES[c.t], short = m.in.filter(k => !(c.inv[k] && c.inv[k].length >= F.need(m, k))).map(lower);
@@ -1254,11 +1263,11 @@ function renderInspector() {
   if (!c || F.isFixed(c)) { ui.sel = null; box.hidden = true; inspectorScroll(); return; }
   const { r, i } = ui.sel, mod = sim.mods[r][i], kids = [], actions = [], line = (...content) => el('div', { class: 'row line' }, content);
   const staff = c.t === 'staff' && S.staff.find(a => a.id === c.sid);
-  const title = staff ? `${staff.name}, ${staff.title}` : c.t === 'exit' ? 'Lift exit' : c.t === 'buyer' ? ITEMS[c.ore].n + ' purchaser' : F.BUILD[c.t].n;
+  const title = staff ? `${who(staff)}, ${F.staffTitle(staff)}` : c.t === 'exit' ? '{build:exit}' : c.t === 'buyer' ? ITEMS[c.ore].n + ' {buys}' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
-  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('{room}', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
-    + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its contract buys purer ore.' : '');
+  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
+    + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '');
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))), flawLine(staff),
@@ -1285,8 +1294,8 @@ function renderInspector() {
         if (F.feature(S, 'spill')) kids.push(line(
           btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
           btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
-          el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the belt waits`)));
-        else kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the belt waits`)));
+          el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the {belt} waits`)));
+        else kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the {belt} waits`)));
       }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
@@ -1301,7 +1310,7 @@ function renderInspector() {
     if (c.t === 'sorter') {
       const item = c.mode === 'item';
       if (F.puritySort(S)) kids.push(line(
-        btn('By purity', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
+        btn('By {purity}', () => { if (result(F.setSort(S, r, i, 'purity'))) changed(); }, { class: 'chip', 'aria-pressed': String(!item) }),
         btn('By good', () => { if (result(F.setSort(S, r, i, 'item', c.item || F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(item) }),
         el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
       else kids.push(line(el('span', { class: 'dim' }, 'Matches go ahead, the rest aside')));
@@ -1331,7 +1340,7 @@ function renderInspector() {
     const smog = smogText(c, r, i);
     if (smog) kids.push(line(el('span', { class: 'dim' }, smog)));
     const crew = staffOn(c, r, i);
-    if (crew.good) kids.push(line(el('span', { class: 'dim' }, 'Staff: ' + crew.good)));
+    if (crew.good) kids.push(line(el('span', { class: 'dim' }, '{Staff}: ' + crew.good)));
     if (crew.bad) kids.push(el('p', { class: 'bad' }, 'Flaws: ' + crew.bad));
     if (F.isDoor(c.t)) {
       const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
@@ -1346,7 +1355,7 @@ function renderInspector() {
     if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool') && F.portsOf(c.t) < 3) {
       const n = F.portsOf(c.t), now = F.inRelOf(c).join();
       const combos = n === 1 ? [[1], [2], [3]] : [[1, 2], [1, 3], [2, 3]];
-      kids.push(line(el('span', { class: 'dim' }, c.retooled ? 'Inputs from' : `Inputs from · retooling ${money(F.retoolCost(c.t))} once`),
+      kids.push(line(el('span', { class: 'dim' }, c.retooled ? 'Inputs from' : `Inputs from · {research:retool/l} ${money(F.retoolCost(c.t))} once`),
         combos.map(rels => btn(rels.map(k => SIDE_NAME[(c.d + k) & 3]).join(' + '), () => { if (result(F.setPorts(S, r, i, rels))) changed(); },
           { class: 'chip', 'aria-pressed': String(rels.join() === now), 'data-cost': c.retooled || rels.join() === now ? 0 : F.retoolCost(c.t) }))));
     }
@@ -1411,17 +1420,17 @@ for (const [id, dir] of [['iup', -1], ['idown', 1]]) $(id).addEventListener('cli
 function smogText(c, r, i) {
   if (!F.mech(S, 'pollution')) return '';
   const by = sim.cover && sim.cover[r] && sim.cover[r].get(i), scrubbed = by && by.some(k => F.scrubbing(S.rooms[r][k]));
-  const half = scrubbed ? ' (halved: a scrubber is at work)' : by ? ' (a scrubber is in reach, but out of flux)' : '';
+  const half = scrubbed ? ' (halved: {build:scrubber/la} is at work)' : by ? ' ({build:scrubber/la} is in reach, but out of {item:flux/l})' : '';
   const n = x => per(x * Math.max(0, 1 - sim.B.smog) * (1 - F.staffStat(staffMods(), r, i, 'smog')));
-  if (c.t === 'buyer') return `Smog: ${n(F.SMOG.buy)} a second while buying${half}`;
+  if (c.t === 'buyer') return `{Smog}: ${n(F.SMOG.buy)} a second while buying${half}`;
   if (F.isMachine(c.t)) {
     const x = F.smogOf(c.t, c.op);
-    return x < 0 ? `Takes ${per(-x)} smog a second out of the air while it runs` : `Smog: ${n(x)} a second while running${half}`;
+    return x < 0 ? `Takes ${per(-x)} {smog} a second out of the {air} while it runs` : `{Smog}: ${n(x)} a second while running${half}`;
   }
-  if (c.t === 'seller' || c.t === 'bigsell') return `Smog: ${n(F.SMOG.sale)} for each good sold, ${n(F.SMOG.dump)} for slag or scrap${half}`;
-  if (c.t === 'lab' || c.t === 'biglab') return `Smog: none for study, but ${n(F.SMOG.dump)} for each slag or scrap${half}`;
-  if (c.t === 'scrubber') return 'Its reach shows on the floor while it is selected.';
-  if (c.t === 'generator') return `Smog: ${n(F.POWER.smog)} a second while it burns`;
+  if (c.t === 'seller' || c.t === 'bigsell') return `{Smog}: ${n(F.SMOG.sale)} for each good sold, ${n(F.SMOG.dump)} for {item:slag/l} or {item:scrap/l}${half}`;
+  if (c.t === 'lab' || c.t === 'biglab') return `{Smog}: none for study, but ${n(F.SMOG.dump)} for each {item:slag/l} or {item:scrap/l}${half}`;
+  if (c.t === 'scrubber') return 'Its reach shows on the {floor} while it is selected.';
+  if (c.t === 'generator') return `{Smog}: ${n(F.POWER.smog)} a second while it burns`;
   return '';
 }
 /* What rust does here (rust only): how much purity goods lose on the way, or how fast a belt rusts them. */
@@ -1429,36 +1438,36 @@ function rustText(c, r, i) {
   if (!F.mech(S, 'rust')) return '';
   if (F.BELTS.has(c.t)) {
     const k = F.staffStat(staffMods(), r, i, 'rust');
-    if (k >= 1) return 'Rust: none here, while staff look after it';
-    return `Rust: goods lose a point of purity for every ${per(F.rustTiles(S) / (1 - k))} tiles of belt${k ? ' like this one' : ''}`;
+    if (k >= 1) return '{Rust}: none here, while {staff} look after it';
+    return `{Rust}: goods lose a point of {purity} for every ${per(F.rustTiles(S) / (1 - k))} tiles of {belt}${k ? ' like this one' : ''}`;
   }
-  if (c.rl !== undefined) return `Rust: goods arrive ${per(c.rl)} points less pure, on average`;
+  if (c.rl !== undefined) return `{Rust}: goods arrive ${per(c.rl)} points less {pure}, on average`;
   return '';
 }
 /* How worn a machine is, and what that costs it (wear only). */
 function wearText(c, r, i) {
   if (!F.mech(S, 'wear') || !F.isMachine(c.t)) return '';
   const by = sim.depots && sim.depots[r] && sim.depots[r].get(i), fixing = by && by.some(k => F.burning(S.rooms[r][k]));
-  return `Wear: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B, F.staffStat(staffMods(), r, i, 'wear')))} of its speed${fixing ? ' · a depot is keeping it in repair' : by ? ' · a depot is in reach, but out of gears' : ''}`;
+  return `{Wear}: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B, F.staffStat(staffMods(), r, i, 'wear')))} of its speed${fixing ? ' · {depot/a} is keeping it in repair' : by ? ' · {depot/a} is in reach, but out of {item:gear/sl}' : ''}`;
 }
 /* What a building does to the power, as plain facts (power only). */
 function powerText(c, r, i) {
   if (!F.mech(S, 'power')) return '';
   const draw = F.drawOf(c.t) * Math.max(0, 1 - sim.B.power) * (1 - F.staffStat(staffMods(), r, i, 'power')), make = x => per(x * (1 + sim.B.gen));
-  if (c.t === 'generator') return `Makes ${make(F.POWER.gen)} kW while it burns coal`;
-  if (c.t === 'solar') return `Makes ${make(F.POWER.solar)} kW, always`;
+  if (c.t === 'generator') return `Makes ${make(F.POWER.gen)} {kW} while it burns {item:coal/l}`;
+  if (c.t === 'solar') return `Makes ${make(F.POWER.solar)} {kW}, always`;
   if (!draw) return '';
   const v = F.voltage(S, roomNow());
-  return `Power: draws ${per(draw)} kW while ${F.isMachine(c.t) ? 'running' : c.t === 'buyer' ? 'buying' : 'burning'}${v < 1 ? ` · brownout: running at ${pct(v)}` : ''}`;
+  return `{Power}: draws ${per(draw)} {kW} while ${F.isMachine(c.t) ? 'running' : c.t === 'buyer' ? 'buying' : 'burning'}${v < 1 ? ` · {brownout}: running at ${pct(v)}` : ''}`;
 }
 let goodsSig = '';
 function liveInspector() {
   const c = ui.sel && S.rooms[ui.sel.r][ui.sel.i], e = $('i-status');
   if (!c || !e) return;
   const [text, tone] = status(c, ui.sel.r, ui.sel.i);
-  e.textContent = text; e.style.color = `var(--${tone})`;
+  e.textContent = tr(text); e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
-  if ($('i-wear')) $('i-wear').textContent = wearText(c, ui.sel.r, ui.sel.i);
+  if ($('i-wear')) $('i-wear').textContent = tr(wearText(c, ui.sel.r, ui.sel.i));
   if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
   if ($('i-flux')) { const b = F.BURNERS[c.t]; $('i-flux').textContent = `${ITEMS[b.fuel].n} ${c.fx} of ${b.hold}${F.burning(c) ? ` · ${Math.ceil(c.burn)}s left on this one` : ''}`; }
   const box = $('i-goods');
@@ -1477,9 +1486,9 @@ function liveInspector() {
 
 /* ================= panels ================= */
 // Screens appear as they are discovered: research with labs, staff with the payroll milestone.
-const TABS = [
-  ['floor', 'Floor', () => true], ['research', 'Research', () => researching()], ['staff', 'Staff', () => F.feature(S, 'staff') || S.staff.length > 0],
-  ['journal', 'Journal', () => true], ['menu', 'Menu', () => true],
+const TABS = [ // named in the dictionary's `tab`
+  ['floor', () => true], ['research', () => researching()], ['staff', () => F.feature(S, 'staff') || S.staff.length > 0],
+  ['journal', () => true], ['menu', () => true],
 ];
 function openPanel(id) {
   hideTip();
@@ -1489,34 +1498,35 @@ function openPanel(id) {
   renderInspector(); renderSheet(); renderTools(); renderPanel(); $('pbody').scrollTop = 0; renderTabs();
 }
 function renderTabs() {
-  const tabs = TABS.filter(t => t[2]());
+  const tabs = TABS.filter(t => t[1]());
   $('tabs').style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
-  $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
+  $('tabs').replaceChildren(...tabs.map(([id]) => btn(FW.word('tab', id), () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that are queuing or backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
-  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Splitters can favour one side', puritysort: 'Sorters can split a line by purity instead', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', spill: 'Steel converters can pass spare goods out of their side', ledger: 'A ledger in the journal',
-  finetune: 'Five more levels of tuning for every kind of machine' };
-const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research', air: 'smog the air clears' };
+const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', spill: '{Machine:converter/s} can pass spare goods out of their side', ledger: 'A ledger in the journal',
+  finetune: 'Five more levels of tuning for every kind of {machine}' };
+const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
   const out = [];
   if (g.feature) out.push(FEATURE_NAME[g.feature]);
-  for (const id of [].concat(g.up || [], g.ups || [])) out.push('New upgrade: ' + F.REPEAT.find(u => u.id === id).n);
-  if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} smog` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
+  for (const id of [].concat(g.up || [], g.ups || [])) out.push('New {upgrade}: ' + F.REPEAT.find(u => u.id === id).n);
+  if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} {smog}` : k === 'power' ? `−${pct(g.bonus[k])} {power} drawn`
+    : k === 'wear' ? `−${pct(g.bonus[k])} speed lost to {wear}` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
   return out;
 }
 const unlocks = t => el('div', { class: 'unlocks' },
   t.ores.map(o => el('span', {}, buildIcon('buyer', 28, o), ITEMS[o].n)),
   t.machines.filter(m => F.live(S, F.BUILD[m]) && !F.unlocked(S, m)).map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
   gifts(t).map(text => el('span', { class: 'gift' }, '✦ ' + text)));
-const CLUE_VERB = { study: 'lab study', make: 'make', sell: 'sell' };
+const CLUE_VERB = { study: 'lab study', make: 'make', sell: 'sell' }; // named in the dictionary's `clue`
 /* One line of a clue: the good, what to do with it, and how far along it is. Kept current by liveMeters. */
 function clueLine([kind, item, n]) {
   const key = [kind, item, n].join('|'), have = Math.min(n, F.tally(S, kind, item));
   return el('div', { class: 'clue' },
     el('div', { class: 'row' }, item === '*' ? null : goodIcon(item, 20),
-      el('span', { class: 'grow' }, item === '*' ? 'Any goods' : goodName(item), el('span', { class: 'dim' }, ' · ' + CLUE_VERB[kind])),
+      el('span', { class: 'grow' }, item === '*' ? 'Any goods' : goodName(item), el('span', { class: 'dim' }, ' · ' + FW.word('clue', kind))),
       el('span', { class: 'tag', 'data-tally': key }, `${fmt(have)}/${fmt(n)}`)),
     el('div', { class: 'meter rp' }, el('i', { 'data-tally': key, style: `width:${pct(have / n)}` })));
 }
@@ -1529,12 +1539,12 @@ function treeBody() {
   const fresh = t => ui.fresh.has(t.id) ? el('span', { class: 'new' }, 'NEW') : null;
   const open = t => el('div', { class: 'card' },
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, t.n, fresh(t)),
-      btn(fmt(t.cost) + ' RP', () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); ui.fresh.delete(t.id); changed(); renderPanel(); } }, { 'data-rp': t.cost, class: 'primary', disabled: S.rp < t.cost })),
+      btn(rp(fmt(t.cost)), () => { if (result(F.buyResearch(S, t.id))) { toast(t.n + ' researched'); ui.fresh.delete(t.id); changed(); renderPanel(); } }, { 'data-rp': t.cost, class: 'primary', disabled: S.rp < t.cost })),
     unlocks(t), el('div', { class: 'meter rp' }, el('i', { 'data-need': t.cost, style: `width:${pct(Math.min(1, S.rp / t.cost))}` })));
   const clue = t => el('div', { class: 'card clue-card' },
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, F.knownIdea(S, t.id) ? t.n : '???'), el('span', { class: 'tag' }, F.knownIdea(S, t.id) ? 'Known from an earlier run' : 'An idea is forming')), t.clue.map(clueLine));
-  const known = t => el('div', { class: 'card locked' }, el('h3', {}, t.n), unlocks(t), el('p', { class: 'dim' }, 'Needs earlier research first'));
-  const out = [el('p', { class: 'dim' }, `Ideas found: ${found} of ${list.length}. Labs turn goods into research points, and studying new goods gives people ideas.`)];
+  const known = t => el('div', { class: 'card locked' }, el('h3', {}, t.n), unlocks(t), el('p', { class: 'dim' }, 'Needs earlier {research} first'));
+  const out = [el('p', { class: 'dim' }, `Ideas found: ${found} of ${list.length}. {Build:lab/s} turn goods into {rp}, and studying new goods gives people ideas.`)];
   if (by.open.length) out.push(el('h3', {}, 'Ready to research'), ...by.open.map(open));
   if (by.clue.length) out.push(el('h3', {}, 'Ideas forming'), ...by.clue.map(clue));
   if (by.known.length) out.push(el('h3', {}, 'Waiting'), ...by.known.map(known));
@@ -1550,14 +1560,14 @@ function upgradesBody() {
     const lvl = S.rep[u.id], max = lvl >= u.max, cost = F.repeatCost(S, u);
     return el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
-      btn(max ? 'Maxed' : fmt(cost) + ' RP', () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', 'data-rp': max ? 0 : cost, disabled: max || S.rp < cost })));
-  }), list.length < upsHere().length && el('p', { class: 'dim' }, `Upgrades found: ${list.length} of ${upsHere().length}. Milestones and research turn up the rest.`)];
+      btn(max ? 'Maxed' : rp(fmt(cost)), () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', 'data-rp': max ? 0 : cost, disabled: max || S.rp < cost })));
+  }), list.length < upsHere().length && el('p', { class: 'dim' }, `{Upgrade/s} found: ${list.length} of ${upsHere().length}. {Milestone/s} and {research} turn up the rest.`)];
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
 function bookBody() {
   const out = [], ratio = F.feature(S, 'ratios'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
-  if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per machine. Somebody may yet work out how they fit together.'));
-  else out.push(el('p', { class: 'dim' }, `Each machine at full speed, with your research and tuning. A purchaser delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
+  if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per {machine}. Somebody may yet work out how they fit together.'));
+  else out.push(el('p', { class: 'dim' }, `Each {machine} at full speed, with your {research} and tuning. {Purchaser/a} delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
     const m = MACHINES[t], lvl = S.tune[t] || 0;
     out.push(el('div', { class: 'card' },
@@ -1583,13 +1593,14 @@ function goalsBody() {
   };
   const reached = m => el('div', { class: 'card done' }, el('h3', {}, '★ ' + m.n), el('p', { class: 'dim' }, m.goal), el('p', { class: 'gift' }, gifts(m.gives).join(', ')));
   const hidden = list.length - done.length - sight.length;
-  return [prestigeCard(), completionCard(), el('p', { class: 'dim' }, `Milestones reached: ${done.length} of ${list.length}`),
+  return [prestigeCard(), completionCard(), el('p', { class: 'dim' }, `{Milestone/s} reached: ${done.length} of ${list.length}`),
     sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
     done.length && el('h3', {}, 'Reached'), ...done.slice().reverse().map(reached),
     hidden > 0 && el('p', { class: 'dim' }, `${hidden} more not yet in sight.`)];
 }
 /* ---- prestige ---- */
-const many = (n, word) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`;
+const many = (n, word) => `${fmt(n)} ${n === 1 ? word : FW.pluralOf(word)}`; // word may be a token: '{room}' makes '{room}s'
+const staffers = n => `${fmt(n)} ${n === 1 ? '{member}' : '{member/s}'}`;
 /* The way to a fresh start: a hint of what the next level brings, what comes along, and what this run still hides.
    What a mechanic actually does stays a surprise until the player has started over (see levelCard). */
 const teaseOf = info => info.mech ? info.mech.tease : 'No new mechanic yet: everything just runs faster.';
@@ -1602,8 +1613,8 @@ function prestigeCard() {
     el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`));
   if (info.ready) kids.push(
     el('div', { class: 'tease' }, el('b', {}, `Prestige ${info.next}: ???`), el('p', {}, teaseOf(info))),
-    el('p', { class: 'dim' }, `Starting over runs everything ${pct(F.PRESTIGE.speed - 1)} faster again (×${info.speed.toFixed(2)} in all). Blueprints, the names of everything found and up to ${many(info.keep, 'member')} of staff come along.`),
-    el('p', { class: 'dim' }, `Still to find in this run: ${many(info.goods, 'good')}, ${many(info.ideas, 'idea')} and ${many(info.goals, 'milestone')}.`),
+    el('p', { class: 'dim' }, `Starting over runs everything ${pct(F.PRESTIGE.speed - 1)} faster again (×${info.speed.toFixed(2)} in all). Blueprints, the names of everything found and up to ${staffers(info.keep)} come along.`),
+    el('p', { class: 'dim' }, `Still to find in this run: ${many(info.goods, 'good')}, ${many(info.ideas, 'idea')} and ${many(info.goals, '{milestone}')}.`),
     btn('Start over…', prestigeModal, { class: 'primary' }));
   else kids.push(el('p', { class: 'dim' }, `The next fresh start opens with the ${ROOMS[F.PRESTIGE.gate - 1].n}.`));
   return el('div', { class: 'card prestige' }, kids);
@@ -1618,20 +1629,20 @@ function prestigeModal() {
     let body;
     if (step === 'staff') body = [
       el('h2', {}, 'Who comes along?'),
-      el('p', { class: 'dim' }, `Pick up to ${many(info.keep, 'member')} of staff. They rejoin on the bench; the rest leave.`),
-      el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${a.name}, ${RARITY[a.rar].n}${a.flaw ? ' · ' + flawName(a) : ''}`)], () => {
+      el('p', { class: 'dim' }, `Pick up to ${staffers(info.keep)}. They rejoin on the bench; the rest leave.`),
+      el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${who(a)}, ${RARITY[a.rar].n}${a.flaw ? ' · ' + flawName(a) : ''}`)], () => {
         if (pick.has(a.id)) pick.delete(a.id); else if (pick.size < info.keep) pick.add(a.id); else return toast(`You can bring ${info.keep}: tap a chosen one to swap`);
         render();
       }, { class: 'chip', 'aria-pressed': String(pick.has(a.id)) }))),
       el('div', { class: 'row' }, close, btn(pick.size ? 'Next' : 'Next, with nobody', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
-      const kept = staff.filter(a => pick.has(a.id)).map(a => `${a.name} (${RARITY[a.rar].n})`);
+      const kept = staff.filter(a => pick.has(a.id)).map(a => `${who(a)} (${RARITY[a.rar].n})`);
       body = [
         el('h2', {}, `Start over at prestige ${info.next}?`),
-        el('p', {}, `This factory ends here: ${money(S.money)}, ${many(S.rooms.length, 'room')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, 'milestone')}, with every upgrade${F.pure(S) ? ', tuning level and contract' : ' and tuning level'}.`),
+        el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
         el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. Everything runs ×${info.speed.toFixed(2)} as fast.`),
         el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
-        el('p', { class: 'dim' }, 'A copy of this factory is kept in Menu → Backups.'),
+        el('p', { class: 'dim' }, 'A copy of this {factory} is kept in Menu → Backups.'),
         el('div', { class: 'row' }, staff.length ? btn('Back', () => { step = 'staff'; render(); }) : close,
           btn(`Yes, start prestige ${info.next}`, () => startOver([...pick], false), { class: 'danger' }))];
     }
@@ -1655,14 +1666,14 @@ function levelCard() {
     el('h2', {}, `Prestige ${lvl}${L ? ': ' + L.n : ''}`),
     el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
     L && L.staff && el('p', {}, L.staff),
-    lvl === F.FLAW.from && el('p', {}, 'From now on most applicants have a flaw, shown in red: something they make worse on the tiles around them or, for the Pricey, a bigger wage. ' +
-      `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; Legendaries never have one.`),
-    el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(a => a.name))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
-    L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The smog meter is first in the rooms bar: tap it for the numbers. Each building\'s smog shows when you inspect it.'),
-    L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows Rust to see how much purity goods lose on the way to each building. Lifts and bridges don\'t rust; Coated belts (research) halve it.'),
-    L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect a machine to see how worn it is, or tap the Loads button until it shows Wear. Upkeep (research) brings maintenance depots, in the Plant menu.'),
-    L && L.mech === 'power' && el('p', { class: 'dim' }, 'The power meter is first in the rooms bar: tap it for the numbers. Solar panels come early, coal generators with Alloys; both are in the Plant menu.'),
-    L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. With Assaying, a sorter can split a line by purity instead of by good.'),
+    lvl === F.FLAW.from && el('p', {}, `From now on most applicants have a flaw, shown in red: something they make worse on the tiles around them or, for the ${F.flawTitle({ k: 'wage', t: 'self' })}, a bigger wage. ` +
+      `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; ${FW.plural('rarity', RARITY.length - 1)} never have one.`),
+    el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
+    L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
+    L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how much {purity} goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
+    L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
+    L && L.mech === 'power' && el('p', { class: 'dim' }, 'The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:solar/s} come early, {build:generator/sl} with {research:alloys}; both are in the {menu:plant} menu.'),
+    L && L.mech === 'purity' && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
     btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
   m.hidden = false;
 }
@@ -1684,12 +1695,12 @@ function ledgerBody() {
     const rows = Object.entries(values).filter(([, v]) => v > 1e-6).sort((a, b) => b[1] - a[1]), sum = rows.reduce((t, [, v]) => t + v, 0);
     if (!rows.length) return [];
     return [el('h3', {}, title), el('div', { class: 'card ledger' }, rows.map(([k, v]) => el('div', { class: 'row' },
-      itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts && counts[k] ? ` · ${per(counts[k])}/s at $${per(v / counts[k])}` : '')),
+      itemIcon(k, 22), el('span', { class: 'grow' }, ITEMS[k].n, el('span', { class: 'dim' }, counts && counts[k] ? ` · ${per(counts[k])}/s at ${cash(per(v / counts[k]))}` : '')),
       el('span', { class: 'share' }, el('i', { style: `width:${pct(v / sum)}` })), el('b', {}, show(v)))))];
   };
-  const levy = p.levy ? `, $${per(p.levy)} /s of pollution levy` : '';
-  return [...past, el('h3', {}, 'Right now'), el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}${levy}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
-    conditionsCard(p), ...table('Sales a second', p.value, p.sold, v => '$' + per(v)), ...table('Research a second', p.rpBy, null, v => per(v) + ' RP')];
+  const levy = p.levy ? `, ${cash(per(p.levy))} /s of {smog} {levy}` : '';
+  return [...past, el('h3', {}, 'Right now'), el('p', { class: 'dim' }, `${cash(per(p.money))} /s after ${p.wages ? `${cash(per(p.wages))} /s of wages` : 'wages'}${levy}, and ${rp(per(p.rp))} /s, at full speed, measured over three minutes.`),
+    conditionsCard(p), ...table('Sales a second', p.value, p.sold, v => cash(per(v))), ...table('{Research} a second', p.rpBy, null, v => rp(per(v)))];
 }
 /* What there is to watch over, as measured for "Right now": a line for each prestige mechanic in play, its reading
    and what it costs. Nothing shows in the base game. */
@@ -1697,20 +1708,21 @@ function conditionsCard(p) {
   const c = p.cond, rows = [];
   const row = (name, value, note, bad) => el('div', { class: 'cond' },
     el('div', { class: 'row' }, el('span', { class: 'grow' }, name), el('b', { class: bad ? 'bad' : '' }, value)), note && el('p', { class: 'dim' }, note));
-  if (F.pure(S) && p.pu !== null) rows.push(row('Purity', `${Math.round(p.pu)}% sold`,
-    `Goods sold average ${Math.round(p.pu)}% pure, worth ${F.worth(p.pu).toFixed(2)}× their value. Contracts and Assayers raise it; Overdrive${F.mech(S, 'rust') ? ' and rust' : ''} lower it.`));
+  if (F.pure(S) && p.pu !== null) rows.push(row('{Purity}', `${Math.round(p.pu)}% sold`,
+    `Goods sold average ${Math.round(p.pu)}% {pure}, worth ${F.worth(p.pu).toFixed(2)}× their value. {Contract/s} and ${title('purity:buyer', true)} raise it; ${F.OPS.over.n}${F.mech(S, 'rust') ? ' and {rust}' : ''} lower it.`));
   if (F.mech(S, 'pollution')) {
     const share = Math.max(0, p.smog) / p.clear, L = F.levyOf(Math.max(0, p.smog), p.clear);
-    rows.push(row('Smog', `${pct(share)} of the air`, L > 0 ? `${per(p.smog)} smog a second against ${per(p.clear)} the air clears: the levy takes ${pct(L)} of sales, $${per(p.levy)} /s.`
-      : `${per(p.smog)} smog a second against ${per(p.clear)} the air clears: no levy.`, L > 0));
+    rows.push(row('{Smog}', `${pct(share)} of the {air}`, L > 0 ? `${per(p.smog)} {smog} a second against ${per(p.clear)} the {air} clears: the {levy} takes ${pct(L)} of sales, ${cash(per(p.levy))} /s.`
+      : `${per(p.smog)} {smog} a second against ${per(p.clear)} the {air} clears: no {levy}.`, L > 0));
   }
-  if (F.mech(S, 'power')) rows.push(row('Power', p.volt < 0.995 ? `${pct(p.volt)} speed` : 'full speed',
-    `${per(c.use)} kW drawn against ${per(c.mains + c.gen)} kW (mains ${per(c.mains)}, generators and panels ${per(c.gen)}).${p.volt < 0.995 ? ' Short of power, everything runs this much slower.' : ''}`, p.volt < 0.995));
-  if (F.mech(S, 'wear') && c.machines) rows.push(row('Wear', `${pct(c.wear)} worn`,
-    `Machines run at ${pct(c.keep)} of their speed on average; depots keep ${fmt(c.fixing)} of ${fmt(c.machines)} in repair.`, c.keep < 0.9));
-  if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('Rust', c.rust < 0.05 ? 'none' : `−${per(c.rust)} purity`,
-    `Goods arrive ${per(c.rust)} points less pure on average.${F.pure(S) && p.rustLoss > 0 ? ` What they lose on the way to sellers costs $${per(p.rustLoss)} /s.` : ''}`, c.rust >= 2));
-  const out = [['generator', 'coal'], ['scrubber', 'flux'], ['depot', 'gears']].filter(([t]) => c.out[t]).map(([t, fuel]) => `${many(c.out[t], F.BUILD[t].n.toLowerCase())} out of ${fuel}`);
+  if (F.mech(S, 'power')) rows.push(row('{Power}', p.volt < 0.995 ? `${pct(p.volt)} speed` : 'full speed',
+    `${per(c.use)} {kW} drawn against ${per(c.mains + c.gen)} {kW} ({mains} ${per(c.mains)}, {generator/s} and {panel/s} ${per(c.gen)}).${p.volt < 0.995 ? ' Short of {power}, everything runs this much slower.' : ''}`, p.volt < 0.995));
+  if (F.mech(S, 'wear') && c.machines) rows.push(row('{Wear}', `${pct(c.wear)} {worn}`,
+    `{Machine/s} run at ${pct(c.keep)} of their speed on average; {depot/s} keep ${fmt(c.fixing)} of ${fmt(c.machines)} in repair.`, c.keep < 0.9));
+  if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('{Rust}', c.rust < 0.05 ? 'none' : `−${per(c.rust)} {purity}`,
+    `Goods arrive ${per(c.rust)} points less {pure} on average.${F.pure(S) && p.rustLoss > 0 ? ` What they lose on the way to {build:seller/sl} costs ${cash(per(p.rustLoss))} /s.` : ''}`, c.rust >= 2));
+  const out = [['generator', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
+    .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
   return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;
 }
@@ -1725,35 +1737,36 @@ function totalsCard() {
   return el('div', { class: 'card ledger totals' },
     row('Money earned', money(S.earned)), row('Money spent', signed(sum(Object.fromEntries(spent)))),
     ...spent.map(([n, v]) => row(n, signed(v), 'sub')),
-    S.lost.rust >= 0.5 && row('Lost to rust at sellers', money(S.lost.rust)), S.lost.brown >= 1 && row('Full output lost to brownouts', S.lost.brown < 60 ? Math.round(S.lost.brown) + 's' : dur(S.lost.brown)),
-    row('Research earned', fmt(S.rpEarned) + ' RP'), row('Research spent', fmt(S.rpSpent) + ' RP'),
+    S.lost.rust >= 0.5 && row('Lost to {rust} at {build:seller/sl}', money(S.lost.rust)), S.lost.brown >= 1 && row('Full output lost to {brownout/s}', S.lost.brown < 60 ? Math.round(S.lost.brown) + 's' : dur(S.lost.brown)),
+    row('{Research} earned', rp(fmt(S.rpEarned))), row('{Research} spent', rp(fmt(S.rpSpent))),
     row('Goods made', fmt(made)), row('Goods sold', fmt(sum(S.sales))), row('Goods studied', fmt(sum(S.study))),
-    row('Time on the floor', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
-    S.partial && el('p', { class: 'dim' }, 'This factory began before spending was counted, so it is counted from then.'));
+    row('Time on the {floor}', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
+    S.partial && el('p', { class: 'dim' }, 'This {factory} began before spending was counted, so it is counted from then.'));
 }
 /* What the factory has earned a second, over its whole life, on a log scale: each step is the average over one
    stretch of the history. The history keeps at most 120 points, thinning out as it grows. */
 function historyCard() {
   const key = ui.graph === 'rp' ? 2 : 1, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
   if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned]);
-  const chips = el('div', { class: 'row' }, ...[['money', 'Money'], ['rp', 'Research']].map(([id, n]) =>
+  const chips = el('div', { class: 'row' }, ...[['money', 'Money'], ['rp', '{Research}']].map(([id, n]) =>
     btn(n, () => { ui.graph = id; renderPanel(); }, { class: 'chip', 'aria-pressed': String((ui.graph || 'money') === id) })));
-  if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the factory runs: a point every few minutes.'));
+  if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the {factory} runs: a point every few minutes.'));
   const steps = [];
   for (let k = 1; k < pts.length; k++) steps.push([pts[k - 1][0], pts[k][0], Math.max(0, (pts[k][key] - pts[k - 1][key]) / Math.max(1, pts[k][0] - pts[k - 1][0]))]);
   const W = 300, H = 140, L = 44, R = 6, Tp = 8, B = 18, cv = el('canvas', { width: W, height: H, class: 'graph', role: 'img' }), g = cv.getContext('2d');
   const pos = steps.map(x => x[2]).filter(x => x > 0), lo = pos.length ? Math.floor(Math.log10(Math.min(...pos))) : 0, hi = Math.max(lo + 1, Math.ceil(Math.log10(Math.max(1e-9, ...pos))));
   const t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
   const Y = v => v <= 0 ? H - B : H - B - (Math.log10(v) - lo) / (hi - lo) * (H - B - Tp);
-  const unit = key === 2 ? ' RP' : '', label = d => (key === 2 ? '' : '$') + (d < 0 ? String(Number(Math.pow(10, d).toFixed(-d))) : fmt(Math.pow(10, d)).replace(/\.0+(?=\D|$)/, '')) + unit + '/s';
+  const label = d => { const v = d < 0 ? String(Number(Math.pow(10, d).toFixed(-d))) : fmt(Math.pow(10, d)).replace(/\.0+(?=\D|$)/, ''); return (key === 2 ? rp(v) : cash(v)) + '/s'; };
+  const css = getComputedStyle(document.documentElement), inks = { grid: css.getPropertyValue('--graph-grid').trim(), text: css.getPropertyValue('--graph-text').trim(), line: css.getPropertyValue('--line').trim() };
   g.font = '11px "Jersey 15", monospace'; g.textBaseline = 'middle';
   const every = Math.max(1, Math.ceil((hi - lo) / 5)); // at most six labelled lines
   for (let d = lo; d <= hi; d += every) {
     const y = Math.round(Y(Math.pow(10, d)));
-    g.fillStyle = '#d9b98a'; g.fillRect(L, y, W - L - R, 1);
-    g.fillStyle = '#6b4a34'; g.textAlign = 'right'; g.fillText(label(d), L - 4, y);
+    g.fillStyle = inks.grid; g.fillRect(L, y, W - L - R, 1);
+    g.fillStyle = inks.text; g.textAlign = 'right'; g.fillText(label(d), L - 4, y);
   }
-  g.fillStyle = '#241410'; g.fillRect(L, H - B, W - L - R, 2); g.fillRect(L - 1, Tp, 2, H - B - Tp + 2);
+  g.fillStyle = inks.line; g.fillRect(L, H - B, W - L - R, 2); g.fillRect(L - 1, Tp, 2, H - B - Tp + 2);
   const ink = key === 2 ? '#2f8fc4' : '#3d8f3a';
   g.fillStyle = key === 2 ? 'rgba(47,143,196,.22)' : 'rgba(61,143,58,.22)';
   for (const [a, b, v] of steps) { const x = Math.round(X(a)), w = Math.max(1, Math.round(X(b)) - x), y = Math.round(Y(v)); g.fillRect(x, y, w, H - B - y); }
@@ -1764,17 +1777,17 @@ function historyCard() {
     if (prev !== null) g.fillRect(x - 1, Math.min(prev, y), 2, Math.abs(prev - y) + 2);
     g.fillRect(x, y - 1, Math.max(1, x2 - x), 2); prev = y;
   }
-  g.fillStyle = '#6b4a34'; g.textBaseline = 'alphabetic';
+  g.fillStyle = inks.text; g.textBaseline = 'alphabetic';
   g.textAlign = 'left'; g.fillText(dur(now - t0) + ' ago', L, H - 4);
   g.textAlign = 'right'; g.fillText('now', W - R, H - 4);
-  cv.setAttribute('aria-label', `${key === 2 ? 'Research' : 'Money'} a second over ${dur(now - t0)}, on a log scale`);
+  cv.setAttribute('aria-label', tr(`${key === 2 ? '{Research}' : 'Money'} a second over ${dur(now - t0)}, on a log scale`));
   return el('div', { class: 'card' }, chips, cv,
-    el('p', { class: 'dim' }, `Average ${key === 2 ? 'research' : 'earnings'} a second over each stretch, time away included. ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills.`));
+    el('p', { class: 'dim' }, `Average ${key === 2 ? '{research}' : 'earnings'} a second over each stretch, time away included. ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills.`));
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, icon(48, x => A.portrait(x, a)),
-      el('div', { class: 'grow' }, el('h3', {}, `${a.name}, ${a.title}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a.rar)))),
+      el('div', { class: 'grow' }, el('h3', {}, `${who(a)}, ${F.staffTitle(a)}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a.rar)))),
     a.perks.map(p => el('p', {}, perkText(p))), flawLine(a),
     el('div', { class: 'row' }, actions));
 }
@@ -1787,15 +1800,15 @@ function staffBody() {
   const rr = S.reroll, bank = rr.cap ? el('p', { class: 'dim' }, `Rerolls banked: ${rr.n} of ${rr.cap}`, rr.n < rr.cap ? [' · the next in ', el('span', { 'data-rewait': '' }, clock(rr.wait))] : '',
     '. A reroll sends the applicants on show away and brings three new ones at once; each takes as long to bank again as the wait for the next batch.') : null;
   out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
-    el('div', { class: 'grow' }, el('h3', {}, `Seats: ${S.staff.length} of ${seats} taken`),
+    el('div', { class: 'grow' }, el('h3', {}, `{Seat/s}: ${S.staff.length} of ${seats} taken`),
       el('p', { class: 'dim' }, `${F.benchCount(S)} on the bench. Wages take ${share(wage)} of sales${shareCash(wage)}.`)),
-    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat })),
-    el('p', { class: 'dim' }, `Staff take a share of every sale, which grows with each room you own: now ${share(F.wageRate(S))} for each point of a staffer's weight` +
-      ` (about ${share(F.wageRate(S) * 0.7)} for a Common, ${share(F.wageRate(S) * 2.6)} for a Legendary), half on the bench. ` +
-      (more ? 'Everyone on staff needs a seat, on the floor or benched.' : seats < 100 ? 'Everyone on staff needs a seat. More seats come later.' : 'Everyone on staff needs a seat.'))));
-  if (!F.feature(S, 'staff')) out.push(el('p', { class: 'dim' }, 'Hiring opens again as the factory starts to earn. Your staff from the last run are on the bench: place them on the floor.'));
+    more && btn(`+1 {seat} ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat })),
+    el('p', { class: 'dim' }, `{Staff} take a share of every sale, which grows with each {room} you own: now ${share(F.wageRate(S))} for each point of a {staffer}'s weight` +
+      ` (about ${share(F.wageRate(S) * 0.7)} for ${FW.article(RARITY[0].n)}, ${share(F.wageRate(S) * 2.6)} for ${FW.article(RARITY[RARITY.length - 1].n)}), half on the bench. ` +
+      (more ? 'Everyone {onstaff} needs {seat/a}, on the {floor} or benched.' : seats < 100 ? 'Everyone {onstaff} needs {seat/a}. More {seat/s} come later.' : 'Everyone {onstaff} needs {seat/a}.'))));
+  if (!F.feature(S, 'staff')) out.push(el('p', { class: 'dim' }, 'Hiring opens again as the {factory} starts to earn. Your {staff} from the last run are on the bench: place them on the {floor}.'));
   else if (S.applicants) {
-    out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
+    out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + who(a), () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
       el('span', { class: 'dim' }, wageText(a, true)))));
     out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
       btn(ui.arm === 'decline' ? 'Tap again: all three leave' : 'Decline all', () => { if (!armed('decline')) return renderPanel(); if (result(F.decline(S))) refresh(); }, { class: 'danger' }),
@@ -1808,26 +1821,26 @@ function staffBody() {
     out.push(el('div', { class: 'card' },
       S.wait > 0 ? btn(['Next applicants in ', el('span', { 'data-wait': '' }, clock(S.wait))], null, { disabled: true })
         : btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
-      el('p', { class: 'dim' }, full ? `Every seat is taken. ${more ? 'Buy a seat, promote' : 'Promote'} or let someone go.` : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
-      el('p', { class: 'dim' }, `Each recruit makes the next wait longer the more staff you have: a minute with one, 8 with four, half an hour with ten, 2 hours with 25. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
+      el('p', { class: 'dim' }, full ? `Every {seat} is taken. ${more ? 'Buy {seat/a}, promote' : 'Promote'} or let someone go.` : `3 applicants, hire 1. ${RARITY[2].n}+ guaranteed within ${until}.`),
+      el('p', { class: 'dim' }, `Each recruit makes the next wait longer the more {staff} you have: a minute with one, 8 with four, half an hour with ten, 2 hours with 25. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
       bank,
-      el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the factory earns more.'),
+      el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the {factory} earns more.'),
       F.level(S) >= F.FLAW.from && el('p', { class: 'dim' }, 'Most applicants have a flaw (in red): ' +
         F.FLAW.odds.map((p, k) => `${RARITY[k].n} ${p ? oddsPct(p) : 'never'}`).join(' · ') +
-        `. Staff with a flaw are ${pct(F.FLAW.boost - 1)} better at their job, and paid less unless Pricey: place them where the flaw does least harm.`)));
+        `. {Staff} with a flaw are ${pct(F.FLAW.boost - 1)} better at their job, and paid less unless ${F.flawTitle({ k: 'wage', t: 'self' })}: place them where the flaw does least harm.`)));
   }
   for (let rar = 0; rar < RARITY.length - 1; rar++) {
     if (F.benched(S, rar).length < 3) continue;
     out.push(btn(ui.arm === 'promo' + rar ? 'Tap again: three leave, one arrives' : `Promote 3 benched ${RARITY[rar].n} into 1 ${RARITY[rar + 1].n}`, () => {
       if (!armed('promo' + rar)) return renderPanel();
       const res = F.promote(S, rar);
-      if (result(res)) { toast(`${res.staff.name} joined as ${RARITY[res.staff.rar].n}`); refresh(); }
+      if (result(res)) { toast(`${who(res.staff)} joined as ${RARITY[res.staff.rar].n}`); refresh(); }
     }));
   }
-  if (S.staff.length) out.push(el('h3', {}, 'Your staff'));
+  if (S.staff.length) out.push(el('h3', {}, 'Your {staff}'));
   for (const a of S.staff.slice().sort((x, y) => y.rar - x.rar || x.id - y.id)) {
     const pos = F.staffPos(S, a.id);
-    const put = btn(pos ? 'Move' : 'Place on floor', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
+    const put = btn(pos ? 'Move' : 'Place on {floor}', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
     const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); })
       : btn(ui.arm === 'fire' + a.id ? 'Tap again to dismiss' : `Dismiss, +${money(a.paid * .25)}`, () => { if (!armed('fire' + a.id)) return renderPanel(); if (result(F.dismiss(S, a.id))) refresh(); }, { class: 'danger' });
     out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${share(F.wageOf(S, a, !pos))} of sales`)));
@@ -1845,13 +1858,13 @@ function devBody() {
   const skip = (sec, label) => btn(label, () => {
     const r = F.fastForward(S, sec);
     noticed(F.discover(S)); changed(); renderPanel(); persist(true);
-    toast(`${label}: ${r.money < 0 ? '−' + money(-r.money) : '+' + money(r.money)}${r.rp >= 1 ? `, +${fmt(r.rp)} RP` : ''}`);
+    toast(`${label}: ${r.money < 0 ? '−' + money(-r.money) : '+' + money(r.money)}${r.rp >= 1 ? `, +${rp(fmt(r.rp))}` : ''}`);
   });
   return [el('h3', {}, 'Dev tools'),
-    el('p', { class: 'dim' }, 'This dev build saves apart from the game. The speed button goes up to 10×, no warp needed. Skipping ahead pays what the floor earns now (as measured for $/s) and counts the goods it makes, sells and studies.'),
+    el('p', { class: 'dim' }, 'This dev build saves apart from the game. The speed button goes up to 10×, no {warp} needed. Skipping ahead pays what the {floor} earns now (as measured for ' + FW.cash('').trim() + '/s) and counts the goods it makes, sells and studies.'),
     el('div', { class: 'row' }, skip(3600, 'Skip 1 hour'), skip(8 * 3600, 'Skip 8 hours'), skip(86400, 'Skip 1 day')),
     ...devLevels(),
-    el('p', { class: 'dim' }, `Prestiging here goes through the real fresh start, skipping the wait for the Hangar and keeping your best ${many(F.keepCount(S), 'member')} of staff.`),
+    el('p', { class: 'dim' }, `Prestiging here goes through the real fresh start, skipping the wait for the ${ROOMS[F.PRESTIGE.gate - 1].n} and keeping your best ${staffers(F.keepCount(S))}.`),
     btn(ui.arm === 'devprestige' ? 'Tap again' : `Prestige now (to ${F.level(S) + 1})`, () => {
       if (!armed('devprestige')) return renderPanel();
       startOver(S.staff.slice().sort((x, y) => y.rar - x.rar).slice(0, F.keepCount(S)).map(a => a.id), true);
@@ -1868,10 +1881,10 @@ function devLevels() {
     res.state.lastSeen = Date.now();
     adopt(res.state, false); persist(true); renderPanel();
     toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ×${F.speedOf(n).toFixed(2)} speed` +
-      (res.refit ? `. ${res.refit === 1 ? 'One member' : res.refit + ' members'} of staff retrained for this level` : ''));
+      (res.refit ? `. ${res.refit === 1 ? 'One {member}' : res.refit + ' {member/s}'} retrained for this level` : ''));
   };
   return [el('h3', {}, 'Prestige level'),
-    el('p', { class: 'dim' }, `At prestige ${lvl} (${F.LEVELS.slice(0, lvl).map(L => L.n).join(', ') || 'no mechanics'}${S.always.length ? `, plus ${S.always.join(', ')} kept from an old save` : ''}). A level keeps this factory as it is and switches only the mechanics and speed; a fresh start begins a new one at that level.`),
+    el('p', { class: 'dim' }, `At prestige ${lvl} (${F.LEVELS.slice(0, lvl).map(L => L.n).join(', ') || 'no mechanics'}${S.always.length ? `, plus ${S.always.map(id => F.LEVELS.find(L => L.mech === id).n).join(', ')} kept from an old save` : ''}). A level keeps this factory as it is and switches only the mechanics and speed; a fresh start begins a new one at that level.`),
     el('div', { class: 'row wrap' }, [...Array(top + 1).keys()].map(n => btn(`${n} · ${label(n)}`, () => go(n, false), { class: 'chip', 'aria-pressed': String(n === lvl && !S.always.length) }))),
     btn(ui.arm === 'devfresh' ? 'Tap again: this factory goes to Backups' : `Fresh start at prestige ${lvl}`, () => {
       if (!armed('devfresh')) return renderPanel();
@@ -1886,6 +1899,7 @@ function menuBody() {
     out.push(el('div', { class: 'card' }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
       btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max, 'data-cost': max ? 0 : cost }))));
   }
+  out.push(...skinBody());
   const area = el('textarea', { id: 'savecode', 'aria-label': 'Save code', placeholder: 'Save code' });
   out.push(el('h3', {}, 'Your save'), el('p', { class: 'dim', id: 'savewhere' }, saveWhere()), area, el('div', { class: 'row' },
     btn('Copy save code', () => {
@@ -1895,7 +1909,7 @@ function menuBody() {
     btn('Load code', () => {
       const next = decode(area.value);
       if (!next) return toast('That isn’t a valid save code');
-      if (!armed('load')) return toast('Tap Load code again to replace this factory');
+      if (!armed('load')) return toast('Tap Load code again to replace this {factory}');
       next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
     }),
     btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
@@ -1907,10 +1921,10 @@ function menuBody() {
   out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
     btn('Show the tutorial again', () => { S.tut = 0; persist(true); openPanel('floor'); goRoom(0); renderCoach(); })));
   const baks = backups();
-  out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current factory first.'));
+  out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current {factory} first.'));
   if (!baks.length) out.push(el('p', { class: 'dim' }, 'No backups yet.'));
   baks.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
-    el('div', { class: 'grow' }, el('h3', {}, ago(b.at)), el('p', { class: 'dim' }, `${money(b.money)} · ${b.rooms} room${b.rooms > 1 ? 's' : ''}`)),
+    el('div', { class: 'grow' }, el('h3', {}, ago(b.at)), el('p', { class: 'dim' }, `${money(b.money)} · ${b.rooms} ${b.rooms > 1 ? '{room/s}' : '{room}'}`)),
     btn(ui.arm === 'restore' + k ? 'Tap again' : 'Restore', () => {
       if (!armed('restore' + k)) return renderPanel();
       const next = parse(b.text);
@@ -1927,9 +1941,40 @@ function menuBody() {
       if (!armed('bp' + k)) return renderPanel();
       const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
     }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
-  out.push(el('p', { class: 'dim' }, 'Foundry Floor ' + VERSION + (DEV ? ' (dev build)' : '')));
+  out.push(el('p', { class: 'dim' }, FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '')));
   return out;
 }
+/* ---- skins ---- */
+// Every skin opens at once with the first prestige, so none is worth more than another. The dev build has them all
+// from the start. A skin whose art isn't drawn yet (`ready` false in words.js) shows only in the dev build.
+const skinsHere = () => FW.SKINS.filter(k => k.ready || DEV);
+function skinBody() {
+  const list = skinsHere(), open = DEV || F.skinsOpen(S);
+  if (list.length < 2 || !open) return [];
+  return [el('h3', {}, 'Look'), el('p', { class: 'dim' }, 'Change how the game looks and what everything is called. Nothing else changes, and any save works with any look.'),
+    ...list.map(k => el('div', { class: 'card' }, el('div', { class: 'row' },
+      el('div', { class: 'grow' }, el('h3', {}, k.n), el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)'))),
+      btn(S.skin === k.id ? 'In use' : 'Use', () => { S.skin = k.id; persist(true); applySkin(); }, { class: 'primary', disabled: S.skin === k.id }))))];
+}
+/* Put the save's skin in use: its words everywhere, then everything drawn again. */
+function applySkin() {
+  FW.use(S.skin);
+  // The art draws in the skin if it has art of its own (a skin without, in the dev build, keeps the industrial art).
+  const drawn = A.useSkin(S.skin) ? S.skin : 'industrial', root = document.documentElement;
+  if (root.dataset.skin !== drawn) {
+    root.dataset.skin = drawn; // the stylesheet's colours for the skin
+    for (const [k, v] of Object.entries(A.textures())) root.style.setProperty('--tx-' + k, v);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', getComputedStyle(root).getPropertyValue('--chrome').trim() || '#4a2c1c');
+  }
+  const name = FW.SKINS[FW.skinAt()].n;
+  document.title = DEV ? name + ' (dev)' : name;
+  cv.setAttribute('aria-label', tr('{Factory} {floor}'));
+  $('rooms').setAttribute('aria-label', tr('{Room/s}'));
+  toolSig = ''; panelSig = '';
+  renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); renderCoach(); hud();
+}
+
 /* ---- backups and save files ---- */
 const BACKUPS = 3, BACKUP_EVERY = 10 * 60 * 1000;
 function backups() {
@@ -1968,9 +2013,9 @@ $('importsave').addEventListener('change', e => {
   if (!file) return;
   file.text().then(text => {
     const next = decode(text) || parse(text);
-    if (!next) return toast('That file isn’t a Foundry Floor save');
+    if (!next) return toast(`That file isn’t ${FW.article(FW.SKINS[FW.skinAt()].n)} save`);
     backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    toast('Save imported. The factory it replaced is in Backups.');
+    toast('Save imported. The {factory} it replaced is in Backups.');
   }, () => toast('That file couldn’t be read'));
 });
 let panelSig = '';
@@ -1988,10 +2033,10 @@ function renderPanel() {
   const p = $('panel');
   p.hidden = !ui.panel;
   if (!ui.panel) return;
-  $('ptitle').textContent = TABS.find(t => t[0] === ui.panel)[1];
+  $('ptitle').textContent = FW.word('tab', ui.panel);
   let tabs = [], body;
   if (ui.panel === 'research') {
-    tabs = [['tree', 'Ideas'], openUps().length && ['upgrades', 'Upgrades'], ['book', 'Book']].filter(Boolean);
+    tabs = [['tree', 'Ideas'], openUps().length && ['upgrades', '{Upgrade/s}'], ['book', 'Book']].filter(Boolean);
     if (!tabs.some(t => t[0] === ui.rtab)) ui.rtab = 'tree';
     body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
     tabs = subTabs(tabs, 'rtab');
@@ -2082,11 +2127,12 @@ async function connectCloud() {
 function adopt(next, withAway) {
   S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
+  FW.use(S.skin);
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
-  renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); renderTabs(); renderPanel(); renderCoach(); scheduleProject(50);
+  applySkin(); scheduleProject(50);
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
 /* A short absence is simply played through. A long one is owed until the player picks how to take it. */
@@ -2104,27 +2150,22 @@ function awayCard() {
   const take = asWarp => {
     const got = F.collectOwed(S, asWarp, p);
     m.hidden = true; persist(true); hud(); renderCoach();
-    if (asWarp) toast(`${warpText(got.warp)} of warp banked. Tap the speed button to use it.`);
+    if (asWarp) toast(`${warpText(got.warp)} of {warp} banked. Tap the speed button to use it.`);
   };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
     el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
-    el('p', { class: 'big' }, r.money < 0 ? '−' + money(-r.money) + ' after wages' : '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} research points`),
+    el('p', { class: 'big' }, r.money < 0 ? '−' + money(-r.money) + ' after wages' : '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} {rp}`),
     btn('Collect now', () => take(false), { class: 'primary' }),
-    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of warp, to play at 2× or 4× later.` : 'Your warp bank is full.'),
-    bank >= 1 && btn(`Bank ${warpText(bank)} of warp`, () => take(true))));
+    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of {warp}, to play at 2× or 4× later.` : 'Your {warp} bank is full.'),
+    bank >= 1 && btn(`Bank ${warpText(bank)} of {warp}`, () => take(true))));
   m.hidden = false;
 }
 
 /* ================= tutorial ================= */
 // A few cards for a new run, one at a time at the foot of the floor. Each points at what it talks about: a tile of
 // the starter line (`tile`, framed on the floor) and the buttons named in `coach` in the stylesheet, which pulse.
-const TUTORIAL = [
-  { n: 'Purchasers', tile: 'buyer', text: 'This hatch is an ore purchaser. It buys iron ore and sends it out of its yellow arrow onto the belt. More are under Ores; each costs a little more than the last. Drag with the Belt tool to join things up.' },
-  { n: 'Machines', tile: 'smelter', text: 'The smelter turns ore into iron ingots. Goods go in at green arrows and come out at yellow ones. One purchaser keeps two smelters busy, so this line has room for another. Every machine is under Make.' },
-  { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last. Your money, and what you earn a second, are at the top.' },
-  { n: 'Pause and speed', text: '⏸ stops the floor so you can plan: you can still build and delete, and undo or redo your last few edits. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×.' },
-  { n: 'Unlocking more', text: 'Most of the game is hidden at first. Goals turn up in the Journal, and reaching one unlocks something new, starting with labs. Labs turn goods into research points, and ideas show up as ??? clues to chase. Tap any i for help.' },
-];
+// The cards' titles and text are in the dictionary's `tutorial`, in order.
+const TUTORIAL = [{ tile: 'buyer' }, { tile: 'smelter' }, { tile: 'seller' }, {}, {}].map((card, k) => FW.named(card, 'tutorial', k, ['n', 'text']));
 const coaching = () => !!S && S.tut < TUTORIAL.length && $('modal').hidden;
 function renderCoach() {
   let box = $('coach');
@@ -2155,16 +2196,16 @@ function headline(n) {
   if (n.k === 'mile') { const m = F.MILESTONES.find(x => x.id === n.id); return [null, `★ ${m.n}! ${gifts(m.gives).join(', ')}`]; }
   if (n.k === 'item') return [itemIcon(n.id, 24), `New good: ${ITEMS[n.id].n}`];
   if (n.k === 'idea') return [null, `Idea: ${F.RESEARCH.find(t => t.id === n.id).n} can be researched`];
-  if (n.k === 'room') return [null, '✦ Every wall is down and every tile is built on. A hidden room opens.'];
+  if (n.k === 'room') return [null, '✦ Every {wall} is down and every tile is built on. A hidden {room} opens.'];
   return [buildIcon(n.id, 24), `Your crew can tune the ${MACHINES[n.id].n} now`];
 }
 function nextNews() {
   const box = $('news');
   if (!queue.length) { box.classList.remove('show'); newsTimer = null; return; }
   let n = queue.shift(), kids;
-  if (queue.length > 3) { kids = [null, `${queue.length + 1} new discoveries! See the Journal and Research.`]; queue.length = 0; }
+  if (queue.length > 3) { kids = [null, `${queue.length + 1} new discoveries! See the {tab:journal} and {tab:research}.`]; queue.length = 0; }
   else kids = headline(n);
-  box.replaceChildren(...kids.filter(Boolean)); box.classList.add('show');
+  box.replaceChildren(...kids.filter(Boolean).map(k => typeof k === 'string' ? tr(k) : k)); box.classList.add('show');
   newsTimer = setTimeout(() => { box.classList.remove('show'); newsTimer = setTimeout(nextNews, 250); }, 3200);
 }
 function noticed(news) {
@@ -2195,7 +2236,7 @@ function frame(now) {
     // Goods, money and everything else run at full speed, but machines' flicker and the belts' chevrons top out
     // at ANIM_MAX: much faster and they strobe at 60 frames a second instead of looking busy.
     pace = Math.min(speed, ANIM_MAX);
-    if (speed !== ui.speed) { ui.speed = 1; toast('Warp time used up'); hud(); }
+    if (speed !== ui.speed) { ui.speed = 1; toast('{Warp} time used up'); hud(); }
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
     while (acc >= DT) { sim.step(); acc -= DT; }
@@ -2246,9 +2287,7 @@ bars.observe($('hud')); bars.observe($('tabs'));
 $('pclose').addEventListener('click', () => openPanel('floor'));
 
 async function start(hot) {
-  for (const [k, v] of Object.entries(A.textures())) document.documentElement.style.setProperty('--tx-' + k, v);
   resize();
-  if (DEV) document.title = 'Foundry Floor (dev)';
   const local = (!DEV && hot && hot.v && F.revive(hot)) || readLocal();
   let settled = false;
   const pending = connectCloud().catch(() => null).finally(() => { settled = true; });

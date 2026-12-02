@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+/* Opens the dev build in each skin with a late-game factory and walks every screen it can reach: the build menus and
+   their tips, every building's inspector, each panel and sub-tab, the prestige dialog, the tutorial and the card for a
+   new level. It reports any industrial word that shows in another skin, any token left unfilled, and any page error.
+
+     node build.js && node tools/skin-check.js [--dump DIR]
+
+   Needs Playwright (require('playwright')) with Chromium. --dump writes what each skin showed to DIR/<skin>.txt. Some
+   industrial words are also plain English ("room for another", "no new mechanic"): ALLOW lists those uses. */
+const path = require('path');
+const fs = require('fs');
+const F = require('../src/engine.js');
+const W = require('../src/words.js');
+
+const HTML = path.join(__dirname, '..', 'dist', 'factory-idle-dev.html');
+const dumpAt = process.argv.indexOf('--dump'), DUMP = dumpAt > 0 ? process.argv[dumpAt + 1] : null;
+// Industrial words that some lines use in their everyday sense, and lines that name the skins themselves.
+const ALLOW = [/most room/, /has room for another/, /\bnew mechanic\b/, /\bthe mechanics\b/, /In the inspector/, /give off/, /\bworks\b/i,
+  /Foundry Floor|Star Foundry|Arcane Works/, /orbital fabrication/, /as it began/, /\bores\b/i, /\bmakes?\b/i, /\bshaping\b/];
+
+/* A factory at the top prestige level with everything researched, five rooms, staff on the floor and applicants
+   waiting, and one of nearly every building, run for a while so the meters have readings. */
+function lateGame() {
+  const s = F.newState();
+  Object.assign(s, { prestige: F.LEVELS.length, always: [], tut: 99, lastSeen: 0, money: 1e15, seats: 7 });
+  for (const t of F.RESEARCH) s.research[t.id] = true;
+  for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
+  while (s.rooms.length < 5 && F.buyRoom(s).ok);
+  s.legacy.runs.push({ level: F.LEVELS.length - 1, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5 });
+  s.legacy.miles = Object.keys(s.mile);
+  let n = 7; const rng = () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
+  for (let k = 0; k < 10; k++) s.staff.push(Object.assign(F.makeStaff(s, k % 5, rng), { paid: 100 }));
+  s.applicants = [0, 2, 4].map(r => F.makeStaff(s, r, rng));
+  const at = (r, x, y) => y * F.ROOMS[r].w + x, put = (r, x, y, t, d, extra = {}) => F.place(s, r, at(r, x, y), Object.assign({ t, d }, extra));
+  ['crusher', 'recycler', 'converter', 'washer', 'fluxmill', 'press', 'kiln', 'etcher', 'scrubber', 'generator', 'depot', 'solar', 'sorter', 'split', 'bridge', 'lab', 'seller']
+    .forEach((t, k) => put(1, (k % 5) * 2, Math.floor(k / 5) * 2, t, 1));
+  put(1, 0, 8, 'buyer', 1, { ore: 'copper_ore' }); put(1, 1, 8, 'belt', 1); put(1, 2, 8, 'crucible', 1); put(1, 3, 8, 'belt', 1); put(1, 4, 8, 'seller', 3);
+  put(1, 6, 8, 'bigsell', 1); put(1, 0, 10, 'biglab', 1); put(1, 4, 10, 'center', 1); put(1, 9, 10, 'lift', 1, { to: 2, at: at(2, 1, 1) });
+  put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
+  F.createSim(s).run(120);
+  s.hist.pts = [[1000, 10, 1], [1300, 5000, 300], [1600, 20000, 800], [1900, 90000, 2000]];
+  s.money = 1e15; s.rp = 1e12;
+  return s;
+}
+
+/* Everything the page shows on every screen it can reach, one line of text (or aria-label/title) each. */
+async function walk(browser, save) {
+  const page = await browser.newPage({ viewport: { width: 420, height: 860 } });
+  const errors = [], seen = new Set(), lines = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(text => {
+    if (!sessionStorage.getItem('seeded')) { localStorage.setItem('foundry-floor-dev-save', text); sessionStorage.setItem('seeded', '1'); }
+  }, JSON.stringify(save));
+  await page.goto('file://' + HTML);
+  await page.waitForTimeout(1200);
+  const grab = async (sel = 'body') => {
+    const got = await page.evaluate(sel => {
+      const root = document.querySelector(sel), out = [];
+      const visit = e => {
+        if (e.nodeType === 3) { const t = e.textContent.trim(); if (t) out.push(t); return; }
+        if (e.nodeType !== 1 || e.hidden || getComputedStyle(e).display === 'none') return;
+        for (const a of ['aria-label', 'title', 'placeholder']) if (e.getAttribute(a)) out.push(`[${a}] ${e.getAttribute(a)}`);
+        e.childNodes.forEach(visit);
+      };
+      if (root) visit(root);
+      return out;
+    }, sel);
+    for (const t of got) if (!seen.has(t)) { seen.add(t); lines.push(t); }
+  };
+  const wait = ms => page.waitForTimeout(ms);
+  const press = async h => { if (h) { await h.evaluate(x => x.click()).catch(() => {}); await wait(100); } return !!h; };
+  const nth = async (sel, k) => (await page.$$(sel))[k];
+  const count = sel => page.$$eval(sel, x => x.length).catch(() => 0);
+  const hideTip = () => page.evaluate(() => { const t = document.getElementById('tip'); t.hidden = true; t.dataset.text = ''; });
+  const tips = async within => { for (let k = 0, n = await count(within + ' .tip-i'); k < n; k++) { await press(await nth(within + ' .tip-i', k)); await grab('#tip'); await hideTip(); } };
+
+  await press(await page.$('#pause')); await wait(1500); await grab();
+  for (const id of ['#smog', '#pow']) { await press(await page.$(id)); await grab('#tip'); await hideTip(); }
+  for (let k = 0; k < 6; k++) { await press(await page.$('#loads')); await grab('#hud'); }
+  for (let k = 0, n = await count('#tools button'); k < n; k++) {
+    await press(await nth('#tools button', k));
+    await grab('#sheet'); await grab('#context'); await tips('#sheet'); await tips('#context');
+    for (let j = 0, m = await count('#sheet .pick'); j < m; j++) {
+      if (!await press(await nth('#sheet .pick', j))) continue;
+      await grab('#context'); await tips('#context'); await press(await nth('#tools button', k));
+    }
+  }
+  await press(await page.$('#tools button[data-tool="select"]'));
+  for (let r = 0, n = await count('#rooms button:not(.smog):not(.buy)'); r < n; r++) {
+    await press(await nth('#rooms button:not(.smog):not(.buy)', r));
+    const tiles = await page.evaluate(r => window.FoundryDebug.state.rooms[r].map((c, i) => c && !['wall', 'pillar', 'partition', 'sub'].includes(c.t) ? i : -1).filter(i => i >= 0), r);
+    for (const i of tiles) {
+      const pt = await page.evaluate(([r, i]) => { const w = window.FF.ROOMS[r].w; return window.FoundryDebug.point(i % w, Math.floor(i / w)); }, [r, i]);
+      await page.mouse.click(pt.x, pt.y); await wait(100); await grab('#inspector'); await tips('#inspector');
+    }
+  }
+  for (const id of await page.$$eval('#tabs button', x => x.map(b => b.dataset.tab))) {
+    await press(await page.$(`#tabs button[data-tab="${id}"]`)); await wait(200); await grab('#panel'); await tips('#panel');
+    for (let k = 0, n = await count('#ptabs button'); k < n; k++) { await press(await nth('#ptabs button', k)); await wait(200); await grab('#panel'); await tips('#panel'); }
+    if (id === 'journal' && (await press(await nth('#ptabs button', 0)), await press(await page.$('#panel button.primary:has-text("Start over")')))) {
+      await grab('#modal'); await press(await page.$('#modal .keep button')); await grab('#modal');
+      if (await press(await page.$('#modal button.primary'))) await grab('#modal');
+      await page.evaluate(() => { document.getElementById('modal').hidden = true; });
+    }
+  }
+  await press(await page.$('#tabs button[data-tab="menu"]'));
+  if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
+    for (let k = 0; k < 6; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
+  await press(await page.$('#tabs button[data-tab="menu"]'));
+  for (let k = 0; k < 2; k++) await press(await page.$('#panel button.danger:has-text("Prestige now"), #panel button.danger:has-text("Tap again")'));
+  await grab('#modal');
+  await page.close();
+  return { lines, errors };
+}
+
+/* Industrial names and words that a skin calls something else, unless the skin uses the same word itself. */
+function bannedFor(k) {
+  const D = W.DICT, own = [], banned = new Map();
+  const forms = v => { const [a, b] = v.split('|'); return [a, b || W.pluralOf(a)]; };
+  const first = (e, col) => [].concat(e[col])[0];
+  for (const table of ['item', 'machine', 'build', 'room', 'research', 'rarity', 'tier', 'op', 'perk', 'flaw', 'term', 'milestone', 'upgrade', 'away', 'level'])
+    for (const key of Object.keys(D[table])) {
+      const e = D[table][key], ind = first(e, 0), mine = first(e, k);
+      own.push(...forms(mine));
+      if (ind !== mine) for (const f of forms(ind)) banned.set(f, `${table}:${key}`);
+    }
+  D.names[0].forEach((n, i) => { own.push(D.names[k][i]); if (n !== D.names[k][i]) banned.set(n, 'a staff name'); });
+  const mineText = own.join('\n').toLowerCase(), esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [...banned].filter(([p]) => p.length >= 3).map(([p, from]) => [new RegExp(`(^|[^A-Za-z])${esc(p)}(?![A-Za-z])`, 'i'), p, from])
+    .filter(([re]) => !re.test(mineText));
+}
+
+(async () => {
+  if (!fs.existsSync(HTML)) { console.error('Build first: node build.js'); process.exit(2); }
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch(), save = lateGame();
+  let bad = 0;
+  for (let k = 0; k < W.SKINS.length; k++) {
+    const id = W.SKINS[k].id, { lines, errors } = await walk(browser, Object.assign({}, save, { skin: id }));
+    if (DUMP) { fs.mkdirSync(DUMP, { recursive: true }); fs.writeFileSync(path.join(DUMP, id + '.txt'), lines.join('\n') + '\n'); }
+    const found = [];
+    for (const e of errors) found.push('page error: ' + e);
+    for (const l of lines) if (/\{[A-Za-z]/.test(l)) found.push('unfilled token: ' + l);
+    if (k > 0) for (const [re, p, from] of bannedFor(k)) for (const l of lines) if (re.test(l) && !ALLOW.some(a => a.test(l))) found.push(`"${p}" (${from}): ${l.slice(0, 140)}`);
+    console.log(`${id}: ${lines.length} lines of text, ${found.length ? found.length + ' problems' : 'clean'}`);
+    for (const f of [...new Set(found)]) console.log('  ' + f);
+    bad += found.length;
+  }
+  await browser.close();
+  process.exit(bad ? 1 : 0);
+})();
