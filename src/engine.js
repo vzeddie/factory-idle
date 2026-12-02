@@ -10,10 +10,10 @@ const opp = d => (d + 2) & 3;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* ---------- rooms ---------- */
-// "#" is wall, "o" is a pillar, "=" a partition wall that can be blasted open for money.
+// "#" is wall, "o" is a pillar, "=" a partition wall that can be blasted open for money. Partitions are bonus floor:
+// a room's price buys everything else, and each stretch blasted open (see BLAST) adds its tiles on top.
 // Each room costs far more than the one before, so each takes longer to reach: minutes, then days, then weeks.
-// `old` is where a room's former 7x9 floor sits, for converting earlier saves.
-const room = (n, cost, plan) => ({ n, cost, plan, w: plan[0].length, h: plan.length, old: [0, 0] });
+const room = (n, cost, plan) => ({ n, cost, plan, w: plan[0].length, h: plan.length });
 const ROOMS = [
   room('Garage', 0, [
     '.......',
@@ -42,120 +42,124 @@ const ROOMS = [
     '...........',
   ]),
   room('Mill', 2000000, [
-    '........====',
-    '........====',
-    '........====',
-    '........====',
-    '............',
-    '............',
-    '.........o..',
-    '............',
-    '.........o..',
-    '............',
-    '====....####',
-    '............',
-    '..o......o..',
-    '............',
-    '............',
+    '.......#######',
+    '.......#######',
+    '.......#######',
+    '..o....#######',
+    '.......###====',
+    '.......###====',
+    '.......###====',
+    '.......###====',
+    '.........#....',
+    '.........#....',
+    '.........#....',
+    '....o....=....',
+    '.........=....',
+    '.......o.#....',
+    '.........#....',
   ]),
   room('Foundry', 1500000000, [
-    '###.......###',
     '##.........##',
+    '#...........#',
     '.............',
-    '.....===.....',
-    '.....===.....',
-    '.....===.....',
+    '..........o..',
+    '....##=##....',
+    '....#===#....',
+    '....#===#....',
+    '....#===#....',
+    '....#===#....',
+    '....#===#....',
+    '....##=##....',
+    '..o..........',
     '.............',
-    '.............',
-    '.............',
-    '..........===',
-    '..........===',
-    '.............',
-    '.......o.....',
-    '...........##',
-    '..........###',
+    '#...........#',
+    '##.........##',
   ]),
   room('Hangar', 8000000000, [
-    '..............',
-    '..............',
-    '.........o....',
-    '..............',
-    '..........##..',
-    '..........##..',
-    '..............',
-    '..............',
-    '..............',
-    '=====..====.==',
-    '..............',
-    '....##........',
-    '....##....##..',
-    '..........##..',
-    '..............',
-    '.......o......',
+    '##............##',
+    '##............##',
+    '==............##',
+    '==............##',
+    '==...o....o...##',
+    '##............==',
+    '##............==',
+    '##............==',
+    '##...o....o...##',
+    '==............##',
+    '==............##',
+    '==............##',
+    '##...o....o...==',
+    '##............==',
+    '##............==',
+    '##............##',
   ]),
   room('Yard', 50000000000, [
+    '..##........##..',
     '................',
     '................',
-    '................',
-    '............##..',
-    '............##..',
-    '................',
-    '................',
-    '................',
-    '................',
-    '..........o.....',
-    '................',
-    '====....====....',
-    '................',
-    '...o............',
     '........o.......',
     '................',
     '................',
+    '#####======###..',
+    '................',
+    '................',
+    '#..o.......o...#',
+    '................',
+    '................',
+    '..###======#####',
+    '................',
+    '................',
+    '.......o........',
+    '................',
+    '..##........##..',
   ]),
   room('Works', 200000000000, [
+    '.......###.......',
+    '.......###.......',
+    '.......###.......',
+    '.......###.......',
+    '.......===.......',
+    '...o...===.......',
+    '.......===.......',
     '.................',
     '.................',
     '.................',
     '.................',
-    '.......##....##..',
-    '.......##....##..',
-    '.................',
-    '.................',
-    '.................',
-    '===......===.....',
-    '.................',
-    '.....o.....o.....',
-    '.................',
-    '..##.......====..',
-    '..##.......====..',
-    '.................',
-    '.................',
-    '.................',
+    '.......===.......',
+    '.......===...o...',
+    '.......===.......',
+    '.......###.......',
+    '.......###.......',
+    '.......###.......',
+    '.......###.......',
   ]),
   room('Launch site', 500000000000, [
-    '###............###',
-    '##..............##',
+    '===............===',
+    '==..............==',
+    '=................=',
+    '...o..............',
     '..................',
     '..................',
+    '.....###==###.....',
+    '.....#......#.....',
+    '.....#......#.....',
+    '.....=......=.....',
+    '.....=......=.....',
+    '.....#......#.....',
+    '.....#......#.....',
+    '.....###==###.....',
     '..................',
     '..................',
-    '..................',
-    '.........o........',
-    '..................',
-    '..................',
-    '..................',
-    '=====........=====',
-    '..................',
-    '......##..........',
-    '......##..........',
-    '..................',
-    '..........o.......',
-    '..................',
-    '##..............##',
-    '###............###',
+    '..............o...',
+    '=................=',
+    '==..............==',
+    '===............===',
   ]),
+  // A secret. It is never for sale: it opens by itself once every wall is blasted and every tile of the rooms above is
+  // built on (see hiddenReady). Bigger than any of them, and bare.
+  Object.assign(room('Hidden Room', 0, Array(24).fill('.'.repeat(22))), { hidden: true }),
 ];
-ROOMS[3].old = [0, 6]; ROOMS[7].old = [0, 2];
+const BUYABLE = ROOMS.filter(def => !def.hidden).length; // the rooms that can be bought: the hidden one comes last
 ROOMS[5].outdoor = ROOMS[7].outdoor = true; // open air: it clears smog faster (see SMOG)
 const nb = (r, i, d) => {
   const w = ROOMS[r].w, x = (i % w) + DX[d], y = ((i / w) | 0) + DY[d];
@@ -770,7 +774,7 @@ function wageWeight(a) {
   return Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + perkPay(p), 0) - cut)
     * (1 + (RARITY[a.rar].reach - 1) / 4) * (f && f.k === 'wage' ? 1 + f.m : 1);
 }
-const wageRate = s => WAGE.rate * Math.pow(Math.min(1, s.rooms.length / ROOMS.length), 2); // a point of weight's share
+const wageRate = s => WAGE.rate * Math.pow(Math.min(1, s.rooms.length / BUYABLE), 2); // a point of weight's share
 /* The share of every sale one member of staff takes: on the floor, or benched. */
 const wageOf = (s, a, bench = false) => wageWeight(a) * wageRate(s) * (bench ? WAGE.bench : 1);
 function onFloor(s) {
@@ -1119,7 +1123,7 @@ const MILESTONES = [
   Mi('virtuoso', 'Virtuoso', 'Tune every kind of machine to level 10', '', s => [tunedTo(s, TUNE.max), kindsOf(s).length], after('clockmaker'), { bonus: { value: 0.2 } }),
   Mi('grandmaster', 'Grand master', 'Tune every kind of machine to level 15', '', s => [tunedTo(s, TUNE.max + TUNE.fine), kindsOf(s).length], s => feature(s, 'finetune'), { bonus: { speed: 0.15 } }),
   Mi('dreamteam', 'Dream team', 'Have 3 Legendaries on staff', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
-  Mi('estate', 'Estate', 'Own every room', '', s => [s.rooms.length, ROOMS.length], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
+  Mi('estate', 'Estate', 'Own every room', '', s => [Math.min(s.rooms.length, BUYABLE), BUYABLE], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
   Mi('openplan', 'Open plan', 'Blast open every partition', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
   Mi('nightowl', 'Night owl', 'Max both night-shift upgrades', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
   Mi('collector', 'Collector', 'Discover every good', '', s => [goodsSeen(s), Object.keys(ITEMS).length], s => goodsSeen(s) >= 20, { bonus: { value: 0.05 } }),
@@ -1172,7 +1176,7 @@ function completion(s) {
     ['Research', researched(s), ideas(s).length],
     ['Milestones', goals(s).filter(m => s.mile[m.id]).length, goals(s).length],
     ['Goods found', goodsSeen(s), Object.keys(ITEMS).length],
-    ['Rooms', s.rooms.length, ROOMS.length],
+    ['Rooms', Math.min(s.rooms.length, BUYABLE), BUYABLE], // the hidden room is a secret: it never counts
     ['Walls blasted', blasted(s), PARTITIONS],
     ['Upgrades', upLevels(s), upMax(s)],
     ['Tuning', kindsOf(s).reduce((n, t) => n + Math.min(cap, s.tune[t] || 0), 0), kinds * cap],
@@ -1184,8 +1188,11 @@ function completion(s) {
   return { parts, share: parts.reduce((t, [, have, of]) => t + Math.sqrt(of) * Math.min(1, have / of), 0) / weight };
 }
 const upOpen = (s, id) => RESEARCH.some(t => s.research[t.id] && t.ups.includes(id) && live(s, t)) || MILESTONES.some(m => s.mile[m.id] && m.gives.up === id);
-// The next room shows up for sale once the factory has earned a quarter of its price.
-const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.length].cost / 4;
+// The next room shows up for sale once the factory has earned a quarter of its price. The hidden room is never for sale.
+const roomShown = s => s.rooms.length < BUYABLE && s.earned >= ROOMS[s.rooms.length].cost / 4;
+/* The hidden room opens once every wall is blasted and every tile of every other room is built on: nothing left
+   free, nothing left to blast. Belts, staff and the other parts of big buildings all count as built on. */
+const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => cells.every(c => c && c.t !== 'partition'));
 
 /* ---------- prestige ---------- */
 // Once the Hangar is bought, a factory may start over one level up. Each level runs purchasers, machines and belts
@@ -1272,9 +1279,10 @@ function prestige(s, keep = [], now = 0, force = false) {
   return { ok: true, state: next };
 }
 /* Reach any milestones that are due and return what is new since the last call, each thing once:
-   {k: 'mile'|'item'|'idea'|'tune', id}. */
+   {k: 'mile'|'item'|'idea'|'tune'|'room', id}. */
 function discover(s) {
   const news = [];
+  if (hiddenReady(s)) { s.rooms.push(emptyRoom(BUYABLE)); news.push({ k: 'room', id: 'hidden' }); }
   for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
   const tell = (k, id) => { if (!s.told[k + ':' + id]) { s.told[k + ':' + id] = 1; news.push({ k, id }); } };
   for (const it in ITEMS) if (seen(s, it)) tell('item', it);
@@ -1743,7 +1751,7 @@ function undoEdit(s, edit) {
 }
 function buyRoom(s) {
   const k = s.rooms.length, def = ROOMS[k];
-  if (!def) return no('You own every room');
+  if (!def || def.hidden) return no('You own every room');
   if (s.money < def.cost) return no('Need $' + def.cost);
   pay(s, def.cost, 'rooms'); s.rooms.push(emptyRoom(k, s.open[k]));
   return { ok: true };
@@ -2516,71 +2524,8 @@ const V4_PRICE = { kiln: 150, refinery: 900, electro: 2000, crusher: 200, recycl
   winder: 800, etcher: 900, chipfab: 2500, cellplant: 4000, bench: 5000, motorshop: 3000, compute: 8000, dronebay: 15000, robotshop: 30000,
   satbay: 50000, fluxmill: 600, washer: 900, assaylab: 1200, stresslab: 6000, analytics: 20000 };
 const V4_BUY = { coal: 60, sand: 80, gold_ore: 600, bauxite: 1500, lithium: 5000 }, V4_UPGRADE = [6, 20, 70, 240];
-/* Version 1 saves had drills, four general-purpose machines, 7x9 rooms and no purity. */
-const OLD_PRICE = { furnace: 40, blast: 220, shaper: 150, mixer: 500, assembler: 3000 };
-const OLD_TARGET = { drill: 'buyer', furnace: 'smelt', shaper: 'parts', mixer: 'combine', assembler: 'assemble' };
-const OLD_TITLE = { Driller: 'Buyer', Prospector: 'Haggler' };
-function upgradeSave(raw) {
-  if (!Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
-  if (!raw.rooms.every(c => Array.isArray(c) && c.length === 63)) return null;
-  const s = JSON.parse(JSON.stringify(raw));
-  const maker = c => c.t === 'blast' && c.r === 'iron_ingot' ? 'blast' : Object.keys(MACHINES).find(k => k !== 'blast' && k !== 'recycler' && k !== 'crusher' && MACHINES[k].out === c.r);
-  // An old factory must keep running, so its purchasers start on a contract good enough for its machines.
-  let need = 0;
-  for (const cells of s.rooms) for (const c of cells) if (c && own(OLD_PRICE, c.t) && maker(c)) need = Math.max(need, MACHINES[maker(c)].min);
-  let grade = 0;
-  while (grade < MAX_GRADE && 20 + 14 * grade < need) grade++;
-  const pu = Math.round((20 + 14 * grade + 50 + 12 * grade) / 2);
-  const goods = q => list(q).map(g => g && Object.assign({}, g, { pu }));
-  const filled = n => new Array(int(n, 4) ? n : 0).fill(pu);
-  const remap = (r, i) => (ROOMS[r].old[1] + ((i / 7) | 0)) * ROOMS[r].w + ROOMS[r].old[0] + i % 7;
-  const convert = (c, r, i) => {
-    if (c.t === 'drill') return newCell('buyer', c.d, { ore: c.ore, g: grade, out: filled(c.out) });
-    if (own(OLD_PRICE, c.t)) {
-      const t = maker(c);
-      if (!t) return null;
-      const next = newCell(t, c.d, { paid: OLD_PRICE[c.t], side: c.side === 3 ? 3 : 1 });
-      for (const x of MACHINES[t].in) if (c.inv && c.inv[x]) next.inv[x] = filled(c.inv[x]);
-      next.out = filled(list(c.out).length);
-      if (t === 'blast') next.by = filled(c.by);
-      return next;
-    }
-    if (['belt', 'exit', 'lift', 'split'].includes(c.t)) {
-      const next = Object.assign({}, c, { q: goods(c.q || c.item) });
-      delete next.item;
-      if (c.t === 'lift' || c.t === 'exit') {
-        const mate = c.t === 'lift' ? c.to : c.from;
-        if (!int(mate, s.rooms.length - 1)) return null;
-        next.at = remap(mate, i);
-      }
-      return next;
-    }
-    if (c.t === 'bridge') return Object.assign({}, c, { lanes: [0, 1].map(k => goods(c.lanes && c.lanes[k])) });
-    return c;
-  };
-  try {
-    s.rooms = s.rooms.map((cells, r) => {
-      const fresh = emptyRoom(r);
-      cells.forEach((c, i) => { if (c && c.t !== 'pillar') fresh[remap(r, i)] = convert(c, r, i); });
-      return fresh;
-    });
-    for (const a of list(s.staff).concat(list(s.applicants))) {
-      for (const p of a.perks) p.t = OLD_TARGET[p.t] || p.t;
-      a.title = OLD_TITLE[a.title] || a.title;
-    }
-  } catch (e) { return null; }
-  const rep = s.rep || {};
-  s.rep = { belt: rep.belt || 0, buy: rep.drill || 0, assay: 0, mach: rep.mach || 0, market: rep.market || 0, labs: rep.labs || 0 };
-  s.pick = { buyer: (s.pick && BUY_COST[s.pick.drill]) ? s.pick.drill : 'iron_ore', sorter: THRESHOLDS[0] };
-  s.research = Object.assign({}, s.research);
-  if (s.research.circuits) s.research.assaying = true;
-  s.v = 2; s.rng = 7;
-  return s;
-}
-
 function revive(raw) {
   if (!raw) return null;
-  if (raw.v === 1) raw = upgradeSave(raw);
   if (!raw || ![2, 3, 4, 5].includes(raw.v) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
   if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
   const old = raw.v === 2, cheap = raw.v < 5, base = newState();
@@ -2695,8 +2640,8 @@ function revive(raw) {
 }
 
 const api = {
-  DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
-  MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, mileShown, roomLoad, owned,
+  DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
+  MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, tunedTo, PARTITIONS, blasted, goodsSeen, upLevels, upMax, bestGrade, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitOrder, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,

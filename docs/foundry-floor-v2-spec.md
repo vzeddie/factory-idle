@@ -175,7 +175,7 @@ All five phases are in. Where the build settled something this spec left open, o
 | Buildings | Flux mill $600; Flux washer $900 (takes ore and flux from its sides); Assay lab $1,200; Stress lab $6,000 (2×1); Analytics lab $20,000 (2×2); Research center $25,000 (2×2, in the Sell menu). |
 | Research | Fluxing 400 RP (after Recycling and Alloys); Assay reports 500 RP (Alloys, Glassworks); Stress testing 3,000 RP (Assay reports, Rolled steel, Aluminium) also unlocks the Research center; Systems analytics 12,000 RP (Stress testing, Computing, Assembly). |
 | Milestones | Clean ore (wash 200 ores, +5% sale value); Peer review (labs study 50 reports, +10% research). |
-| Partitions | The Mill's top-right block and one bar of its dividing wall, the Foundry's centre and right blocks, and the Hangar's dividing wall. A connected stretch blasts open at 2% of the room's price per tile. |
+| Partitions | A connected stretch blasts open at 2% of the room's price per tile. Which stretches there are changed with the room redesign (see its section below). |
 | Building tools | No separate tool: with Move, a tap moves one building and a drag selects an area. Blueprints are named "Blueprint N" when saved and renamed in the Menu. Mirroring a 2×2 puts its output on the matching corner for its new facing, which is not always the mirror image. |
 | Android | The app has a JavaScript bridge to save a file and a file chooser to import one. It compiles against Android 7 (API 24); the APK itself was not built here. |
 
@@ -416,6 +416,25 @@ Purchasers and machines draw power while they work, like smog: by the second, no
 
 - **Right now** in the Ledger gains a **Conditions** card, one line for each mechanic in play, measured with everything else over the same three minutes: the purity of goods sold and what it makes them worth; smog against the air and the levy it takes; power drawn against the mains and plants, and the speed a shortfall leaves; machines' average wear, the speed they keep and how many depots keep in repair; how much purity goods lose on the way and what that costs at the sellers; and any generator, scrubber or depot out of fuel. Problems show in red. In the base game there is nothing to show.
 - **Totals** gain what rust has cost at the sellers (`s.lost.rust`, the money goods would have fetched without the points they lost on the way) and the full output lost to brownouts (`s.lost.brown`, seconds of the whole floor's output). Time away counts both, at the measured rates. The pollution levy was already there, under spending.
+
+### Room redesign and the hidden room (added after the Ledger's conditions)
+From the Mill on, a room's shape sets a puzzle instead of being one open rectangle. Walls, pillars and partitions are still the only fixtures; the plans are the `ROOMS` table.
+
+| Room | Size | Floor | Shape | Partitions (blast price) |
+| --- | --- | --- | --- | --- |
+| Mill | 14×15 | 144 | An L: a tall hall, and an east wing walled off from it | the wing's door, 2 tiles ($80K); a block that lengthens the wing, 16 tiles ($640K) |
+| Foundry | 13×15 | 146 | A ring road round a sealed 3×5 furnace core | the core with its two gates, one stretch of 17 tiles ($510M): a north-south shortcut |
+| Hangar | 16×16 | 186 | A pillared hall: two columns of pillars make aisles for the 2×2 machines | four 3×2 side bays, 6 tiles each ($960M each) |
+| Yard (outdoor) | 16×18 | 246 | Three bands joined by open gates at opposite ends, so a line snakes | two stretches of fence, 6 tiles each ($6B each): shortcuts |
+| Works | 17×18 | 262 | Two big halls joined by a 3-wide, 4-long neck all traffic must cross | two slabs beside the neck, 9 tiles each ($36B each): extra crossings |
+| Launch site (outdoor) | 18×20 | 306 | A sealed 6×6 pad, the size for the 3×3 rocket yard | four 2-tile gates ($20B each); four 6-tile corners ($60B each) |
+
+- **Partitions are bonus floor.** A room's price buys everything but its partitions; blasting a stretch (2% of the room's price a tile, `BLAST`) adds tiles on top. Floor still grows room by room (a test checks it).
+- **Sealed floor is allowed, behind partitions only.** The Mill's wing and the Launch site's pad are shut until a door is blasted. A test checks that every open tile can be reached once every partition is gone. Doors are two tiles wide so one belt can go in and another out.
+- **Pacing barely moves,** since the model only counts floor tiles and partition stretches. The redesign adds about a day: everything done at 37.6 days against 36.6 without it, with rooms at 0, 0, 1.6, 3.6, 8.6, 15.8 and 27.0 days. That is inside the 24 to 40 day band but near its top.
+- **Old saves.** The version 1 conversion put a 7×9 floor into each room at a fixed offset, which cannot work in a ring, so it is gone and `revive` refuses version 1. Floors that don't match their room's size are refused too. A refused save is kept in the browser under its own key. Saves that only had the Garage and Annex still load.
+
+**The hidden room.** A ninth room, 22×24 and bare (528 tiles, more than any other), is in `ROOMS` with `hidden: true`. It is never for sale (`BUYABLE` counts the rooms that are, and `roomShown` and `buyRoom` stop there). It opens by itself, once, inside `discover()`, when `hiddenReady(s)` holds: every buyable room is owned, no partition is left, and no tile is free, belts, staff and the parts of big buildings included. That includes the floor the blasted partitions reveal. A banner says so and its button joins the rooms bar. It is a secret: the Rooms count, the Everything card and the Estate milestone count only the buyable rooms, and the README does not mention it. Its floor adds to the air and the mains like any other room's.
 
 ### Staff perks and flaws (added after the Ledger's conditions)
 
