@@ -63,6 +63,7 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .recipe i { font-style: normal; padding: 0 1px; }
 .min { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; white-space: nowrap; }
 .chip .min { margin-left: 0; }
+.chip.slim { padding: 0 5px 2px; }
 .info .recipe { background: var(--cream); border: 2px solid var(--line); border-radius: 3px; padding: 1px 6px; color: var(--ink); text-shadow: none; }
 .purity { position: relative; display: inline-block; width: 100px; height: 12px; background: #6b4a34; border: 2px solid var(--line); box-sizing: content-box; flex: none; }
 .purity i { position: absolute; top: 0; bottom: 0; opacity: .38; }

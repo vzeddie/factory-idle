@@ -240,6 +240,7 @@ const PAR = 35; // what everything is without purity in play (prestige 0): worth
 // Purity is the prestige 1 mechanic (see LEVELS). Without it every good is worth its value, no machine has a minimum,
 // there are no contracts, sorters pick goods by kind, and the washer, Better suppliers and Assayers don't exist.
 const pure = s => mech(s, 'purity');
+const puritySort = s => pure(s) && feature(s, 'puritysort'); // Assaying lets a sorter split a line by purity
 const minPu = (s, t) => !s || pure(s) ? MACHINES[t].min : 0; // a machine's minimum purity, in this run
 const BYPRODUCT = 0.6; // byproducts come out dirtier than what went in
 
@@ -522,11 +523,11 @@ const RESEARCH = [
   T('shaping', 'Shaping', 15, [], [['study', 'iron_ingot', 10]], { machines: ['press'] }),
   T('copper', 'Copper', 25, [], [['study', 'iron_ore', 15]], { ores: ['copper_ore'], machines: ['crucible'] }),
   T('logistics', 'Logistics', 30, [], [['make', 'iron_ingot', 60]], { machines: ['split', 'bridge'], ups: ['belt'] }),
-  T('assaying', 'Assaying', 50, ['logistics', 'copper'], [['study', 'copper_ore', 20]], { machines: ['sorter'], ups: ['assay'], mech: 'purity' }),
+  T('assaying', 'Assaying', 50, ['logistics', 'copper'], [['study', 'copper_ore', 20]], { feature: 'puritysort', ups: ['assay'], mech: 'purity' }),
   T('turbo', 'Blast smelting', 80, ['logistics'], [['make', 'iron_ingot', 250]], { machines: ['blast'] }),
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
-  T('routing', 'Smart routing', 2000, ['assaying'], [['sell', '*', 2500]], { feature: 'routing', machines: ['sorter'] }), // without purity, sorters arrive here
+  T('routing', 'Smart routing', 2000, ['logistics', 'copper'], [['sell', '*', 2500]], { feature: 'routing', machines: ['sorter'] }), // sorters, by good; Assaying adds by purity
   T('sensing', 'Clog sensing', 150000, ['routing'], [['sell', '*', 12000]], { feature: 'sensing' }),
   // Sellers and labs start with one open side. Each step opens more, at a much higher price.
   T('dock1', 'Double doors', 3200, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
@@ -817,7 +818,7 @@ function newState() {
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
     made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
-    pick: { buyer: 'iron_ore', sorter: 40 },
+    pick: { buyer: 'iron_ore', sorter: 40, sort: 'item' },
     lastSeen: 0,
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
     open: [], // per room, the partition tiles blasted away
@@ -1181,7 +1182,7 @@ function place(s, r, i, spec) {
   if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 || (spec.side === 2 && isMachine(t)) ? spec.side : 1;
   if (isDoor(t)) extra.ins = defaultIns(s, spec.d || 0);
   if (t === 'sorter') extra.min = THRESHOLDS.includes(spec.min) ? spec.min : s.pick.sorter;
-  if (t === 'sorter' && !pure(s)) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // no purity to sort by
+  if (t === 'sorter' && !((spec.mode || s.pick.sort) === 'purity' && puritySort(s))) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // by good, unless Assaying and asked for purity
   if (t === 'lift') {
     const to = spec.to;
     if (to === r || !s.rooms[to]) return no('Choose another room for the lift');
@@ -1230,7 +1231,7 @@ function upgradeBuyer(s, r, i) {
 }
 function setMin(s, r, i, min) {
   const c = s.rooms[r][i];
-  if (!c || c.t !== 'sorter' || !THRESHOLDS.includes(min) || !pure(s)) return no('Not available');
+  if (!c || c.t !== 'sorter' || !THRESHOLDS.includes(min) || !puritySort(s)) return no('Not available');
   c.min = min; s.pick.sorter = min;
   return { ok: true };
 }
@@ -1307,8 +1308,8 @@ function setPorts(s, r, i, rels) {
 function setSort(s, r, i, mode, item) {
   const c = s.rooms[r][i];
   if (!c || c.t !== 'sorter') return no('Not a sorter');
-  if (mode === 'purity') { if (!pure(s)) return no('Nothing has a purity yet'); delete c.mode; delete c.item; return { ok: true }; }
-  if (mode !== 'item' || !feature(s, 'routing')) return no('Needs Smart routing');
+  if (mode === 'purity') { if (!puritySort(s)) return no(pure(s) ? 'Needs Assaying' : 'Nothing has a purity yet'); delete c.mode; delete c.item; return { ok: true }; }
+  if (mode !== 'item') return no('No such setting');
   if (item !== WASTE && !own(ITEMS, item)) return no('Unknown good');
   c.mode = 'item'; c.item = item;
   return { ok: true };
@@ -1474,10 +1475,9 @@ function stamp(s, r, x, y, bp) {
   if (s.money < cost) return no('Need $' + cost);
   const W = ROOMS[r].w;
   for (const e of bp.cells) {
-    const i = (y + e.dy) * W + x + e.dx, res = place(s, r, i, { t: e.t, d: e.d, side: e.side, ore: e.ore, min: e.min });
+    const i = (y + e.dy) * W + x + e.dx, res = place(s, r, i, { t: e.t, d: e.d, side: e.side, ore: e.ore, min: e.min, mode: e.mode === 'item' ? 'item' : 'purity', item: e.item });
     if (!res.ok) return res; // cannot happen once the checks above pass
     const c = s.rooms[r][i];
-    if (e.t === 'sorter' && e.mode === 'item' && (e.item === WASTE || own(ITEMS, e.item)) && feature(s, 'routing')) Object.assign(c, { mode: 'item', item: e.item });
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
     if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
     if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
@@ -2362,6 +2362,7 @@ function revive(raw) {
   s.warp = Math.min(s.warp, warpCap(s));
   if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
+  if (s.pick.sort !== 'purity') s.pick.sort = 'item';
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m));
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
   const okPure = a => Array.isArray(a) && a.length <= 8 && a.every(x => int(x, 100));
@@ -2445,7 +2446,7 @@ const api = {
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
   POWER, mains, drawOf, supplied, voltage, powerOK, conditions, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
   SLOTS, GAP, blocked, stall, load, efficiency,
