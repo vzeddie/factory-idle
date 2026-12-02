@@ -106,6 +106,7 @@ async function walk(browser, save) {
     }
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
+  if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
     for (let k = 0; k < 6; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
   await press(await page.$('#tabs button[data-tab="menu"]'));
@@ -113,6 +114,28 @@ async function walk(browser, save) {
   await grab('#modal');
   await page.close();
   return { lines, errors };
+}
+
+/* A new player at prestige 0, in the release build: the new-game picker and the Look sub-panel may count the looks
+   that open later but never name them. Returns what gave one away. */
+async function lockedNames(browser) {
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  const errors = [], shown = [];
+  page.on('pageerror', e => errors.push('page error: ' + e.message));
+  await page.goto('file://' + path.join(__dirname, '..', 'dist', 'factory-idle.html'));
+  await page.waitForTimeout(800);
+  const text = sel => page.evaluate(sel => { const e = document.querySelector(sel); return e ? e.innerText : ''; }, sel);
+  const click = sel => page.evaluate(sel => { const e = document.querySelector(sel); if (e) e.click(); return !!e; }, sel);
+  shown.push(await text('#modal'));
+  await page.click('#modal button.primary');
+  await click('#tabs button[data-tab="menu"]'); await page.waitForTimeout(200);
+  shown.push(await text('#panel'));
+  if (!await page.$('#panel button:has-text("Look:")')) errors.push('no Look row in the Menu');
+  else { await page.click('#panel button:has-text("Look:")'); await page.waitForTimeout(200); shown.push(await text('#panel')); }
+  await page.close();
+  const all = shown.join('\n');
+  if (!/\?\?\? · \d+ more looks? opens? later/.test(all)) errors.push('no "??? · N more looks open later" line');
+  return errors.concat(W.SKINS.filter(k => !k.first && all.includes(k.n)).map(k => `${k.n} is named at prestige 0`));
 }
 
 /* Industrial names and words that a skin calls something else, unless the skin uses the same word itself. */
@@ -148,6 +171,10 @@ function bannedFor(k) {
     for (const f of [...new Set(found)]) console.log('  ' + f);
     bad += found.length;
   }
+  const locked = await lockedNames(browser);
+  console.log(`prestige 0: ${locked.length ? locked.length + ' problems' : 'no locked look named'}`);
+  for (const f of locked) console.log('  ' + f);
+  bad += locked.length;
   await browser.close();
   process.exit(bad ? 1 : 0);
 })();
