@@ -2054,16 +2054,48 @@ function menuBody() {
   return out;
 }
 /* ---- skins ---- */
-// Every skin opens at once with the first prestige, so none is worth more than another. The dev build has them all
-// from the start. A skin whose art isn't drawn yet (`ready` false in words.js) shows only in the dev build.
+// A new factory picks one of the first skins (`first` in words.js); the rest open together with the first prestige,
+// so none is worth more than another. The dev build has them all from the start. A skin whose art isn't drawn yet
+// (`ready` false in words.js) shows only in the dev build.
 const skinsHere = () => FW.SKINS.filter(k => k.ready || DEV);
+const skinOpen = id => DEV || F.skinOpen(S, id);
+const COSMETIC = 'A look is purely cosmetic: it has no effect on gameplay, only on how the game looks and what everything is called.';
 function skinBody() {
-  const list = skinsHere(), open = DEV || F.skinsOpen(S);
-  if (list.length < 2 || !open) return [];
-  return [el('h3', {}, 'Look'), el('p', { class: 'dim' }, 'Change how the game looks and what everything is called. Nothing else changes, and any save works with any look.'),
-    ...list.map(k => el('div', { class: 'card' }, el('div', { class: 'row' },
+  const list = skinsHere(), open = list.filter(k => skinOpen(k.id)), shut = list.filter(k => !skinOpen(k.id));
+  if (list.length < 2) return [];
+  return [el('h3', {}, 'Look'), el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look.`),
+    ...open.map(k => el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, k.n), el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)'))),
-      btn(S.skin === k.id ? 'In use' : 'Use', () => { S.skin = k.id; persist(true); applySkin(); }, { class: 'primary', disabled: S.skin === k.id }))))];
+      btn(S.skin === k.id ? 'In use' : 'Use', () => { if (result(F.chooseSkin(S, k.id))) { persist(true); applySkin(); } }, { class: 'primary', disabled: S.skin === k.id })))),
+    shut.length > 0 && el('p', { class: 'dim' }, `${andList(shut.map(k => k.n))} ${shut.length > 1 ? 'open' : 'opens'} at prestige 1. To pick again before then, start over under Your save.`)];
+}
+/* A new factory's first question: which look to play in. Tapping one puts it on at once, behind the card; Start
+   settles it. Each choice shows that look's first line: its purchaser, first machine and seller, and their goods. */
+function skinPicker() {
+  const m = $('modal'), first = skinsHere().filter(k => k.first), later = skinsHere().filter(k => !k.first);
+  if (first.length < 2) { F.chooseSkin(S, S.skin, true); return; }
+  const pick = id => { if (S.skin !== id && result(F.chooseSkin(S, id))) { applySkin(); draw(); } };
+  const draw = () => {
+    const looks = first.map(k => {
+      FW.use(k.id); A.useSkin(k.id); // drawn and named in that look, whatever is in use
+      const arrow = () => el('span', { class: 'dim' }, '→');
+      const look = el('div', { class: 'look', role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
+        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(k.id); } } },
+        el('h3', {}, k.n), el('p', { class: 'dim' }, k.d),
+        el('div', { class: 'row' }, buildIcon('buyer', 32, 'iron_ore'), arrow(), buildIcon('smelter', 32), arrow(), buildIcon('seller', 32)),
+        el('p', { class: 'dim' }, `${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}`));
+      return look;
+    });
+    FW.use(S.skin); A.useSkin(S.skin);
+    m.replaceChildren(el('div', { class: 'card picker', role: 'dialog', 'aria-label': 'Choose a look' },
+      el('h2', {}, 'Choose a look'),
+      el('p', {}, `Pick the one you like. ${COSMETIC}`),
+      el('div', { role: 'radiogroup', 'aria-label': 'Looks', class: 'looks' }, looks),
+      later.length > 0 && el('p', { class: 'dim' }, `${andList(later.map(k => k.n))} ${later.length > 1 ? 'open' : 'opens'} at your first prestige.`),
+      btn('Start', () => { F.chooseSkin(S, S.skin, true); persist(true); m.hidden = true; renderPanel(); renderCoach(); }, { class: 'primary' })));
+    m.hidden = false; renderCoach(); // the tutorial waits behind it
+  };
+  draw();
 }
 /* Put the save's skin in use: its words everywhere, then everything drawn again. */
 function applySkin() {
@@ -2242,6 +2274,7 @@ function adopt(next, withAway) {
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
   applySkin(); scheduleProject(50);
+  if (!S.chosen) skinPicker(); // a new factory picks its look first
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
 /* A short absence is simply played through. A long one is owed until the player picks how to take it. */
