@@ -243,13 +243,17 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #modal { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 11; }
 #modal .card { width: 100%; max-width: 320px; padding: 16px; gap: 8px; }
 #modal .picker { max-height: 100%; overflow-y: auto; }
-#modal .looks { display: flex; flex-direction: column; gap: 8px; }
-#modal .look { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; cursor: pointer; background: var(--cream); box-shadow: inset 0 0 0 2px var(--cream-lo); }
-#modal .look[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--gold); }
-#modal .look { position: relative; }
-#modal .look .edu { position: absolute; top: 6px; right: 8px; font-size: 22px; line-height: 1; filter: drop-shadow(1px 1px 0 var(--line)); }
-#modal .look .row { gap: 6px; align-items: center; }
-#modal .look canvas { width: 32px; height: 32px; flex: none; }
+/* Looks, in the new-game picker and the Menu's Look sub-panel: a compact two-column grid of small cards. */
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.look { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; background: var(--cream); box-shadow: inset 0 0 0 2px var(--cream-lo); min-width: 0; }
+.look h3 { font-size: 15px; line-height: 1.1; }
+.look p { font-size: 13px; flex: 1; }
+.look[role="radio"] { cursor: pointer; }
+.look[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--gold); }
+.look .edu { position: absolute; top: 4px; right: 6px; font-size: 18px; line-height: 1; filter: drop-shadow(1px 1px 0 var(--line)); }
+.look .row { gap: 2px; align-items: center; }
+.look canvas { width: 24px; height: 24px; flex: none; }
+.look button { justify-content: center; }
 #modal .big { font-size: 40px; line-height: 1.1; color: var(--accent); }
 #modal .keep { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
 #modal .keep .chip { justify-content: flex-start; min-height: 36px; }
@@ -313,6 +317,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #pausebar button span { display: inline-block; min-width: 2ch; text-align: left; font-variant-numeric: tabular-nums; }
 #app.paused #news { top: 138px; } /* below the bar */
 [data-cost].poor, [data-rp].poor { filter: grayscale(.85); opacity: .55; } /* can't afford it yet */
+#warnoff { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 38px; padding: 0 4px 2px; line-height: 1; font-size: 11px; }
+#warnoff b { font-size: 15px; color: #d8322a; }
 #pause { flex: none; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 38px; padding: 0 4px 2px; line-height: 1; }
 #pause b { font-size: 19px; }
 #speed span { font-size: 11px; }
