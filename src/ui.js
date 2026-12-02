@@ -702,11 +702,16 @@ const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
 // it applies to this run. `tint`, if any, shades tiles under the figures.
 const OK_INK = '#8dff96', MID_INK = '#ffd23f', BAD_INK = '#ff8066', COOL_INK = '#8fd8ff';
 const smogFig = n => Math.abs(n) >= 9.95 ? String(Math.round(n)) : n.toFixed(1);
+const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
     head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
     say: head => `Room efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
+  { id: 'rust', n: 'Rust', show: () => F.mech(S, 'rust'),
+    head: cells => { const m = cells.filter(c => c && c.rl !== undefined); return m.length ? lostFig(m.reduce((t, c) => t + c.rl, 0) / m.length) : ''; },
+    say: head => head ? `Goods reach buildings in this room ${head.replace('-', '')} points less pure on average` : 'Nothing has arrived anywhere yet',
+    badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
   { id: 'wear', n: 'Wear', show: () => F.mech(S, 'wear'),
     head: cells => { const m = cells.filter(c => c && F.isMachine(c.t)); return m.length ? pct(m.reduce((t, c) => t + F.wearOf(c), 0) / m.length) : ''; },
     say: head => `Machines in this room are ${head || 'not'} worn on average`,
@@ -1249,6 +1254,8 @@ function renderInspector() {
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
+    const rust = rustText(c);
+    if (rust) kids.push(line(el('span', { class: 'dim' }, rust)));
     const worn = wearText(c, r, i);
     if (worn) kids.push(line(el('span', { class: 'dim', id: 'i-wear' }, worn)));
     const power = powerText(c);
@@ -1327,6 +1334,13 @@ function smogText(c, r, i) {
   if (c.t === 'lab' || c.t === 'biglab') return `Smog: none for study, but ${n(F.SMOG.dump)} for each slag or scrap${half}`;
   if (c.t === 'scrubber') return 'Its reach shows on the floor while it is selected.';
   if (c.t === 'generator') return `Smog: ${n(F.POWER.smog)} a second while it burns`;
+  return '';
+}
+/* What rust does here (rust only): how much purity goods lose on the way, or how fast a belt rusts them. */
+function rustText(c) {
+  if (!F.mech(S, 'rust')) return '';
+  if (c.t === 'belt' || c.t === 'split' || c.t === 'sorter') return `Rust: goods lose a point of purity for every ${F.rustTiles(S)} tiles of belt`;
+  if (c.rl !== undefined) return `Rust: goods arrive ${per(c.rl)} points less pure, on average`;
   return '';
 }
 /* How worn a machine is, and what that costs it (wear only). */
@@ -1543,6 +1557,7 @@ function levelCard() {
     el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
     el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(a => a.name))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
     L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The smog meter is first in the rooms bar: tap it for the numbers. Each building\'s smog shows when you inspect it.'),
+    L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows Rust to see how much purity goods lose on the way to each building. Lifts and bridges don\'t rust; Coated belts (research) halve it.'),
     L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect a machine to see how worn it is, or tap the Loads button until it shows Wear. Upkeep (research) brings maintenance depots, in the Plant menu.'),
     L && L.mech === 'power' && el('p', { class: 'dim' }, 'The power meter is first in the rooms bar: tap it for the numbers. Solar panels come early, coal generators with Alloys; both are in the Plant menu.'),
     L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. Assaying brings sorters that split a line by purity.'),

@@ -585,6 +585,9 @@ const RESEARCH = [
   T('upkeep', 'Upkeep', 200, ['gears'], [['make', 'gear', 100]], { machines: ['depot'], mech: 'wear' }),
   T('hardened', 'Hardened parts', 120000, ['upkeep', 'beams'], [['make', 'beam', 200]], { bonus: { wear: 0.3 }, mech: 'wear' }),
   T('crews', 'Field crews', 4000000, ['hardened', 'motors', 'assembly'], [['study', 'motor', 300]], { feature: 'crews', mech: 'wear' }),
+  // Rust.
+  T('coating', 'Coated belts', 60000, ['logistics', 'alloys'], [['make', 'steel', 200]], { feature: 'coated', mech: 'rust' }),
+  T('sealed', 'Sealed lines', 9000000, ['coating', 'aluminium'], [['study', 'foil', 100]], { feature: 'sealed', mech: 'rust' }),
 ];
 // Upgrades bought with research points. Each stays hidden until a research or milestone opens it (see upOpen).
 // Each level costs `mult` times the last and then `steep` times more again for every level already bought, so
@@ -969,6 +972,9 @@ const MILESTONES = [
   Object.assign(Mi('lightson', 'Lights on', 'Own 20 machines with no brownout', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'power' }),
   Object.assign(Mi('sunny', 'Sunny side', 'Own 40 solar panels', '', s => [owned(s, 'solar'), 40], s => !!s.research.solar, { bonus: { speed: 0.03 } }), { mech: 'power' }),
   Object.assign(Mi('surplus', 'Surplus', 'Have twice the power you use, with 40+ machines', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.05 } }), { mech: 'power' }),
+  // Rust.
+  Object.assign(Mi('spotless', 'Spotless', 'Sell 10,000 goods that lost no purity on the way', '', s => [s.runs.fresh || 0, 1e4], after('black'), { bonus: { value: 0.05 } }), { mech: 'rust' }),
+  Object.assign(Mi('tightship', 'Tight ship', 'Have 30 machines whose goods arrive less than a point the worse', '', s => [Math.min(30, s.rooms.reduce((n, cells) => n + cells.filter(c => c && isMachine(c.t) && c.rl !== undefined && c.rl < 1).length, 0)), 30], after('line'), { bonus: { speed: 0.03 } }), { mech: 'rust' }),
   // Wear.
   Object.assign(Mi('wellkept', 'Well kept', 'Own 20 machines, none worn past 10%', '', s => [owned(s, isMachine) >= 1 && worstWear(s) <= 0.1 ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'wear' }),
   Object.assign(Mi('crewchief', 'Crew chief', 'Use 1,000 gears in maintenance depots', '', s => [s.runs.depot || 0, 1000], s => !!s.research.upkeep, { bonus: { wear: 0.1 } }), { mech: 'wear' }),
@@ -1025,6 +1031,8 @@ const LEVELS = [
     d: 'Purchasers and machines draw power while they work. Every room brings a little from the mains; solar panels and coal generators make more, though coal makes smog. When the floor wants more than it has, everything runs slower in proportion: a brownout, never a stop.' },
   { mech: 'wear', n: 'Wear', tease: 'Things will start to rattle. The next factory\'s machines won\'t stay new for long.',
     d: 'Machines wear as they run, and a worn machine runs a quarter slower; it takes a few minutes of work. Maintenance depots, fed with gears, keep the machines around them in repair and bring worn ones back to new.' },
+  { mech: 'rust', n: 'Rust', tease: 'Damp gets in. In the next factory, goods won\'t keep for long out on the belts.',
+    d: 'Goods lose purity as they ride: a point for every 3 belt tiles (splitters and sorters count; lifts and bridges don\'t). Short lines keep goods pure; Coated belts and Sealed lines, from research, slow it.' },
 ];
 const level = s => s.prestige || 0;
 const mech = (s, id) => LEVELS.slice(0, level(s)).some(L => L.mech === id) || (!!s.always && s.always.includes(id));
@@ -1520,7 +1528,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr']);
+  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
@@ -1666,6 +1674,14 @@ function coverOf(s, t) {
 const reachOf = (s, t) => t === 'depot' && feature(s, 'crews') ? 3 : BURNERS[t].reach; // Field crews: depots reach 12 tiles
 const scrubCover = s => coverOf(s, 'scrubber');
 const scrubbing = c => !!c && c.t === 'scrubber' && c.burn > 0;
+
+/* ---------- rust (prestige 5 and up: see LEVELS) ---------- */
+// A good loses a point of purity for every `tiles` belt tiles it rides (splitters and sorters count; lifts and bridges
+// don't). Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same.
+// Coated belts and Sealed lines each double the tiles a point takes.
+const RUST = { tiles: 3 };
+const REACHES = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']); // where goods leave the floor
+const rustTiles = s => RUST.tiles * (feature(s, 'coated') ? 2 : 1) * (feature(s, 'sealed') ? 2 : 1);
 
 /* ---------- wear (prestige 4 and up: see LEVELS) ---------- */
 // A machine wears while it runs: from new to fully worn in about `rise` seconds of work (twice as fast in Overdrive),
@@ -1878,9 +1894,19 @@ function createSim(s) {
   sim.pay = payroll(s); sim.payN = s.staff.length;
   const modAt = (r, i) => sim.unpaid ? null : sim.mods[r][i]; // unpaid staff give nothing
 
-  function give(r, j, from, it, pu, carry) {
+  function give(r, j, from, it, pu, carry, g0) {
     const c = s.rooms[r][j];
     const g = { i: it, pu, p: carry, f: from, m: s.tick };
+    if (sim.rusty) { g.w = g0 && g0.w || 0; g.l = g0 && g0.l || 0; } // tiles ridden towards the next point, and points lost
+    if (sim.rusty && (c.t === 'belt' || c.t === 'split' || c.t === 'sorter') && ++g.w >= sim.rustEvery) {
+      g.w -= sim.rustEvery;
+      if (g.pu > 0) { g.pu--; g.l++; }
+    }
+    if (sim.rusty && (isMachine(c.t) || REACHES.has(c.t))) { // where goods end up: how much purity they lose on the way here
+      const lost = g0 && g0.l || 0;
+      c.rl = c.rl === undefined ? lost : c.rl + (lost - c.rl) * 0.1;
+      if ((c.t === 'seller' || c.t === 'bigsell') && !lost) bump(s.runs, 'fresh');
+    }
     switch (c.t) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
@@ -1905,7 +1931,7 @@ function createSim(s) {
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
   }
-  function push(r, i, d, it, pu, carry) {
+  function push(r, i, d, it, pu, carry, g0) {
     const cells = s.rooms[r], k0 = nb(r, i, d);
     if (k0 < 0) return false;
     // Any part of a big building counts as the building, through one of its input edges.
@@ -1936,7 +1962,7 @@ function createSim(s) {
         return false;
       }
     }
-    give(r, j, from, it, pu, carry);
+    give(r, j, from, it, pu, carry, g0);
     return true;
   }
   function buy(c, m) {
@@ -1956,6 +1982,7 @@ function createSim(s) {
     // Power: this tick runs at the voltage the readings give; what it draws and makes moves them.
     sim.powered = mech(s, 'power'); sim.use = 0; sim.gen = 0; sim.volt = voltage(s);
     sim.worn = mech(s, 'wear');
+    sim.rusty = mech(s, 'rust'); sim.rustEvery = rustTiles(s);
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
@@ -2061,24 +2088,24 @@ function createSim(s) {
         } else {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
-          if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, g.pu, carryOf(g));
-          else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g));
-          else if (c.t === 'sorter') ok = push(r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g.i, g.pu, carryOf(g));
+          if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, g.pu, carryOf(g), g);
+          else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g), g);
+          else if (c.t === 'sorter') ok = push(r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g.i, g.pu, carryOf(g), g);
           else if (c.t === 'split') {
             const outs = splitLinks(s.rooms[r], r, i).outs, L = sim.route;
             // With Clog sensing, lines that are backed up further on are left alone while any other is moving.
             const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, sim.ahead)])) : null;
             const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
             // A priority side gets everything it can take; only the overflow is shared out.
-            if (c.prio !== undefined && use.includes(c.prio)) ok = push(r, i, c.prio, g.i, g.pu, carryOf(g));
+            if (c.prio !== undefined && use.includes(c.prio)) ok = push(r, i, c.prio, g.i, g.pu, carryOf(g), g);
             let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d)); // take turns
             // With Load balancing, the line with the most free room goes first; ties keep taking turns.
             if (L >= 2) order = order.sort((a, b) => ahead.get(b).room - ahead.get(a).room);
-            for (const d of order) if (!ok && push(r, i, d, g.i, g.pu, carryOf(g))) { c.rr = (d + 1) & 3; ok = true; }
+            for (const d of order) if (!ok && push(r, i, d, g.i, g.pu, carryOf(g), g)) { c.rr = (d + 1) & 3; ok = true; }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
             if (e && e.t === 'exit' && hasRoom(e.q)) {
-              enqueue(e.q, { i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, step); ok = true; c.sent = (c.sent || 0) + 1;
+              enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), step); ok = true; c.sent = (c.sent || 0) + 1;
             }
           }
           if (ok) q.shift();
@@ -2307,7 +2334,8 @@ function revive(raw) {
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m));
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
   const okPure = a => Array.isArray(a) && a.length <= 8 && a.every(x => int(x, 100));
-  const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100));
+  const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100)
+    && (g.w === undefined || int(g.w, 99)) && (g.l === undefined || int(g.l, 100)));
   for (let r = 0; r < s.rooms.length; r++) {
     const cells = s.rooms[r], plan = emptyRoom(r, s.open[r]);
     for (let i = 0; i < cells.length; i++) {
@@ -2335,6 +2363,7 @@ function revive(raw) {
       if (own(BURNERS, c.t) && !(int(c.fx, BURNERS[c.t].hold) && Number.isFinite(c.burn) && c.burn >= 0 && c.burn <= BURNERS[c.t].every)) Object.assign(c, { fx: 0, burn: 0 });
       if (c.pk !== undefined && !Number.isFinite(c.pk)) delete c.pk;
       if (c.wr !== undefined && !(Number.isFinite(c.wr) && c.wr >= 0 && c.wr <= 1)) delete c.wr;
+      if (c.rl !== undefined && !(Number.isFinite(c.rl) && c.rl >= 0)) delete c.rl;
       delete c.pa;
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (isMachine(c.t) && c.inRel !== undefined && !(Array.isArray(c.inRel) && c.inRel.length === portsOf(c.t) && !isBig(c.t)
@@ -2387,7 +2416,7 @@ const api = {
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
-  POWER, mains, drawOf, supplied, voltage, powerOK, WEAR, wearOf, wornSpeed, worstWear, reachOf,
+  POWER, mains, drawOf, supplied, voltage, powerOK, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -36,6 +36,7 @@ const PLAYER = {
   rpOdds: 0.25, // while saving for research, this share of research income goes on upgrades
   wages: 0.15, // staff are hired only while the wage bill stays under this share of income
   assayer: 6, // purity points staff add to purchases once there are any
+  ride: 3, // belt tiles a good rides from one machine to the next (rust takes a point every so many)
 };
 
 /* The building that makes each good. Blast furnaces and recyclers are second ways to make iron ingots. */
@@ -82,6 +83,7 @@ function pace(opts = {}) {
 
   /* ---- a line of each product, at today's speeds: per good a second, its machines, purchasers and floor ---- */
   let B = F.bonuses(s), cache = null;
+  const rideLoss = () => F.mech(s, 'rust') ? P.ride / F.rustTiles(s) : 0; // purity a good loses between stages
   const orePurity = ore => { if (!F.pure(s)) return F.PAR; const [a, b] = F.purityRange(s, grade[ore]); return Math.min(100, (a + b) / 2 + (hires ? P.assayer : 0)); };
   function line(G, memo) {
     if (memo[G]) return memo[G];
@@ -100,9 +102,9 @@ function pace(opts = {}) {
         pos: Math.max(0, sm), neg: Math.min(0, sm), kw: F.drawOf(k) * n };
       let sum = 0, cnt = 0;
       for (const x of m.in) {
-        const q = F.need(m, x) * cycles, sub = line(x, memo);
-        if (!sub.ok || sub.pu < F.minPu(s, k)) return (memo[G] = { ok: false });
-        sum += sub.pu * F.need(m, x); cnt += F.need(m, x);
+        const q = F.need(m, x) * cycles, sub = line(x, memo), arrive = Math.max(0, sub.pu - rideLoss()); // rust on the way in
+        if (!sub.ok || arrive < F.minPu(s, k)) return (memo[G] = { ok: false });
+        sum += arrive * F.need(m, x); cnt += F.need(m, x);
         for (const f of ['mach', 'fl', 'buy', 'by', 'made', 'runs']) for (const key in sub[f]) add(out[f], key, sub[f][key] * q);
         for (const key in sub.w) add(out.w, key, sub.w[key] * F.need(m, x));
         out.floor += sub.floor * q; out.pos += sub.pos * q; out.neg += sub.neg * q; out.kw += sub.kw * q;
@@ -120,7 +122,8 @@ function pace(opts = {}) {
     for (const G of Object.keys(MAKER).concat(ORES)) {
       const l = line(G, memo);
       if (!l.ok) continue;
-      let value = F.saleValue(s, G, l.pu, null, B);
+      const sold = Math.max(0, l.pu - rideLoss()); // rust on the way to the seller or lab
+      let value = F.saleValue(s, G, sold, null, B);
       for (const x in l.by) value += l.by[x] * F.saleValue(s, x, Math.round(l.pu * 0.6), null, B);
       const study = F.REPORTS.includes(G) && F.unlocked(s, 'center') ? F.CENTER_RP : F.unlocked(s, 'biglab') ? F.BULK : 1;
       const per = P.eff * staffBoost() / l.floor; // goods a second per floor tile
@@ -129,7 +132,7 @@ function pace(opts = {}) {
       // Refuse is dumped, the dirtiest thing of all, until slag crushers and recyclers can take it (and take smog out).
       let pos = l.pos, neg = l.neg;
       for (const x in l.by) if (recycle) { const k = x === 'slag' ? 'crusher' : 'recycler'; neg += l.by[x] * (F.SMOG.green[k] / F.craftRate(s, k, null, B) + F.SMOG.sale); } else pos += l.by[x] * F.SMOG.dump;
-      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, l.pu, null, B) * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
+      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, sold, null, B) * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
     }
     return list;
   }
@@ -274,6 +277,7 @@ function pace(opts = {}) {
   function sideRuns(dt, r) {
     for (const k of KINDS) if (F.unlocked(s, k) && (s.runs[k] || 0) < TUNE.after) add(s.runs, k, P.trickle * dt);
     if (r.scrub) add(s.runs, 'scrubber', Object.values(tiles).reduce((a, b) => a + b, 0) / 8 / F.SCRUB.every * dt); // a scrubber per 8 tiles, a flux each 8 s
+    if (F.mech(s, 'rust') && rideLoss() < 1) { let n = 0; for (const x in r.sold) n += r.sold[x]; add(s.runs, 'fresh', n * (1 - rideLoss()) * dt); } // goods that lost nothing
     if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a gear each 10 s
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
@@ -298,7 +302,7 @@ function pace(opts = {}) {
     s.rooms = s.rooms.map((_, r) => {
       const cells = F.emptyRoom(r, s.open[r]), share = OPEN[r] / total;
       for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
-      for (let k = Math.round(machines * share); k > 0; k--) cells.push({ t: 'smelter', u: 0.97 });
+      for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
       if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
       if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
       return cells;

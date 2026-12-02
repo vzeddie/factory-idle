@@ -1983,6 +1983,37 @@ test('a maintenance depot burning gears keeps the machines around it in repair, 
   const back = F.revive(JSON.parse(JSON.stringify(Object.assign(s, { lastSeen: 0 }))));
   assert.strictEqual(back.rooms[0][at(5, 5)].wr, cell(s, 5, 5).wr, 'wear is saved');
 });
+/* ---------- rust ---------- */
+const RUSTY = F.LEVELS.findIndex(L => L.mech === 'rust') + 1; // the first level with rust
+/* Goods of purity 60, put on a first belt, ride `n` more belt tiles east along row 0 into a seller; returns what the
+   seller saw. (A good counts the tiles it moves onto, so the one it was put on doesn't count.) */
+function ride(level, n, extra = () => {}) {
+  const s = rich(2); s.prestige = level; delete s.research.coating; delete s.research.sealed; extra(s); // the Annex is 11 wide
+  for (let x = 0; x <= n; x++) put(s, x, 0, 'belt', E, {}, 1);
+  put(s, n + 1, 0, 'seller', Wd, {}, 1); cell(s, n + 1, 0, 1).ins = [3];
+  const sim = F.createSim(s);
+  for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0, 1).q.length) cell(s, 0, 0, 1).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
+  return { s, seller: cell(s, n + 1, 0, 1), best: s.best };
+}
+test('goods lose a point of purity for every 3 belt tiles they ride, the same every time', () => {
+  const r = ride(RUSTY, 6);
+  near(r.seller.rl, 2, 1e-6, 'six tiles: two points'); assert.strictEqual(r.best, 58);
+  assert.strictEqual(ride(RUSTY, 2).best, 60, 'two tiles: none yet');
+  assert.strictEqual(ride(RUSTY, 6, s => { s.research.coating = true; }).best, 59, 'Coated belts: a point every 6 tiles');
+  assert.strictEqual(ride(RUSTY - 1, 6).best, 60, 'no rust below its level');
+  assert(ride(RUSTY, 2).s.runs.fresh > 0 && !ride(RUSTY, 6).s.runs.fresh, 'goods that lost nothing count for Spotless');
+});
+test('rust counts belts, splitters and sorters, not bridges or lifts, and its count is saved', () => {
+  const s = rich(2); s.prestige = RUSTY; delete s.research.coating; delete s.research.sealed;
+  put(s, 0, 0, 'belt', E); put(s, 1, 0, 'bridge', E); put(s, 2, 0, 'belt', E); put(s, 3, 0, 'lift', E, { to: 1, at: at(5, 5, 1) });
+  put(s, 6, 5, 'seller', Wd, {}, 1); s.rooms[1][at(6, 5, 1)].ins = [3];
+  const sim = F.createSim(s);
+  for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0).q.length) cell(s, 0, 0).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
+  near(s.rooms[1][at(6, 5, 1)].rl, 0, 1e-9, 'two belts: no point lost; the bridge, lift and exit count for nothing');
+  cell(s, 0, 0).q = [{ i: 'plate', pu: 50, p: 0.2, f: Wd, m: 0, w: 2, l: 4 }];
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual([back.rooms[0][at(0, 0)].q[0].w, back.rooms[0][at(0, 0)].q[0].l], [2, 4]);
+});
 test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
   const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;
   put(s, 2, 2, 'scrubber', 0); Object.assign(cell(s, 2, 2), { fx: 3, burn: 4 });
