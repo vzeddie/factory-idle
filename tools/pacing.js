@@ -162,16 +162,33 @@ function pace(opts = {}) {
     if (F.unlocked(s, 'solar')) { const n = gap / (F.POWER.solar * out); plants.push({ pf: used / (used + n * SOLAR_FLOOR), volt: 1, smog: 0, kw, gen: gap, solar: n }); }
     return plants.reduce((a, b) => b.pf * b.volt > a.pf * a.volt ? b : a);
   }
-  /* The factory's utilities: power, then smog and the levy. `f` is the share of full output left after both. dS and
-     dC are more smog and more air, to judge a purchase; `scrub` holds the scrubber choice fixed. */
+  /* ---- wear: worn machines, or depots and the floor and gears they take ---- */
+  // Without depots every machine runs worn, so each line needs more of them. Once depots are researched the player
+  // can keep every line in repair instead, at a depot and its share of a gear line for every 8 tiles (12 with Field
+  // crews). Whichever leaves more output; `wf` is the share of full output left.
+  const DEPOT_FLOOR = 2;
+  function wear() {
+    if (!F.mech(s, 'wear')) return { wf: 1, kept: false };
+    const list = prod(), keep = 1 - F.WEAR.loss * Math.max(0, 1 - B.wear);
+    let out = 0, all = 0;
+    for (const G in tiles) {
+      const p = list[G]; if (!p || !tiles[G]) continue;
+      let mfl = 0; for (const k in p.l.fl) mfl += p.l.fl[k];
+      out += tiles[G] * p.l.floor / (p.l.floor + mfl * (1 / keep - 1)); all += tiles[G];
+    }
+    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? 1 / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
+    return kept > worn ? { wf: kept, kept: true } : { wf: worn, kept: false };
+  }
+  /* The factory's utilities: power and wear, then smog and the levy. `f` is the share of full output left after them
+     all. dS and dC are more smog and more air, to judge a purchase; `scrub` holds the scrubber choice fixed. */
   function air(dK = 0, dM = 0, dS = 0, dC = 0, scrub) {
-    const g = grid(dK, dM), e = g.pf * g.volt;
-    if (!smoggy()) return { f: e, L: 0, smog: 0, clear: 1, scrub: false, g };
+    const g = grid(dK, dM), w = wear(), e = g.pf * g.volt * w.wf;
+    if (!smoggy()) return { f: e, L: 0, smog: 0, clear: 1, scrub: false, g, w };
     const list = prod(), clear = F.clearing(s, B) + dC, gross = income();
     const at = sc => {
       let smog = dS; for (const G in tiles) if (list[G] && tiles[G]) smog += tiles[G] * spt(list[G], sc);
       const f = (sc ? 1 / (1 + SCRUB_FLOOR) : 1) * e, L = F.levyOf(Math.max(0, smog * f + g.smog), clear);
-      return { f, L, smog, clear, scrub: sc, net: gross * f * (1 - L), g };
+      return { f, L, smog, clear, scrub: sc, net: gross * f * (1 - L), g, w };
     };
     if (scrub !== undefined) return at(scrub);
     const plain = at(false);
@@ -226,7 +243,7 @@ function pace(opts = {}) {
     const a = air(), scale = o => { for (const k in o) o[k] *= a.f; };
     [made, sold, runs, study].forEach(scale);
     return { money: money * a.f * (1 - a.L), rp: rp * a.f, made, sold, runs, study, wages, levy: money * a.f * a.L, smog: a.smog * a.f, clear: a.clear, scrub: a.scrub,
-      kw: a.g.kw, volt: a.g.volt, pf: a.g.pf, solar: a.g.solar || 0 };
+      kw: a.g.kw, volt: a.g.volt, pf: a.g.pf, solar: a.g.solar || 0, wf: a.w.wf, kept: a.w.kept };
   }
 
   /* ---- research clues: a trickle of goods sent to a lab, or made on the side ---- */
@@ -257,6 +274,7 @@ function pace(opts = {}) {
   function sideRuns(dt, r) {
     for (const k of KINDS) if (F.unlocked(s, k) && (s.runs[k] || 0) < TUNE.after) add(s.runs, k, P.trickle * dt);
     if (r.scrub) add(s.runs, 'scrubber', Object.values(tiles).reduce((a, b) => a + b, 0) / 8 / F.SCRUB.every * dt); // a scrubber per 8 tiles, a flux each 8 s
+    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a gear each 10 s
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
     if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
@@ -282,6 +300,7 @@ function pace(opts = {}) {
       for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
       for (let k = Math.round(machines * share); k > 0; k--) cells.push({ t: 'smelter', u: 0.97 });
       if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
+      if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
       return cells;
     });
     s.staff = [...Array(legends)].map((_, k) => ({ id: k, rar: F.RARITY.length - 1, perks: [] }));

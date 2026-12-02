@@ -220,7 +220,7 @@ function draw(alpha, time) {
       sg.fillStyle = '#d9ffd9'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
     });
   }
-  if (sel !== null && cells[sel] && cells[sel].t === 'scrubber') for (const j of F.reachCells(r, sel, F.SCRUB.reach)) if (!F.isFixed(cells[j])) at(j, () => {
+  if (sel !== null && cells[sel] && F.BURNERS[cells[sel].t] && F.reachOf(S, cells[sel].t)) for (const j of F.reachCells(r, sel, F.reachOf(S, cells[sel].t))) if (!F.isFixed(cells[j])) at(j, () => {
     sg.fillStyle = 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
     sg.fillStyle = '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
   });
@@ -707,6 +707,14 @@ const OVERLAYS = [
     head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
     say: head => `Room efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
+  { id: 'wear', n: 'Wear', show: () => F.mech(S, 'wear'),
+    head: cells => { const m = cells.filter(c => c && F.isMachine(c.t)); return m.length ? pct(m.reduce((t, c) => t + F.wearOf(c), 0) / m.length) : ''; },
+    say: head => `Machines in this room are ${head || 'not'} worn on average`,
+    badge: c => F.isMachine(c.t) ? [pct(F.wearOf(c)), F.wearOf(c) < 0.25 ? OK_INK : F.wearOf(c) < 0.75 ? MID_INK : BAD_INK] : null,
+    tint: (cells, r, paint) => { // the tiles a working depot keeps in repair
+      const done = new Set(), reach = F.reachOf(S, 'depot');
+      cells.forEach((c, i) => { if (c && c.t === 'depot' && F.burning(c)) for (const j of F.reachCells(r, i, reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(255,210,63,.22)'); } });
+    } },
   { id: 'power', n: 'Power', show: () => F.mech(S, 'power'),
     head: cells => per(Math.max(0, cells.reduce((t, c) => t + (c && c.pk > 0 ? c.pk : 0), 0))),
     say: head => `This room draws ${head} kW`,
@@ -834,7 +842,7 @@ const MENUS = [
   { id: 'make', n: 'Make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', n: 'Route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
   { id: 'sell', n: 'Sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', n: 'Plant', show: null, list: () => ['solar', 'generator', 'scrubber'] }, // `show` null: the first one unlocked
+  { id: 'plant', n: 'Plant', show: null, list: () => ['solar', 'generator', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1045,6 +1053,7 @@ const HELP = {
   biglab: ['Research, 15% more', 'A wide lab: takes goods along both long sides, up to four belts, and earns 15% more research.'],
   center: ['Studies reports, 2.5× research', 'Takes only reports (assay reports, stress reports and dossiers), from any side, and earns 2.5 times their research.'],
   buyer: [null, 'Buys ore and sends it out of the front.'],
+  depot: ['Keeps machines in repair', 'Uses a gear, fed from any side, every 10 seconds. While it works, machines on the 8 tiles around it don\'t wear, and worn ones come back to new.'],
   generator: ['Coal into power', 'Burns coal, fed from any side, one every 4 seconds. While it burns it makes 8 kW of power, and smog.'],
   solar: ['Power, always', 'Makes 2 kW of power, day and night, with nothing to feed it. It takes a tile of floor.'],
   scrubber: ['Halves smog nearby', 'Burns flux, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their smog.'],
@@ -1142,6 +1151,7 @@ function status(c, r, i) {
   if (c.t === 'scrubber') return F.scrubbing(c) ? ['Scrubbing', 'good'] : ['Out of flux', 'bad'];
   if (c.t === 'generator') return F.burning(c) ? ['Making power', 'good'] : ['Out of coal', 'bad'];
   if (c.t === 'solar') return ['Making power', 'good'];
+  if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of gears', 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
@@ -1239,6 +1249,8 @@ function renderInspector() {
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
+    const worn = wearText(c, r, i);
+    if (worn) kids.push(line(el('span', { class: 'dim', id: 'i-wear' }, worn)));
     const power = powerText(c);
     if (power) kids.push(line(el('span', { class: 'dim' }, power)));
     const smog = smogText(c, r, i);
@@ -1317,6 +1329,12 @@ function smogText(c, r, i) {
   if (c.t === 'generator') return `Smog: ${n(F.POWER.smog)} a second while it burns`;
   return '';
 }
+/* How worn a machine is, and what that costs it (wear only). */
+function wearText(c, r, i) {
+  if (!F.mech(S, 'wear') || !F.isMachine(c.t)) return '';
+  const by = sim.depots && sim.depots[r] && sim.depots[r].get(i), fixing = by && by.some(k => F.burning(S.rooms[r][k]));
+  return `Wear: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B))} of its speed${fixing ? ' · a depot is keeping it in repair' : by ? ' · a depot is in reach, but out of gears' : ''}`;
+}
 /* What a building does to the power, as plain facts (power only). */
 function powerText(c) {
   if (!F.mech(S, 'power')) return '';
@@ -1333,6 +1351,7 @@ function liveInspector() {
   const [text, tone] = status(c, ui.sel.r, ui.sel.i);
   e.textContent = text; e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
+  if ($('i-wear')) $('i-wear').textContent = wearText(c, ui.sel.r, ui.sel.i);
   if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
   if ($('i-flux')) { const b = F.BURNERS[c.t]; $('i-flux').textContent = `${ITEMS[b.fuel].n} ${c.fx} of ${b.hold}${F.burning(c) ? ` · ${Math.ceil(c.burn)}s left on this one` : ''}`; }
   const box = $('i-goods');
@@ -1524,6 +1543,7 @@ function levelCard() {
     el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
     el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(a => a.name))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
     L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The smog meter is first in the rooms bar: tap it for the numbers. Each building\'s smog shows when you inspect it.'),
+    L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect a machine to see how worn it is, or tap the Loads button until it shows Wear. Upkeep (research) brings maintenance depots, in the Plant menu.'),
     L && L.mech === 'power' && el('p', { class: 'dim' }, 'The power meter is first in the rooms bar: tap it for the numbers. Solar panels come early, coal generators with Alloys; both are in the Plant menu.'),
     L && L.mech === 'purity' && el('p', { class: 'dim' }, 'A purchaser\'s contract sets how pure its ore is: tap one to upgrade it. A corner pip on each good shows its purity, and a gem on a machine the least it will take. Assaying brings sorters that split a line by purity.'),
     btn('Start', () => { m.hidden = true; }, { class: 'primary' })));

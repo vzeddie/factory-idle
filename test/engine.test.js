@@ -603,7 +603,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
@@ -1953,6 +1953,35 @@ test('a coal generator burns a coal every 4 seconds for 8 kW, and makes smog; a 
   s.research.grid = true; s.research.drives = true; sim.B = F.bonuses(s);
   assert(F.bonuses(s).gen === 0.25 && F.bonuses(s).power === 0.2);
   assert(F.layoutSig(g) === F.layoutSig(Object.assign({}, g, { fx: 0, burn: 0, pk: 3 })), 'fuel and readings are not floor edits');
+});
+/* ---------- wear ---------- */
+const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear
+test('machines wear while they run, to a quarter slower in about three minutes; idle ones don\'t', () => {
+  const s = rich(); s.prestige = WORN; s.research.modes = true;
+  put(s, 1, 1, 'smelter', E); put(s, 1, 3, 'smelter', E); put(s, 1, 5, 'smelter', E); assert(F.setOp(s, 0, at(1, 3), 'over').ok);
+  const sim = F.createSim(s), feed = () => { for (const y of [1, 3]) { cell(s, 1, y).inv = { iron_ore: [40, 40] }; cell(s, 1, y).out = []; } };
+  for (let k = 0; k < 900; k++) { feed(); sim.step(); } // 90 s of work
+  near(cell(s, 1, 1).wr, 0.5, 0.01, 'half worn after 90 s'); near(cell(s, 1, 3).wr, 1, 1e-9, 'Overdrive wears twice as fast');
+  assert.strictEqual(F.wearOf(cell(s, 1, 5)), 0, 'an idle machine doesn\'t wear');
+  near(F.wornSpeed(s, cell(s, 1, 3)), 1 - F.WEAR.loss, 1e-9);
+  s.research.hardened = true; near(F.wornSpeed(s, cell(s, 1, 3)), 1 - F.WEAR.loss * 0.7, 1e-9, 'Hardened parts: worn machines lose less');
+  const below = rich(); below.prestige = WORN - 1; put(below, 1, 1, 'smelter', E);
+  const sim2 = F.createSim(below); for (let k = 0; k < 300; k++) { cell(below, 1, 1).inv = { iron_ore: [40, 40] }; cell(below, 1, 1).out = []; sim2.step(); }
+  assert.strictEqual(F.wearOf(cell(below, 1, 1)), 0, 'no wear below its level');
+});
+test('a maintenance depot burning gears keeps the machines around it in repair, and brings worn ones back', () => {
+  const s = rich(); s.prestige = WORN; s.research.upkeep = true; delete s.research.crews;
+  put(s, 1, 1, 'smelter', E); put(s, 2, 2, 'depot', 0); put(s, 5, 5, 'smelter', E);
+  const d = cell(s, 2, 2); assert(F.canTake(d, 0, 'gear', 50) && !F.canTake(d, 0, 'plate', 50));
+  cell(s, 1, 1).wr = 1; cell(s, 5, 5).wr = 0; d.burn = 5; // already at work
+  const sim = F.createSim(s);
+  for (let k = 0; k < 300; k++) { d.fx = 2; for (const [x, y] of [[1, 1], [5, 5]]) { cell(s, x, y).inv = { iron_ore: [40, 40] }; cell(s, x, y).out = []; } sim.step(); }
+  near(cell(s, 1, 1).wr, 0, 1e-9, 'repaired within 30 s'); near(cell(s, 5, 5).wr, 30 / F.WEAR.rise, 0.01, 'out of reach, it wears');
+  assert(s.runs.depot >= 3, 'a gear every 10 s');
+  assert.strictEqual(F.reachOf(s, 'depot'), 2); s.research.crews = true; assert.strictEqual(F.reachOf(s, 'depot'), 3, 'Field crews reach 12 tiles');
+  assert(F.layoutSig(cell(s, 1, 1)) === F.layoutSig(Object.assign({}, cell(s, 1, 1), { wr: 0.7 })), 'wear is not a floor edit');
+  const back = F.revive(JSON.parse(JSON.stringify(Object.assign(s, { lastSeen: 0 }))));
+  assert.strictEqual(back.rooms[0][at(5, 5)].wr, cell(s, 5, 5).wr, 'wear is saved');
 });
 test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
   const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;

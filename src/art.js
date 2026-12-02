@@ -528,6 +528,15 @@ function generator(g, c, time, on) {
   for (let k = 0; k < F.BURNERS.generator.hold; k++) px(g, 16, 9 + k * 3, 4, 2, k < (c.fx || 0) ? '#3b3f45' : '#757986');
   px(g, 5, 18, 14, 1, '#ffd23f'); // the busbar
 }
+/* A maintenance depot: a tool cabinet with a wrench on its door, a lamp that blinks while it works, and its gears. */
+function depot(g, c, time, on) {
+  body(g, '#c08a3e');
+  px(g, 4, 4, 16, 13, LINE); px(g, 5, 5, 14, 11, '#8a5a28'); px(g, 5, 5, 14, 1, '#d9a860');
+  for (let k = 0; k < 5; k++) px(g, 7 + k * 2, 13 - k * 2, 2, 2, '#d7dde2'); // the wrench
+  px(g, 6, 13, 3, 3, '#d7dde2'); px(g, 15, 5, 3, 3, '#d7dde2'); px(g, 16, 6, 1, 1, '#8a5a28');
+  px(g, 3, 1, 4, 3, LINE); px(g, 4, 2, 2, 1, on && step(time, 3, 2) ? '#ffd23f' : '#6b4a2a'); // the lamp
+  for (let k = 0; k < F.BURNERS.depot.hold; k++) px(g, 6 + k * 3, 18, 2, 2, k < (c.fx || 0) ? '#d7dde2' : '#6b4a2a');
+}
 /* A solar panel: a tilted grid of blue cells in a frame, with a glint that crosses it. */
 function solar(g, time) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
@@ -593,6 +602,7 @@ function tile(g, c, o) {
   if (c.t === 'sorter') sorter(g, c);
   else if (c.t === 'scrubber') scrubber(g, c, time, on);
   else if (c.t === 'generator') generator(g, c, time, on);
+  else if (c.t === 'depot') depot(g, c, time, on);
   else if (c.t === 'solar') { solar(g, time); return; }
   else if (c.t === 'buyer') buyer(g, c, time, on);
   else if (c.t === 'lift' || c.t === 'exit') {
