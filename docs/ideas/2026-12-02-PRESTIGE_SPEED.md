@@ -1,6 +1,6 @@
 # Prestige speed: +20% a level, flat, with a cap
 
-Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level.** The cap and how it meets the speed button are still open; ideas below.
+Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level, capped at 3× (prestige 10). Levels past 10 give no more speed and nothing else in its place**; the user will design prestige features instead. The free game speed tops out at 2× (2026-12-02-GAME_SPEED_UNLOCKS.md), so the most a player sees early in a run is 3× × 2× = 6×.
 
 ## Today
 
@@ -17,7 +17,7 @@ Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level.*
 - **Prestige speed** makes each step *bigger*: goods move further per 0.1 s step. With every belt upgrade and full Overclock a belt moves 2.08 tiles a second, so at prestige speed × a belt crosses 0.21 × tiles per step. Past ~4.8× goods would cross more than a tile a step, which the belt code was never written for.
 - They multiply in what you see (prestige 2.0× × button 4× looks like 8×), but only prestige speed hits the per-step limit.
 
-## Ideas
+## Ideas considered (1 chosen, the rest not wanted)
 
 1. **Cap prestige speed at 3× (prestige 10).** Belts stay at 0.62 tiles a step, well inside the limit, and it's a round "three times as fast as your first run". My pick.
 2. **Past the cap, prestige gives a head start instead of speed.** For example each level past 10 starts the run with more money, then with the Annex already bought, then the Mill. Veterans skip the beginning outright, which is what you want from the speed button anyway, and the mid and late game stay as hard as ever.
@@ -25,7 +25,7 @@ Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level.*
 4. **Past the cap, prestige gives warp**: a bigger warp bank, or faster banking. Speed you choose when to use.
 5. **Show both speeds as one number** on the speed button ("2× · factory 2.0×") so a player sees how fast things really are.
 
-I'd do 1 and 2, and keep 3 in reserve if veterans still find the start slow. Ideas 4 and 5 are cheap extras.
+Idea 2's head start became its own plan from prestige 2: 2026-12-02-HEAD_START.md.
 
 ## Work
 

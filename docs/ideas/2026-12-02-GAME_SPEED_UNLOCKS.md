@@ -2,6 +2,15 @@
 
 Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prestige. Nothing here is built.
 
+## Decided (2026-12-02)
+
+- **Free 2× until the Foundry is bought.** At prestige 0 it unlocks at $250K earned; from prestige 1 on it's there from minute one.
+- **2× is the most the free speed gives** ("so as to not go too stupid fast as prestige speed ups add up"). The free 4× and the 8× unlock are dropped.
+- After the Foundry, speed is as it is today: 2× and 4× by spending banked warp. (My reading: say if you also want warp capped at 2×.)
+- Measured: prestige 0 with free 2× from $250K until the Foundry ends at 39.1 days (today 38.8); the Mill comes at 41 min instead of 51.
+
+The rest of this file is the analysis that led there.
+
 ## What the user wants
 
 "Strong players basically run the game fast enough to skip the beginning part of the game quickly but still struggle with the mid and late game. 1× speed is pretty slow. I play the dev version at 2× speed at least." On the first round they leaned towards keeping banked warp time ("Banked time, I think").
