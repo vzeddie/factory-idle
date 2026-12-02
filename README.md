@@ -6,7 +6,7 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. It keeps its own save, separate from the game's, and never uses the account save.
+Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu can switch between the skins (industrial, sci-fi and fantasy) at any time; the sci-fi and fantasy skins have their names so far, and their art is still to come. It keeps its own save, separate from the game's, and never uses the account save.
 
 Saves from before the rooms were redesigned no longer load if they had bought the Mill or any later room, because those rooms changed shape; an unreadable save is kept in the browser under its own key rather than overwritten. Saves that stayed within the first two rooms still load, and are converted if they come from an older version.
 
@@ -46,11 +46,13 @@ Needs Node. No dependencies.
 node test/engine.test.js   # simulation tests
 node build.js              # dist/factory-idle.html and dist/factory-idle-dev.html
 node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too, --prestige 1 for a prestige run)
+node tools/skin-check.js   # after node build.js: walks every screen in each skin for leftover words (needs Playwright)
 bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
 ```
 
 | Path | Contents |
 | --- | --- |
+| `src/words.js` | The master dictionary: every name and word the game shows, in each skin (industrial, sci-fi, fantasy) |
 | `src/engine.js` | Rules and fixed-tick simulation, no DOM |
 | `src/art.js` | Pixel art: item sprites, machines, belts, staff, floors, page textures |
 | `src/ui.js` | Canvas rendering, camera, touch gestures, build menu, panels, saving |
@@ -59,7 +61,7 @@ bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # n
 | `tools/pacing.js` | A model of a strong player, used to balance the game's length; a test keeps it at about a month |
 | `android/` | The APK wrapper: manifest, one WebView activity, icon, and `build-apk.sh`, which uses the SDK's build tools directly (no Gradle) |
 
-Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`. So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
+Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`, by id; their names, in every skin, are in `src/words.js`, and a new good, machine or idea needs a line there too (the tests fail without one). So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
 
 ## Releases
 

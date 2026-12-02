@@ -2398,14 +2398,14 @@ test('an Air warden clears more smog in their room and a Grid boss gives more ma
 // Does this member of staff fit the level: every perk and flaw in play, whole-room perks only for Epic and up,
 // no flaw below prestige 1, and none working against their own perks?
 function fits(s, a) {
-  const on = e => !!e && (!e[5] || F.mech(s, e[5]));
+  const on = e => !!e && (!e[4] || F.mech(s, e[4]));
   for (const p of a.perks) {
     const e = F.PERKS.find(x => x[0] === p.k && x[1] === p.t);
     if (!on(e) || (p.t === 'room' && a.rar < F.ROOM_RAR)) return `${a.name}: ${p.k}/${p.t} at prestige ${F.level(s)}`;
   }
   if (!a.flaw) return '';
   if (F.level(s) < F.FLAW.from) return `${a.name}: a flaw at prestige ${F.level(s)}`;
-  if (!on(F.flawOf(a.flaw)) || a.perks.some(p => F.clash(p, a.flaw))) return `${a.name}: ${F.flawOf(a.flaw)[4]} at prestige ${F.level(s)}`;
+  if (!on(F.flawOf(a.flaw)) || a.perks.some(p => F.clash(p, a.flaw))) return `${a.name}: ${F.flawTitle(a.flaw)} at prestige ${F.level(s)}`;
   return '';
 }
 test('new staff only ever have perks and flaws that are in play at their level', () => {
@@ -2414,7 +2414,7 @@ test('new staff only ever have perks and flaws that are in play at their level',
     for (let k = 0; k < 600; k++) for (let rar = 0; rar < F.RARITY.length; rar++) {
       const a = F.makeStaff(s, rar, rng), bad = fits(s, a);
       assert(!bad, bad);
-      if (a.flaw) flaws.add(F.flawOf(a.flaw)[4]);
+      if (a.flaw) flaws.add(F.flawTitle(a.flaw));
     }
     if (L === 1) assert.deepStrictEqual([...flaws].sort(), ['Chatterbox', 'Pricey', 'Pushover', 'Sloppy', 'Slowcoach'], 'prestige 1: only purity\'s flaws and the general ones');
   }
@@ -2459,6 +2459,128 @@ test('flaws and whole-room perks are saved, and a bad flaw makes a bad save', ()
   assert.deepStrictEqual(back.staff[0].flaw, a.flaw);
   a.flaw = { k: 'bogus', t: 'seller', m: -1 }; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))), null);
   a.flaw = { k: 'value', t: 'seller', m: 'lots' }; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))), null);
+});
+/* ---------- skins: the master dictionary (src/words.js) ---------- */
+const FW = require('../src/words.js');
+const fs = require('fs'), path = require('path');
+const SKIN_N = FW.SKINS.length;
+// Runs fn with a skin in use, and always goes back to industrial, the skin every other test reads.
+const inSkin = (id, fn) => { FW.use(id); try { return fn(); } finally { FW.use('industrial'); } };
+// Every table of names, the ids the game has for it, and how many fields each entry gives.
+const TABLES = () => ({
+  item: [Object.keys(F.ITEMS), 1],
+  machine: [Object.keys(F.MACHINES), 1],
+  build: [Object.keys(F.BUILD).filter(k => !F.isMachine(k)).concat('exit'), 1], // a lift's exit is part of the lift
+  room: [F.ROOMS.map(def => def.id), 1],
+  research: [F.RESEARCH.map(t => t.id), 1],
+  upgrade: [F.REPEAT.map(u => u.id), 2],
+  away: [F.AWAY.map(u => u.id), 2],
+  milestone: [F.MILESTONES.map(m => m.id), 2],
+  level: [F.LEVELS.map(L => L.mech), 4],
+  rarity: [F.RARITY.map((_, k) => String(k)), 1],
+  tier: [F.TIERS.map((_, k) => String(k)), 1],
+  op: [Object.keys(F.OPS), 1],
+  group: [F.GROUPS.map(g => g[0]), 3],
+  perk: [[...new Set(F.PERKS.map(p => p[0] + ':' + p[1]))], 1],
+  flaw: [[...new Set(F.FLAWS.map(f => f[0] + ':' + f[1]))], 1],
+  spent: [Object.keys(F.SPENT), 1],
+  part: [['research', 'miles', 'goods', 'rooms', 'walls', 'ups', 'tuning', 'night', 'seats'], 1],
+});
+test('every id has a name in every skin, and every name in the dictionary belongs to something', () => {
+  for (const [table, [ids, fields]] of Object.entries(TABLES())) {
+    const dict = FW.DICT[table];
+    assert.deepStrictEqual(Object.keys(dict).sort(), ids.slice().sort(), `${table}: the dictionary and the game list the same ids`);
+    for (const id of ids) {
+      const e = dict[id];
+      assert.strictEqual(e.length, SKIN_N, `${table}:${id} has a value for each of the ${SKIN_N} skins`);
+      for (const v of e) {
+        const parts = fields === 1 ? [v] : v;
+        assert(Array.isArray(parts) && parts.length === fields, `${table}:${id} gives ${fields} field(s) in every skin`);
+        for (const x of parts) assert(typeof x === 'string' && x.trim() && x.split('|').every(y => y.trim()), `${table}:${id}: no empty names`);
+      }
+    }
+  }
+  for (const t of ['tab', 'menu', 'tool', 'clue', 'term', 'tutorial']) for (const [id, e] of Object.entries(FW.DICT[t]))
+    assert(e.length === SKIN_N && e.every(v => [].concat(v).every(x => typeof x === 'string' && x.trim())), `${t}:${id} has every skin`);
+  assert.strictEqual(FW.DICT.money.length, SKIN_N); assert.strictEqual(FW.DICT.rp.length, SKIN_N);
+  // Staff names: the same number in every skin, so each industrial name has one in each skin.
+  for (const list of FW.DICT.names) assert(list.length === FW.DICT.names[0].length && new Set(list).size === list.length, 'staff names line up and repeat nothing');
+});
+test('toolbar and tab labels fit their buttons in every skin', () => {
+  for (const t of ['tool', 'menu']) for (const [id, e] of Object.entries(FW.DICT[t])) for (const v of e) assert(v.length <= 7, `${t}:${id} "${v}" is too long for a toolbar button`);
+  for (const [id, e] of Object.entries(FW.DICT.tab)) for (const v of e) assert(v.length <= 9, `tab:${id} "${v}" is too long for a tab`);
+});
+test('within a skin no two things share a name', () => {
+  const groups = { goods: ['item'], buildings: ['machine', 'build'], rooms: ['room'], research: ['research'], milestones: ['milestone'],
+    upgrades: ['upgrade', 'away'], titles: ['perk'], rarities: ['rarity'], tiers: ['tier'], modes: ['op'], mechanics: ['level'] };
+  for (let k = 0; k < SKIN_N; k++) for (const [what, tables] of Object.entries(groups)) {
+    const seen = new Map();
+    for (const t of tables) for (const id of Object.keys(FW.DICT[t])) {
+      const n = FW.word(t, id, 0, k).toLowerCase();
+      assert(!seen.has(n), `${FW.SKINS[k].id}: "${n}" names both ${seen.get(n)} and ${t}:${id} (${what})`);
+      seen.set(n, `${t}:${id}`);
+    }
+  }
+});
+test('every token in the code is a word the dictionary has, in every skin', () => {
+  const src = ['engine.js', 'ui.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');
+  const tokens = new Set((src.match(/(?<!\$)\{[A-Za-z]\w*(?::[\w*]+)?(?:\/[sla]+)?\}/g) || []));
+  assert(tokens.size > 60, 'the interface speaks through the dictionary: ' + tokens.size + ' tokens');
+  for (const tok of tokens) for (const sk of FW.SKINS) inSkin(sk.id, () => assert.notStrictEqual(FW.tr(tok), tok, `${tok} is filled in for ${sk.id}`));
+  // And every word in `term` is used somewhere, so the dictionary carries nothing dead.
+  for (const t of Object.keys(FW.DICT.term)) assert(new RegExp(`\\{${t}[/}]|\\{${t[0].toUpperCase() + t.slice(1)}[/}]`).test(src), `the term "${t}" is used`);
+});
+test('tokens: capitals, plurals, articles and names, in each skin', () => {
+  assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}'), 'A splitter and belts');
+  assert.strictEqual(FW.tr('{purchaser/a}, {Machine/s}, {item:lens/sl}'), 'a purchaser, Machines, lenses');
+  assert.strictEqual(FW.tr('{nonsense} stays'), '{nonsense} stays', 'an unknown token is left for the tests to catch');
+  inSkin('scifi', () => assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}, {item:computer/s}'), 'A junction and rails, Cortices'));
+  inSkin('fantasy', () => assert.strictEqual(FW.tr('{purchaser/a} and {build:lab/sl}'), 'a trader’s cart and scriptoria'));
+  // Names the engine shows read from the dictionary at the moment they are shown.
+  inSkin('fantasy', () => {
+    assert.strictEqual(F.ITEMS.rocket.n, 'Galleon'); assert.strictEqual(F.MACHINES.smelter.n, 'Forge'); assert.strictEqual(F.BUILD.smelter.n, 'Forge');
+    assert.strictEqual(F.ROOMS[3].n, 'Dragon’s lair'); assert.strictEqual(F.LEVELS[0].n, 'Potency'); assert.strictEqual(F.RARITY[4].n, 'Archmage');
+    assert.strictEqual(F.GROUPS[2][1], 'Brew'); assert.strictEqual(F.OPS.over.n, 'Frenzy');
+  });
+  assert.strictEqual(F.ITEMS.rocket.n, 'Rocket', 'and back');
+});
+test('refusals come in the skin in use, money and all', () => {
+  const s = F.newState(); s.money = 0;
+  assert.strictEqual(F.buyRoom(s).err, 'Need $' + F.ROOMS[1].cost);
+  inSkin('scifi', () => assert.strictEqual(F.buyRoom(s).err, `Need ${F.ROOMS[1].cost} cr`));
+  inSkin('fantasy', () => assert.strictEqual(F.reroll(F.newState()).err, 'Needs Town criers', 'research named in the fantasy skin'));
+});
+test('the skin is kept in the save, carries across prestige, and changes nothing else', () => {
+  const s = rich(5);
+  assert.strictEqual(s.skin, 'industrial', 'a new factory starts industrial');
+  assert(!F.skinsOpen(s), 'skins are closed before the first prestige');
+  s.skin = 'fantasy';
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.skin, 'fantasy');
+  const plain = JSON.parse(JSON.stringify(s)); delete plain.skin;
+  assert.strictEqual(F.revive(plain).skin, 'industrial', 'a save from before skins is industrial');
+  assert.strictEqual(F.revive(Object.assign(JSON.parse(JSON.stringify(s)), { skin: 'steampunk' })).skin, 'industrial', 'an unknown skin falls back');
+  // The same save in two skins is the same factory: only the field that names the skin differs.
+  const a = F.revive(JSON.parse(JSON.stringify(s))), b = inSkin('scifi', () => F.revive(JSON.parse(JSON.stringify(s))));
+  assert.deepStrictEqual(a, b, 'loading in another skin changes nothing');
+  const next = F.prestige(s, [], 0, true).state;
+  assert.strictEqual(next.skin, 'fantasy', 'the look carries over a fresh start');
+  assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
+  assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1 })), 'a factory at prestige 1 has skins');
+});
+test('staff keep industrial names and titles in the save, whatever the skin, and show the skin\'s', () => {
+  const s = rich(); s.prestige = 3; s.always = [];
+  const made = inSkin('scifi', () => Array.from({ length: 40 }, (_, k) => F.makeStaff(s, k % 5, seeded(k + 1))));
+  for (const a of made) {
+    assert(FW.DICT.names[0].includes(a.name), `${a.name} is an industrial name`);
+    assert.strictEqual(a.title, FW.canon('perk', a.perks[0].k + ':' + a.perks[0].t), 'the title kept is industrial');
+  }
+  const a = made[0], k = FW.DICT.names[0].indexOf(a.name);
+  inSkin('fantasy', () => {
+    assert.strictEqual(FW.staffName(a.name), FW.DICT.names[2][k], 'shown by the same place in the fantasy list');
+    assert.strictEqual(F.staffTitle(a), FW.DICT.perk[a.perks[0].k + ':' + a.perks[0].t][2].split('|')[0]);
+  });
+  assert.strictEqual(FW.staffName('Somebody'), 'Somebody', 'a name no list has shows as it is');
 });
 test('prestige levels are balanced: purity speeds a strong player up, each later mechanic takes its level\'s gains back', () => {
   const { pace } = require('../tools/pacing.js');

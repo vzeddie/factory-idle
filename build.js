@@ -30,6 +30,7 @@ const script = f => {
 function page(dev) {
   let html = read('index.html');
   html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${read('style.css')}`);
+  html = fill(html, '/*@@WORDS@@*/', script('words.js'));
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
   html = fill(html, '/*@@ART@@*/', script('art.js'));
   html = fill(html, '/*@@UI@@*/', fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off'));
