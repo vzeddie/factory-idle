@@ -383,7 +383,8 @@ function pace(opts = {}) {
       if (wait <= 0 && (hires < P.keep || legends < 3) && bill < P.wages * income()) out.push({ cost: c, staff: true, go: () => {
         wait = F.hireWait({ staff: { length: crew() } });
         hirePaid.push(c); hirePaid.sort((a, b) => a - b); hires++;
-        const o = F.oddsOf(s); legendOdds += Math.min(1, 3 * o[4] + o[3] + o[2] / 3);
+        // With Headhunting a reroll banks in the same wait as the next batch, so a player sees two batches a wait.
+        const o = F.oddsOf(s); legendOdds += (F.feature(s, 'reroll') ? 2 : 1) * Math.min(1, 3 * o[4] + o[3] + o[2] / 3);
         if (legendOdds >= 1 && legends < 3) { legendOdds -= 1; legends++; legendPaid += 3 * c; }
         dirty();
       } });

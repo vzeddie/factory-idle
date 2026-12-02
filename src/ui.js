@@ -1745,6 +1745,9 @@ const oddsPct = p => p <= 0 ? '0%' : p < 0.0005 ? '<0.1%' : p < 0.0995 ? (p * 10
 function staffBody() {
   const out = [], cost = F.recruitCost(S), refresh = () => { changed(); renderPanel(); };
   const full = F.benchFull(S), seat = F.seatCost(S), more = S.seats < F.SEATS.max;
+  F.bankRerolls(S, 0); // a bank that just opened shows its reroll at once
+  const rr = S.reroll, bank = rr.cap ? el('p', { class: 'dim' }, `Rerolls banked: ${rr.n} of ${rr.cap}`, rr.n < rr.cap ? [' · the next in ', el('span', { 'data-rewait': '' }, clock(rr.wait))] : '',
+    '. A reroll sends the applicants on show away and brings three new ones at once; each takes as long to bank again as the wait for the next batch.') : null;
   out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
     el('div', { class: 'grow' }, el('h3', {}, `Bench ${F.benchCount(S)} of ${F.benchCap(S)}`),
       el('p', { class: sim.unpaid ? 'bad' : 'dim' }, `Wages ${pay(F.payroll(S))} /s${sim.unpaid ? '. Unpaid: staff have stopped work' : ''}. Benched staff get half pay.`)),
@@ -1753,6 +1756,12 @@ function staffBody() {
   else if (S.applicants) {
     out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
       el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
+    out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
+      btn(ui.arm === 'decline' ? 'Tap again: all three leave' : 'Decline all', () => { if (!armed('decline')) return renderPanel(); if (result(F.decline(S))) refresh(); }, { class: 'danger' }),
+      rr.cap ? btn(`Reroll (${rr.n} of ${rr.cap})`, () => { if (result(F.reroll(S))) { buzz(); refresh(); } }, { class: 'primary', disabled: rr.n < 1 }) : null),
+      el('p', { class: 'dim' }, S.wait > 0 ? ['Declining all means waiting for the next batch: ', el('span', { 'data-wait': '' }, clock(S.wait)), ' more.']
+        : 'Declining all lets you recruit again straight away: the wait is already over.'),
+      bank));
   } else {
     const until = F.PITY - (S.hires % F.PITY), odds = F.oddsOf(S), n = S.staff.length;
     out.push(el('div', { class: 'card' },
@@ -1760,6 +1769,7 @@ function staffBody() {
         : btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
       el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
       el('p', { class: 'dim' }, `Each recruit makes the next wait 1 minute, ×3 for everyone on staff, on the floor or benched. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
+      bank,
       el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the factory earns more.'),
       F.level(S) >= F.FLAW.from && el('p', { class: 'dim' }, 'Most applicants have a flaw (in red): ' +
         F.FLAW.odds.map((p, k) => `${RARITY[k].n} ${p ? oddsPct(p) : 'never'}`).join(' · ') +
@@ -1928,7 +1938,7 @@ function panelSignature() {
   if (ui.panel === 'research') return [ui.rtab, F.ideas(S).map(t => F.ideaState(S, t)[0] + +(S.rp >= t.cost)).join(''),
     F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length].join('|');
   if (ui.panel === 'journal') return [ui.jtab, F.goals(S).map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), +F.canPrestige(S), S.staff.length, ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : ''].join('|');
-  if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0) + +F.feature(S, 'staff');
+  if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0) + +F.feature(S, 'staff') + '|' + S.reroll.n + '/' + S.reroll.cap;
   if (ui.panel === 'menu') return +F.feature(S, 'away') + F.AWAY.map(u => +(S.money >= F.awayCost(S, u))).join('');
   return '';
 }
@@ -1969,6 +1979,7 @@ function liveMeters() {
     if (e.tagName === 'I') e.style.width = pct(Math.min(1, have / need)); else e.textContent = mileText(m);
   }
   for (const e of box.querySelectorAll('[data-wait]')) e.textContent = clock(S.wait);
+  for (const e of box.querySelectorAll('[data-rewait]')) e.textContent = clock(S.reroll.wait);
   const done = box.querySelectorAll('[data-done]');
   if (done.length) {
     const share = F.completion(S).share, parts = doneParts();

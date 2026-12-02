@@ -560,6 +560,7 @@ const RESEARCH = [
   T('testing', 'Stress testing', 4500000, ['reports', 'beams', 'aluminium'], [['study', 'assay_report', 20]], { machines: ['stresslab', 'center'] }),
   T('analytics', 'Systems analytics', 38000000, ['testing', 'computing', 'assembly'], [['study', 'stress_report', 10]], { machines: ['analytics'] }),
   T('precision', 'Precision tooling', 9000000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 }, ups: ['tick'] }),
+  T('headhunting', 'Headhunting', 12000000, ['ledger', 'computing'], [['sell', '*', 60000]], { feature: 'reroll', ups: ['scouts'] }), // rerolls: new applicants without the wait
   T('drones', 'Drones', 29000000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
   T('robotics', 'Robotics', 48000000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
   T('orbital', 'Orbital', 96000000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
@@ -601,6 +602,7 @@ const REPEAT = [
   { id: 'market', n: 'Better contracts', d: '+10% sale value', base: 240, mult: 2.35, steep: 1.1, max: 12 },
   { id: 'labs', n: 'Lab methods', d: '+15% research', base: 320, mult: 2.57, steep: 1.15, max: 10 },
   { id: 'tick', n: 'Overclock', d: '+5% speed for purchasers, machines and belts alike', base: 24000000, mult: 1.19, steep: 1.3, max: 6 },
+  { id: 'scouts', n: 'Talent scouts', d: '+1 reroll in the bank', base: 60000000, mult: 5, max: 2 },
 ];
 // Tuning one kind of machine, bought with money: level n costs `cost` times the machine's price, times `grow`^n.
 // It opens once that kind has run `after` cycles. Fine tuning (research) adds `fine` levels past `max`.
@@ -790,20 +792,60 @@ const PITY = 8;
    time, time away included. */
 const HIRING = { wait: 60, mult: 3 };
 const hireWait = s => HIRING.wait * Math.pow(HIRING.mult, s.staff.length);
+/* Three applicants at today's odds. Every PITY-th recruit's batch has a Rare or better, rerolled or not. */
+function batch(s, rng) {
+  const odds = oddsOf(s), list = [];
+  for (let k = 0; k < 3; k++) list.push(makeStaff(s, RARITY.indexOf(weighted(RARITY, x => odds[RARITY.indexOf(x)], rng)), rng));
+  return list;
+}
+const pity = (s, list, rng) => { if (s.hires % PITY === 0 && !list.some(a => a.rar >= 2)) list[(rng() * 3) | 0] = makeStaff(s, 2, rng); };
 function recruit(s, rng = Math.random) {
   if (!feature(s, 'staff')) return { ok: false, err: 'Nobody is hiring yet' };
-  if (s.applicants) return { ok: false, err: 'Pick one of the current applicants first' };
+  if (s.applicants) return { ok: false, err: 'Hire one of the current applicants, or decline them all, first' };
   if (benchFull(s)) return { ok: false, err: 'The bench is full: put someone to work, promote or let someone go' };
   if (s.wait > 0) return { ok: false, err: 'No new applicants yet' };
   const cost = recruitCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
   pay(s, cost, 'staff');
-  const odds = oddsOf(s), list = [];
-  for (let k = 0; k < 3; k++) list.push(makeStaff(s, RARITY.indexOf(weighted(RARITY, x => odds[RARITY.indexOf(x)], rng)), rng));
+  const list = batch(s, rng);
   s.hires++; s.wait = hireWait(s);
-  if (s.hires % PITY === 0 && !list.some(a => a.rar >= 2)) list[(rng() * 3) | 0] = makeStaff(s, 2, rng);
+  pity(s, list, rng);
   list.forEach(a => { a.paid = cost; });
   s.applicants = list;
+  return { ok: true };
+}
+/* Send every applicant away. The next batch comes when the wait that began with this recruit runs out. */
+function decline(s) {
+  if (!s.applicants) return { ok: false, err: 'Nobody is waiting' };
+  s.applicants = null;
+  return { ok: true };
+}
+/* Rerolls (Headhunting): send the applicants on show away and see three new ones at once, without the wait. The bank
+   holds one, and one more for each level of Talent scouts, up to three; a new place in it comes with a reroll in it.
+   A spent reroll is banked again after the same wait as the next batch of applicants would take (hireWait, as it
+   stands when the wait starts), in game time and while away, one at a time. */
+const REROLL = { base: 1 };
+const rerollCap = s => feature(s, 'reroll') ? REROLL.base + (s.rep.scouts || 0) : 0;
+function bankRerolls(s, dt) {
+  const b = s.reroll, cap = rerollCap(s);
+  if (cap > b.cap) b.n += cap - b.cap;
+  b.cap = cap; b.n = Math.min(b.n, cap);
+  if (b.n >= cap) { b.wait = 0; return; }
+  if (!(b.wait > 0)) b.wait = hireWait(s);
+  b.wait -= dt;
+  while (b.wait <= 0 && b.n < cap) { b.n++; b.wait = b.n < cap ? b.wait + hireWait(s) : 0; }
+}
+function reroll(s, rng = Math.random) {
+  bankRerolls(s, 0);
+  if (!rerollCap(s)) return { ok: false, err: 'Needs Headhunting' };
+  if (!s.applicants) return { ok: false, err: 'Nobody to send away' };
+  if (s.reroll.n < 1) return { ok: false, err: 'No reroll banked yet' };
+  s.reroll.n--;
+  const paid = s.applicants[0].paid, list = batch(s, rng);
+  pity(s, list, rng);
+  list.forEach(a => { a.paid = paid; });
+  s.applicants = list;
+  bankRerolls(s, 0); // the wait for the next one starts now
   return { ok: true };
 }
 function hire(s, k) {
@@ -926,7 +968,7 @@ const TALLIES = ['made', 'sales', 'study', 'runs'];
 function newState() {
   const s = {
     v: 5, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
-    rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0 }, away: { cap: 0, eff: 0 },
+    rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0, scouts: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
     made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
@@ -937,6 +979,7 @@ function newState() {
     seats: 0, // bench seats bought beyond the first three
     tut: 0, // tutorial steps seen; a new run starts at the first
     wait: 0, // seconds until the next recruit
+    reroll: { n: 0, wait: 0, cap: 0 }, // rerolls banked, seconds until the next is, and the bank's size when last looked
     // Totals for the ledger: money spent by kind (refunds taken off), research points earned and spent, time away,
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
@@ -2140,6 +2183,7 @@ function createSim(s) {
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
+    if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
     const due = sim.pay * DT;
     if (due > 0 && s.money >= due) { s.money -= due; s.spent.wages = (s.spent.wages || 0) + due; sim.wages += due; sim.unpaid = false; }
     else sim.unpaid = due > 0;
@@ -2334,6 +2378,7 @@ function fastForward(s, seconds, p = project(s)) {
   for (const k of TALLIES) for (const it in p.tallies[k]) s[k][it] = (s[k][it] || 0) + p.tallies[k][it] * seconds;
   s.best = Math.max(s.best, p.best);
   if (s.wait > 0) s.wait = Math.max(0, s.wait - seconds);
+  bankRerolls(s, seconds);
   s.skew += seconds; // the income history's clock moves on too
   return { seconds, money, rp: p.rp * seconds };
 }
@@ -2370,6 +2415,7 @@ function bankAway(s, seconds) {
 function collectOwed(s, bank, p) {
   const seconds = s.owed; s.owed = 0;
   s.awayTime += seconds; if (s.wait > 0) s.wait = Math.max(0, s.wait - seconds); // the hiring wait runs while away
+  bankRerolls(s, seconds); // and so does the wait for a reroll
   return bank ? bankAway(s, seconds) : applyAway(s, seconds, p);
 }
 /* Playing faster spends warp: at 4x, each real second uses three banked ones. */
@@ -2467,6 +2513,8 @@ function revive(raw) {
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
+  const rr = raw.reroll;
+  s.reroll = rr && int(rr.n, 9) && int(rr.cap, 9) && Number.isFinite(rr.wait) && rr.wait >= 0 ? { n: rr.n, wait: rr.wait, cap: rr.cap } : { n: 0, wait: 0, cap: 0 };
   if (!int(s.prestige, 999)) s.prestige = 0;
   s.always = Array.isArray(raw.always) ? raw.always.filter(id => LEVELS.some(L => L.mech === id)) : [];
   if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
@@ -2573,7 +2621,7 @@ const api = {
   clearGoods, refusing, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
-  recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
+  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, REROLL, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, fitStaff, fitRoster, ROOM_RAR, CAPS, FLOOR, BELTS, hits, clash, staffStat, perkPay, roomsOf,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,

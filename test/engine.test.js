@@ -25,6 +25,7 @@ const line = (s, pts, r = 0) => pts.forEach(([x, y, d]) => put(s, x, y, 'belt', 
 const dig = (s, x, y, d, ore = 'iron_ore', g = 0, r = 0) => { put(s, x, y, 'buyer', d, { ore }, r); cell(s, x, y, r).g = g; };
 const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg || ''} got ${a}, wanted ${b} ± ${tol}`);
 const goods = (id, pu) => ({ i: id, pu, p: 1, f: Wd, m: 0 });
+const seeded = (n = 1) => () => { n = (n * 16807) % 2147483647; return (n - 1) / 2147483646; };
 
 /* ---------- basics ---------- */
 test('starter line sells what one iron smelter makes, for about $2 a second', () => {
@@ -476,6 +477,45 @@ test('recruit, pity, promote, dismiss', () => {
   assert(F.dismiss(s, r.staff.id).ok);
 });
 
+test('declining all sends the applicants away, and the next batch comes when the recruit\'s wait runs out', () => {
+  const s = rich(); s.wait = 0;
+  assert(!F.decline(s).ok, 'nobody to decline');
+  assert(F.recruit(s).ok); const money = s.money, hires = s.hires;
+  assert(!F.recruit(s).ok, 'one batch at a time');
+  assert(F.decline(s).ok); assert.strictEqual(s.applicants, null); assert.strictEqual(s.staff.length, 0);
+  assert.strictEqual(s.money, money, 'declining is free'); assert.strictEqual(s.hires, hires);
+  const res = F.recruit(s); assert(!res.ok && /No new applicants/.test(res.err), 'the wait still runs');
+  F.createSim(s).run(F.HIRING.wait + 1);
+  assert(F.recruit(s).ok, 'the next batch, once the wait is over');
+});
+test('Headhunting banks a reroll: three new applicants at once, banked again after the hiring wait, up to three with Talent scouts', () => {
+  const s = rich(); delete s.research.headhunting; s.wait = 0; s.staff.push(F.makeStaff(s, 0, seeded(1))); // one on staff: waits of 3 minutes
+  assert.strictEqual(F.rerollCap(s), 0); assert(F.recruit(s).ok);
+  assert(/Headhunting/.test(F.reroll(s).err));
+  assert(F.RESEARCH.find(t => t.id === 'headhunting').ups.includes('scouts'));
+  s.research.headhunting = true; F.bankRerolls(s, 0);
+  assert.deepStrictEqual([s.reroll.n, s.reroll.cap], [1, 1], 'the research comes with one reroll banked');
+  const ids = s.applicants.map(a => a.id), paid = s.applicants[0].paid, wait = s.wait, hires = s.hires, money = s.money;
+  assert(F.reroll(s, seeded(3)).ok);
+  assert(s.applicants.length === 3 && s.applicants.every(a => !ids.includes(a.id) && a.paid === paid), 'three new applicants, on the same terms');
+  assert.deepStrictEqual([s.wait, s.hires, s.money], [wait, hires, money], 'no wait, no new recruit, no cost');
+  assert.strictEqual(s.reroll.n, 0); assert.strictEqual(s.reroll.wait, F.hireWait(s), 'banking the next takes as long as the next batch would');
+  assert(/banked/.test(F.reroll(s).err));
+  const sim = F.createSim(s); sim.run(F.hireWait(s) - 2); assert.strictEqual(s.reroll.n, 0);
+  sim.run(3); assert.strictEqual(s.reroll.n, 1, 'banked in game time');
+  s.rep.scouts = 2; F.bankRerolls(s, 0); assert.deepStrictEqual([s.reroll.n, s.reroll.cap], [3, 3], 'each new place in the bank comes filled');
+  for (let k = 0; k < 3; k++) assert(F.reroll(s).ok);
+  const W = F.hireWait(s);
+  F.bankRerolls(s, 2.5 * W); assert.strictEqual(s.reroll.n, 2, 'one at a time'); near(s.reroll.wait, 0.5 * W, 1e-6);
+  s.owed = 0.5 * W; F.collectOwed(s, true); assert.strictEqual(s.reroll.n, 3, 'and while away'); assert.strictEqual(s.reroll.wait, 0);
+  F.bankRerolls(s, 10 * W); assert.strictEqual(s.reroll.n, 3, 'never past the bank\'s size');
+  // The guaranteed Rare survives a reroll.
+  s.hires = F.PITY; assert(F.reroll(s, () => 0.01).ok); assert(s.applicants.some(a => a.rar >= 2));
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(back.reroll, s.reroll);
+  const bad = JSON.parse(JSON.stringify(s)); bad.reroll = { n: -1, wait: 'x' }; assert.deepStrictEqual(F.revive(bad).reroll, { n: 0, wait: 0, cap: 0 });
+  delete bad.reroll; assert.deepStrictEqual(F.revive(bad).reroll, { n: 0, wait: 0, cap: 0 }, 'saves from before have none');
+});
 /* ---------- progression ---------- */
 test('away earnings are capped and scaled', () => {
   const s = F.newState(), rate = F.project(s).money, r = F.applyAway(s, 100 * 3600);
@@ -2067,7 +2107,6 @@ test('prestige, smog, scrubbers and what earlier runs found survive a save', () 
 });
 /* ---------- staff perks for each mechanic, and flaws ---------- */
 const TOP = F.LEVELS.length;
-const seeded = (n = 1) => () => { n = (n * 16807) % 2147483647; return (n - 1) / 2147483646; };
 // A member of staff with the given rarity, perks and flaw, placed at x, y.
 const crew = (s, x, y, rar, perks, flaw, r = 0) => {
   const a = { id: 900 + s.staff.length, name: 'C' + s.staff.length, title: 'T', rar, perks, look: 1, paid: 0 };
