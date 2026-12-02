@@ -390,7 +390,7 @@ function textures() {
 }
 
 /* ---------- fixers ---------- */
-function fixer(g, c, time, on) { // a brownie nook: an alcove carved in a block of stone under a rune arch, a candle lit while the brownie is home
+function fixer(g, c, time, on) { // a gnome nook: an alcove carved in a block of stone under a rune arch, a candle lit while the gnome is home
   body(g, '#6a6070');
   px(g, 7, 6, 10, 14, L); px(g, 8, 5, 8, 1, L); px(g, 9, 4, 6, 1, L); // the arch
   const inside = on ? '#1a1220' : '#4a3020';
@@ -415,7 +415,9 @@ function pixie(g, time, o) { // a pixie on fluttering wings, leaving sparkles be
   if (o.work) for (let k = 0; k < 3; k++) if (step(time, 6, 3) === k) px(g, -4 + k * 4, 4, 1, 1, '#ffffff');
   if (o.carry) item(g, o.carry, 0, 9 + y);
 }
-const HELPER_INK = { y: '#7a4a24', s: '#d8a878', e: '#1a1220', b: '#4f7a3a', B: '#355a26', k: '#3a2614', r: '#c8a060', m: IRON, l: '#c8a8ff' };
+const GNOME = ['....o.....', '...oyo....', '...oyyo...', '..oyyyyo..', '.oyyyyyyo.', '.oooooooo.', '..osesso..',
+  '..owwwwo..', '.obwwwwbo.', 'osbbwwbbso', 'osbBbbBbso', '.obbbbbbo.', '..oboobo..']; // a pointed red cap and a white beard
+const HELPER_INK = { figure: GNOME, w: '#f0ece0', y: '#c0392b', s: '#d8a878', e: '#1a1220', b: '#4f7a3a', B: '#355a26', k: '#3a2614', r: '#c8a060', m: IRON, l: '#c8a8ff' };
 
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GLOW });
 A.addSkin('fantasy', {
@@ -425,7 +427,7 @@ A.addSkin('fantasy', {
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
   buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
-  helpers: { walker: K.walker, claw: hand, drone: pixie, ink: HELPER_INK }, boom: ['#6a4a9a', '#c8a8ff'], // a brownie, a spectral hand, a pixie
+  helpers: { walker: K.walker, claw: hand, drone: pixie, ink: HELPER_INK }, boom: ['#6a4a9a', '#c8a8ff'], // a gnome, a spectral hand, a pixie
   person: { rows: PERSON, shirts: ROBES, mat: '#2a2234' },
   coin: POUCH, flask: OPENBOOK, spark: STAR,
   floors: FLOORS, wall, textures, haze: [110, 60, 140],

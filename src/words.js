@@ -131,7 +131,7 @@ const DICT = {
     generator: ['Coal generator', 'Carbon reactor', 'Ember well'],
     depot: ['Maintenance depot', 'Repair bay', 'Tinkery|Tinkeries'],
     solar: ['Solar panel', 'Solar array', 'Sun altar'],
-    fixer: ['Tool crib', 'Service hub', 'Brownie nook'],
+    fixer: ['Tool crib', 'Service hub', 'Gnome nook'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
@@ -152,7 +152,7 @@ const DICT = {
     shaping: ['Shaping', 'Fabrication', 'Smithing'],
     copper: ['Copper', 'Cuprite', 'Malachite'],
     logistics: ['Logistics', 'Rail networks', 'Leycraft'],
-    fixing: ['Troubleshooting', 'Fault response', 'Brownie lore'],
+    fixing: ['Troubleshooting', 'Fault response', 'Gnome lore'],
     fixarm: ['Robot arms', 'Manipulator arms', 'Spectral hands'],
     fixdrone: ['Fix-it drones', 'Repair swarms', 'Pixie swarms'],
     assaying: ['Assaying', 'Spectrometry', 'Scrying'],
@@ -456,7 +456,7 @@ const DICT = {
     wages: ['Wages', 'Wages', 'Wages'],
     levy: ['Pollution levy', 'Radiation fines', 'Miasma tithe'],
     night: ['Night shift', 'Night cycle', 'Moonlight'],
-    fixes: ['Fixers', 'Service fees', 'Cream for brownies'],
+    fixes: ['Fixers', 'Service fees', 'Gnome wages'],
   },
   part: { // what counts toward having everything
     research: ['Research', 'Research', 'Lore'],

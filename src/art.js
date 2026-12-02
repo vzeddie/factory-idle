@@ -588,9 +588,9 @@ function fixer(g, c, time, on) {
 const HANDY = ['...oooo...', '..oyyyyo..', '.oyyyyyyo.', '.oooooooo.', '..osesso..', '..osssso..', '.obbbbbbo.',
   'osbbbbbbso', 'osbBbbBbso', '.obbbbbbo.', '..oboobo..'];
 const STRIDE = [['..ob..bo..', '..ok..ko..'], ['.ob....bo.', '.ok....ko.']];
-function walker(g, time, o, pal) { // a person with a toolbox, hammering when at work
-  const k = o.moving ? step(time, 6, 2) : 0, bob = o.moving ? k : 0;
-  rows(g, HANDY.concat(STRIDE[k]), pal, -5, -12 - bob);
+function walker(g, time, o, pal) { // a person with a toolbox, hammering when at work; a skin may give its own figure (`figure`)
+  const k = o.moving ? step(time, 6, 2) : 0, bob = o.moving ? k : 0, art = (pal.figure || HANDY).concat(STRIDE[k]);
+  rows(g, art, pal, -5, 1 - art.length - bob);
   const side = o.dir < 0 ? -8 : 5;
   if (o.work) {
     const up = step(time, 5, 2);
