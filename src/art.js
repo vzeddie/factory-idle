@@ -6,7 +6,8 @@ const F = root.FF || require('./engine.js');
 const { ITEMS, MACHINES, ROOMS, TIERS, DX, DY, RARITY, opp } = F;
 const T = 24, MID = T / 2, LINE = '#241410', GOLD = '#ffd23f';
 const SURFACE = '#4b465c', CHEVRON = '#b6acd8', RAIL = '#a7b0c2', RAIL_HI = '#dde3ee';
-const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f';
+const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f'; // a line that has stopped
+const QUEUE_SURFACE = '#6b5530', QUEUE_CHEVRON = '#f2c14e'; // a line that is queuing but still moving
 // Arrowheads on the edges of fixtures: [fill, outline, shine]
 const PORT = {
   in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
@@ -138,16 +139,19 @@ function measure(f, o, x, y) {
   const q = bend(f, o), t = wrap(Math.atan2(y - q.c[1], x - q.c[0]) - q.start) / q.turn;
   return [Math.abs(Math.hypot(x - q.c[0], y - q.c[1]) - MID), Math.max(0, Math.min(1, t)) * T];
 }
-function track(ins, outs, frame, jam) { // a jammed belt turns red and its chevrons stop
-  if (jam) frame = 0;
-  return cached(`track:${ins.join('')}:${outs.join('')}:${frame}:${jam ? 1 : 0}`, T, T, g => {
+/* `jam` is 0 for a belt running freely, 1 for one queuing (yellow; its chevrons still move) and 2 for one that has
+   stopped (red; its chevrons stop). */
+function track(ins, outs, frame, jam = 0) {
+  if (jam === 2) frame = 0;
+  const [surface, chevron] = jam === 2 ? [JAM_SURFACE, JAM_CHEVRON] : jam ? [QUEUE_SURFACE, QUEUE_CHEVRON] : [SURFACE, CHEVRON];
+  return cached(`track:${ins.join('')}:${outs.join('')}:${frame}:${jam}`, T, T, g => {
     const segs = [];
     for (const f of ins) for (const o of outs) if (f !== o) segs.push([f, o]);
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
       let v = 99, u = 0;
       for (const [f, o] of segs) { const m = measure(f, o, x + .5, y + .5); if (m[0] < v) { v = m[0]; u = m[1]; } }
       let col = null;
-      if (v < 5) col = v < 4 && ((u + v - frame) % 8 + 8) % 8 < 2.2 ? (jam ? JAM_CHEVRON : CHEVRON) : (jam ? JAM_SURFACE : SURFACE);
+      if (v < 5) col = v < 4 && ((u + v - frame) % 8 + 8) % 8 < 2.2 ? chevron : surface;
       else if (v < 6.6) col = v < 5.6 ? RAIL_HI : RAIL;
       else if (v < 7.6) col = LINE;
       if (col) px(g, x, y, 1, 1, col);

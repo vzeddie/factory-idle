@@ -212,6 +212,46 @@ test('a full branch passes its share to the others', () => {
   F.createSim(s).run(20);
   assert.strictEqual(cell(s, 1, 1).q.length, F.SLOTS);
 });
+test('a splitter\'s front good is drawn heading for the side it really takes, never a full one', () => {
+  for (const [full, drop] of [[false, []], [true, ['sensing', 'balance']], [true, ['balance']], [true, []]]) {
+    const s = rich(); for (const k of drop) delete s.research[k];
+    dig(s, 2, 0, S); line(s, [[2, 1, S]]); put(s, 2, 2, 'split', E); // fed from the top
+    if (full) line(s, [[1, 2, Wd], [0, 2, N_], [0, 1, N_]]); // leads nowhere, so it fills up
+    else { line(s, [[1, 2, Wd]]); put(s, 0, 2, 'seller', 0); }
+    line(s, [[3, 2, E]]); put(s, 4, 2, 'seller', 0);
+    const sim = F.createSim(s), sp = cell(s, 2, 2), sides = { [Wd]: cell(s, 1, 2).q, [E]: cell(s, 3, 2).q };
+    sim.run(30);
+    const went = { [Wd]: 0, [E]: 0 };
+    for (let n = 0; n < 300; n++) {
+      const front = sp.q[0], aim = front && F.splitAim(s, 0, at(2, 2)), before = new Set([...sides[Wd], ...sides[E]]);
+      sim.step();
+      if (!front || sp.q.includes(front)) continue;
+      const side = [Wd, E].find(d => sides[d].some(g => !before.has(g)));
+      assert.strictEqual(aim, side, `drawn heading ${aim}, went ${side}`);
+      went[side]++;
+    }
+    if (full) assert(went[Wd] === 0 && went[E] > 25, JSON.stringify(went));
+    else assert(Math.abs(went[Wd] - went[E]) <= 1 && went[E] > 12, JSON.stringify(went));
+  }
+});
+test('a line queuing for a busy machine is told apart from one that has stopped', () => {
+  const state = (tail, x = 1, y = 1) => {
+    const s = rich(); dig(s, 0, 1, E); line(s, [[1, 1, E]]); tail(s);
+    F.createSim(s).run(60);
+    const c = cell(s, x, y); return c.stopped ? 'stopped' : c.clogged ? 'queuing' : 'clear';
+  };
+  const busy = s => { put(s, 2, 1, 'smelter', E); line(s, [[3, 1, E]]); put(s, 4, 1, 'seller', 0); }; // ore comes faster than it smelts
+  assert.strictEqual(state(busy), 'queuing', 'behind a busy smelter');
+  assert.strictEqual(state(() => {}), 'stopped', 'leads nowhere');
+  assert.strictEqual(state(s => { put(s, 2, 1, 'smelter', E); line(s, [[3, 1, E], [4, 1, E]]); }), 'stopped', 'the smelter has stopped: its output leads nowhere');
+  assert.strictEqual(state(s => { put(s, 2, 1, 'press', E); put(s, 3, 1, 'seller', 0); }), 'stopped', 'into a machine that cannot use it');
+  assert.strictEqual(state(s => { put(s, 2, 1, 'bridge', 0); put(s, 3, 1, 'smelter', E); line(s, [[4, 1, E]]); put(s, 5, 1, 'seller', 0); }), 'queuing', 'through a bridge');
+  // A splitter with one branch stopped and one queuing is only queuing, and so is the line into it.
+  const fork = s => { put(s, 2, 1, 'split', E); line(s, [[2, 0, N_]]); put(s, 3, 1, 'smelter', E); line(s, [[4, 1, E]]); put(s, 5, 1, 'seller', 0); };
+  assert.strictEqual(state(fork), 'queuing');
+  assert.strictEqual(state(fork, 2, 1), 'queuing', 'the splitter');
+  assert.strictEqual(state(fork, 2, 0), 'stopped', 'its dead-end branch');
+});
 test('a splitter leaves alone a belt that is only passing by', () => {
   const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0);
   dig(s, 0, 1, E, 'copper_ore'); line(s, [[1, 1, E]]); put(s, 2, 1, 'lab', 0); // runs past the splitter's top
