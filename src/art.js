@@ -647,6 +647,10 @@ function boost(g) {
   px(g, 18, 0, 5, 7, LINE); px(g, 17, 1, 7, 5, LINE);
   px(g, 20, 1, 1, 5, '#8dff96'); px(g, 18, 3, 5, 1, '#8dff96'); px(g, 19, 2, 3, 3, '#8dff96');
 }
+/* A tile some staff member's flaw reaches: a red minus in the corner below where a boost's plus goes. */
+function flawMark(g) {
+  px(g, 17, T - 7, 7, 5, LINE); px(g, 18, T - 6, 5, 3, '#e8402c'); px(g, 19, T - 5, 3, 1, '#fff2ec');
+}
 /* A figure on a building for the floor's overlays (loads, smog, …): a coloured frame and the figure in the middle. */
 function badge(g, str, color) {
   px(g, 0, 0, T, 2, color); px(g, 0, T - 2, T, 2, color); px(g, 0, 0, 2, T, color); px(g, T - 2, 0, 2, T, color);
@@ -846,7 +850,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
