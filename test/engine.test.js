@@ -2109,7 +2109,9 @@ test('prestige opens with the Hangar and starts over one level up, keeping names
   const res = F.prestige(s, [s.staff[0].id], 1234);
   assert(res.ok);
   const n = res.state;
-  assert.strictEqual(n.prestige, 1); assert.strictEqual(n.rooms.length, 1); assert.strictEqual(n.money, F.newState().money);
+  assert.strictEqual(n.prestige, 1); assert.strictEqual(n.rooms.length, 1);
+  assert.strictEqual(n.money, F.newState().money + 10000); assert.strictEqual(n.rp, 2000, 'with seed money and RP');
+  assert.strictEqual(n.earned, 0); assert.strictEqual(n.rpEarned, 0, 'which count as neither earned nor studied');
   assert.deepStrictEqual(n.research, {}); assert.deepStrictEqual(n.mile, {});
   assert.strictEqual(n.staff.length, 1); assert.strictEqual(n.staff[0].name, s.staff[0].name);
   assert.strictEqual(n.staff[0].paid, F.recruitCost(n), 'kept staff start on a beginner\'s wage');
@@ -2156,16 +2158,48 @@ test('without purity (prestige 0) every purity system is gone, and it all comes 
   const old = JSON.parse(JSON.stringify(F.newState())); delete old.prestige; delete old.always;
   assert(F.pure(F.revive(old))); assert(!F.pure(F.revive(JSON.parse(JSON.stringify(F.newState())))), 'a new one doesn\'t');
 });
-test('each prestige level runs the whole floor 10% faster, so ratios hold and away pay follows', () => {
+test('each prestige level runs the whole floor 20% of a first run faster, up to 3x, so ratios hold and away pay follows', () => {
   const a = F.newState(), b = F.newState(); b.prestige = 1;
-  near(F.craftRate(b, 'smelter', null) / F.craftRate(a, 'smelter', null), 1.1, 1e-9);
-  near(F.buyRate(b, null) / F.buyRate(a, null), 1.1, 1e-9);
-  near(F.beltSpeed(b) / F.beltSpeed(a), 1.1, 1e-9);
-  b.prestige = 2; near(F.clock(b), 1.21, 1e-9); b.prestige = 1;
+  near(F.craftRate(b, 'smelter', null) / F.craftRate(a, 'smelter', null), 1.2, 1e-9);
+  near(F.buyRate(b, null) / F.buyRate(a, null), 1.2, 1e-9);
+  near(F.beltSpeed(b) / F.beltSpeed(a), 1.2, 1e-9);
+  b.prestige = 5; near(F.clock(b), 2, 1e-9); b.prestige = 10; near(F.clock(b), 3, 1e-9);
+  b.prestige = 50; near(F.clock(b), 3, 1e-9, 'no faster past prestige 10'); b.prestige = 1;
   const pa = F.project(a), pb = F.project(b);
-  near(pb.money / pa.money, 1.1, 0.03, 'the starter line earns 10% more');
+  near(pb.money / pa.money, 1.2, 0.05, 'the starter line earns about 20% more');
   assert.strictEqual(pb.levy, 0, 'one small line is well within what the air clears');
-  near(F.awayGain(b, 3600, pb).money / F.awayGain(a, 3600, pa).money, 1.1, 0.03, 'and so does time away');
+  near(F.awayGain(b, 3600, pb).money / F.awayGain(a, 3600, pa).money, 1.2, 0.05, 'and so does time away');
+});
+test('at the speed cap the fastest belt still moves less than a tile a step, and the whole clock stops at 15x', () => {
+  const s = F.newState(); s.prestige = 10;
+  for (const u of F.REPEAT) s.rep[u.id] = u.max; // every belt upgrade and full Overclock
+  const perStep = F.beltSpeed(s) * F.DT;
+  assert(perStep < 1, `a belt crosses ${perStep.toFixed(2)} tiles a step`);
+  assert(F.clock(s) * 4 > F.FAST.cap, 'warp at 4x would pass the cap here');
+  near(F.clock(s) * F.topSpeed(s, 4), F.FAST.cap, 1e-9, 'so the button is trimmed to it');
+  const t = F.newState(); t.prestige = 9; assert.strictEqual(F.topSpeed(t, 4), 4, 'below the top the cap doesn\'t bite');
+});
+test('2x is free until the Foundry: from $250K earned at prestige 0, from the start after, warp for more', () => {
+  const s = F.newState();
+  assert(!F.freeFast(s)); assert.strictEqual(F.spendWarp(s, 1, 2), 1, 'no free 2x yet, and no warp');
+  s.earned = 250000; assert(F.freeFast(s));
+  s.warp = 100; assert.strictEqual(F.spendWarp(s, 1, 2), 2); assert.strictEqual(s.warp, 100, 'free 2x spends no warp');
+  assert.strictEqual(F.spendWarp(s, 1, 4), 4); assert.strictEqual(s.warp, 98, 'warp pays only for what is past 2x');
+  s.warp = 0; assert.strictEqual(F.spendWarp(s, 1, 4), 2, 'out of warp at 4x drops to the free 2x');
+  const p = F.newState(); p.prestige = 1; assert(F.freeFast(p), 'from minute one after a prestige');
+  while (p.rooms.length < 4) { p.money = 1e15; assert(F.buyRoom(p).ok); }
+  assert(!F.freeFast(p), 'the Foundry ends it'); p.warp = 10;
+  assert.strictEqual(F.spendWarp(p, 1, 2), 2); assert.strictEqual(p.warp, 9, 'after it, 2x spends warp as before');
+});
+test('seed money and RP double each level to prestige 5, then stay, and survive a save', () => {
+  assert.deepStrictEqual(F.seedOf(0), { money: 0, rp: 0 });
+  assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 20].map(n => F.seedOf(n).money), [1e4, 2e4, 4e4, 8e4, 16e4, 16e4, 16e4]);
+  assert.deepStrictEqual([1, 5, 9].map(n => F.seedOf(n).rp), [2000, 32000, 32000]);
+  const s = F.newState(); s.prestige = 4; s.rooms = F.ROOMS.slice(0, F.PRESTIGE.gate).map((_, k) => F.emptyRoom(k));
+  const n = F.prestige(s, []).state;
+  assert.deepStrictEqual(n.seed, { money: 16e4, rp: 32000 }); assert.strictEqual(n.money, F.newState().money + 16e4);
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(n))).seed, n.seed);
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(F.newState()))).seed, { money: 0, rp: 0 });
 });
 test('pollution exists only from its prestige level: its research, milestones and scrubbers', () => {
   const s = rich(); s.research.scrubbing = true;
@@ -2285,7 +2319,7 @@ test('the dev build can put a factory at any prestige level as it stands, or sta
   assert(F.setLevel(s, 1).ok && F.pure(s) && !F.mech(s, 'pollution'));
   assert(!F.setLevel(s, -1).ok);
   const res = F.setLevel(s, 3, true, 99);
-  assert(res.ok && res.state !== s && res.state.prestige === 3 && res.state.rooms.length === 1 && res.state.money === F.newState().money);
+  assert(res.ok && res.state !== s && res.state.prestige === 3 && res.state.rooms.length === 1 && res.state.money === F.newState().money + 40000);
   assert.deepStrictEqual(res.state.legacy.goods, ['plate']); assert(F.mech(res.state, 'pollution') && F.pure(res.state));
   F.createSim(res.state).run(5);
 });

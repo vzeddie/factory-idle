@@ -1038,6 +1038,7 @@ function newState() {
     legacy: { goods: [], ideas: [], miles: [], runs: [] }, // what earlier runs found, and how each went
     smog: 0, // smog made a second, smoothed (pollution only)
     pw: { use: 0, gen: 0 }, // power drawn and made (generators and panels) a second, in kW, smoothed (power only)
+    seed: { money: 0, rp: 0 }, // what this run started with besides the usual (see seedOf), for the ledger
     lost: { rust: 0, brown: 0 }, // what rust has cost sales ($), and the floor's output lost to brownouts (seconds of full output)
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
@@ -1230,11 +1231,13 @@ const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => ce
 
 /* ---------- prestige ---------- */
 // Once the Hangar is bought, a factory may start over one level up. Each level runs purchasers, machines and belts
-// 10% faster, compounding (ratios stay as they were, and away pay and warp follow because they measure the floor),
-// and turns on the next mechanic in LEVELS. Mechanics stack: level 3 has the first three. Levels past the last
-// mechanic add speed and a staff place only. Research, milestones and buildings with a `mech` exist only at levels
+// 20% of a first run's speed faster, up to 3x at level 10 (ratios stay as they were, and away pay and warp follow
+// because they measure the floor; past 3x goods would start skipping belt tiles), and turns on the next mechanic in LEVELS. Mechanics stack: level 3 has the first three. Levels past the last
+// mechanic add speed (to the cap) and a staff place only. Each fresh start also brings seed money and RP (`seedOf`). Research, milestones and buildings with a `mech` exist only at levels
 // that have that mechanic, and a mechanic's rules in the simulation ask mech(s, id) before they apply.
-const PRESTIGE = { gate: 5, speed: 1.1, keepMax: 6 }; // gate: rooms owned (the Hangar is the fifth); keepMax: staff a fresh start keeps
+// gate: rooms owned (the Hangar is the fifth); speed: added per level, up to speedMax; keepMax: staff a fresh start keeps;
+// seed: money and RP a fresh start at level 1 brings, doubling each level up to seedMax.
+const PRESTIGE = { gate: 5, speed: 0.2, speedMax: 3, keepMax: 6, seed: { money: 10000, rp: 2000 }, seedMax: 5 };
 // `tease` is all a player sees of a mechanic before choosing to start over; `d` explains it once they have.
 const LEVELS = ['purity', 'pollution', 'power', 'wear', 'rust'].map(mech => Words.named({ mech }, 'level', mech, ['n', 'tease', 'd', 'staff']));
 const level = s => s.prestige || 0;
@@ -1256,7 +1259,10 @@ function chooseSkin(s, id, final = false) { // `final` settles a new factory's p
   return { ok: true };
 }
 const keepCount = s => Math.min(PRESTIGE.keepMax, level(s) + 1); // staff the next fresh start keeps: 1, then 1 more each time
-const speedOf = n => Math.pow(PRESTIGE.speed, n);
+const speedOf = n => Math.min(PRESTIGE.speedMax, 1 + PRESTIGE.speed * n);
+// Seed money and RP go into the bank, not into what was earned or studied: no milestone or staff odds count them.
+const seedOf = n => { const x = n < 1 ? 0 : Math.pow(2, Math.min(n, PRESTIGE.seedMax) - 1); return { money: PRESTIGE.seed.money * x, rp: PRESTIGE.seed.rp * x }; };
+const sow = s => { const g = seedOf(level(s)); s.money += g.money; s.rp += g.rp; s.seed = g; };
 // Names found in any run show in later runs (as names, not as discoveries: milestones still count this run's finds).
 const known = (s, it) => seen(s, it) || s.legacy.goods.includes(it);
 const knownIdea = (s, id) => !!s.research[id] || s.legacy.ideas.includes(id);
@@ -1264,7 +1270,7 @@ const knownIdea = (s, id) => !!s.research[id] || s.legacy.ideas.includes(id);
    in this run, for a player weighing playing on against moving up. */
 function prestigeInfo(s) {
   const next = level(s) + 1;
-  return { next, mech: LEVELS[next - 1] || null, speed: speedOf(next), keep: keepCount(s), ready: canPrestige(s),
+  return { next, mech: LEVELS[next - 1] || null, speed: speedOf(next), seed: seedOf(next), keep: keepCount(s), ready: canPrestige(s),
     goods: Object.keys(ITEMS).filter(it => !seen(s, it)).length,
     ideas: ideas(s).filter(t => !s.research[t.id]).length,
     goals: goals(s).filter(m => !s.mile[m.id]).length };
@@ -1283,6 +1289,7 @@ function setLevel(s, n, fresh = false, now = 0) {
   if (fresh) {
     const next = newState();
     Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
+    sow(next);
     return { ok: true, state: next };
   }
   s.prestige = n; s.always = [];
@@ -1304,6 +1311,7 @@ function prestige(s, keep = [], now = 0, force = false) {
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
+  sow(next);
   next.staff = kept.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
   fitRoster(next);
   return { ok: true, state: next };
@@ -1871,7 +1879,7 @@ const SMOG = {
   green: { recycler: -1.5, crusher: -1.5, fluxmill: -1.5 }, // a second, while they run: these take smog out
   sale: 0.25, dump: 3, // per good sold, and per slag or scrap sold or studied
   op: { std: 1, clean: 0.5, over: 2 }, // operating modes
-  air: 0.15, outdoor: 2, // cleared a second per floor tile, and the open-air rooms' multiple
+  air: 0.08, outdoor: 2, // cleared a second per floor tile, and the open-air rooms' multiple
   rate: 0.5, cap: 0.9, // share of sales taken per 100% over what the air clears, and the most it can take
   ease: 20, // seconds the smog reading takes to settle
   scrub: 0.5, // what a scrubbed building makes, as a share
@@ -2699,10 +2707,18 @@ function collectOwed(s, bank, p) {
   bankRerolls(s, seconds); // and so does the wait for a reroll
   return bank ? bankAway(s, seconds) : applyAway(s, seconds, p);
 }
-/* Playing faster spends warp: at 4x, each real second uses three banked ones. */
+/* Game speed. Until the Foundry is bought, 2x is free: at prestige 0 once $250K is earned, from minute one after a
+   fresh start. Beyond that, playing faster spends warp: at 4x, each real second uses three banked ones (two while
+   2x is free). The whole clock (prestige, Overclock and the speed button together) never passes FAST.cap. */
+const FAST = { earned: 250000, rooms: 4, free: 2, cap: 15 }; // rooms: the Foundry is the fourth
+const freeFast = s => s.rooms.length < FAST.rooms && (level(s) >= 1 || s.earned >= FAST.earned);
+const topSpeed = (s, speed) => Math.min(speed, FAST.cap / clock(s));
+// Returns the speed to run at: `speed`, or as much of it as is free when the warp runs out.
 function spendWarp(s, seconds, speed) {
-  if (speed <= 1 || s.warp <= 0) return 1;
-  s.warp = Math.max(0, s.warp - seconds * (speed - 1));
+  const free = freeFast(s) ? FAST.free : 1;
+  if (speed <= free) return speed;
+  if (s.warp <= 0) return free;
+  s.warp = Math.max(0, s.warp - seconds * (speed - free));
   return speed;
 }
 
@@ -2740,6 +2756,7 @@ function revive(raw) {
   if (!Words.SKINS.some(k => k.id === s.skin)) s.skin = 'industrial'; // a skin this version doesn't know, or none
   s.chosen = raw.chosen !== false; // a factory from before the pick has its skin already
   s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown) } : { rust: 0, brown: 0 };
+  s.seed = s.seed && [s.seed.money, s.seed.rp].every(n => Number.isFinite(n) && n >= 0) ? { money: s.seed.money, rp: s.seed.rp } : { money: 0, rp: 0 };
   s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen) } : { use: 0, gen: 0 };
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
@@ -2843,11 +2860,11 @@ const api = {
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setPorts, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
-  bankAway, warpCap, collectOwed, spendWarp,
+  bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, chooseSkin, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, chooseSkin, keepCount, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

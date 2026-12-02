@@ -1,6 +1,6 @@
 # Prestige speed: +20% a level, flat, with a cap
 
-Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level, capped at 3× (prestige 10). Levels past 10 give no more speed and nothing else in its place**; the user will design prestige features instead. The free game speed tops out at 2× (2026-12-02-GAME_SPEED_UNLOCKS.md), so the most a player sees early in a run is 3× × 2× = 6×.
+**Built** (work package 3): `speedOf(n) = min(3, 1 + 0.2n)` and the 15× cap (`FAST.cap`, `topSpeed`). Retuning: the air clears 0.08 smog a tile (was 0.15) so prestige 2 stays in its band; power, wear and rust needed nothing. See the spec's "Prestige speed, free 2× and seed money". **Agreed with the user on 2026-12-02: flat +20% a level, capped at 3× (prestige 10). Levels past 10 give no more speed and nothing else in its place**; the user will design prestige features instead. The free game speed tops out at 2× (2026-12-02-GAME_SPEED_UNLOCKS.md), so the most a player sees early in a run is 3× × 2× = 6×.
 
 ## Today
 
@@ -44,8 +44,8 @@ Idea 2's head start became seed money and RP from prestige 1 (2026-12-02-SEED_MO
 
 ## Tasks (work package 3, see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] `speedOf(n) = min(3, 1 + 0.2n)`; drop `PRESTIGE.speed` or repurpose it as the step (0.2) and add the cap (3).
-- [ ] Every text that says "10% faster" (level text in `words.js`, welcome, teaser and Journal cards in `ui.js`, README, spec).
-- [ ] 15× cap in the frame loop: run at `min(ui.speed, 15 / F.clock(S))`, dev build included; the speed button shows the real figure.
-- [ ] Test: the fastest belt at the cap (all belt upgrades, full Overclock, prestige 10) moves under a tile per step.
-- [ ] `node tools/pacing.js --prestige 1` … `5`: retune each mechanic so its level stays in band.
+- [x] `speedOf(n) = min(3, 1 + 0.2n)`; drop `PRESTIGE.speed` or repurpose it as the step (0.2) and add the cap (3).
+- [x] Every text that says "10% faster" (level text in `words.js`, welcome, teaser and Journal cards in `ui.js`, README, spec).
+- [x] 15× cap in the frame loop: run at `min(ui.speed, 15 / F.clock(S))`, dev build included; the speed button shows the real figure.
+- [x] Test: the fastest belt at the cap (all belt upgrades, full Overclock, prestige 10) moves under a tile per step.
+- [x] `node tools/pacing.js --prestige 1` … `5`: retune each mechanic so its level stays in band.

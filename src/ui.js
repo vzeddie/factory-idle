@@ -16,7 +16,7 @@ const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
-  speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time, half speed is free
+  speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time (2x is free until the Foundry), half speed is free
   paused: false, // only while the game is open: going to the background resumes it
   anim: 0, // the floor's own clock, in seconds: it stands still while paused and keeps pace with the game speed
   undo: [], redo: [], pre: null, // edits that can be undone, undos that can be redone, and the floor as the current touch began
@@ -698,9 +698,11 @@ function hud() {
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
-  $('speedx').textContent = (ui.speed === 0.5 ? '½' : ui.speed) + '×';
-  $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : 'speed';
-  $('speed').setAttribute('aria-label', tr(`Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
+  const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
+  $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
+  $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : free ? 'free' : 'speed';
+  $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
+  if (free && !S.told.fast && !DEV) { S.told.fast = 1; toast(`2× speed is free until you buy the ${ROOMS[F.FAST.rooms - 1].n}: tap the speed button`); }
   $('pausex').textContent = ui.paused ? '▶' : '⏸';
   $('pause').setAttribute('aria-pressed', String(ui.paused));
   $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
@@ -796,10 +798,11 @@ function cycleOverlay() { // off, then each overlay this run has, in turn, then 
   ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
   buzz(); hud();
 }
-/* Half speed is always there; 2x and 4x join it once warp time is banked. The dev build goes up to 10x, free. */
+/* Half speed is always there; 2x joins it while it's free (F.freeFast), and 2x and 4x once warp time is banked.
+   The dev build goes up to 10x, free. Every one is trimmed to the 15x cap on the whole clock (F.topSpeed). */
 const DEV_SPEEDS = [0.5, 1, 2, 5, 10];
 function cycleSpeed() {
-  const steps = DEV ? DEV_SPEEDS : S.warp > 0 ? [0.5, 1, 2, 4] : [0.5, 1];
+  const steps = DEV ? DEV_SPEEDS : S.warp > 0 ? [0.5, 1, 2, 4] : F.freeFast(S) ? [0.5, 1, 2] : [0.5, 1];
   ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
@@ -823,7 +826,14 @@ function renderRooms() {
   if (next) kids.push(btn(ui.arm === 'room' ? 'Tap again to buy' : `+ ${next.n} ${money(next.cost)}`, () => {
     if (S.money < next.cost) return toast(`${next.n} costs ${money(next.cost)}`);
     if (!armed('room')) return renderRooms();
-    if (result(F.buyRoom(S))) { goRoom(S.rooms.length - 1); changed(); }
+    const was = F.freeFast(S);
+    if (result(F.buyRoom(S))) {
+      goRoom(S.rooms.length - 1); changed();
+      if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
+        if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
+        toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
+      }
+    }
   }, { class: 'buy' }));
   $('rooms').replaceChildren(...kids);
 }
@@ -1695,16 +1705,19 @@ const staffers = n => `${fmt(n)} ${n === 1 ? '{member}' : '{member/s}'}`;
 /* The way to a fresh start: a hint of what the next level brings, what comes along, and what this run still hides.
    What a mechanic actually does stays a surprise until the player has started over (see levelCard). */
 const teaseOf = info => info.mech ? info.mech.tease : 'No new mechanic yet: everything just runs faster.';
+const seedText = g => `${money(g.money)} {seed} and ${rp(fmt(g.rp))}`;
+const speedText = n => '×' + +F.speedOf(n).toFixed(1);
 function prestigeCard() {
   const info = F.prestigeInfo(S), lvl = F.level(S);
   if (!info.ready && !lvl) return null;
   const on = F.LEVELS.slice(0, lvl), runs = S.legacy.runs.length;
-  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? `Prestige ${lvl}` : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `×${F.speedOf(lvl).toFixed(2)} speed`) : null)];
+  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? `Prestige ${lvl}` : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `${speedText(lvl)} speed`) : null)];
   if (lvl) kids.push(...on.map(L => el('p', { class: 'dim' }, `${L.n}: ${L.d}`)),
     el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`));
   if (info.ready) kids.push(
     el('div', { class: 'tease' }, el('b', {}, `Prestige ${info.next}: ???`), el('p', {}, teaseOf(info))),
-    el('p', { class: 'dim' }, `Starting over runs everything ${pct(F.PRESTIGE.speed - 1)} faster again (×${info.speed.toFixed(2)} in all). Blueprints, the names of everything found and up to ${staffers(info.keep)} come along.`),
+    el('p', { class: 'dim' }, `${info.speed > F.speedOf(lvl) ? `Starting over runs everything ${speedText(info.next)} as fast as a first run, and starts you with ${seedText(info.seed)}.`
+      : `Starting over keeps everything at ${speedText(info.next)}, the fastest it gets, and starts you with ${seedText(info.seed)}.`} Blueprints, the names of everything found and up to ${staffers(info.keep)} come along.`),
     el('p', { class: 'dim' }, `Still to find in this run: ${many(info.goods, 'good')}, ${many(info.ideas, 'idea')} and ${many(info.goals, '{milestone}')}.`),
     btn('Start over…', prestigeModal, { class: 'primary' }));
   else kids.push(el('p', { class: 'dim' }, `The next fresh start opens with the ${ROOMS[F.PRESTIGE.gate - 1].n}.`));
@@ -1731,7 +1744,7 @@ function prestigeModal() {
       body = [
         el('h2', {}, `Start over at prestige ${info.next}?`),
         el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
-        el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. Everything runs ×${info.speed.toFixed(2)} as fast.`),
+        el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. You start with ${seedText(info.seed)}, and everything runs ${speedText(info.next)} as fast.`),
         el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
         bpNote(),
         el('p', { class: 'dim' }, 'A copy of this {factory} is kept in Menu → Backups.'),
@@ -1773,7 +1786,7 @@ function levelCard() {
     L && L.staff && el('p', {}, L.staff),
     lvl === F.FLAW.from && el('p', {}, `From now on most applicants have a flaw, shown in red: something they make worse on the tiles around them or, for the ${F.flawTitle({ k: 'wage', t: 'self' })}, a bigger wage. ` +
       `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; ${FW.plural('rarity', RARITY.length - 1)} never have one.`),
-    el('p', { class: 'dim' }, `Everything runs ×${F.speedOf(lvl).toFixed(2)} as fast.${S.staff.length ? ` ${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
+    el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
     L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
     L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how much {purity} goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
     L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
@@ -1840,7 +1853,7 @@ function totalsCard() {
   const row = (name, value, cls) => el('div', { class: 'row' + (cls ? ' ' + cls : '') }, el('span', { class: 'grow' }, name), el('b', {}, value));
   const made = Object.entries(S.made).reduce((t, [k, n]) => t + (F.BUY_COST[k] ? 0 : n), 0);
   return el('div', { class: 'card ledger totals' },
-    row('Money earned', money(S.earned)), row('Money spent', signed(sum(Object.fromEntries(spent)))),
+    row('Money earned', money(S.earned)), S.seed.money > 0 && row('{Seed}', seedText(S.seed)), row('Money spent', signed(sum(Object.fromEntries(spent)))),
     ...spent.map(([n, v]) => row(n, signed(v), 'sub')),
     S.lost.rust >= 0.5 && row('Lost to {rust} at {build:seller/sl}', money(S.lost.rust)), S.lost.brown >= 1 && row('Full output lost to {brownout/s}', S.lost.brown < 60 ? Math.round(S.lost.brown) + 's' : dur(S.lost.brown)),
     row('{Research} earned', rp(fmt(S.rpEarned))), row('{Research} spent', rp(fmt(S.rpSpent))),
@@ -1985,7 +1998,7 @@ function devLevels() {
     if (fresh) backup(); // the factory left behind is in Backups
     res.state.lastSeen = Date.now();
     adopt(res.state, false); persist(true); renderPanel();
-    toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ×${F.speedOf(n).toFixed(2)} speed` +
+    toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ${speedText(n)} speed` +
       (res.refit ? `. ${res.refit === 1 ? 'One {member}' : res.refit + ' {member/s}'} retrained for this level` : ''));
   };
   return [el('h3', {}, 'Prestige level'),
@@ -2382,17 +2395,17 @@ function frame(now) {
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
   else if (ui.paused) { S.lastSeen = Date.now(); pace = 0; } // stopped: time passing while paused is not owed later
   else {
-    const speed = ui.speed > 1 && !DEV ? F.spendWarp(S, dt, ui.speed) : ui.speed;
+    const want = F.topSpeed(S, ui.speed), speed = want > 1 && !DEV ? F.spendWarp(S, dt, want) : want;
     // Goods, money and everything else run at full speed, but machines' flicker and the belts' chevrons top out
     // at ANIM_MAX: much faster and they strobe at 60 frames a second instead of looking busy.
     pace = Math.min(speed, ANIM_MAX);
-    if (speed !== ui.speed) { ui.speed = 1; toast('{Warp} time used up'); hud(); }
+    if (speed < want) { ui.speed = speed; toast('{Warp} time used up'); hud(); } // down to 1x, or to 2x while that's free
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
     while (acc >= DT) { sim.step(); acc -= DT; }
     // A device that can't keep up at this speed drops a notch rather than stutter.
     if (speed > 1 && performance.now() - began > 12 && ++lag > 20) {
-      lag = 0; ui.speed = DEV ? DEV_SPEEDS[DEV_SPEEDS.indexOf(speed) - 1] || 1 : speed / 2;
+      lag = 0; ui.speed = DEV ? DEV_SPEEDS[DEV_SPEEDS.indexOf(ui.speed) - 1] || 1 : ui.speed / 2;
       toast(`Slowed to ${ui.speed}× to keep up`); hud();
     }
     else if (speed > 1) lag = Math.max(0, lag - 1);

@@ -24,7 +24,7 @@ const ownLine = l => W.SKINS.some(k => l.includes(k.n) || l.includes(k.d));
    waiting, and one of nearly every building, run for a while so the meters have readings. */
 function lateGame() {
   const s = F.newState();
-  Object.assign(s, { prestige: F.LEVELS.length, always: [], tut: 99, lastSeen: 0, money: 1e15, seats: 7, chosen: true });
+  Object.assign(s, { prestige: F.LEVELS.length, always: [], tut: 99, lastSeen: 0, money: 1e15, seats: 7, chosen: true, seed: F.seedOf(F.LEVELS.length) });
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
