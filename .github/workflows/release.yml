@@ -6,12 +6,46 @@ on:
   # A "Run workflow" button on the Actions tab, for a push to main that started no run: it releases main as it
   # stands. Run on a commit that already has a version, it rebuilds and re-uploads that release.
   workflow_dispatch:
+  # GitHub sometimes starts a push's run late or not at all (#29 and #30 got none), so every half hour main is
+  # released if it hasn't been yet.
+  schedule:
+    - cron: '17,47 * * * *'
 
 permissions:
   contents: write
 
+# Runs for the same commit (a push, the half-hourly check, the button) take turns instead of racing for its release.
+concurrency:
+  group: release-${{ github.sha }}
+
 jobs:
+  # A push or the half-hourly check skips a commit that is already released, or is part of a newer release (so a late
+  # run never makes older code the newest version). The button always releases.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != workflow_dispatch ]; then
+            for t in $(git tag --list 'v*' --contains "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+$' || true); do
+              if [ "$(git rev-list -n 1 "$t")" != "$GITHUB_SHA" ] || gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" >/dev/null 2>&1; then
+                echo "Already released in $t"; echo go=false >> "$GITHUB_OUTPUT"; exit 0
+              fi
+            done
+          fi
+          echo go=true >> "$GITHUB_OUTPUT"
+
   release:
+    needs: check
+    if: needs.check.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
