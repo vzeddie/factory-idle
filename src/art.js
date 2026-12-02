@@ -95,6 +95,9 @@ const sprite = id => { const it = ITEMS[id]; return cached('item:' + id, 10, 10,
 // Purity marks (a good's tier pip, a machine's minimum) show only while purity is in play; the interface says so.
 let pureShown = true;
 const showPurity = on => { pureShown = !!on; };
+// The meters of what idle machines are holding are a setting, off unless the player turns them on (see `stash`).
+let stashShown = false;
+const showStash = on => { stashShown = !!on; };
 function item(g, id, x, y, pu, k = 1) { // centred on (x, y); a corner pip shows the purity tier of a real good
   const X = Math.round(x), Y = Math.round(y);
   g.drawImage(sprite(id), X - 5 * k, Y - 5 * k, 10 * k, 10 * k);
@@ -255,7 +258,7 @@ function bigTile(g, c, o, fw, fh) {
     if (c.p !== null && c.p !== undefined) {
       const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = y0 + hs + 1;
       px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
-    } else stash(g, c, rec, Math.round(W / 2 - 5 * k), y0 + hs + 2, 10 * k);
+    } else if (stashShown) stash(g, c, rec, Math.round(W / 2 - 5 * k), y0 + hs + 2, 10 * k);
     if (rec.min && pureShown) gem(g, W - 7, H - 7, F.tierOf(rec.min));
   }
 }
@@ -652,7 +655,7 @@ function tile(g, c, o) {
       item(g, rec.out || 'flux', 12, 10);
       if (c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
         px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
-      } else stash(g, c, rec, 7, 16, 10);
+      } else if (stashShown) stash(g, c, rec, 7, 16, 10);
       if (rec.min && pureShown) gem(g, 17, 17, F.tierOf(rec.min));
     }
   }
@@ -867,7 +870,7 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, coin, floor, textures };
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
