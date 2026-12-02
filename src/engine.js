@@ -1040,13 +1040,14 @@ function newState() {
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
-    legacy: { goods: [], ideas: [], miles: [], runs: [] }, // what earlier runs found, and how each went
+    legacy: { goods: [], ideas: [], miles: [], runs: [], skinWarned: false }, // what earlier runs found, how each went, and whether a paid look switch was ever confirmed
     smog: 0, // smog made a second, smoothed (pollution only)
     pw: { use: 0, gen: 0 }, // power drawn and made (generators and panels) a second, in kW, smoothed (power only)
     lost: { rust: 0, brown: 0 }, // what rust has cost sales ($), and the floor's output lost to brownouts (seconds of full output)
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
     chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
+    skinBuys: 0, // looks switched to this run, which sets the next switch's price (see skinCost)
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -1249,13 +1250,22 @@ const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milest
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate;
-/* Skins (words.js). A new factory picks one of the first skins (`first`), and once it has prestiged every skin opens
-   at once, none worth more than another. Until then the factory keeps the skin it picked. */
+/* Skins (words.js). A new factory picks one of the first skins (`first`) for free. After that, switching costs money
+   at every level, more each time in a run (SKIN_COST); before the first prestige only the first skins can be switched
+   to, and after it every skin opens at once, none worth more than another. Whether a skin's art is drawn (`ready`) is
+   the page's business: the dev build offers the rest too. */
+const SKIN_COST = [5e4, 5e5, 5e6, 5e7]; // the 1st, 2nd, 3rd, and 4th and later switch in a run
+const skinCost = s => SKIN_COST[Math.min(s.skinBuys, SKIN_COST.length - 1)];
 const skinsOpen = s => level(s) >= 1 || s.legacy.runs.length > 0;
-const skinOpen = (s, id) => skinsOpen(s) || id === s.skin || (!s.chosen && Words.SKINS.some(k => k.id === id && k.first));
-function chooseSkin(s, id, final = false) { // `final` settles a new factory's pick
+const skinOpen = (s, id) => skinsOpen(s) || id === s.skin || Words.SKINS.some(k => k.id === id && k.first);
+function chooseSkin(s, id, final = false) { // `final` settles a new factory's pick, which (like trying looks before it) is free
   if (!Words.SKINS.some(k => k.id === id)) return no('No such look');
   if (!skinOpen(s, id)) return no('That look opens at prestige 1');
+  if (s.chosen && id !== s.skin) {
+    const cost = skinCost(s);
+    if (s.money < cost) return no('Switching looks costs ' + Words.cash(cost));
+    pay(s, cost, 'look'); s.skinBuys++; s.legacy.skinWarned = true;
+  }
   s.skin = id;
   if (final) s.chosen = true;
   return { ok: true };
@@ -1306,6 +1316,7 @@ function prestige(s, keep = [], now = 0, force = false) {
     ideas: union(L.ideas, RESEARCH.filter(t => ['done', 'open', 'known'].includes(ideaState(s, t))).map(t => t.id)),
     miles: union(L.miles, Object.keys(s.mile)),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share }]),
+    skinWarned: L.skinWarned,
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
@@ -1358,7 +1369,7 @@ function refundOf(s, c) {
 const no = err => ({ ok: false, err: Words.tr(err) }); // a refusal, in the words of the skin in use
 /* Every purchase and refund goes through here, so the ledger can say where the money went. */
 const SPENT = {};
-for (const k of ['build', 'rooms', 'tuning', 'contracts', 'staff', 'wages', 'levy', 'night', 'fixes']) Object.defineProperty(SPENT, k, { get: () => Words.word('spent', k), enumerable: true });
+for (const k of ['build', 'rooms', 'tuning', 'contracts', 'staff', 'wages', 'levy', 'night', 'fixes', 'look']) Object.defineProperty(SPENT, k, { get: () => Words.word('spent', k), enumerable: true });
 function pay(s, cost, kind) { s.money -= cost; s.spent[kind] = (s.spent[kind] || 0) + cost; }
 /* Income history for the ledger's graph: [time, money earned, research earned] every `every` seconds. Once there are
    more than HIST.max points, every other one is dropped and the spacing doubles: totals are cumulative, so the
@@ -2751,7 +2762,9 @@ function revive(raw) {
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
     miles: ids(L.miles, id => MILESTONES.some(m => m.id === id)),
-    runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite)) : [] };
+    runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite)) : [],
+    skinWarned: L.skinWarned === true };
+  if (!int(s.skinBuys, 999)) s.skinBuys = 0;
   if (!int(raw.tut, 99)) s.tut = 99; // a factory from before the tutorial knows the ropes already
   for (const k of ['wait', 'rpEarned', 'rpSpent', 'awayTime', 'born', 'skew']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (raw.rpEarned === undefined) { s.rpEarned = s.rp; s.partial = 1; } // totals from before they were kept start from what there is
@@ -2855,7 +2868,7 @@ const api = {
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, chooseSkin, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

@@ -1,6 +1,6 @@
 # Switching looks: pay to switch, "???" for locked looks, and a Look sub-menu
 
-Covers four of the 2026-12-02 ideas. Nothing here is built. **Agreed with the user on 2026-12-02**, including the answers below.
+Covers four of the 2026-12-02 ideas. **Built** (work package 1). **Agreed with the user on 2026-12-02**, including the answers below.
 
 ## Today
 
@@ -56,10 +56,10 @@ Small: ~60 lines of engine and UI, two save fields. No pacing change (the model 
 
 ## Tasks (work package 1, see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Engine: `skinCost(s)`; `s.skinBuys` (default 0, reset in the fresh-start code); `legacy.skinWarned` flag; `skinOpen` → prestige 0 allows `first` looks, prestige 1+ allows every `ready` look; `chooseSkin` charges via `pay(s, cost, 'look')` (the new-game pick, `final`, stays free). Save defaults where `owed`/`warp` are defaulted on load.
-- [ ] Ledger: "look" spending shows as its own kind.
-- [ ] UI: Menu row "Look: <name> ›" opening a sub-panel; cards in a compact two-column grid with a small preview; Use button labelled with the price and carrying `data-cost` (greys out by itself).
-- [ ] First-ever paid switch: confirm modal with this price and the next; later switches use `armed()`.
-- [ ] "??? · N more looks open later" in the sub-panel and the new-game picker; no locked names anywhere at prestige 0. Prestige 1 welcome card names the newly opened looks.
-- [ ] New-game picker uses the same grid (it must fit five starting looks on a phone).
-- [ ] Tests from the plan; extend `tools/skin-check.js` or a test so no locked look's name shows at prestige 0.
+- [x] Engine: `skinCost(s)`; `s.skinBuys` (default 0, reset in the fresh-start code); `legacy.skinWarned` flag; `skinOpen` → prestige 0 allows `first` looks, prestige 1+ allows every `ready` look; `chooseSkin` charges via `pay(s, cost, 'look')` (the new-game pick, `final`, stays free). Save defaults where `owed`/`warp` are defaulted on load.
+- [x] Ledger: "look" spending shows as its own kind.
+- [x] UI: Menu row "Look: <name> ›" opening a sub-panel; cards in a compact two-column grid with a small preview; Use button labelled with the price and carrying `data-cost` (greys out by itself).
+- [x] First-ever paid switch: confirm modal with this price and the next; later switches use `armed()`.
+- [x] "??? · N more looks open later" in the sub-panel and the new-game picker; no locked names anywhere at prestige 0. Prestige 1 welcome card names the newly opened looks.
+- [x] New-game picker uses the same grid (it must fit five starting looks on a phone).
+- [x] Tests from the plan; extend `tools/skin-check.js` or a test so no locked look's name shows at prestige 0.

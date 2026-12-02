@@ -488,6 +488,7 @@ const DICT = {
     levy: ['Pollution levy', 'Radiation fines', 'Miasma tithe', 'Vermin damage', 'Pest damage'],
     night: ['Night shift', 'Night cycle', 'Moonlight', 'Lamplight', 'Night watch'],
     fixes: ['Fixers', 'Service fees', 'Gnome wages', 'Odd-job pay', 'Ranger pay'],
+    look: ['Changes of look', 'Changes of look', 'Changes of look', 'Changes of look', 'Changes of look'],
   },
   part: { // what counts toward having everything
     research: ['Research', 'Research', 'Lore', 'Know-how', 'Fieldwork'],
