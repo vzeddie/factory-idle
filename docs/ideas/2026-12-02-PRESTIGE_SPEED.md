@@ -14,7 +14,7 @@ Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level, 
 
 "Let's have all final speed ups capped at like 15x. 10x is insane already so 15x must be wild. If all bonuses add up to more than 15x, just do 15x."
 
-- **What counts:** the speed of the whole clock, i.e. prestige speed (up to 3×) × Overclock (up to 1.3×) × the speed button (up to 4× with warp). At the very top that's 15.6×, so the cap trims the button to just under 4× there; below prestige ~9 it never bites.
+- **What counts:** the speed of the whole clock, i.e. prestige speed (up to 3×) × Overclock (up to 1.3×) × the speed button (up to 4× with warp). At the very top that's 15.6×, so the cap trims the button to just under 4× there; below prestige 10 it never bites (prestige 9 with full Overclock at 4× is 14.6×).
 - **What doesn't count:** bonuses on single machines or belts (tuning, staff perks, research, Overdrive, belt upgrades). They're rates, not time: capping them would bend ratios, because a boosted machine would stop speeding up while the others didn't.
 - **How:** one line where the frame loop picks the speed: the button runs at `min(ui.speed, 15 / F.clock(S))`, and the speed button shows the real figure.
 - **The dev build too**, so testing matches play: its 10× button would be trimmed at high prestige.
@@ -34,7 +34,7 @@ Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level, 
 4. **Past the cap, prestige gives warp**: a bigger warp bank, or faster banking. Speed you choose when to use.
 5. **Show both speeds as one number** on the speed button ("2× · factory 2.0×") so a player sees how fast things really are.
 
-Idea 2's head start became its own plan from prestige 2: 2026-12-02-HEAD_START.md.
+Idea 2's head start became seed money and RP from prestige 1 (2026-12-02-SEED_MONEY.md), not tied to the cap.
 
 ## Work
 
