@@ -264,9 +264,17 @@ function draw(alpha, time) {
     for (let k = 0; k < Ht; k += 6) { sg.fillRect(X, Y + k, 2, 3); sg.fillRect(X + Wd - 2, Y + k, 2, 3); }
   }
   if (ui.stamp && ui.stamp.x !== undefined && ui.tool === 'move') { // a ghost of the blueprint, red where it won't fit
-    const st = ui.stamp;
+    const st = ui.stamp; // what this run hasn't unlocked is a faint, hatched ghost: it won't be built and needs no room
     for (const e of st.bp.cells) {
-      const x = st.x + e.dx, y = st.y + e.dy;
+      const x = st.x + e.dx, y = st.y + e.dy, locked = F.bpLocked(S, e);
+      if (locked) {
+        sg.save(); sg.globalAlpha = .22; sg.translate(x * T, y * T);
+        if (F.BUILD[e.t]) A.tile(sg, F.newCell(e.t, e.d, { side: e.side, ore: e.ore, min: e.min === undefined ? S.pick.sorter : e.min, mode: e.mode, item: e.item }), { ports: false });
+        sg.restore();
+        sg.fillStyle = 'rgba(160,160,170,.55)';
+        for (const [tx, ty] of F.bpTiles(e)) for (let k = 0; k < T; k += 5) sg.fillRect((st.x + tx) * T + k, (st.y + ty) * T + (T - 1 - k), 2, 2);
+        continue;
+      }
       sg.save(); sg.globalAlpha = .6; sg.translate(x * T, y * T);
       if (e.t === 'belt') sg.drawImage(A.track(e.ins || [opp(e.d)], [e.d], 0), 0, 0);
       else if (e.t === 'bridge') A.bridge(sg, 0, 3, 0);
@@ -1033,13 +1041,14 @@ function renderContext() {
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
   if (ui.lift) kids.push(chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => { const back = ui.lift.r; ui.lift = null; goRoom(back); }));
   else if (t === 'move' && ui.stamp) {
-    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined;
+    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined, skip = F.usableBp(S, st.bp).skip;
     kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
       chip('⇋', () => { st.bp = F.mirrorBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Mirror blueprint' }),
       placed ? chip(`Build ${money(cost)}`, () => {
         const res = F.stamp(S, ui.room, st.x, st.y, st.bp);
-        if (result(res)) { buzz(); toast(`Built ${res.n} for ${money(res.cost)}`); st.x = undefined; changed(); }
+        if (result(res)) { buzz(); toast(`Built ${res.n} for ${money(res.cost)}` + (res.skip ? `, leaving out ${res.skip} not unlocked yet` : '')); st.x = undefined; changed(); }
       }, { class: 'chip big primary', 'data-cost': cost }) : info(el('span', {}, `Tap where its top-left goes · ${money(cost)}`)),
+      skip ? info(el('span', {}, `🔒 ${skip} locked: left out`)) : null,
       chip('✕', () => { ui.stamp = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Stop placing' }));
   } else if (t === 'move' && ui.area) {
     kids.push(...[3, 0, 2, 1].map(d => chip(ARROWS[d], () => nudge(d), { class: 'chip big', 'aria-label': 'Nudge ' + DIRS[d] })),
@@ -1048,7 +1057,12 @@ function renderContext() {
       chip('✕', () => { ui.area = null; renderContext(); }, { class: 'chip big', 'aria-label': 'Clear selection' }));
   } else if (t === 'move' && !ui.moveFrom) {
     kids.push(info(el('span', {}, 'Tap one to move it, or drag an area')),
-      ...loadBps().map(b => chip('▦ ' + b.name, () => { ui.stamp = { bp: b.bp }; renderContext(); })));
+      ...loadBps().map(b => chip('▦ ' + b.name, () => {
+        const use = F.usableBp(S, b.bp);
+        if (!use.cells.length) return toast('Nothing in this blueprint is unlocked yet');
+        if (use.skip) toast(`Pasting leaves out ${many(use.skip, 'building')} not unlocked yet`);
+        ui.stamp = { bp: b.bp }; renderContext();
+      })));
   } else if (t === 'move' && ui.moveFrom) {
     const c = S.rooms[ui.moveFrom.r][ui.moveFrom.i];
     const a = c && c.t === 'staff' && S.staff.find(x => x.id === c.sid), name = !c ? '' : a ? who(a) : c.t === 'exit' ? '{build:exit}' : F.BUILD[c.t].n;
@@ -1698,6 +1712,7 @@ function prestigeModal() {
         el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
         el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. Everything runs ×${info.speed.toFixed(2)} as fast.`),
         el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
+        bpNote(),
         el('p', { class: 'dim' }, 'A copy of this {factory} is kept in Menu → Backups.'),
         el('div', { class: 'row' }, staff.length ? btn('Back', () => { step = 'staff'; render(); }) : close,
           btn(`Yes, start prestige ${info.next}`, () => startOver([...pick], false), { class: 'danger' }))];
@@ -1706,6 +1721,16 @@ function prestigeModal() {
     m.hidden = false;
   };
   render();
+}
+/* Before the floor is cleared: a nudge to save the layouts worth keeping as blueprints, which come along. */
+function bpNote() {
+  const n = loadBps().length;
+  return el('div', { class: 'card' },
+    el('b', {}, 'Like a layout? Save it first.'),
+    el('p', { class: 'dim' }, `Blueprints come along (${n} of ${BP_MAX} slots used). With the Move tool, drag an area and tap Save. ` +
+      'They can hold buildings you will have to unlock again: pasting leaves those out until you do.'),
+    n < BP_MAX ? btn('Save some blueprints first', () => { $('modal').hidden = true; openPanel('floor'); setTool('move'); toast('Drag an area, then tap Save'); })
+      : el('p', { class: 'dim' }, 'All slots are full: delete one in the Menu to make room.'));
 }
 function startOver(keep, force) {
   const res = F.prestige(S, keep, Date.now(), force);
