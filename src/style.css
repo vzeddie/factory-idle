@@ -228,6 +228,12 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #toast.show { opacity: 1; }
 #modal { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 11; }
 #modal .card { width: 100%; max-width: 320px; padding: 16px; gap: 8px; }
+#modal .picker { max-height: 100%; overflow-y: auto; }
+#modal .looks { display: flex; flex-direction: column; gap: 8px; }
+#modal .look { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; cursor: pointer; background: var(--cream); box-shadow: inset 0 0 0 2px var(--cream-lo); }
+#modal .look[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--gold); }
+#modal .look .row { gap: 6px; align-items: center; }
+#modal .look canvas { width: 32px; height: 32px; flex: none; }
 #modal .big { font-size: 40px; line-height: 1.1; color: var(--accent); }
 #modal .keep { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
 #modal .keep .chip { justify-content: flex-start; min-height: 36px; }
