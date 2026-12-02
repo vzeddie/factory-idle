@@ -23,6 +23,11 @@ const ui = {
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
   heldMeters: (() => { try { return localStorage.getItem(LOCAL + '-held') === '1'; } catch (e) { return false; } })(), // a setting for this device, off until turned on
+  // Arrows on buildings, and warnings on the floor (clogs, jams, starving, rejects, staff marks, locks): settings for
+  // this device, on until turned off.
+  ports: (() => { try { return localStorage.getItem(LOCAL + '-ports') !== '0'; } catch (e) { return true; } })(),
+  warn: (() => { try { return localStorage.getItem(LOCAL + '-warn') !== '0'; } catch (e) { return true; } })(),
+  look: false, // the Menu's Look sub-panel is open
 };
 A.showStash(ui.heldMeters);
 
@@ -204,22 +209,24 @@ function draw(alpha, time) {
   cells.forEach((c, i) => {
     if (!c || F.isFixed(c) || c.t === 'sub') return;
     const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
-    if (big) for (const p of F.footPorts(cells, r, i)) {
+    if (big && ui.ports) for (const p of F.footPorts(cells, r, i)) {
       // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
       if (c.t === 'center' && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
       at(p.j, () => A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'));
     }
     at(i, () => {
-      if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
-      if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
-      if (mods[i]) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
-      if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
+      if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (c.op) A.mode(sg, c.op);
-      if (why) A.warn(sg, time, why === 'by');
-      else if (c.starved && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
-      if (refusing(c)) A.wrong(sg, c.oddIt, time);
-      else if (jammed(c)) A.wrong(sg, c.fullIt, time);
-      else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
+      if (ui.warn) {
+        if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
+        if (mods[i]) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
+        if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
+        if (why) A.warn(sg, time, why === 'by');
+        else if (c.starved && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
+        if (refusing(c)) A.wrong(sg, c.oddIt, time);
+        else if (jammed(c)) A.wrong(sg, c.fullIt, time);
+        else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
+      }
       const fig = ov && ov.badge(c);
       if (fig) A.badge(sg, fig[0], fig[1]);
     });
@@ -684,7 +691,7 @@ function hud() {
   $('unjam').disabled = !here; $('unjamn').textContent = here || ''; $('unjam').setAttribute('aria-label', tr(`Clear jams in this {room} (${here})`));
   for (const b of $('rooms').querySelectorAll('[data-room]')) {
     const n = F.jamsIn(S, +b.dataset.room).length;
-    b.classList.toggle('jammed', n > 0); b.title = n ? `${n} jammed` : '';
+    b.classList.toggle('jammed', ui.warn && n > 0); b.title = ui.warn && n ? `${n} jammed` : '';
   }
   $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
@@ -704,6 +711,7 @@ function hud() {
   $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
   if (free && !S.told.fast && !DEV) { S.told.fast = 1; toast(`2× speed is free until you buy the ${ROOMS[F.FAST.rooms - 1].n}: tap the speed button`); }
   $('pausex').textContent = ui.paused ? '▶' : '⏸';
+  $('warnoff').hidden = ui.warn;
   $('pause').setAttribute('aria-pressed', String(ui.paused));
   $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
   const ready = F.ideas(S).some(t => F.ideaState(S, t) === 'open' && S.rp >= t.cost);
@@ -1594,7 +1602,7 @@ function openPanel(id) {
   hideTip();
   if (ui.panel === 'research' && id !== 'research') ui.fresh.clear(); // new ideas have been seen
   if (id === 'journal') ui.jping = false;
-  ui.panel = id === 'floor' ? null : id; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
+  ui.panel = id === 'floor' ? null : id; ui.look = false; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
   renderInspector(); renderSheet(); renderTools(); renderPanel(); $('pbody').scrollTop = 0; renderTabs();
 }
 function renderTabs() {
@@ -1780,6 +1788,7 @@ function startOver(keep, force) {
 /* What the new level brings, shown once as it starts. */
 function levelCard() {
   const lvl = F.level(S), L = F.LEVELS[lvl - 1], m = $('modal');
+  const opened = skinsHere().filter(k => !k.first); // looks that were "???" until now
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Prestige ' + lvl },
     el('h2', {}, `Prestige ${lvl}${L ? ': ' + L.n : ''}`),
     el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
@@ -1791,6 +1800,7 @@ function levelCard() {
     L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how much {purity} goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
     L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
     L && L.mech === 'power' && el('p', { class: 'dim' }, 'The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:solar/s} come early, {build:generator/sl} with {research:alloys}; both are in the {menu:plant} menu.'),
+    lvl === 1 && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
     L && L.mech === 'purity' && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
     btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
   m.hidden = false;
@@ -2009,21 +2019,32 @@ function devLevels() {
       go(lvl, true);
     }, { class: 'danger' })];
 }
+/* A per-device setting (ui.heldMeters, ui.ports, ui.warn), kept in localStorage, not in the save. */
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn' };
+function setting(k, on) {
+  ui[k] = on;
+  if (k === 'heldMeters') A.showStash(on);
+  try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on ? '1' : '0'); } catch (e) { /* kept for this session only */ }
+  renderPanel(); hud();
+}
 function menuBody() {
+  if (ui.look) return lookBody();
   const out = DEV ? devBody() : [];
-  const setHeld = on => { ui.heldMeters = on; A.showStash(on); try { localStorage.setItem(LOCAL + '-held', on ? '1' : '0'); } catch (e) { /* kept for this session only */ } renderPanel(); };
+  const onOff = (k, text) => [el('p', { class: 'dim' }, text), el('div', { class: 'row' },
+    btn('Off', () => setting(k, false), { class: 'chip', 'aria-pressed': String(!ui[k]) }),
+    btn('On', () => setting(k, true), { class: 'chip', 'aria-pressed': String(ui[k]) }))];
   out.push(el('h3', {}, 'Settings'),
-    el('p', { class: 'dim' }, 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
-    el('div', { class: 'row' },
-      btn('Off', () => setHeld(false), { class: 'chip', 'aria-pressed': String(!ui.heldMeters) }),
-      btn('On', () => setHeld(true), { class: 'chip', 'aria-pressed': String(ui.heldMeters) })));
+    ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
+    ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
+    ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.'));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
     out.push(el('div', { class: 'card' }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
       btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max, 'data-cost': max ? 0 : cost }))));
   }
-  out.push(...skinBody());
+  if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
+    btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
   const area = el('textarea', { id: 'savecode', 'aria-label': 'Save code', placeholder: 'Save code' });
   out.push(el('h3', {}, 'Your save'), el('p', { class: 'dim', id: 'savewhere' }, saveWhere()), area, el('div', { class: 'row' },
     btn('Copy save code', () => {
@@ -2080,39 +2101,59 @@ function menuBody() {
 const skinsHere = () => FW.SKINS.filter(k => k.ready || DEV);
 const skinOpen = id => DEV || F.skinOpen(S, id);
 const COSMETIC = 'A look is purely cosmetic: it has no effect on gameplay, only on how the game looks and what everything is called.';
-function skinBody() {
-  const list = skinsHere(), open = list.filter(k => skinOpen(k.id)), shut = list.filter(k => !skinOpen(k.id));
-  if (list.length < 2) return [];
-  return [el('h3', {}, 'Look'), el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look.`),
-    ...open.map(k => el('div', { class: 'card' }, el('div', { class: 'row' },
-      el('div', { class: 'grow' }, el('h3', {}, k.n), el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)'))),
-      btn(S.skin === k.id ? 'In use' : 'Use', () => { if (result(F.chooseSkin(S, k.id))) { persist(true); applySkin(); } }, { class: 'primary', disabled: S.skin === k.id })))),
-    shut.length > 0 && el('p', { class: 'dim' }, `${andList(shut.map(k => k.n))} ${shut.length > 1 ? 'open' : 'opens'} at prestige 1. To pick again before then, start over under Your save.`)];
+// Looks that open later, counted but never named: the first prestige's card names them.
+const laterLine = n => n > 0 && el('p', { class: 'dim later' }, `??? · ${n} more ${n > 1 ? 'looks open' : 'look opens'} later`);
+/* One look as a small card for the two-column grid the Look sub-panel and the new-game picker share: its first line
+   (purchaser, first machine, seller) drawn in that look, and its name. */
+function lookCard(k, attrs, ...extra) {
+  FW.use(k.id); A.useSkin(k.id); // drawn and named in that look, whatever is in use
+  const card = el('div', Object.assign({ class: 'look' }, attrs),
+    k.edu && el('span', { class: 'edu', role: 'img', 'aria-label': 'Educational', title: 'Educational: every good comes with a true fact' }, '🧠'),
+    el('div', { class: 'row' }, buildIcon('buyer', 24, 'iron_ore'), buildIcon('smelter', 24), buildIcon('seller', 24)),
+    el('h3', {}, k.n), ...extra);
+  FW.use(S.skin); A.useSkin(S.skin);
+  return card;
+}
+/* The Menu's Look sub-panel. Switching costs money (F.skinCost, more each time this run); the first paid switch ever
+   asks in a dialog, later ones take two taps. */
+function lookBody() {
+  const list = skinsHere(), open = list.filter(k => skinOpen(k.id)), cost = F.skinCost(S);
+  return [el('div', { class: 'row' }, btn('‹ Back', () => { ui.look = false; renderPanel(); $('pbody').scrollTop = 0; })), el('h3', {}, 'Look'),
+    el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look. Switching costs ${money(cost)} now, ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))} the time after, and less again after a fresh start.`),
+    el('div', { class: 'looks' }, open.map(k => lookCard(k, {}, el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)')),
+      S.skin === k.id ? btn('In use', null, { class: 'primary', disabled: true })
+        : btn(ui.arm === 'look:' + k.id ? `Tap again · ${money(cost)}` : `Use · ${money(cost)}`, () => switchLook(k.id), { class: 'primary', 'data-cost': cost })))),
+    laterLine(list.length - open.length)];
+}
+function switchLook(id) {
+  const cost = F.skinCost(S), k = FW.SKINS.find(x => x.id === id);
+  if (S.money < cost) return toast(`Switching looks costs ${money(cost)}`);
+  const go = () => { if (result(F.chooseSkin(S, id))) { persist(true); applySkin(); toast(`${k.n} for ${money(cost)}`); } };
+  if (S.legacy.skinWarned) { if (armed('look:' + id)) go(); else renderPanel(); return; }
+  const m = $('modal'); // the first paid switch ever: say what it costs, and what the next will
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Switch look' },
+    el('h2', {}, `Switch to ${k.n}?`),
+    el('p', {}, `Switching costs ${money(cost)}. The next switch this run will cost ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))}.`),
+    el('p', { class: 'dim' }, COSMETIC),
+    el('div', { class: 'row' }, btn('Cancel', () => { m.hidden = true; }), btn('Switch', () => { m.hidden = true; go(); }, { class: 'primary grow' }))));
+  m.hidden = false;
 }
 /* A new factory's first question: which look to play in. Tapping one puts it on at once, behind the card; Start
-   settles it. Each choice shows that look's first line: its purchaser, first machine and seller, and their goods. */
+   settles it. The grid fits five looks on a phone; the chosen one's line and goods show below it. */
 function skinPicker() {
-  const m = $('modal'), first = skinsHere().filter(k => k.first), later = skinsHere().filter(k => !k.first);
+  const m = $('modal'), first = skinsHere().filter(k => k.first);
   if (first.length < 2) { F.chooseSkin(S, S.skin, true); return; }
   const pick = id => { if (S.skin !== id && result(F.chooseSkin(S, id))) { applySkin(); draw(); } };
   const draw = () => {
-    const looks = first.map(k => {
-      FW.use(k.id); A.useSkin(k.id); // drawn and named in that look, whatever is in use
-      const arrow = () => el('span', { class: 'dim' }, '→');
-      const look = el('div', { class: 'look', role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
-        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(k.id); } } },
-        k.edu && el('span', { class: 'edu', role: 'img', 'aria-label': 'Educational', title: 'Educational: every good comes with a true fact' }, '🧠'),
-        el('h3', {}, k.n), el('p', { class: 'dim' }, k.d),
-        el('div', { class: 'row' }, buildIcon('buyer', 32, 'iron_ore'), arrow(), buildIcon('smelter', 32), arrow(), buildIcon('seller', 32)),
-        el('p', { class: 'dim' }, `${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}`));
-      return look;
-    });
-    FW.use(S.skin); A.useSkin(S.skin);
+    const looks = first.map(k => lookCard(k, { role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
+      onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(k.id); } } }));
+    const k = FW.SKINS[FW.skinAt()];
     m.replaceChildren(el('div', { class: 'card picker', role: 'dialog', 'aria-label': 'Choose a look' },
       el('h2', {}, 'Choose a look'),
       el('p', {}, `Pick the one you like. ${COSMETIC}`),
       el('div', { role: 'radiogroup', 'aria-label': 'Looks', class: 'looks' }, looks),
-      later.length > 0 && el('p', { class: 'dim' }, `${andList(later.map(k => k.n))} ${later.length > 1 ? 'open' : 'opens'} at your first prestige.`),
+      el('p', { class: 'dim' }, `${k.d} ${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}.`),
+      laterLine(skinsHere().length - first.length),
       btn('Start', () => { F.chooseSkin(S, S.skin, true); persist(true); m.hidden = true; renderPanel(); renderCoach(); }, { class: 'primary' })));
     m.hidden = false; renderCoach(); // the tutorial waits behind it
   };
@@ -2436,6 +2477,7 @@ document.addEventListener('visibilitychange', async () => {
 window.addEventListener('pagehide', () => persist(true));
 $('speed').addEventListener('click', cycleSpeed);
 $('pause').addEventListener('click', togglePause);
+$('warnoff').addEventListener('click', () => { setting('warn', true); toast('Warnings on the {floor} are back on'); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('unjam').addEventListener('click', () => { // free, by hand: throws away what was in each jammed machine

@@ -1,6 +1,6 @@
 # Clean floor: settings to hide port arrows and floor warnings
 
-Covers two of the 2026-12-02 ideas. Nothing here is built.
+Covers two of the 2026-12-02 ideas. **Built** (work package 1).
 
 ## Today
 
@@ -30,9 +30,9 @@ The game leans on visible back-pressure and jams as the way players learn a layo
 
 ## Tasks (work package 1, see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Two per-device flags next to `ui.heldMeters` (localStorage keys `LOCAL + '-ports'`, `LOCAL + '-warn'`), default on.
-- [ ] Two On/Off rows under Settings in `menuBody`, same pattern as `setHeld`.
-- [ ] Floor draw (`src/ui.js`, the loop around `A.ports` / `A.port` / `A.warn` / `A.starve` / `A.wrong` / `A.reject` / `A.lock` / `A.boost` / `A.flawMark`): skip ports when arrows are off; skip the rest when warnings are off. Overlay badges still draw.
-- [ ] Room bar: hide the red "!" on jammed rooms when warnings are off.
-- [ ] "Warnings hidden" chip by the pause button; tapping it turns warnings back on.
-- [ ] Check in the built HTML that both settings survive a reload.
+- [x] Two per-device flags next to `ui.heldMeters` (localStorage keys `LOCAL + '-ports'`, `LOCAL + '-warn'`), default on.
+- [x] Two On/Off rows under Settings in `menuBody`, same pattern as `setHeld`.
+- [x] Floor draw (`src/ui.js`, the loop around `A.ports` / `A.port` / `A.warn` / `A.starve` / `A.wrong` / `A.reject` / `A.lock` / `A.boost` / `A.flawMark`): skip ports when arrows are off; skip the rest when warnings are off. Overlay badges still draw.
+- [x] Room bar: hide the red "!" on jammed rooms when warnings are off.
+- [x] "Warnings hidden" chip by the pause button; tapping it turns warnings back on.
+- [x] Check in the built HTML that both settings survive a reload.
