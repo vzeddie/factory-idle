@@ -134,7 +134,7 @@ const jammed = c => F.jammed(S, c);
 // How a belt, splitter or sorter is drawn: 0 running freely, 1 queuing (yellow), 2 stopped (red).
 const jamOf = c => c.stopped ? 2 : c.clogged ? 1 : 0;
 function draw(alpha, time) {
-  const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT;
+  const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT, gap = F.gapOf(S);
   const frame = Math.floor(time * F.beltSpeed(S) * T) % 8;
   const px = i => (i % def.w) * T, py = i => ((i / def.w) | 0) * T;
   const at = (i, fn) => { sg.save(); sg.translate(px(i), py(i)); fn(); sg.restore(); };
@@ -169,7 +169,7 @@ function draw(alpha, time) {
     const queue = (q, outOf, hold) => {
       let cap = 1;
       const drawn = q.map(it => { // glide between ticks without overtaking the one ahead
-        const p = Math.max(0, Math.min(it.p + alpha * step, cap)); cap = p - F.GAP; return p;
+        const p = Math.max(0, Math.min(it.p + alpha * step, cap)); cap = p - gap; return p;
       });
       const packed = q.length && q[0].p >= 1;
       for (let k = q.length - 1; k >= 0; k--) {

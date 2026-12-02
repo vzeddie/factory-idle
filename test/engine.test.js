@@ -761,6 +761,52 @@ test('every recipe adds value', () => {
   }
 });
 
+/* ---------- deeper belts ---------- */
+const jam = depth => { // a purchaser feeding two belts that end at a building that takes nothing: they jam
+  const s = rich(); s.rep.depth = depth; dig(s, 0, 0, E); line(s, [[1, 0, E], [2, 0, E]]); put(s, 3, 0, 'crucible', E);
+  F.createSim(s).run(60); return s;
+};
+test('deeper belts hold more goods a tile, packed closer, so a jam holds more before it backs up', () => {
+  for (const depth of [0, 1, 2]) {
+    const s = jam(depth), n = F.SLOTS + depth;
+    assert.strictEqual(F.slotsOf(s), n); near(F.gapOf(s), 1 / n, 1e-12);
+    for (const x of [1, 2]) {
+      const q = cell(s, x, 0).q;
+      assert.strictEqual(q.length, n, `depth ${depth}`);
+      q.forEach((g, k) => near(g.p, 1 - k * F.gapOf(s), 1e-6, `depth ${depth} slot ${k}`));
+    }
+    assert(cell(s, 2, 0).clogged, 'it still reports the jam');
+  }
+});
+test('deeper belts carry more a second: a full outlet moves exactly what the belt can', () => {
+  const rates = [];
+  for (const depth of [0, 1, 2]) {
+    const s = rich(); s.rep.depth = depth; s.rep.buy = 11; // purchasers that supply more than any outlet can take
+    dig(s, 0, 2, E); dig(s, 1, 0, S, 'copper_ore'); line(s, [[1, 1, S]]); put(s, 1, 2, 'split', E);
+    dig(s, 1, 3, N_); line(s, [[2, 2, E]]); put(s, 3, 2, 'seller', 0);
+    const sold = F.project(s).sold, got = sold.iron_ore + sold.copper_ore;
+    near(F.beltRate(s), F.beltSpeed(s) * (F.SLOTS + depth), 1e-12);
+    near(got, F.beltRate(s), 0.05, `the outlet runs full at depth ${depth}`); rates.push(got);
+  }
+  assert(rates[1] > rates[0] * 1.3 && rates[2] > rates[1] * 1.2, rates.join(', '));
+});
+test('deeper belts survive a save, and a queue longer than the belt allows is refused', () => {
+  const s = jam(2), raw = JSON.parse(JSON.stringify(s)), back = F.revive(JSON.parse(JSON.stringify(raw)));
+  assert(back); assert.strictEqual(back.rep.depth, 2); assert.strictEqual(cell(back, 2, 0).q.length, 5);
+  raw.rep.depth = 0; assert.strictEqual(F.revive(raw), null, 'five goods on a three-good belt');
+  const wild = JSON.parse(JSON.stringify(s)); wild.rep.depth = 9; assert.strictEqual(F.revive(wild).rep.depth, 2, 'capped at two levels');
+  assert.strictEqual(F.slotsOf(F.newState()), F.SLOTS, 'a new factory holds three');
+});
+test('Deeper belts open with Clog sensing, in two levels', () => {
+  const s = F.newState(), up = F.REPEAT.find(u => u.id === 'depth'); s.rp = 1e15;
+  assert(!F.upOpen(s, 'depth') && !F.buyRepeat(s, 'depth').ok, 'not before Clog sensing');
+  s.research.sensing = true; assert(F.upOpen(s, 'depth'));
+  assert.strictEqual(F.repeatCost(s, up), 300000);
+  assert(F.buyRepeat(s, 'depth').ok); assert.strictEqual(F.repeatCost(s, up), 30000000);
+  assert(F.buyRepeat(s, 'depth').ok); assert(!F.buyRepeat(s, 'depth').ok, 'only two levels');
+  assert.strictEqual(F.slotsOf(s), F.SLOTS + 2);
+});
+
 /* ---------- rooms ---------- */
 test('rooms grow, and with every partition blasted every open tile in them can reach every other', () => {
   let last = 0;

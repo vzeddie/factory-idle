@@ -502,6 +502,14 @@ Play-testing found the bench's three extra seats bought within the first hour, a
 - **Does a member of staff pay their way?** Measured on small layouts: a Smelter perk beside the starter's smelter (the bottleneck) adds 18%, beside the purchaser nothing; on a balanced line one speed perk alone adds nothing, the matching pair 15%; a Broker beside one of two sellers 6%; bonus output on both smelters 18%. A staffer pays back when their perk times the share of sales through the tiles they help beats their wage: late in the game a Common Broker needs about 1% of sales through its sellers and a Smelter at a bottleneck a line worth about 0.8% of income, so good placement, not perfect, pays; a staffer beside nothing just costs their wage.
 - **Balance.** The pacing model pays wages as this share (a typical hire weighs 0.8, a Legendary 2.5), needs a seat for each hire and buys seats as it can. With the gentler wait it sees many more applicants early: Star hire at 19 hours and Dream team at day 1.8 (before: day 2 and 4.8). Rooms at 0, 0, 1.6, 3.6, 8.6, 15.6 and 27.0 days, everything at 36.6 (before: 25.8 and 35.1).
 
+### Deeper belts (added after the room redesign)
+A belt tile holds three goods (`SLOTS`), spaced a third of a tile apart. The **Deeper belts** upgrade (`depth`) adds a good a level, two levels, and the goods sit closer (`gap = 1 / slots`), so a deeper belt does two things: it holds more before a jam backs up the line, and it carries more a second. At base speed one belt carries 2.4, then 3.2, then 4.0 goods a second; Faster belts, Overclock and prestige multiply that as before.
+
+- **Opening and price.** Clog sensing opens it (150,000 RP, in the Mill's era). The levels cost 300,000 and then 30,000,000 RP, close to the prices of Faster belts' third level (211,680) and fourth (40,007,520).
+- **In the code.** `slotsOf(s)` and `gapOf(s)` come from `s.rep.depth`. The queue helpers (`advance`, `settle`, `enqueue`, `hasRoom`) take the slot count and default to three; `canTake` and the splitters' look-ahead (`branchAhead`) count free room in slots; the floor draws goods at the state's gap; a save with a longer queue than its belts allow is refused. Nothing changes for a factory with no levels.
+- **Looks.** Five goods a tile overlap into a dense rope on a jammed belt, but each is still its own good.
+- **Balance.** The pacing model has no belt throughput in it, so it only buys the upgrade: everything done at 37.6 days. What changes is layouts: a line that needed two belts may now fit on one.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
