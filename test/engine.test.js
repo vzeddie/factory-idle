@@ -468,8 +468,11 @@ test('blast furnace ingots and coal can share one belt into a steel converter', 
   put(s, 3, 2, 'converter', E, { side: 1 }); put(s, 4, 2, 'seller', 0); // steel ahead; slag and spare coal out of the south side
   let sim = F.createSim(s); sim.run(60);
   assert(sim.sold.steel <= 4 && F.stall(s, cell(s, 3, 2)) === 'choked', 'with nowhere for slag it chokes: ' + JSON.stringify(sim.sold));
-  put(s, 3, 3, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(60);
-  // One mixed belt keeps it fed: the coal it has no room for passes out of the side instead of jamming the belt.
+  put(s, 3, 3, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(120);
+  // The belt runs rich in coal: once the converter's store of coal is full and the ingots are stuck behind, it jams.
+  assert.strictEqual(F.stall(s, cell(s, 3, 2)), 'jammed'); assert.strictEqual(cell(s, 3, 2).fullIt, 'coal');
+  // Set to spill, the coal it has no room for passes out of the side instead.
+  assert(F.setSpill(s, 0, at(3, 2), true).ok); sim.sold = {}; sim.run(60);
   assert(sim.sold.steel >= 15 && sim.sold.slag >= 5 && sim.sold.coal > 5, JSON.stringify(sim.sold));
 });
 
@@ -1453,10 +1456,12 @@ test('a good a machine has no use for blocks its line, says so, and can be clear
   assert.strictEqual(F.stall(s, mill), 'wrong'); assert(F.refusing(s, mill)); assert.strictEqual(mill.oddIt, 'iron_ingot');
   const res = F.clearGoods(s, 0, at(1, 1));
   assert(res.ok); assert.strictEqual(res.n, 3, 'the ingot and the steel queued behind it'); assert.strictEqual(cell(s, 1, 1).q.length, 0);
-  assert(!F.clearGoods(s, 0, at(2, 1)).ok, 'a machine is not a belt');
   sim.run(10);
   assert(!F.refusing(s, mill), 'the warning goes once nothing is turned away');
   assert.strictEqual(mill.inv.steel.length, 1, 'the steel left behind gets through');
+  const out = mill.out.length, emptied = F.clearGoods(s, 0, at(2, 1));
+  assert(emptied.ok && emptied.n === 1, 'a machine can be cleared too: ' + JSON.stringify(emptied));
+  assert.strictEqual(mill.inv.steel ? mill.inv.steel.length : 0, 0); assert.strictEqual(mill.out.length, out, 'finished goods stay');
 });
 test('an input buffer holds two cycles of each input', () => {
   const s = rich(); put(s, 1, 1, 'motorshop', E); // takes 3 gears a cycle
@@ -1495,8 +1500,9 @@ test('upgrade levels above the new caps come down on loading', () => {
 });
 
 /* ---------- mixed belts ---------- */
-test('a steel converter takes a mixed belt from behind, and spare goods pass out of its side instead of jamming', () => {
+test('a steel converter takes a mixed belt from behind, and once set to spill, spare goods pass out of its side instead of jamming', () => {
   const s = rich(); line(s, [[1, 2, E]]); put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'seller', 0);
+  assert(F.setSpill(s, 0, at(2, 2), true).ok);
   assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom(cell(s, 2, 2), d)), [false, false, false, true], 'only from behind');
   assert.strictEqual(F.byDir(cell(s, 2, 2)), S, 'slag out of the flippable side');
   const sim = F.createSim(s), pattern = ['coal', 'coal', 'iron_ingot', 'coal', 'iron_ingot']; // far too much coal
@@ -1507,8 +1513,49 @@ test('a steel converter takes a mixed belt from behind, and spare goods pass out
   }
   assert(sim.sold.steel >= 8, 'kept making steel: ' + JSON.stringify(sim.sold));
   assert(sim.sold.coal >= 10, 'spare coal went out of the side: ' + JSON.stringify(sim.sold));
-  const c = cell(s, 2, 2); assert(c.inv.coal.length <= 2 && c.pass.length <= 2);
-  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].pass, c.pass);
+  const c = cell(s, 2, 2); assert(c.inv.coal.length <= F.MIX_HOLD && c.pass.length <= 2);
+  const back = F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)];
+  assert.deepStrictEqual(back.pass, c.pass); assert.deepStrictEqual(back.inv, c.inv); assert.strictEqual(back.spill, true);
+});
+test('a mixed machine stores more of each input, then backs its belt up, and jams only when what it lacks is stuck behind', () => {
+  const s = rich(); line(s, [[1, 2, E]]); put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'seller', 0);
+  const c = cell(s, 2, 2), rec = F.MACHINES.converter;
+  assert.strictEqual(F.holdOf(rec, 'coal'), F.MIX_HOLD); assert.strictEqual(F.holdOf(F.MACHINES.motorshop, 'gear'), 6, 'other machines still hold two cycles');
+  c.inv = { coal: Array(F.MIX_HOLD - 1).fill(50) };
+  assert(F.canTake(c, Wd, 'coal', 50)); c.inv.coal.push(50);
+  assert(!F.canTake(c, Wd, 'coal', 50), 'full of coal, and not set to spill');
+  // Coal at the head of the belt, ingots behind it: nothing can move.
+  const sim = F.createSim(s), belt = cell(s, 1, 2);
+  belt.q.push(Object.assign(goods('coal', 50), { p: 0.9 }), Object.assign(goods('iron_ingot', 50), { p: 0.5 }));
+  sim.run(10);
+  assert.strictEqual(F.stall(s, c), 'jammed'); assert.strictEqual(c.fullIt, 'coal'); assert.strictEqual(belt.q.length, 2);
+  // Clearing the machine throws its store away; the coal and ingots on the belt then go in and it makes steel.
+  const res = F.clearGoods(s, 0, at(2, 2));
+  assert(res.ok && res.n === F.MIX_HOLD, JSON.stringify(res));
+  belt.q.push(Object.assign(goods('iron_ingot', 50), { p: 0.1 }));
+  sim.run(10);
+  assert(sim.sold.steel >= 1 && F.stall(s, c) !== 'jammed', JSON.stringify(sim.sold));
+  // A full store while it is still short of nothing is ordinary back-pressure, not a jam.
+  c.inv = { coal: Array(F.MIX_HOLD).fill(50), iron_ingot: [50, 50] }; c.p = null; delete c.full;
+  assert(!F.canTake(c, Wd, 'coal', 50)); sim.step(); assert.notStrictEqual(F.stall(s, c), 'jammed');
+});
+test('spilling is a choice Overflow valves unlocks, for mixed machines only, and blueprints carry it', () => {
+  const s = rich(); delete s.research.overflow;
+  put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 4, 4, 'smelter', E);
+  assert(!F.setSpill(s, 0, at(2, 2), true).ok, 'needs the research');
+  assert(F.setSpill(s, 0, at(2, 2), false).ok, 'turning it off is always fine');
+  s.research.overflow = true;
+  assert(!F.setSpill(s, 0, at(4, 4), true).ok, 'a smelter has one input, nothing to mix');
+  assert(F.setSpill(s, 0, at(2, 2), true).ok); assert.strictEqual(cell(s, 2, 2).spill, true);
+  assert.notStrictEqual(F.layoutSig(cell(s, 2, 2)), F.layoutSig(Object.assign({}, cell(s, 2, 2), { spill: undefined })), 'a setting, so undo sees it');
+  const bp = F.cleanBp(F.capture(s, 0, { x0: 2, y0: 2, x1: 2, y1: 2 }));
+  assert.strictEqual(bp.cells[0].spill, true);
+  const t = rich(); delete t.research.overflow; assert(F.stamp(t, 0, 2, 2, bp).ok);
+  assert.strictEqual(cell(t, 2, 2).spill, undefined, 'not without the research');
+  t.research.overflow = true; F.remove(t, 0, at(2, 2)); assert(F.stamp(t, 0, 2, 2, bp).ok); assert.strictEqual(cell(t, 2, 2).spill, true);
+  const odd = JSON.parse(JSON.stringify(s)); odd.rooms[0][at(4, 4)].spill = true; odd.rooms[0][at(2, 2)].spill = 'yes';
+  const back = F.revive(odd).rooms[0];
+  assert.strictEqual(back[at(4, 4)].spill, undefined); assert.strictEqual(back[at(2, 2)].spill, undefined);
 });
 
 /* ---------- open sides and retooling ---------- */
