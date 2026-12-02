@@ -213,7 +213,7 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 
 ### Smarter splitters (added after v2)
 
-- **Clog sensing** (1,500 RP, after Smart routing): a splitter looks up to six tiles down each line, following belts, through bridges and on through other splitters, and skips lines that have backed up while any other is moving. A priority side that has backed up spills to the others. If every line is backed up it takes turns as before.
+- **Clog sensing** (1,500 RP, after Smart routing): a splitter looks up to six tiles down each line, following belts, through bridges and on through other splitters, and skips lines that are queuing or backed up (yellow or red on the floor) while any other is moving. A priority side that has backed up spills to the others. If every line is backed up it takes turns as before.
 - **Load balancing** (9,000 RP, after Clog sensing, Motors and Rolled steel): each good goes down the line with the most free room within those six tiles; ties take turns. Sellers and labs never fill, so lines that end in them count as equally roomy; a machine counts the free places in its input buffers.
 
 ### Undo and greyed buttons (added after v2)

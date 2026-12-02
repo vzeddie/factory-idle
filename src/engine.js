@@ -1367,7 +1367,7 @@ function clearGoods(s, r, i) {
   if (!qs) return no('Only belts and the like carry goods');
   const n = qs.reduce((a, q) => a + q.length, 0);
   for (const q of qs) q.length = 0;
-  c.jam = 0; c.clogged = false;
+  c.jam = 0; c.clogged = false; c.halt = 0; c.stopped = false;
   return { ok: true, n };
 }
 /* Turn a building a quarter clockwise. A big one keeps its top-left tile, and skips facings it has no room for. */
@@ -1529,7 +1529,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
+  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
@@ -1771,6 +1771,12 @@ function track(c, stuck, on, off) {
   c.jam = (c.jam || 0) + ((stuck ? 1 : 0) - (c.jam || 0)) * DT / 4;
   c.clogged = c.jam > (c.clogged ? off : on);
 }
+/* A belt, splitter, sorter or lift keeps a second pair the same way: `halt`, the share of the last few seconds it
+   was held up by something that has stopped (see halted), and `stopped`. */
+function trackHalt(c, held) {
+  c.halt = (c.halt || 0) + ((held ? 1 : 0) - (c.halt || 0)) * DT / 4;
+  c.stopped = c.halt > (c.stopped ? .25 : .4);
+}
 /* Share of recent time a purchaser or machine spent working. `w` corrects for ones that were only just built. */
 const load = c => c.w === undefined ? c.u : c.w ? Math.min(1, c.u / c.w) : 0;
 /* Did this machine turn a good away within the last few ticks: (`rej`) for its purity, or (`odd`) for being
@@ -1890,6 +1896,40 @@ function splitAim(s, r, i) {
   const cells = s.rooms[r], g = cells[i].q[0], order = splitOrder(s, r, i);
   const fits = d => { const to = landing(cells, r, i, d); return !!to && canTake(cells[to.j], to.from, g.i, g.pu, s, true); };
   return (g && order.find(fits)) ?? order[0];
+}
+/* Would tile c take this good, arriving from side `from`, once it has room for it? */
+function accepts(c, from, it, pu, s) {
+  if (!c) return false;
+  switch (c.t) {
+    case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from));
+    case 'split': case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
+    case 'sorter': return takesFrom(c, from);
+    case 'lift': case 'bigsell': case 'biglab': return true;
+    case 'center': return REPORTS.includes(it);
+    case 'scrubber': case 'generator': case 'depot': return it === BURNERS[c.t].fuel;
+    default: return isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && pu >= minPu(s, c.t);
+  }
+}
+/* Is good g, waiting to leave tile i by side d, held up by something that has stopped, rather than by a line that
+   is only slow? It is if nothing there will ever take it, if the machine there is idle, or if the line there has
+   stopped too. A line queuing for a busy machine has not. */
+function stoppedAhead(s, r, i, d, g) {
+  const cells = s.rooms[r], to = landing(cells, r, i, d);
+  if (!to) return true;
+  const c = cells[to.j];
+  if (c && c.t === 'bridge') return stoppedAhead(s, r, to.j, d, g); // its lane runs straight on through
+  if (!accepts(c, to.from, g.i, g.pu, s)) return true;
+  if (c.q) return !!c.stopped;
+  if (isMachine(c.t)) return c.p === null;
+  return false; // sellers, labs and burners take what they accept, in time
+}
+/* Is the good at the front of this belt, splitter, sorter or lift held up by a stop further on? */
+function halted(s, r, i, c) {
+  const g = c.q[0];
+  if (c.t === 'lift') { const e = s.rooms[c.to] && s.rooms[c.to][c.at]; return !e || !!e.stopped; }
+  if (c.t === 'split') return splitLinks(s.rooms[r], r, i).outs.every(d => stoppedAhead(s, r, i, d, g));
+  if (c.t === 'sorter') return stoppedAhead(s, r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g);
+  return stoppedAhead(s, r, i, c.d, g);
 }
 /* Counters for the Ledger's conditions, measured with everything else: purity of goods sold, money rust cost at
    the sellers, and the voltage tick by tick. */
@@ -2165,7 +2205,8 @@ function createSim(s) {
       }
     }
     // Whatever is still waiting queues up, and each tile keeps track of how blocked it has been.
-    for (const cells of s.rooms) for (const c of cells) {
+    for (let r = 0; r < s.rooms.length; r++) for (let i = 0, cells = s.rooms[r]; i < cells.length; i++) {
+      const c = cells[i];
       if (!c) continue;
       if (sim.powered && (c.pa || c.pk)) { // each building's power (kW, drawn less made), smoothed, for the Power overlay
         c.pk = (c.pk || 0) + ((c.pa || 0) - (c.pk || 0)) * DT / POWER.ease; c.pa = 0;
@@ -2180,6 +2221,9 @@ function createSim(s) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
         if (stuck) settle(c.q);
         track(c, stuck, .4, .25);
+        // Queuing behind a slow line is one thing (yellow on the floor); held up by a stop is another (red). Only
+        // the floor shows it, so a measurement on a copy doesn't spend the time.
+        if (!sim.measuring) trackHalt(c, stuck && halted(s, r, i, c));
         if (c.t === 'lift') { c.flow = (c.flow || 0) + ((c.sent || 0) / DT - (c.flow || 0)) * DT / 6; c.sent = 0; } // goods a second, smoothed
       } else if (isMaker(c.t)) {
         const why = blocked(c);
@@ -2205,7 +2249,7 @@ function createSim(s) {
 function projector(s, warm = 150, measure = 180) {
   const copy = JSON.parse(JSON.stringify(s));
   copy.rng = 1; // the same layout always measures the same
-  const sim = createSim(copy);
+  const sim = createSim(copy); sim.measuring = true;
   let before = Math.round(warm / DT), during = Math.round(measure / DT);
   // The tallies (goods made, sold and studied, machine runs) as measuring starts, to count what the floor adds.
   const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
