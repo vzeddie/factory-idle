@@ -1798,14 +1798,16 @@ function efficiency(cells) {
 const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)); // room for two cycles
 /* Would a mixed machine take this good only to pass it straight on? */
 const spills = (c, from, it) => isMachine(c.t) && !!MACHINES[c.t].mixed && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
-function canTake(c, from, it, pu, s) { // `s` decides whether purity is in play; without it, it is
+// With `soon`, a queue that is only waiting for its last good to move up counts as having room.
+function canTake(c, from, it, pu, s, soon) { // `s` decides whether purity is in play; without it, it is
   if (!c) return false;
+  const room = q => soon ? q.length < SLOTS : hasRoom(q);
   switch (c.t) {
-    case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && hasRoom(c.q);
-    case 'split': return (!c.ins || c.ins.includes(from)) && hasRoom(c.q);
-    case 'sorter': return takesFrom(c, from) && hasRoom(c.q);
-    case 'bridge': { const q = c.lanes[from & 1]; return hasRoom(q) && (!q.length || q[0].f === from); }
-    case 'lift': return hasRoom(c.q);
+    case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && room(c.q);
+    case 'split': return (!c.ins || c.ins.includes(from)) && room(c.q);
+    case 'sorter': return takesFrom(c, from) && room(c.q);
+    case 'bridge': { const q = c.lanes[from & 1]; return room(q) && (!q.length || q[0].f === from); }
+    case 'lift': return room(c.q);
     case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
@@ -1861,6 +1863,34 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
   return out;
 }
 const routeLevel = s => feature(s, 'balance') ? 2 : feature(s, 'sensing') ? 1 : 0;
+/* Where a good handed out of side d of tile i arrives: the tile (a big building's top-left) and the side it comes
+   in by (-1 for a big building, whose edge is checked here), or null if nothing there could take it. */
+function landing(cells, r, i, d) {
+  const k = nb(r, i, d);
+  if (k < 0) return null;
+  const j = anchorOf(cells, k), c = cells[j];
+  if (c && isBig(c.t)) return portAt(cells, r, j, k, opp(d)) === 'in' ? { j, from: -1 } : null;
+  return { j, from: opp(d) };
+}
+/* The sides the splitter at i tries for its front good, in order. A priority side comes first and the rest take
+   turns. With Clog sensing, lines backed up further on are left out while any other is moving; with Load
+   balancing, the line with the most free room goes first, and ties keep taking turns. */
+function splitOrder(s, r, i, L = routeLevel(s), memo = null) {
+  const c = s.rooms[r][i], outs = splitLinks(s.rooms[r], r, i).outs;
+  const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, memo)])) : null;
+  const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
+  let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d));
+  if (L >= 2) order = order.sort((a, b) => ahead.get(b).room - ahead.get(a).room);
+  return c.prio !== undefined && use.includes(c.prio) ? [c.prio, ...order] : order;
+}
+/* The side the splitter's front good is headed out of, so the floor draws it going where it will really go: the
+   first side it will try with room for it, or about to have room; failing that, the first side it will try.
+   Undefined with no way out. */
+function splitAim(s, r, i) {
+  const cells = s.rooms[r], g = cells[i].q[0], order = splitOrder(s, r, i);
+  const fits = d => { const to = landing(cells, r, i, d); return !!to && canTake(cells[to.j], to.from, g.i, g.pu, s, true); };
+  return (g && order.find(fits)) ?? order[0];
+}
 /* Counters for the Ledger's conditions, measured with everything else: purity of goods sold, money rust cost at
    the sellers, and the voltage tick by tick. */
 const CONDITION_COUNTS = () => ({ puSum: 0, puN: 0, rustLoss: 0, voltSum: 0, ticks: 0 });
@@ -1958,12 +1988,10 @@ function createSim(s) {
     }
   }
   function push(r, i, d, it, pu, carry, g0) {
-    const cells = s.rooms[r], k0 = nb(r, i, d);
-    if (k0 < 0) return false;
     // Any part of a big building counts as the building, through one of its input edges.
-    const j = anchorOf(cells, k0), c = cells[j];
-    let from = opp(d);
-    if (c && isBig(c.t)) { if (portAt(cells, r, j, k0, from) !== 'in') return false; from = -1; }
+    const cells = s.rooms[r], to = landing(cells, r, i, d);
+    if (!to) return false;
+    const { j, from } = to, c = cells[j];
     if (!canTake(c, from, it, pu, s)) {
       // A machine turning something away only for its purity says so on the floor.
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
@@ -2120,16 +2148,11 @@ function createSim(s) {
           else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g), g);
           else if (c.t === 'sorter') ok = push(r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g.i, g.pu, carryOf(g), g);
           else if (c.t === 'split') {
-            const outs = splitLinks(s.rooms[r], r, i).outs, L = sim.route;
-            // With Clog sensing, lines that are backed up further on are left alone while any other is moving.
-            const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, sim.ahead)])) : null;
-            const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
-            // A priority side gets everything it can take; only the overflow is shared out.
-            if (c.prio !== undefined && use.includes(c.prio)) ok = push(r, i, c.prio, g.i, g.pu, carryOf(g), g);
-            let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d)); // take turns
-            // With Load balancing, the line with the most free room goes first; ties keep taking turns.
-            if (L >= 2) order = order.sort((a, b) => ahead.get(b).room - ahead.get(a).room);
-            for (const d of order) if (!ok && push(r, i, d, g.i, g.pu, carryOf(g), g)) { c.rr = (d + 1) & 3; ok = true; }
+            // A priority side gets everything it can take; only the overflow is shared out, in turn.
+            for (const d of splitOrder(s, r, i, sim.route, sim.ahead)) if (push(r, i, d, g.i, g.pu, carryOf(g), g)) {
+              if (d !== c.prio) c.rr = (d + 1) & 3;
+              ok = true; break;
+            }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
             if (e && e.t === 'exit' && hasRoom(e.q)) {
@@ -2439,7 +2462,7 @@ const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
   MILESTONES, TUNE, TALLIES, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, tunedTo, PARTITIONS, blasted, goodsSeen, upLevels, upMax, bestGrade, completion,
-  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, tierOf, worth, purityRange, upgradeCost,
+  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitOrder, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,

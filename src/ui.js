@@ -179,9 +179,8 @@ function draw(alpha, time) {
     };
     if (c.t === 'belt' || c.t === 'exit') queue(c.q, () => c.d);
     else if (c.t === 'split') {
-      const outs = F.splitLinks(cells, r, i).outs;
-      const next = outs.includes(c.prio) ? c.prio : [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
-      queue(c.q, () => next === undefined ? null : next, .5);
+      const aim = c.q.length ? F.splitAim(S, r, i) : undefined; // where the engine will really send it, full lines skipped
+      queue(c.q, () => aim === undefined ? null : aim, .5);
     }
     else if (c.t === 'sorter') queue(c.q, it => F.sortsAhead(c, it.i, it.pu) ? c.d : F.sideDir(c), .5);
     else if (c.t === 'lift') queue(c.q, () => null);
