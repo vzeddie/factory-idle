@@ -1,6 +1,8 @@
 # Selling raw goods and refuse: barely worth it
 
-Nothing here is built. **Agreed with the user on 2026-12-02.**
+**Built** (work package 2): see the spec section "Reach rolls, no guaranteed Rare, unpaid juniors and raw goods".
+
+**Agreed with the user on 2026-12-02.**
 
 ## Today
 
@@ -35,7 +37,7 @@ Coal (blast furnace) and sand (refinery, grinder, crusher) are raw goods **and**
 
 ## Tasks (work package 2, see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] `RAW = 0.1` applied in `saleValue` and `labValue` for goods in `BUY_COST` (after purity's `worth`).
-- [ ] Slag and scrap values and RP to a tenth in `ITEMS`.
-- [ ] Seller tip and item info: the "tenth of their value" fact, in every look.
-- [ ] Tests from the plan; pacing band (byproduct coal and sand income drops).
+- [x] `RAW = 0.1` applied in `saleValue` and `labValue` for goods in `BUY_COST` (after purity's `worth`).
+- [x] Slag and scrap values and RP to a tenth in `ITEMS`.
+- [x] Seller tip and item info: the "tenth of their value" fact, in every look.
+- [x] Tests from the plan; pacing band (byproduct coal and sand income drops).

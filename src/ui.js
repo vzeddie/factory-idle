@@ -228,7 +228,7 @@ function draw(alpha, time) {
   if (sel !== null && cells[sel] && cells[sel].t === 'staff') {
     const a = S.staff.find(x => x.id === cells[sel].sid);
     const flaw = a && a.flaw && a.flaw.k !== 'wage' ? a.flaw : null; // buildings its flaw reaches show red
-    if (a) for (const j of F.reachCells(r, sel, RARITY[a.rar].reach)) if (!F.isFixed(cells[j])) {
+    if (a) for (const j of F.reachCells(r, sel, F.staffReach(a))) if (!F.isFixed(cells[j])) {
       const b = cells[F.anchorOf(cells, j)], hit = flaw && b && F.hits(flaw.t, b.t);
       at(j, () => {
         sg.fillStyle = hit ? 'rgba(255,96,72,.34)' : 'rgba(120,255,140,.28)'; sg.fillRect(1, 1, T - 2, T - 2);
@@ -1169,7 +1169,8 @@ const roomNow = () => sim.mods.room;
 const share = x => { const p = x * 100; return p >= 10 ? p.toFixed(0) + '%' : p >= 1 ? p.toFixed(1) + '%' : p > 0 ? +p.toPrecision(2) + '%' : '0%'; };
 /* What a share of sales comes to a second at the floor's measured sales. */
 const shareCash = x => { const p = ui.proj, n = p ? x * (p.money + p.wages) : 0; return n >= 0.005 ? ` (${pay(n)} /s)` : ''; }; // nothing under a cent
-const wageText = (a, bench) => `Takes ${share(F.wageOf(S, a, bench))} of sales${shareCash(F.wageOf(S, a, bench))}`;
+const wageShare = (a, bench) => F.wageOf(S, a, bench) ? `${share(F.wageOf(S, a, bench))} of sales` : '{Experience}'; // under WAGE.min, unpaid
+const wageText = (a, bench) => F.wageOf(S, a, bench) ? `Takes ${wageShare(a, bench)}${shareCash(F.wageOf(S, a, bench))}` : wageShare(a, bench);
 /* Who on staff does what to the building at r, i: from those in reach, and whole-room perks that apply to it. */
 function staffOn(c, r, i) {
   const m = sim.mods[r] && sim.mods[r][i], R = sim.mods.room && sim.mods.room[r];
@@ -1178,7 +1179,14 @@ function staffOn(c, r, i) {
   const all = (m ? m.by : []).concat(room);
   return { good: all.filter(b => !b.flaw).map(say).join(', '), bad: all.filter(b => b.flaw).map(say).join(', ') };
 }
-const reachText = rar => ['', 'Reaches 4 tiles', 'Reaches 8 tiles', 'Reaches 12 tiles'][RARITY[rar].reach];
+const reachText = a => `Reaches ${[0, 4, 8, 12, 24, 48, 80][F.staffReach(a)]} tiles`;
+/* A staffer's reach as a tiny 9×9 map: their tile dark, the tiles they reach in their rarity's colour. */
+const reachIcon = a => icon(27, x => {
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    x.fillStyle = !dx && !dy ? '#2b2f33' : F.inReach(dx, dy, F.staffReach(a)) ? RARITY_INK[a.rar] : 'rgba(128,128,128,.22)';
+    x.fillRect(dx + 4.1, dy + 4.1, 0.8, 0.8);
+  }
+}, 9);
 const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
 /* What the buildings without a recipe do: a few words for the build menu, a sentence for the inspector.
@@ -1190,12 +1198,12 @@ const HELP = {
   bridge: ['Lets two {belt/s} cross', 'Two {belt/s} cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between {room/s}', 'Goods fed in here come out of its exit in the @ROOM. {Build:lift/s} come in pairs: the entry in one {room}, the exit in another.'],
   exit: [null, 'Goods {sentup} the {build:lift/l} in the @ROOM come out here, heading the way it faces. Turn it to aim.'],
-  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your {belt}; {research} opens more sides. {Purer} goods fetch more.'],
-  lab: ['Turns goods into {research}', 'Studies anything fed into its open side (the green arrow), for {rp}. Turn it to face your {belt}; {research} opens more sides. Valuable, {pure} goods teach more.'],
+  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your {belt}; {research} opens more sides. {Purer} goods fetch more. {Raw} fetch a tenth of their value: make something of them.'],
+  lab: ['Turns goods into {research}', 'Studies anything fed into its open side (the green arrow), for {rp}. Turn it to face your {belt}; {research} opens more sides. Valuable, {pure} goods teach more. {Raw} teach a tenth as much.'],
   bigsell: ['Sells, 15% dearer', 'A wide {build:seller/l}: takes goods along both long sides, up to four {belt/s}, and pays 15% more for everything.'],
   biglab: ['{Research}, 15% more', 'A wide {build:lab/l}: takes goods along both long sides, up to four {belt/s}, and earns 15% more {research}.'],
   center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
-  buyer: [null, 'Buys ore and sends it out of the front.'],
+  buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
   depot: ['Keeps {machine/s} in repair', 'Uses {item:gear/la}, fed from any side, every 10 seconds. While it works, {machine/s} on the 8 tiles around it don\'t {wear}, and {worn} ones come back to new.'],
   generator: ['{Item:coal} into {power}', 'Burns {item:coal/l}, fed from any side, one every 4 seconds. While it burns it makes 8 {kW} of {power}, and {smog}.'],
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
@@ -1348,7 +1356,7 @@ function renderInspector() {
   const { r, i } = ui.sel, mod = sim.mods[r][i], kids = [], actions = [], line = (...content) => el('div', { class: 'row line' }, content);
   const staff = c.t === 'staff' && S.staff.find(a => a.id === c.sid);
   const title = staff ? `${who(staff)}, ${F.staffTitle(staff)}` : c.t === 'exit' ? '{build:exit}' : c.t === 'buyer' ? ITEMS[c.ore].n + ' {buys}' : F.BUILD[c.t].n;
-  const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
+  const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
@@ -1892,7 +1900,7 @@ function historyCard() {
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, icon(48, x => A.portrait(x, a)),
-      el('div', { class: 'grow' }, el('h3', {}, `${who(a)}, ${F.staffTitle(a)}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a.rar)))),
+      el('div', { class: 'grow' }, el('h3', {}, `${who(a)}, ${F.staffTitle(a)}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a))), reachIcon(a)),
     a.perks.map(p => el('p', {}, perkText(p))), flawLine(a),
     el('div', { class: 'row' }, actions));
 }
@@ -1922,11 +1930,11 @@ function staffBody() {
         : 'Declining all lets you recruit again straight away: the wait is already over.'),
       bank));
   } else {
-    const until = F.PITY - (S.hires % F.PITY), odds = F.oddsOf(S), n = S.staff.length;
+    const odds = F.oddsOf(S), n = S.staff.length;
     out.push(el('div', { class: 'card' },
       S.wait > 0 ? btn(['Next applicants in ', el('span', { 'data-wait': '' }, clock(S.wait))], null, { disabled: true })
         : btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
-      el('p', { class: 'dim' }, full ? `Every {seat} is taken. ${more ? 'Buy {seat/a}, promote' : 'Promote'} or let someone go.` : `3 applicants, hire 1. ${RARITY[2].n}+ guaranteed within ${until}.`),
+      el('p', { class: 'dim' }, full ? `Every {seat} is taken. ${more ? 'Buy {seat/a}, promote' : 'Promote'} or let someone go.` : '3 applicants, hire 1.'),
       el('p', { class: 'dim' }, `Each recruit makes the next wait longer the more {staff} you have: a minute with one, 8 with four, half an hour with ten, 2 hours with 25. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
       bank,
       el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the {factory} earns more.'),
@@ -1948,7 +1956,7 @@ function staffBody() {
     const put = btn(pos ? 'Move' : 'Place on {floor}', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
     const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); })
       : btn(ui.arm === 'fire' + a.id ? 'Tap again to dismiss' : `Dismiss, +${money(a.paid * .25)}`, () => { if (!armed('fire' + a.id)) return renderPanel(); if (result(F.dismiss(S, a.id))) refresh(); }, { class: 'danger' });
-    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${share(F.wageOf(S, a, !pos))} of sales`)));
+    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${wageShare(a, !pos)}`)));
   }
   return out;
 }
