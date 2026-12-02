@@ -496,7 +496,7 @@ test('perks cover whole machine families', () => {
   put(s, 1, 2, 'staff', 0, { sid: 99 });
   const m = F.computeMods(s)[0];
   assert.strictEqual(m[at(1, 1)].speed, 0.3); assert.strictEqual(m[at(2, 2)], null);
-  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
+  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
 });
 test('a yield perk adds output without extra input', () => {
   const s = F.newState(), before = F.project(s).money;
@@ -591,7 +591,7 @@ function makeable(have) {
   }
   return made;
 }
-const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; };
+const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
   const s = F.newState(); s.rp = 1e12; everywhere(s); s.prestige = F.LEVELS.length; // every mechanic's research too
   let progress = true;
@@ -607,7 +607,7 @@ test('every clue can be met with what the earlier research makes available', () 
     assert(t.clue.length, t.id + ' has no clue');
     const made = makeable(closure(t.id, false));
     for (const [kind, item, n] of t.clue) {
-      assert(['study', 'make', 'sell'].includes(kind) && n > 0, t.id);
+      assert(['study', 'make', 'sell', 'jam'].includes(kind) && n > 0 && (kind !== 'jam' || item === '*'), t.id); // any machine can jam, from the first smelter
       assert(item === '*' || made.has(item), `${t.id}: its clue needs ${item}, which nothing before it makes`);
     }
   }
@@ -927,8 +927,10 @@ test('every skin draws every good, machine and building, and the rest of its loo
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
   const parts = ['line', 'gold', 'glow', 'belt', 'deck', 'shapes', 'body', 'bigBody', 'hatch', 'looks', 'trim', 'buyer', 'seller', 'lift', 'split', 'sorter',
-    'scrubber', 'generator', 'depot', 'solar', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
+    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
   for (const sk of FW.SKINS) {
+    const H = A.skinArt(sk.id).helpers;
+    assert(['walker', 'claw', 'drone'].every(k => typeof H[k] === 'function') && 'yesbBkrml'.split('').every(k => hex(H.ink[k])), `${sk.id}: a fixer's helpers and their colours`);
     const S = A.skinArt(sk.id);
     assert(S, `${sk.id} has art of its own`);
     for (const k of parts) assert(S[k] !== undefined && S[k] !== null, `${sk.id} gives ${k}`);
@@ -1581,23 +1583,111 @@ test('a mixed machine stores more of each input, then backs its belt up, and jam
   c.inv = { coal: Array(F.MIX_HOLD).fill(50), iron_ingot: [50, 50] }; c.p = null; delete c.full;
   assert(!F.canTake(c, Wd, 'coal', 50)); sim.step(); assert.notStrictEqual(F.stall(s, c), 'jammed');
 });
-test('spilling is a choice Overflow valves unlocks, for mixed machines only, and blueprints carry it', () => {
-  const s = rich(); delete s.research.overflow;
+test('spilling is a choice Smart routing unlocks, for mixed machines only, and blueprints carry it', () => {
+  const s = rich(); delete s.research.routing;
   put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 4, 4, 'smelter', E);
   assert(!F.setSpill(s, 0, at(2, 2), true).ok, 'needs the research');
   assert(F.setSpill(s, 0, at(2, 2), false).ok, 'turning it off is always fine');
-  s.research.overflow = true;
+  s.research.routing = true;
   assert(!F.setSpill(s, 0, at(4, 4), true).ok, 'a smelter has one input, nothing to mix');
   assert(F.setSpill(s, 0, at(2, 2), true).ok); assert.strictEqual(cell(s, 2, 2).spill, true);
   assert.notStrictEqual(F.layoutSig(cell(s, 2, 2)), F.layoutSig(Object.assign({}, cell(s, 2, 2), { spill: undefined })), 'a setting, so undo sees it');
   const bp = F.cleanBp(F.capture(s, 0, { x0: 2, y0: 2, x1: 2, y1: 2 }));
   assert.strictEqual(bp.cells[0].spill, true);
-  const t = rich(); delete t.research.overflow; assert(F.stamp(t, 0, 2, 2, bp).ok);
+  const t = rich(); delete t.research.routing; assert(F.stamp(t, 0, 2, 2, bp).ok);
   assert.strictEqual(cell(t, 2, 2).spill, undefined, 'not without the research');
-  t.research.overflow = true; F.remove(t, 0, at(2, 2)); assert(F.stamp(t, 0, 2, 2, bp).ok); assert.strictEqual(cell(t, 2, 2).spill, true);
+  t.research.routing = true; F.remove(t, 0, at(2, 2)); assert(F.stamp(t, 0, 2, 2, bp).ok); assert.strictEqual(cell(t, 2, 2).spill, true);
   const odd = JSON.parse(JSON.stringify(s)); odd.rooms[0][at(4, 4)].spill = true; odd.rooms[0][at(2, 2)].spill = 'yes';
   const back = F.revive(odd).rooms[0];
   assert.strictEqual(back[at(4, 4)].spill, undefined); assert.strictEqual(back[at(2, 2)].spill, undefined);
+});
+
+/* ---------- jams and fixers ---------- */
+// A converter full of coal with coal at the head of its belt and ingots behind: jammed for good.
+function jamConverter(s, x = 2, y = 2) {
+  put(s, x - 1, y, 'belt', E); put(s, x, y, 'converter', E, { side: 1 }); put(s, x + 1, y, 'seller', 0); put(s, x, y + 1, 'seller', 0);
+  const c = cell(s, x, y), belt = cell(s, x - 1, y);
+  c.inv = { coal: Array(F.MIX_HOLD).fill(50), iron_ingot: [50] };
+  belt.q.push(Object.assign(goods('coal', 50), { p: 0.9 }), Object.assign(goods('iron_ingot', 50), { p: 0.5 }));
+  return c;
+}
+test('a jam is a machine that cannot recover by itself; clearing a room frees them all for nothing', () => {
+  const s = rich(); const c = jamConverter(s);
+  // A stray ingot at the head of a beam mill's line is the other kind.
+  line(s, [[1, 5, E]]); put(s, 2, 5, 'beammill', E, { side: 1 }); put(s, 3, 5, 'seller', Wd); put(s, 2, 6, 'seller', N_);
+  const mill = cell(s, 2, 5); mill.inv = { steel: [50] };
+  cell(s, 1, 5).q.push(goods('iron_ingot', 50), Object.assign(goods('steel', 50), { p: 0.6 }));
+  // An ordinary back-up is not: a smelter whose output has nowhere to go.
+  put(s, 5, 1, 'smelter', E); cell(s, 5, 1).out = [50, 50];
+  const sim = F.createSim(s); sim.run(5);
+  assert(F.jamAt(s, c) && F.jamAt(s, mill) && !F.jamAt(s, cell(s, 5, 1)));
+  assert.deepStrictEqual(F.jamsIn(s, 0).sort((a, b) => a - b), [at(2, 2), at(2, 5)]);
+  const money = s.money, res = F.clearJams(s, 0);
+  assert(res.ok && res.n === 2, JSON.stringify(res)); assert.strictEqual(s.money, money, 'by hand it is free');
+  assert.deepStrictEqual(c.inv, {}, 'every good in the jammed converter goes'); assert.deepStrictEqual(mill.inv, {});
+  assert.strictEqual(cell(s, 1, 5).q[0].i, 'steel', 'the stray ingot went; the steel behind it stays');
+  assert.strictEqual(res.goods, F.MIX_HOLD + 1 + 1 + 1);
+  sim.run(5);
+  assert(!F.jamAt(s, c) && !F.jamAt(s, mill) && F.jamsIn(s, 0).length === 0);
+});
+test('Troubleshooting is found by having machines jammed for 10 seconds; away, at a sixtieth of the time', () => {
+  const s = rich(); delete s.research.fixing; s.jammed = {};
+  const idea = () => F.ideaState(s, F.RESEARCH.find(t => t.id === 'fixing'));
+  assert.strictEqual(idea(), 'clue');
+  jamConverter(s); const sim = F.createSim(s); sim.run(6);
+  assert(F.tally(s, 'jam', '*') > 5 && F.tally(s, 'jam', '*') < 7); assert.strictEqual(idea(), 'clue');
+  sim.run(5); assert.notStrictEqual(idea(), 'clue', 'ten seconds jammed meets the clue');
+  const t = rich(); t.jammed = {}; jamConverter(t);
+  const p = F.project(t); near(p.tallies.jammed.converter, 1, 0.01, 'a jammed machine counts a second a second');
+  F.applyAway(t, 600, p); near(F.tally(t, 'jam', '*'), 10, 0.2, 'ten minutes away jammed count as ten seconds');
+});
+test('a fixer walks to the nearest jam in its reach, frees it, takes a tenth of what it threw away, and comes back', () => {
+  const s = rich(); delete s.research.fixarm; delete s.research.fixdrone;
+  const c = jamConverter(s, 2, 2); put(s, 6, 2, 'fixer', 0); // 4 tiles away: just in reach
+  const far = jamConverter(s, 2, 7); // 5 down, out of reach
+  const f = cell(s, 6, 2), st = F.fixerStat(s, null, 0, at(6, 2));
+  assert.deepStrictEqual([st.tier, st.reach, st.every], [0, 4, 5]);
+  const thrown = c.inv.coal.length + c.inv.iron_ingot.length, value = F.saleValue(s, 'coal', 50) * F.MIX_HOLD + F.saleValue(s, 'iron_ingot', 50);
+  const sim = F.createSim(s); sim.run(4.9);
+  assert(!f.job, 'it looks every 5 seconds'); sim.run(0.2);
+  assert(f.job && f.job.at === at(2, 2) && f.job.ph === 0, JSON.stringify(f.job));
+  const money = s.money; sim.run(4 / 3 + 1.5 + 0.1); // walk 4 tiles at 3 a second, work 1.5 s
+  assert(!F.jamAt(s, c), 'freed'); assert.strictEqual(f.job.ph, 2, 'on the way back');
+  near(s.spent.fixes, value * F.FIXER.fee, 1e-6); assert(thrown > 0); assert.strictEqual(s.runs.fixer, 1);
+  assert(s.money < money);
+  sim.run(1.5); assert(!f.job, 'home again');
+  sim.run(20); assert(F.jamAt(s, far), 'the one out of reach waits');
+});
+test('two fixers never go to the same jam, and a jam cleared before they arrive costs nothing', () => {
+  const s = rich(); delete s.research.fixarm; delete s.research.fixdrone;
+  const c = jamConverter(s, 3, 3); put(s, 3, 6, 'fixer', 0); put(s, 6, 3, 'fixer', 0);
+  const sim = F.createSim(s); sim.run(5.1);
+  assert.strictEqual([cell(s, 3, 6), cell(s, 6, 3)].filter(f => f.job).length, 1);
+  F.clearJams(s, 0); sim.run(5);
+  assert(!s.spent.fixes && !s.runs.fixer, 'nothing left to fix, nothing paid');
+  assert(!F.jamAt(s, c));
+});
+test('research brings arms and then drones that reach further and look more often; Troubleshooters help, Butterfingers hinder', () => {
+  const s = rich(); delete s.research.fixarm; delete s.research.fixdrone; put(s, 5, 5, 'fixer', 0);
+  const stat = () => F.fixerStat(s, F.computeMods(s), 0, at(5, 5));
+  assert.deepStrictEqual([stat().reach, stat().every], [4, 5]);
+  s.research.fixarm = true; assert.deepStrictEqual([stat().tier, stat().reach, stat().every], [1, 6, 3]);
+  s.research.fixdrone = true; assert.deepStrictEqual([stat().tier, stat().reach, stat().every], [2, 8, 2]);
+  hand(s, 'fix', 'fixer', 0.5); put(s, 5, 4, 'staff', 0, { sid: 99 });
+  assert.deepStrictEqual([stat().reach, stat().every], [10, 2 / 1.5]);
+  s.staff[0].perks = []; s.staff[0].flaw = { k: 'fix', t: 'fixer', m: -0.3 };
+  assert.deepStrictEqual([stat().reach, stat().every], [7, 2 / 0.7]);
+  // Their perk only rolls once Troubleshooting is known, this run or an earlier one.
+  const t = rich(); delete t.research.fixing; t.legacy.ideas = [];
+  assert(!F.inPlay(t, 'fixer')); t.legacy.ideas.push('fixing'); assert(F.inPlay(t, 'fixer'));
+});
+test('a fixer on its way keeps its trip in the save', () => {
+  const s = rich(); delete s.research.fixarm; delete s.research.fixdrone; jamConverter(s, 2, 2); put(s, 6, 2, 'fixer', 0);
+  const sim = F.createSim(s); sim.run(5.5);
+  const job = cell(s, 6, 2).job; assert(job);
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(6, 2)].job, job);
+  const odd = JSON.parse(JSON.stringify(s)); odd.rooms[0][at(6, 2)].job = { at: -4, ph: 7 };
+  assert.strictEqual(F.revive(odd).rooms[0][at(6, 2)].job, undefined);
 });
 
 /* ---------- open sides and retooling ---------- */
@@ -2440,7 +2530,7 @@ test('an Air warden clears more smog in their room and a Grid boss gives more ma
 // Does this member of staff fit the level: every perk and flaw in play, whole-room perks only for Epic and up,
 // no flaw below prestige 1, and none working against their own perks?
 function fits(s, a) {
-  const on = e => !!e && (!e[4] || F.mech(s, e[4]));
+  const on = e => !!e && (!e[4] || F.inPlay(s, e[4]));
   for (const p of a.perks) {
     const e = F.PERKS.find(x => x[0] === p.k && x[1] === p.t);
     if (!on(e) || (p.t === 'room' && a.rar < F.ROOM_RAR)) return `${a.name}: ${p.k}/${p.t} at prestige ${F.level(s)}`;
@@ -2458,7 +2548,7 @@ test('new staff only ever have perks and flaws that are in play at their level',
       assert(!bad, bad);
       if (a.flaw) flaws.add(F.flawTitle(a.flaw));
     }
-    if (L === 1) assert.deepStrictEqual([...flaws].sort(), ['Chatterbox', 'Pricey', 'Pushover', 'Sloppy', 'Slowcoach'], 'prestige 1: only purity\'s flaws and the general ones');
+    if (L === 1) assert.deepStrictEqual([...flaws].sort(), ['Butterfingers', 'Chatterbox', 'Pricey', 'Pushover', 'Sloppy', 'Slowcoach'], 'prestige 1: only purity\'s flaws, the general ones and (with Troubleshooting known) Butterfingers');
   }
 });
 test('dropping a level, or loading a save from a higher one, retrains staff to fit it', () => {

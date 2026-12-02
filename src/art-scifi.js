@@ -346,6 +346,17 @@ function textures() {
   };
 }
 
+/* ---------- fixers ---------- */
+function fixer(g, c, time, on) { // a service hub: a lit docking bay that stands empty while its unit is out
+  body(g, '#3a4458');
+  px(g, 4, 5, 16, 13, L); px(g, 5, 6, 14, 11, on ? '#0b1626' : '#16304a'); px(g, 5, 6, 14, 1, GLOW);
+  if (!on) { px(g, 8, 14, 8, 1, '#5b6c8f'); px(g, 11, 12, 2, 2, '#5b6c8f'); } // the empty cradle shows only when it is home
+  else for (let k = 0; k < 3; k++) px(g, 7 + k * 4, 11, 2, 1, step(time, 6, 3) === k ? GLOW : DIM); // a chase of lights while it's out
+  px(g, 3, 1, 4, 3, L); px(g, 4, 2, 2, 1, on ? (step(time, 3, 2) ? '#ffb327' : '#5a3a1a') : GLOW);
+  px(g, 5, 19, 14, 2, '#5b6c8f'); for (let x = 6; x < 18; x += 3) px(g, x, 19, 1, 2, '#ffd23f');
+}
+const HELPER_INK = { y: '#e8eef6', s: '#e8eef6', e: GLOW, b: '#b8c4d6', B: '#7d8fa6', k: '#2a3448', r: GLOW, m: '#4a5670', l: GLOW };
+
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GLOW });
 A.addSkin('scifi', {
   line: L, gold: GLOW, glow: GLOW,
@@ -353,7 +364,8 @@ A.addSkin('scifi', {
   deck: ['#a6c4ea', '#3a6aa0'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  helpers: { walker: K.walker, claw: K.claw, drone: K.drone, ink: HELPER_INK }, boom: ['#4a5670', GLOW], // a suited tech, a manipulator arm, a drone
   person: { rows: PERSON, shirts: SHIRTS, mat: '#1a2438', visor: '#0b1020' },
   coin: CREDIT, flask: ATOM, spark: SPARK,
   floors: FLOORS, wall, textures, haze: [70, 150, 100],

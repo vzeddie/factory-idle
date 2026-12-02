@@ -266,8 +266,8 @@ const upgradeCost = (ore, g) => BUY_COST[ore] * UPGRADE[g];
 // `by` is a byproduct made every `every` cycles; `min` is the lowest input purity a machine will take.
 // `q` gives how many of an input one cycle takes (1 unless listed) and `makes` how many products it gives.
 // `ports` overrides how many sides take goods in. A `mixed` machine takes all its inputs on one belt and stores more
-// of each (holdOf), so a belt that runs a little rich in one good backs up late rather than at once. Once Overflow
-// valves is researched, one can be set to pass anything it has no room for out of its byproduct side instead.
+// of each (holdOf), so a belt that runs a little rich in one good backs up late rather than at once. Once Smart
+// routing is researched, one can be set to pass anything it has no room for out of its byproduct side instead.
 // Past the Garage, cycle times and amounts are deliberately awkward, so that lines balance only with care.
 // Past the Garage too, a machine costs its value added a second (at base speed) times a payback that grows with
 // its era: about 10 min for the Annex's machines, 40 min the Mill's, 2.5 h the Foundry's, 10 h the Hangar's and
@@ -526,6 +526,7 @@ const BUILD = {
   generator: { cost: 1200, mech: 'power' },
   depot: { cost: 2500, mech: 'wear' },
   solar: { cost: 300, mech: 'power' },
+  fixer: { cost: 2500 }, // clears jams in its reach (see FIXER)
 };
 for (const k in BUILD) Words.named(BUILD[k], 'build', k, ['n']);
 for (const k in MACHINES) BUILD[k] = Words.named(Object.assign({ cost: MACHINES[k].cost }, MACHINES[k].mech ? { mech: MACHINES[k].mech } : {}), 'machine', k, ['n']);
@@ -539,6 +540,7 @@ const RESEARCH = [
   T('shaping', 15, [], [['study', 'iron_ingot', 10]], { machines: ['press'] }),
   T('copper', 25, [], [['study', 'iron_ore', 15]], { ores: ['copper_ore'], machines: ['crucible'] }),
   T('logistics', 30, [], [['make', 'iron_ingot', 60]], { machines: ['split', 'bridge'], ups: ['belt'] }),
+  T('fixing', 300, ['logistics'], [['jam', '*', 10]], { machines: ['fixer'] }), // found by having a machine jammed
   T('assaying', 50, ['logistics', 'copper'], [['study', 'copper_ore', 20]], { feature: 'puritysort', ups: ['assay'], mech: 'purity' }),
   T('turbo', 80, ['logistics'], [['make', 'iron_ingot', 250]], { machines: ['blast'] }),
   T('wire', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
@@ -555,11 +557,11 @@ const RESEARCH = [
   T('retool', 6400, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
   T('recycling', 720, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
   T('alloys', 800, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
-  T('overflow', 20000, ['routing', 'alloys'], [['make', 'steel', 300]], { feature: 'spill' }), // mixed machines may pass spares out of the side
   T('lube', 2400, ['alloys'], [['study', 'coal', 30]], { bonus: { speed: 0.1 } }),
   T('modes', 120000, ['lube'], [['make', 'slag', 150], ['study', 'steel', 30]], { feature: 'modes' }),
   T('glass', 1200, ['alloys'], [['study', 'slag', 10]], { ores: ['sand'], machines: ['kiln', 'grinder'] }),
   T('motors', 1800, ['gears', 'wire', 'alloys'], [['study', 'gear', 15], ['study', 'wire', 15]], { machines: ['winder'] }),
+  T('fixarm', 90000, ['fixing', 'motors'], [['make', 'motor', 150]], { feature: 'fixer2' }), // fixers reach further and look more often
   T('beams', 2000, ['alloys'], [['study', 'steel', 15]], { machines: ['beammill'] }),
   T('ledger', 3200, ['logistics'], [['sell', '*', 1500]], { feature: 'ledger' }),
   T('circuits', 35000, ['wire', 'glass', 'assaying'], [['study', 'glass', 15], ['study', 'wire', 25]], { machines: ['etcher'] }),
@@ -579,6 +581,7 @@ const RESEARCH = [
   T('precision', 9000000, ['assembly'], [['study', 'engine', 10]], { bonus: { speed: 0.1 }, ups: ['tick'] }),
   T('headhunting', 12000000, ['ledger', 'computing'], [['sell', '*', 60000]], { feature: 'reroll', ups: ['scouts'] }), // rerolls: new applicants without the wait
   T('drones', 29000000, ['optics', 'batteries', 'assembly'], [['study', 'sensor', 5], ['study', 'cell', 5]], { machines: ['dronebay'] }),
+  T('fixdrone', 30000000, ['fixarm', 'drones'], [['study', 'drone', 10]], { feature: 'fixer3' }),
   T('robotics', 48000000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
   T('orbital', 96000000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
   // Aerospace, and the last tools.
@@ -674,7 +677,11 @@ const PERKS = [
   ['wear', 'machine', 2.5, 7, 'wear', 0.4], ['rust', 'belt', 3, 6, 'rust', 1 / 3],
   ['air', 'room', 0.8, 5, 'pollution', 1.25], ['mains', 'room', 1, 5, 'power', 1.25],
   ['wear', 'room', 0.8, 4, 'wear', 1.25], ['rust', 'room', 0.8, 4, 'rust', 1.25],
+  ['fix', 'fixer', 1.5, 4, 'fixer', 0.5], // Troubleshooters: fixers in reach look more often, move faster and reach further
 ];
+/* Whether a perk or flaw tied to `k` is in play: a prestige mechanic, or 'fixer' once Troubleshooting is known
+   (in this run or an earlier one, so kept staff don't lose it at a fresh start). */
+const inPlay = (s, k) => k === 'fixer' ? knownIdea(s, 'fixing') : mech(s, k);
 const ROOM_RAR = 3; // Epic and up can roll whole-room perks
 /* Flaws, from prestige 1: stat, target, strength multiplier, roll weight, mechanic; their names are in the dictionary.
    A flaw works like a perk turned around, on the tiles in the staffer's reach (its strength is negative); Pricey raises
@@ -688,7 +695,7 @@ const FLAWS = [
   ['speed', 'combine', 1, 2], ['speed', 'assemble', 1, 2], ['wage', 'self', 0.5, 4],
   ['refine', 'machine', 0.6, 5, 'purity'], ['smog', 'all', 1.5, 5, 'pollution'],
   ['power', 'all', 1.5, 5, 'power'], ['wear', 'machine', 2.5, 5, 'wear'],
-  ['rust', 'belt', 3, 5, 'rust'],
+  ['rust', 'belt', 3, 5, 'rust'], ['fix', 'fixer', 1.5, 3, 'fixer'],
 ];
 const FLAW = { odds: [0.7, 0.55, 0.35, 0.2, 0], boost: 1.35, cut: 1, from: 1 }; // `from`: the first prestige level with flaws
 const flawOf = f => f && FLAWS.find(x => x[0] === f.k && x[1] === f.t);
@@ -714,8 +721,8 @@ function hits(t, type) {
 }
 const NAMES = Words.names(0); // a save keeps the industrial name; each skin shows its own in the same place
 // The most staff can add to a tile, and (FLOOR) the most flaws can take: a tile's figures are summed, then held between.
-const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5, refine: 0.4, grade: 0.5, smog: 0.6, power: 0.6, wear: 1, rust: 1, air: 1, mains: 1 };
-const FLOOR = { speed: -0.5, value: -0.5, rp: -0.5, refine: -0.4, smog: -1, power: -1, wear: -1, rust: -1 };
+const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5, refine: 0.4, grade: 0.5, smog: 0.6, power: 0.6, wear: 1, rust: 1, air: 1, mains: 1, fix: 1.5 };
+const FLOOR = { speed: -0.5, value: -0.5, rp: -0.5, refine: -0.4, smog: -1, power: -1, wear: -1, rust: -1, fix: -0.5 };
 const PURITY_POINTS = 50; // a purity perk of 0.2 adds 10 points; so do refine and grade perks
 
 function weighted(list, weight, rng) {
@@ -730,14 +737,14 @@ function makeStaff(state, rar, rng) {
   const strength = (mult, more = 1) => Math.max(0.05, Math.round(def.m * mult * more * (0.85 + rng() * 0.3) * 100) / 100);
   let title = '';
   for (let k = 0; k < def.perks; k++) {
-    const pool = PERKS.filter(p => !perks.some(q => q.k === p[0] && q.t === p[1]) && (!p[4] || mech(state, p[4])) && (p[1] !== 'room' || rar >= ROOM_RAR));
+    const pool = PERKS.filter(p => !perks.some(q => q.k === p[0] && q.t === p[1]) && (!p[4] || inPlay(state, p[4])) && (p[1] !== 'room' || rar >= ROOM_RAR));
     const p = weighted(pool, x => x[3], rng);
     perks.push({ k: p[0], t: p[1], m: strength(p[2], boost) });
     if (k === 0) title = Words.canon('perk', p[0] + ':' + p[1]); // a save keeps the industrial title
   }
   const a = { id: state.nextId++, name: NAMES[(rng() * NAMES.length) | 0], title, rar, perks, look: (rng() * 100000) | 0, paid: 0 };
   if (flawed) { // Pricey clashes with nothing, so there is always one to roll
-    const f = weighted(FLAWS.filter(f => (!f[4] || mech(state, f[4])) && !perks.some(p => clash(p, { k: f[0], t: f[1] }))), x => x[3], rng);
+    const f = weighted(FLAWS.filter(f => (!f[4] || inPlay(state, f[4])) && !perks.some(p => clash(p, { k: f[0], t: f[1] }))), x => x[3], rng);
     a.flaw = { k: f[0], t: f[1], m: f[0] === 'wage' ? f[2] : -strength(f[2]) };
   }
   return a;
@@ -748,7 +755,7 @@ function makeStaff(state, rar, rng) {
    prestige only goes up, so this matters when the level drops (the dev build's level switch) or a save comes from one.
    Returns whether anything changed. */
 function fitStaff(s, a, rng) {
-  const def = RARITY[a.rar], on = e => !!e && (!e[4] || mech(s, e[4])), entry = p => PERKS.find(x => x[0] === p.k && x[1] === p.t);
+  const def = RARITY[a.rar], on = e => !!e && (!e[4] || inPlay(s, e[4])), entry = p => PERKS.find(x => x[0] === p.k && x[1] === p.t);
   const round = m => Math.max(0.05, Math.round(m * 100) / 100);
   let changed = false;
   if (a.flaw && level(s) < FLAW.from) {
@@ -936,7 +943,7 @@ function reachCells(r, i, reach) {
 /* Staff boosts (and flaws) by tile: mods[r][i] holds a building's figures, summed over the staff in reach and held
    between FLOOR and CAPS, with `by` listing who gives what. mods.room[r] holds a room's whole-room perks: of each
    kind, the strongest placed in that room. */
-const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 0, grade: 0, smog: 0, power: 0, wear: 0, rust: 0, by: [] });
+const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 0, grade: 0, smog: 0, power: 0, wear: 0, rust: 0, fix: 0, by: [] });
 function computeMods(s) {
   const mods = s.rooms.map(cells => new Array(cells.length).fill(null));
   mods.room = s.rooms.map(() => null);
@@ -1004,14 +1011,14 @@ function blast(s, r, i) {
   return { ok: true, cost: b.cost, tiles: b.tiles.length };
 }
 /* Tallies by item: `made` (produced or bought), `sales`, `study` (taken in by labs). `runs` counts machine
-   cycles by kind, `tune` holds tuning levels, `mile` the milestones reached, `told` what has been announced. */
-const TALLIES = ['made', 'sales', 'study', 'runs'];
+   cycles by kind, `jammed` seconds spent jammed by kind of machine, `tune` holds tuning levels, `mile` the milestones reached, `told` what has been announced. */
+const TALLIES = ['made', 'sales', 'study', 'runs', 'jammed'];
 function newState() {
   const s = {
     v: 5, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, depth: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0, scouts: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
-    made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
+    made: {}, sales: {}, study: {}, runs: {}, jammed: {}, tune: {}, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
     pick: { buyer: 'iron_ore', sorter: 40, sort: 'item' },
     lastSeen: 0,
@@ -1058,7 +1065,7 @@ function newCell(t, d, extra) {
 
 /* ---------- discovery ---------- */
 const total = o => { let n = 0; for (const k in o) n += o[k]; return n; };
-const BOOKS = { study: 'study', make: 'made', sell: 'sales' };
+const BOOKS = { study: 'study', make: 'made', sell: 'sales', jam: 'jammed' }; // jam: seconds machines spent jammed
 const tally = (s, kind, item) => item === '*' ? total(s[BOOKS[kind]]) : s[BOOKS[kind]][item] || 0;
 const clueMet = (s, t) => t.clue.every(([kind, item, n]) => tally(s, kind, item) >= n);
 /* 'done', 'open' (researchable), 'known' (clue met, earlier research missing), 'clue' (prerequisites done,
@@ -1331,7 +1338,7 @@ function refundOf(s, c) {
 const no = err => ({ ok: false, err: Words.tr(err) }); // a refusal, in the words of the skin in use
 /* Every purchase and refund goes through here, so the ledger can say where the money went. */
 const SPENT = {};
-for (const k of ['build', 'rooms', 'tuning', 'contracts', 'staff', 'wages', 'levy', 'night']) Object.defineProperty(SPENT, k, { get: () => Words.word('spent', k), enumerable: true });
+for (const k of ['build', 'rooms', 'tuning', 'contracts', 'staff', 'wages', 'levy', 'night', 'fixes']) Object.defineProperty(SPENT, k, { get: () => Words.word('spent', k), enumerable: true });
 function pay(s, cost, kind) { s.money -= cost; s.spent[kind] = (s.spent[kind] || 0) + cost; }
 /* Income history for the ledger's graph: [time, money earned, research earned] every `every` seconds. Once there are
    more than HIST.max points, every other one is dropped and the spacing doubles: totals are cumulative, so the
@@ -1525,12 +1532,12 @@ function setOp(s, r, i, op) {
   if (op === 'std') delete c.op; else c.op = op;
   return { ok: true };
 }
-/* Overflow valves: a mixed machine set to spill passes goods it has no room for out of its byproduct side,
+/* Smart routing (with its sorters): a mixed machine set to spill passes goods it has no room for out of its byproduct side,
    so an unbalanced belt wastes a little instead of backing up. Off, the belt backs up. */
 function setSpill(s, r, i, on) {
   const c = s.rooms[r][i];
   if (!c || !isMachine(c.t) || !MACHINES[c.t].mixed) return no('Only {machine/s} fed by one mixed {belt} can spill');
-  if (on && !feature(s, 'spill')) return no('Needs {research:overflow}');
+  if (on && !feature(s, 'routing')) return no('Needs {research:routing}');
   if (on) c.spill = true; else delete c.spill;
   return { ok: true };
 }
@@ -1697,7 +1704,7 @@ function stamp(s, r, x, y, bp) {
       if (hasSide(e.t) && c.inRel.includes(c.side)) c.side = [1, 2, 3].find(k => !c.inRel.includes(k));
     }
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
-    if (isMachine(e.t) && MACHINES[e.t].mixed && e.spill === true && feature(s, 'spill')) c.spill = true;
+    if (isMachine(e.t) && MACHINES[e.t].mixed && e.spill === true && feature(s, 'routing')) c.spill = true;
   }
   return { ok: true, cost, n: bp.cells.length };
 }
@@ -1740,7 +1747,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'full', 'fullIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
+  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
@@ -2006,6 +2013,76 @@ const load = c => c.w === undefined ? c.u : c.w ? Math.min(1, c.u / c.w) : 0;
 const lately = (s, t) => t !== undefined && s.tick - t >= 0 && s.tick - t < 6;
 const refusing = (s, c) => !!c && isMachine(c.t) && lately(s, c.odd);
 const jammed = (s, c) => !!c && isMachine(c.t) && lately(s, c.full);
+/* A jam: a machine that can't get going again by itself. A good it has no use for blocks its line (refusing), or a
+   mixed machine is full of the good at the head of its belt while what it lacks is stuck behind (jammed). An
+   ordinary back-up, output with nowhere to go, clears itself and isn't one. */
+const jamAt = (s, c) => refusing(s, c) || jammed(s, c);
+/* Free a jammed machine: throw away every good it holds and, if a stray good blocks it, that good at the head of the
+   line feeding it. Returns how many goods went and what they would have sold for. */
+function fixJam(s, r, i) {
+  const cells = s.rooms[r];
+  i = cells[i] ? anchorOf(cells, i) : i;
+  const c = cells[i];
+  if (!c || !jamAt(s, c)) return no('Not jammed');
+  const gone = [];
+  for (const k in c.inv) for (const pu of c.inv[k]) gone.push([k, pu]);
+  if (c.pass) for (const g of c.pass) gone.push(g);
+  c.inv = {}; if (c.pass) c.pass = [];
+  const f = refusing(s, c) && c.oddAt !== undefined && cells[c.oddAt], it = c.oddIt;
+  if (f) { // the stray good: whichever of the feeder's queues has it at the front
+    const head = q => q.length > 0 && q[0].i === it;
+    const q = f.q ? [f.q] : f.lanes ? f.lanes : [];
+    const lane = q.find(head);
+    if (lane) { const g = lane.shift(); gone.push([g.i, g.pu]); }
+    else if (f.t === 'buyer' && f.ore === it && f.out.length) gone.push([it, f.out.shift()]);
+    else if (isMachine(f.t)) {
+      const rec = MACHINES[f.t];
+      if ((rec.out === it || (f.outIt && f.outIt[0] === it)) && f.out.length) { gone.push([it, f.out.shift()]); if (f.outIt) f.outIt.shift(); }
+      else if (rec.by === it && f.by.length) gone.push([it, f.by.shift()]);
+      else if (f.pass && f.pass.length && f.pass[0][0] === it) gone.push(f.pass.shift());
+    }
+  }
+  for (const k of ['full', 'fullIt', 'odd', 'oddIt', 'oddAt']) delete c[k];
+  c.jam = 0; c.clogged = false;
+  const value = gone.reduce((t, [k, pu]) => t + saleValue(s, k, pu), 0);
+  return { ok: true, n: gone.length, value, gone };
+}
+/* The jammed machines in a room, by anchor tile. */
+function jamsIn(s, r) {
+  const out = [];
+  s.rooms[r].forEach((c, i) => { if (c && jamAt(s, c)) out.push(i); });
+  return out;
+}
+/* Clear every jam in a room by hand: free, whenever. */
+function clearJams(s, r) {
+  let n = 0, goods = 0;
+  for (const i of jamsIn(s, r)) { const res = fixJam(s, r, i); if (res.ok) { n++; goods += res.n; } }
+  return { ok: true, n, goods };
+}
+
+/* ---------- fixers ---------- */
+/* A fixer looks for jams in its reach (a square, `reach` tiles each way) every `every` seconds. Seeing one, it goes
+   out at `speed` tiles a second, works `work` seconds, throws away what blocked the machine and comes back, taking
+   a `fee` of what those goods would have sold for. It handles one jam at a time. Research brings better ones:
+   a handyman, then a claw on an overhead arm, then drones. Troubleshooters on staff make them quicker and reach
+   further; a Butterfingers does the opposite. */
+const FIXER = { fee: 0.1, tiers: [
+  { reach: 4, every: 5, speed: 3, work: 1.5 },
+  { reach: 6, every: 3, speed: 5, work: 1 },
+  { reach: 8, every: 2, speed: 7, work: 0.8 },
+] };
+const fixTier = s => feature(s, 'fixer3') ? 2 : feature(s, 'fixer2') ? 1 : 0;
+function fixerStat(s, mods, r, i) {
+  const tier = fixTier(s), base = FIXER.tiers[tier], m = staffStat(mods, r, i, 'fix');
+  return { tier, reach: Math.max(1, base.reach + Math.trunc(m * 4)), every: base.every / (1 + m), speed: base.speed * (1 + m), work: base.work / (1 + m) };
+}
+/* How far a building's nearest tile is from a fixer, counted as a king moves, and the straight-line distance to its middle. */
+function fixReach(cells, r, i, j) {
+  const w = ROOMS[r].w, x = i % w, y = (i / w) | 0, c = cells[j];
+  const [fw, fh] = c && isBig(c.t) ? footSize(c.t, c.d) : [1, 1], X = j % w, Y = (j / w) | 0;
+  const dx = Math.max(0, X - x, x - (X + fw - 1)), dy = Math.max(0, Y - y, y - (Y + fh - 1));
+  return { steps: Math.max(dx, dy), dist: Math.hypot(X + (fw - 1) / 2 - x, Y + (fh - 1) / 2 - y) };
+}
 /* Why a purchaser or machine is not working, for the floor's warning badges, or null. A machine turned
    goods away for being too impure, or for being of no use to it, within the last few ticks; it is choked
    when its byproduct can't leave. */
@@ -2220,6 +2297,42 @@ function createSim(s) {
   }
   sim.pay = payroll(s); sim.payN = s.staff.length;
   const modAt = (r, i) => sim.mods[r][i];
+  sim.fees = 0;
+  /* A fixer's round (see FIXER): it looks now and then; seeing jams in reach that no other fixer is on its way to,
+     it goes to the nearest, frees it, and comes back. `job.ph` is 0 going, 1 working, 2 coming back; `job.t` the
+     seconds left of it. */
+  function fixerStep(r, i, c) {
+    const st = fixerStat(s, sim.mods, r, i), cells = s.rooms[r];
+    c.look = (c.look === undefined ? st.every : c.look) - DT;
+    const job = c.job;
+    if (job) {
+      job.t -= DT;
+      if (job.t > 0) return;
+      if (job.ph === 0) { job.ph = 1; job.t += st.work; return; }
+      if (job.ph === 1) {
+        const res = fixJam(s, r, job.at);
+        if (res.ok) {
+          const fee = Math.min(res.value * FIXER.fee, Math.max(0, s.money));
+          s.money -= fee; s.spent.fixes = (s.spent.fixes || 0) + fee; sim.fees += fee; bump(s.runs, 'fixer');
+          if (res.gone.length) job.it = res.gone[0][0]; // what it carries back, for the floor
+        }
+        job.ph = 2; job.t += job.d / st.speed; return;
+      }
+      c.job = null;
+      return;
+    }
+    if (c.look > 0) return;
+    c.look = st.every;
+    const busy = new Set();
+    for (const f of cells) if (f && f.t === 'fixer' && f.job && f.job.ph < 2) busy.add(f.job.at);
+    let best = null;
+    for (const j of jamsIn(s, r)) {
+      if (busy.has(j)) continue;
+      const k = fixReach(cells, r, i, j);
+      if (k.steps <= st.reach && (!best || k.dist < best.dist)) best = { j, dist: k.dist };
+    }
+    if (best) c.job = { at: best.j, ph: 0, t: best.dist / st.speed, d: best.dist };
+  }
   const staffNow = () => sim.mods;
 
   function give(r, j, from, it, pu, carry, g0) {
@@ -2274,7 +2387,7 @@ function createSim(s) {
       // A machine turning something away only for its purity says so on the floor.
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
       // So does one being offered a good it has no use for: the line behind it stays stuck until it is cleared.
-      else if (c && isMachine(c.t) && !takesIn(MACHINES[c.t], it) && (from < 0 || takesFrom(c, from))) { c.odd = s.tick; c.oddIt = it; }
+      else if (c && isMachine(c.t) && !takesIn(MACHINES[c.t], it) && (from < 0 || takesFrom(c, from))) { c.odd = s.tick; c.oddIt = it; c.oddAt = i; }
       // And a mixed machine full of this good while what it lacks is stuck behind it.
       else if (c && jamsOn(c, from, it)) { c.full = s.tick; c.fullIt = it; }
       return false;
@@ -2389,6 +2502,7 @@ function createSim(s) {
           if (c.burn > 0 && c.t === 'generator') { supply(r, i, POWER.gen); emit(r, i, POWER.smog * DT); }
           else if (c.burn > 0) draw(r, i, POWER.burner);
         } else if (c.t === 'solar') { supply(r, i, POWER.solar);
+        } else if (c.t === 'fixer') { fixerStep(r, i, c);
         } else if (c.t === 'bridge') {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
@@ -2473,6 +2587,7 @@ function createSim(s) {
           const empty = !why && c.p === null && MACHINES[c.t].in.some(x => !(c.inv[x] && c.inv[x].length));
           c.hun = (c.hun || 0) + ((empty ? 1 : 0) - (c.hun || 0)) * DT / 4;
           c.starved = c.hun > (c.starved ? .5 : .7);
+          if (jamAt(s, c)) bump(s.jammed, c.t, DT); // what Troubleshooting is found by
         }
         if (c.w !== undefined) c.w += (1 - c.w) * DT / 12;
       }
@@ -2495,14 +2610,14 @@ function projector(s, warm = 150, measure = 180) {
   const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
   let start = before ? null : books();
   return ticks => {
-    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0 }, CONDITION_COUNTS()); start = books(); } }
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0, fees: 0 }, CONDITION_COUNTS()); start = books(); } }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
     const rate = o => { const out = {}; for (const k in o) out[k] = o[k] / measure; return out; };
     const tallies = {};
     for (const k of TALLIES) { tallies[k] = {}; for (const it in copy[k]) { const n = copy[k][it] - (start[k][it] || 0); if (n > 0) tallies[k][it] = n / measure; } }
-    // Money is what is left after wages and the pollution levy; it can be negative when staff cost more than the floor earns.
-    return { money: (sim.earned - sim.wages - sim.levy) / measure, wages: sim.wages / measure, levy: sim.levy / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
+    // Money is what is left after wages, the pollution levy and fixers' fees; it can be negative when staff cost more than the floor earns.
+    return { money: (sim.earned - sim.wages - sim.levy - sim.fees) / measure, wages: sim.wages / measure, levy: sim.levy / measure, fees: sim.fees / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
       tallies, best: copy.best, smog: copy.smog, clear: clearing(copy, undefined, sim.mods.room), volt: sim.ticks ? sim.voltSum / sim.ticks : 1,
       pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy, sim.mods) };
   };
@@ -2520,12 +2635,14 @@ function fastForward(s, seconds, p = project(s)) {
 }
 /* Pay `seconds` of the measured rate: sales, less wages (never past $0), and research. Returns the change in money. */
 function credit(s, seconds, p) {
-  const cut = (p.levy || 0) * seconds, gross = (p.money + p.wages) * seconds + cut, wages = Math.min(p.wages * seconds, s.money + gross - cut), rp = p.rp * seconds;
-  s.money += gross - cut - wages; s.earned += gross; s.spent.wages = (s.spent.wages || 0) + wages;
+  const cut = (p.levy || 0) * seconds, fees = (p.fees || 0) * seconds, gross = (p.money + p.wages + (p.fees || 0)) * seconds + cut;
+  const wages = Math.max(0, Math.min(p.wages * seconds, s.money + gross - cut - fees)), rp = p.rp * seconds;
+  s.money += gross - cut - fees - wages; s.earned += gross; s.spent.wages = (s.spent.wages || 0) + wages;
   if (cut) s.spent.levy = (s.spent.levy || 0) + cut;
+  if (fees) s.spent.fixes = (s.spent.fixes || 0) + fees;
   s.lost.rust += (p.rustLoss || 0) * seconds; s.lost.brown += (1 - (p.volt === undefined ? 1 : p.volt)) * seconds; // time away suffers them too
   s.rp += rp; s.rpEarned += rp;
-  return gross - wages;
+  return gross - wages - fees;
 }
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
 const awayHours = s => 8 + 4 * s.away.cap;
@@ -2539,6 +2656,9 @@ function awayGain(s, seconds, p = project(s)) {
 function applyAway(s, seconds, p = project(s)) {
   const r = awayGain(s, seconds, p);
   r.money = credit(s, r.used * r.eff, p); // wages can eat savings, but never past nothing
+  // Jams while away count a sixtieth toward finding Troubleshooting: ten minutes away jammed count as ten seconds played.
+  const jams = p.tallies && p.tallies.jammed || {};
+  for (const k in jams) s.jammed[k] = (s.jammed[k] || 0) + jams[k] * r.used / 60;
   return r;
 }
 const warpCap = s => 4 * 3600 * (1 + s.away.cap); // each Night shift adds four hours more
@@ -2637,6 +2757,8 @@ function revive(raw) {
       if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
       if (c.t === 'belt' && c.ins !== undefined && !(okSides(c.ins) && !c.ins.includes(c.d))) delete c.ins;
       if (c.t === 'split' && (c.ins !== undefined || c.outs !== undefined) && !(okSides(c.ins) && okSides(c.outs) && !c.ins.some(k => c.outs.includes(k)))) { delete c.ins; delete c.outs; }
+      if (c.t === 'fixer' && c.job !== undefined && !(c.job && int(c.job.ph, 2) && int(c.job.at, ROOMS[r].w * ROOMS[r].h - 1) && [c.job.t, c.job.d].every(Number.isFinite))) delete c.job;
+      if (c.t === 'fixer' && c.look !== undefined && !Number.isFinite(c.look)) delete c.look;
       if (isMachine(c.t) && c.spill !== undefined && !(c.spill === true && MACHINES[c.t].mixed)) delete c.spill;
       if (isMachine(c.t) && MACHINES[c.t].mixed && !(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) c.pass = [];
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
@@ -2693,7 +2815,7 @@ const api = {
   tuneOpen, tuneCost, buyTune, tuneMax, tunedTo, PARTITIONS, blasted, goodsSeen, upLevels, upMax, bestGrade, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitOrder, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, fixJam, jamsIn, clearJams, FIXER, fixTier, fixerStat, fixReach, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, REROLL, promote, WAGE, wageOf, wageWeight, wageRate, payroll, onFloor, FREE_SEATS, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
