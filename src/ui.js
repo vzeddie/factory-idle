@@ -130,6 +130,7 @@ function sold(r, i) {
 }
 const rejecting = c => F.isMachine(c.t) && c.rej !== undefined && S.tick - c.rej >= 0 && S.tick - c.rej < 6;
 const refusing = c => F.refusing(S, c);
+const jammed = c => F.jammed(S, c);
 // How a belt, splitter or sorter is drawn: 0 running freely, 1 queuing (yellow), 2 stopped (red).
 const jamOf = c => c.stopped ? 2 : c.clogged ? 1 : 0;
 function draw(alpha, time) {
@@ -205,8 +206,9 @@ function draw(alpha, time) {
       if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
-      else if (c.starved && !rejecting(c) && !refusing(c)) A.starve(sg);
+      else if (c.starved && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
       if (refusing(c)) A.wrong(sg, c.oddIt, time);
+      else if (jammed(c)) A.wrong(sg, c.fullIt, time);
       else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
       const fig = ov && ov.badge(c);
       if (fig) A.badge(sg, fig[0], fig[1]);
@@ -1119,7 +1121,7 @@ const HELP = {
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
-  converter: 'Iron ingots and coal arrive together on one belt. Anything it has no room for leaves by the side with the slag, so the line never stops. Turn and flip it to fit.',
+  converter: `Iron ingots and coal arrive together on one belt. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the belt is full and the other is stuck behind it, the line jams until you clear it or balance the belt. Overflow valves lets it pass spares out of the side with the slag instead. Turn and flip it to fit.`,
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
@@ -1130,7 +1132,7 @@ const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' a
 function machineTip(t, c) {
   const m = MACHINES[t], qty = k => { const n = F.need(m, k); return (n > 1 ? n + ' × ' : '1 ') + lower(k); };
   const byName = m.by && (F.seen(S, m.by) ? '1 ' + lower(m.by) : 'something you haven\'t seen yet');
-  const waste = m.by ? `, waste${m.mixed ? ' and spare goods' : ''}` : '';
+  const waste = m.by ? `, waste${m.mixed && c && c.spill ? ' and spare goods' : ''}` : '';
   const product = m.out ? lower(m.out) : 'the washed ore';
   const lines = [];
   if (m.wash) lines.push(`Eats: 1 flux and 1 of any ore per run`, `Makes: the same ore, ${m.wash}% purer`);
@@ -1212,6 +1214,10 @@ function status(c, r, i) {
   if (c.t === 'solar') return ['Making power', 'good'];
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of gears', 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
+  if (jammed(c)) {
+    const m = MACHINES[c.t], short = m.in.filter(k => !(c.inv[k] && c.inv[k].length >= F.need(m, k))).map(lower);
+    return [`Jammed: full of ${lower(c.fullIt)}, ${andList(short)} stuck behind`, 'bad'];
+  }
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
   if (why) return [why === 'by' ? `Blocked: ${lower(MACHINES[c.t].by)} has nowhere to go` : 'Blocked: output is backed up', 'bad'];
@@ -1229,6 +1235,7 @@ function status(c, r, i) {
     // Say so when the good at the front is one the building ahead can never take.
     const g = q[0], k = c.t === 'belt' || c.t === 'exit' ? F.nb(r, i, c.d) : -1, j = k >= 0 ? F.anchorOf(S.rooms[r], k) : -1, m = j >= 0 && S.rooms[r][j];
     if (g && m && F.isMachine(m.t) && !F.takesIn(MACHINES[m.t], g.i)) return [`Stuck: the ${MACHINES[m.t].n.toLowerCase()} can't use ${lower(g.i)}`, 'bad'];
+    if (g && m && jammed(m) && m.fullIt === g.i) return [`Stuck: the ${MACHINES[m.t].n.toLowerCase()} is full of ${lower(g.i)}`, 'bad'];
     return ['Backed up: the line ahead has stopped', 'bad'];
   }
   if (c.clogged) return ['Queuing: moving, but slower than goods arrive', 'accent'];
@@ -1273,6 +1280,13 @@ function renderInspector() {
         const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
           el('span', { class: 'dim' }, opText(c.op || 'std'))));
+      }
+      if (MACHINES[c.t].mixed) { // what happens to a good it has no room for
+        if (F.feature(S, 'spill')) kids.push(line(
+          btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
+          btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
+          el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the belt waits`)));
+        else kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the belt waits`)));
       }
       if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
         const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
@@ -1356,8 +1370,8 @@ function renderInspector() {
         sideEditor(ui.draft.p, kind, apply)));
     }
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
-    // A line stuck behind a good nothing ahead will take can be emptied by hand. The goods are lost.
-    if (c.q || c.lanes) actions.push(btn('Clear goods', () => {
+    // A line stuck behind a good nothing ahead will take, or a machine full of the wrong mix, can be emptied by hand. The goods are lost.
+    if (c.q || c.lanes || F.isMachine(c.t)) actions.push(btn('Clear goods', () => {
       const res = F.clearGoods(S, r, i);
       if (result(res)) { toast(res.n ? `Threw away ${res.n} ${res.n === 1 ? 'good' : 'goods'}` : 'Nothing to clear'); changed(); }
     }, { 'data-act': 'clear' }));
@@ -1434,7 +1448,13 @@ function liveInspector() {
   const held = holding(c), sig = JSON.stringify(held);
   if (sig === goodsSig) return;
   goodsSig = sig;
-  box.replaceChildren(...held.map(([k, pu]) => el('span', {}, itemIcon(k, 20, pu), F.pure(S) ? pu + '%' : '')));
+  // A machine holding a lot shows each good once with a count (and the average purity) so the row still fits.
+  if (held.length > 8) {
+    const by = {};
+    for (const [k, pu] of held) (by[k] || (by[k] = [])).push(pu);
+    box.replaceChildren(...Object.keys(by).map(k => el('span', {}, itemIcon(k, 20, Math.round(by[k].reduce((a, b) => a + b, 0) / by[k].length)),
+      '×' + by[k].length + (F.pure(S) ? ' ' + Math.round(by[k].reduce((a, b) => a + b, 0) / by[k].length) + '%' : ''))));
+  } else box.replaceChildren(...held.map(([k, pu]) => el('span', {}, itemIcon(k, 20, pu), F.pure(S) ? pu + '%' : '')));
 }
 
 /* ================= panels ================= */
@@ -1457,7 +1477,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that are queuing or backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
-  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Splitters can favour one side', puritysort: 'Sorters can split a line by purity instead', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Splitters can favour one side', puritysort: 'Sorters can split a line by purity instead', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', spill: 'Steel converters can pass spare goods out of their side', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of machine' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research', air: 'smog the air clears' };
 /* What a milestone or research gives, in words. */
