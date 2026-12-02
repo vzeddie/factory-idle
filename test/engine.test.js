@@ -719,7 +719,9 @@ test('projection is fast enough for five full rooms', () => {
   });
   const t = Date.now(); F.project(s); const ms = Date.now() - t;
   const tiles = s.rooms.reduce((n, c) => n + c.filter(x => x && !F.isFixed(x)).length, 0);
-  console.log(`   projection of ${tiles} busy tiles: ${ms} ms`); assert(ms < 4000);
+  s.prestige = F.LEVELS.length; // every mechanic at once: smog, power, wear and rust readings on every tile
+  const t2 = Date.now(); F.project(s); const all = Date.now() - t2;
+  console.log(`   projection of ${tiles} busy tiles: ${ms} ms, ${all} ms with every prestige mechanic`); assert(ms < 4000 && all < 4000);
 });
 
 /* ---------- saves ---------- */

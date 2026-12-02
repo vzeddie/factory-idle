@@ -708,26 +708,6 @@ const OVERLAYS = [
     head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
     say: head => `Room efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
-  { id: 'rust', n: 'Rust', show: () => F.mech(S, 'rust'),
-    head: cells => { const m = cells.filter(c => c && c.rl !== undefined); return m.length ? lostFig(m.reduce((t, c) => t + c.rl, 0) / m.length) : ''; },
-    say: head => head ? `Goods reach buildings in this room ${head.replace('-', '')} points less pure on average` : 'Nothing has arrived anywhere yet',
-    badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
-  { id: 'wear', n: 'Wear', show: () => F.mech(S, 'wear'),
-    head: cells => { const m = cells.filter(c => c && F.isMachine(c.t)); return m.length ? pct(m.reduce((t, c) => t + F.wearOf(c), 0) / m.length) : ''; },
-    say: head => `Machines in this room are ${head || 'not'} worn on average`,
-    badge: c => F.isMachine(c.t) ? [pct(F.wearOf(c)), F.wearOf(c) < 0.25 ? OK_INK : F.wearOf(c) < 0.75 ? MID_INK : BAD_INK] : null,
-    tint: (cells, r, paint) => { // the tiles a working depot keeps in repair
-      const done = new Set(), reach = F.reachOf(S, 'depot');
-      cells.forEach((c, i) => { if (c && c.t === 'depot' && F.burning(c)) for (const j of F.reachCells(r, i, reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(255,210,63,.22)'); } });
-    } },
-  { id: 'power', n: 'Power', show: () => F.mech(S, 'power'),
-    head: cells => per(Math.max(0, cells.reduce((t, c) => t + (c && c.pk > 0 ? c.pk : 0), 0))),
-    say: head => `This room draws ${head} kW`,
-    badge: c => { // what each building draws (kW), and what plants make as +kW
-      if (!(F.isMaker(c.t) || F.BURNERS[c.t] || c.t === 'solar')) return null;
-      const n = Math.abs(c.pk || 0) < 0.05 ? 0 : c.pk;
-      return n < 0 ? ['+' + smogFig(-n), COOL_INK] : [smogFig(n), n < 1 ? OK_INK : n < 2.5 ? MID_INK : BAD_INK];
-    } },
   { id: 'smog', n: 'Smog', show: () => F.mech(S, 'pollution'),
     head: cells => smogFig(cells.reduce((t, c) => t + (c && c.sm || 0), 0)),
     say: head => `This room makes ${head} smog a second`,
@@ -740,6 +720,26 @@ const OVERLAYS = [
       const done = new Set();
       cells.forEach((c, i) => { if (F.scrubbing(c)) for (const j of F.reachCells(r, i, F.SCRUB.reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(120,210,255,.2)'); } });
     } },
+  { id: 'power', n: 'Power', show: () => F.mech(S, 'power'),
+    head: cells => per(Math.max(0, cells.reduce((t, c) => t + (c && c.pk > 0 ? c.pk : 0), 0))),
+    say: head => `This room draws ${head} kW`,
+    badge: c => { // what each building draws (kW), and what plants make as +kW
+      if (!(F.isMaker(c.t) || F.BURNERS[c.t] || c.t === 'solar')) return null;
+      const n = Math.abs(c.pk || 0) < 0.05 ? 0 : c.pk;
+      return n < 0 ? ['+' + smogFig(-n), COOL_INK] : [smogFig(n), n < 1 ? OK_INK : n < 2.5 ? MID_INK : BAD_INK];
+    } },
+  { id: 'wear', n: 'Wear', show: () => F.mech(S, 'wear'),
+    head: cells => { const m = cells.filter(c => c && F.isMachine(c.t)); return m.length ? pct(m.reduce((t, c) => t + F.wearOf(c), 0) / m.length) : ''; },
+    say: head => `Machines in this room are ${head || 'not'} worn on average`,
+    badge: c => F.isMachine(c.t) ? [pct(F.wearOf(c)), F.wearOf(c) < 0.25 ? OK_INK : F.wearOf(c) < 0.75 ? MID_INK : BAD_INK] : null,
+    tint: (cells, r, paint) => { // the tiles a working depot keeps in repair
+      const done = new Set(), reach = F.reachOf(S, 'depot');
+      cells.forEach((c, i) => { if (c && c.t === 'depot' && F.burning(c)) for (const j of F.reachCells(r, i, reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(255,210,63,.22)'); } });
+    } },
+  { id: 'rust', n: 'Rust', show: () => F.mech(S, 'rust'),
+    head: cells => { const m = cells.filter(c => c && c.rl !== undefined); return m.length ? lostFig(m.reduce((t, c) => t + c.rl, 0) / m.length) : ''; },
+    say: head => head ? `Goods reach buildings in this room ${head.replace('-', '')} points less pure on average` : 'Nothing has arrived anywhere yet',
+    badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
 ];
 const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
 function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
