@@ -922,7 +922,7 @@ test('every building has its own look', () => {
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
 });
 test('every skin draws every good, machine and building, and the rest of its look', () => {
-  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js');
+  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js');
   const base = '.omldwkysbrg', hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
@@ -2699,6 +2699,20 @@ test('refusals come in the skin in use, money and all', () => {
   inSkin('scifi', () => assert.strictEqual(F.buyRoom(s).err, `Need ${F.ROOMS[1].cost} cr`));
   inSkin('fantasy', () => assert.strictEqual(F.reroll(F.newState()).err, 'Needs Town criers', 'research named in the fantasy skin'));
 });
+test('an educational skin has a true one-line fact for every good, and notes only where the game bends the truth', () => {
+  for (const sk of FW.SKINS) {
+    const facts = FW.FACTS[sk.id];
+    if (!sk.edu) { assert(!facts, `${sk.id} has no facts`); continue; }
+    assert.deepStrictEqual(Object.keys(facts.item).sort(), Object.keys(F.ITEMS).sort(), `${sk.id}: a fact for every good`);
+    for (const [id, [fact, note]] of Object.entries(facts.item)) {
+      assert(/^[^\n]{20,}[.!]$/.test(fact), `${sk.id}: ${id}'s fact is one full line`);
+      if (note !== undefined) assert(/^[^\n]{10,}[.!]$/.test(note), `${sk.id}: ${id}'s note is one full line`);
+    }
+    for (const [t, f] of Object.entries(facts.machine)) assert(F.MACHINES[t] && f[0] === null && /^Game licence: /.test(f[1]), `${sk.id}: ${t} is a machine with a note`);
+    inSkin(sk.id, () => assert.strictEqual(FW.fact('item', 'iron_ore'), facts.item.iron_ore, 'fact() reads the skin in use'));
+  }
+  assert.strictEqual(FW.fact('item', 'iron_ore'), null, 'industrial has none');
+});
 test('the skin is kept in the save, carries across prestige, and changes nothing else', () => {
   const s = rich(5);
   assert.strictEqual(s.skin, 'industrial', 'a new factory starts industrial');
@@ -2717,11 +2731,11 @@ test('the skin is kept in the save, carries across prestige, and changes nothing
   assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
   assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1 })), 'a factory at prestige 1 has skins');
 });
-test('a new factory picks Foundry Floor or Harvest Home; the rest open at prestige 1', () => {
-  assert.deepStrictEqual(FW.SKINS.filter(k => k.first).map(k => k.id), ['industrial', 'agrarian'], 'the two first skins');
+test('a new factory picks Foundry Floor, Harvest Home or Greenwood; the rest open at prestige 1', () => {
+  assert.deepStrictEqual(FW.SKINS.filter(k => k.first).map(k => k.id), ['industrial', 'agrarian', 'forestry'], 'the three first skins');
   const s = F.newState();
   assert(!s.chosen, 'a new factory has not picked yet');
-  assert(F.skinOpen(s, 'agrarian') && F.skinOpen(s, 'industrial'), 'both first skins are on offer');
+  assert(['agrarian', 'industrial', 'forestry'].every(id => F.skinOpen(s, id)), 'every first skin is on offer');
   assert(!F.skinOpen(s, 'scifi') && !F.skinOpen(s, 'fantasy'), 'the others are not');
   assert.strictEqual(F.chooseSkin(s, 'fantasy').err, 'That look opens at prestige 1');
   assert.strictEqual(F.chooseSkin(s, 'steampunk').err, 'No such look');

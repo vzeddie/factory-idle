@@ -47,6 +47,20 @@
   --tease: #2e4a2a; --tease-edge: #6a9a4a; --tease-ink: #f0f8e0; --tease-head: #ffe27a; --prestige-edge: #a8d080; --tip: #5a8a3a;
   --graph-grid: #e0c898; --graph-text: #6a4a30; --track: rgba(42, 26, 14, .18);
 }
+/* Greenwood: pine bark, weathered timber, forest-green boards and kraft paper, lit spring green. */
+:root[data-skin="forestry"] {
+  --line: #14200f; --ink: #1f2a16; --cream: #eef0d8; --paper: #f4f2e2;
+  --wood: #7a6a4a; --wood-hi: #a8966a; --wood-lo: #54462e; --gold: #a8e05a; --gold-lo: #5e9a2a;
+  --dim: #4e5e3a; --good: #2a7a2a; --bad: #b8281e; --accent: #3a6a1a; --rp: #2a5e8a;
+  --brick-bg: var(--tx-brick, none) #4a3626; --wood-bg: var(--tx-wood, none) #7a6a4a;
+  --board-bg: var(--tx-board, none) #1e3a22; --paper-bg: var(--tx-paper, none) #f4f2e2;
+  --chrome: #1e3a22; --wood-top: #d8c898; --gold-top: #e4ffb8; --money: #d8f070; --rp-ink: #b8e0ff;
+  --cream-hi: #fcfdf0; --cream-lo: #b4b88a; --label: #f0f8dc; --card-edge: #c8cc98; --cost: #3e4a26; --field: #fbfcf2;
+  --locked: #c4c4a0; --locked-edge: #a2a47c; --locked-ink: #3a3e24; --clue: #dcdcbc; --clue-edge: #b4b68c; --clue-ink: #3a4a5a;
+  --well: #3e4a32; --buy: #a8a878; --buy-lo: #6a6c44; --shade: rgba(10, 20, 6, .45); --shade-lo: rgba(10, 20, 6, .3); --scrim: rgba(8, 18, 6, .78);
+  --tease: #1e3a22; --tease-edge: #5a8a3a; --tease-ink: #eef8e0; --tease-head: #d8f070; --prestige-edge: #9ad070; --tip: #3a7a3a;
+  --graph-grid: #ccd0a8; --graph-text: #3e4a2a; --track: rgba(20, 32, 15, .18);
+}
 /* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
 :root[data-skin="fantasy"] {
   --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;
@@ -232,6 +246,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #modal .looks { display: flex; flex-direction: column; gap: 8px; }
 #modal .look { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; cursor: pointer; background: var(--cream); box-shadow: inset 0 0 0 2px var(--cream-lo); }
 #modal .look[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--gold); }
+#modal .look { position: relative; }
+#modal .look .edu { position: absolute; top: 6px; right: 8px; font-size: 22px; line-height: 1; filter: drop-shadow(1px 1px 0 var(--line)); }
 #modal .look .row { gap: 6px; align-items: center; }
 #modal .look canvas { width: 32px; height: 32px; flex: none; }
 #modal .big { font-size: 40px; line-height: 1.1; color: var(--accent); }
@@ -268,6 +284,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .tip-i.corner { position: absolute; top: 4px; right: 4px; margin: 0; }
 #tip { position: absolute; z-index: 12; padding: 8px 11px 10px; background: var(--cream); color: var(--ink); border: 2px solid var(--line); border-radius: 3px;
   box-shadow: 3px 3px 0 var(--shade); font-size: 15px; line-height: 1.25; white-space: pre-line; }
+#tip .note { display: block; margin-top: 6px; color: var(--bad); } /* where a fact, or a step, isn't pure biology */
 .recipe b.qty { font-size: 13px; margin-right: -2px; color: var(--ink); }
 #inspector { z-index: 10; bottom: calc(-1 * var(--tabs-h, 47px)); } /* it covers the tab bar while open; Close is at its top */
 /* When the inspector runs longer than its space, a slim scrollbar with arrows sits in a right margin of its own,

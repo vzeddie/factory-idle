@@ -930,7 +930,7 @@ function renderSheet() {
   if (!menu) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
   const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
-    F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner')] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
+    F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t))] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
   const kids = [];
   if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
   else if (menu.id === 'make') {
@@ -1212,6 +1212,9 @@ const nth = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12
 const REL_NAME = ['the front', 'its right side', 'behind', 'its left side'];
 const an = w => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
 const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+/* An educational skin's fact for a good, and the red note for it and for the machine that makes it. */
+const factOf = id => { const f = id && FW.fact('item', id); return f ? f[0] : ''; };
+const factNote = (id, t) => [id && FW.fact('item', id), t && FW.fact('machine', t)].filter(f => f && f[1]).map(f => f[1]).join(' ');
 function machineTip(t, c) {
   const m = MACHINES[t], qty = k => { const n = F.need(m, k); return (n > 1 ? n + ' × ' : '1 ') + lower(k); };
   const byName = m.by && (F.seen(S, m.by) ? '1 ' + lower(m.by) : 'something you haven\'t seen yet');
@@ -1241,6 +1244,7 @@ function machineTip(t, c) {
     lines.push(`Out: ${product} from the front${m.by ? waste + ' from ' + side : ''}`);
   }
   if (MACHINE_HELP[t]) lines.push('', MACHINE_HELP[t]);
+  if (factOf(m.out)) lines.push('', factOf(m.out));
   return lines.join('\n');
 }
 const TOOL_HINT = {
@@ -1249,14 +1253,15 @@ const TOOL_HINT = {
   lift: 'Tap a tile for the {build:lift/l} entry, then tap where its exit goes in the {room} picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
-function tipBtn(text, cls) {
+function tipBtn(text, cls, note) {
   return el('span', { class: 'tip-i' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0', 'aria-label': 'What is this?',
-    onclick: e => { e.stopPropagation(); e.preventDefault(); toggleTip(e.currentTarget, text); } }, 'i');
+    onclick: e => { e.stopPropagation(); e.preventDefault(); toggleTip(e.currentTarget, text, note); } }, 'i');
 }
-function toggleTip(anchor, text) {
+/* `note`, if any, shows in red under the text: where a fact, or a step, isn't pure biology (see FACTS in words.js). */
+function toggleTip(anchor, text, note) {
   const tip = $('tip');
   if (!tip.hidden && tip.dataset.text === text) return hideTip();
-  tip.textContent = tr(text); tip.dataset.text = text; tip.hidden = false;
+  tip.replaceChildren(tr(text), note ? el('span', { class: 'note' }, note) : ''); tip.dataset.text = text; tip.hidden = false;
   const app = $('app').getBoundingClientRect(), a = anchor.getBoundingClientRect(), w = Math.min(290, app.width - 24);
   tip.style.width = w + 'px';
   const h = tip.offsetHeight, left = Math.max(12, Math.min(app.width - w - 12, a.left + a.width / 2 - w / 2 - app.left));
@@ -1346,8 +1351,9 @@ function renderInspector() {
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff.rar)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
-    + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '');
-  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
+    + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
+  const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
+  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
@@ -1661,7 +1667,8 @@ function bookBody() {
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
   out.push(el('h3', {}, 'Goods'), el('p', { class: 'dim' }, `Found ${known.length} of ${ids.length}`),
-    el('div', { class: 'goods-grid' }, ids.map(k => el('span', { class: F.seen(S, k) ? '' : 'unknown' }, goodIcon(k, 28), goodName(k)))));
+    el('div', { class: 'goods-grid' }, ids.map(k => el('span', { class: F.seen(S, k) ? '' : 'unknown' }, goodIcon(k, 28), goodName(k),
+      F.seen(S, k) && factOf(k) && tipBtn(factOf(k), null, factNote(k))))));
   return out;
 }
 const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : fmt(n);
@@ -2081,6 +2088,7 @@ function skinPicker() {
       const arrow = () => el('span', { class: 'dim' }, '→');
       const look = el('div', { class: 'look', role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
         onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(k.id); } } },
+        k.edu && el('span', { class: 'edu', role: 'img', 'aria-label': 'Educational', title: 'Educational: every good comes with a true fact' }, '🧠'),
         el('h3', {}, k.n), el('p', { class: 'dim' }, k.d),
         el('div', { class: 'row' }, buildIcon('buyer', 32, 'iron_ore'), arrow(), buildIcon('smelter', 32), arrow(), buildIcon('seller', 32)),
         el('p', { class: 'dim' }, `${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}`));
