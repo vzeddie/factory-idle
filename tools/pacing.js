@@ -28,13 +28,14 @@ const PLAYER = {
   trickle: 0.5, // goods a second sent to a lab or made on the side to meet a clue
   staff: 0.03, // what each member of staff adds to the floor's output; a Legendary adds `legendBoost`
   legendBoost: 0.08,
-  keep: 5, // staff kept, Legendaries included: every one more makes the next recruit wait three times longer
+  keep: 5, // staff kept, Legendaries included (the rest are let go): each adds `staff` or `legendBoost` and costs its wage
   side: 0.05, // share of the floor given to goods only a milestone wants (robots, drones, reports for labs)
   odds: 0.1, // while saving for something, this share of income goes on odds and ends that count towards finishing
   horizon: 5 * 24 * 3600, // what doesn't pay back within this long isn't worth saving for
   rpDays: 1, // labs get enough of the output to afford the next research within this many days
   rpOdds: 0.25, // while saving for research, this share of research income goes on upgrades
-  wages: 0.15, // staff are hired only while the wage bill stays under this share of income
+  wages: 0.15, // staff are hired only while their wages stay under this share of sales
+  weight: 0.8, legendWeight: 2.5, // the wage weight (see F.wageWeight) of a typical hire and of a Legendary
   assayer: 6, // purity points staff add to purchases once there are any
   ride: 3, // belt tiles a good rides from one machine to the next (rust takes a point every so many)
 };
@@ -72,11 +73,12 @@ function pace(opts = {}) {
   bought.iron_ore = 1;
   const tiles = { iron_ingot: 5 };
   let free = OPEN[0] - 5, odds = 0, rpOdds = 0, lab = 0, hires = 0, legends = 0, active = 0, now = 0, labor = 0, machines = 0;
-  const hirePaid = [], events = [], done = new Set();
-  let legendPaid = 0, wait = 0, legendOdds = 0;
-  if (o.prestige) { legends = Math.min(3, F.keepCount({ prestige: o.prestige - 1 })); legendPaid = legends * F.recruitCost(s); } // stars kept from the last run, re-signed cheaply
-  // Staff kept besides Legendaries, from the cheapest hires: the rest are let go, as their wages follow their price.
+  const events = [], done = new Set();
+  let wait = 0, legendOdds = 0;
+  if (o.prestige) legends = Math.min(3, F.keepCount({ prestige: o.prestige - 1 })); // stars kept from the last run
+  // Staff kept besides Legendaries: the rest are let go. Wages are a share of sales that grows with the rooms owned.
   const regulars = () => Math.min(hires, P.keep - legends), crew = () => regulars() + legends;
+  const wageShare = (more = 0) => F.wageRate(s) * (P.weight * (regulars() + more) + P.legendWeight * legends);
   const spending = {}, spent = (what, n) => add(spending, what.split(' ')[0], n); // where the money went, by kind of purchase
   let stop = false;
   const note = (kind, id, text) => { const key = kind + ':' + id; if (!done.has(key)) { done.add(key); events.push({ t: now, kind, id, text }); if (id === o.until) stop = true; } };
@@ -241,9 +243,7 @@ function pace(opts = {}) {
       for (const k in p.l.mach) machines += tiles[G] * p.l.mach[k] / p.l.floor;
       add(sold, G, units * (1 - lab)); add(study, G, units * lab);
     }
-    // The player keeps the cheapest hires and every Legendary, who is paid as the three promoted into one.
-    const wages = (hirePaid.slice(0, regulars()).reduce((t, x) => t + x, 0) + legendPaid) / F.WAGE.every * 0.7;
-    const a = air(), scale = o => { for (const k in o) o[k] *= a.f; };
+    const a = air(), scale = o => { for (const k in o) o[k] *= a.f; }, wages = money * a.f * (1 - a.L) * wageShare(); // staff take their share after the levy
     [made, sold, runs, study].forEach(scale);
     return { money: money * a.f * (1 - a.L), rp: rp * a.f, made, sold, runs, study, wages, levy: money * a.f * a.L, smog: a.smog * a.f, clear: a.clear, scrub: a.scrub,
       kw: a.g.kw, volt: a.g.volt, pf: a.g.pf, solar: a.g.solar || 0, wf: a.w.wf, kept: a.w.kept };
@@ -376,16 +376,16 @@ function pace(opts = {}) {
   function extras() {
     const out = [];
     if (F.feature(s, 'staff')) {
-      if (s.seats < F.SEATS.max) out.push({ cost: F.seatCost(s), go: () => { s.seats++; } });
+      if (F.canBuySeat(s)) out.push({ cost: F.seatCost(s), go: () => { s.seats++; } });
       // Recruiting waits on the hiring countdown. Each recruit's best applicant counts towards a Legendary: one
       // outright, a third of one for an Epic (three promote) and a ninth for a Rare, at the odds of the day.
-      const c = F.recruitCost({ hires }), bill = (hirePaid.slice(0, regulars()).reduce((t, x) => t + x, 0) + legendPaid + 3 * c) / F.WAGE.every * 0.7;
-      if (wait <= 0 && (hires < P.keep || legends < 3) && bill < P.wages * income()) out.push({ cost: c, staff: true, go: () => {
+      const c = F.recruitCost({ hires }), seat = crew() < F.seatsOf(s); // a new hire needs a seat, even one let go soon after
+      if (wait <= 0 && seat && (hires < P.keep || legends < 3) && wageShare(1) < P.wages) out.push({ cost: c, staff: true, go: () => {
         wait = F.hireWait({ staff: { length: crew() } });
-        hirePaid.push(c); hirePaid.sort((a, b) => a - b); hires++;
+        hires++;
         // With Headhunting a reroll banks in the same wait as the next batch, so a player sees two batches a wait.
         const o = F.oddsOf(s); legendOdds += (F.feature(s, 'reroll') ? 2 : 1) * Math.min(1, 3 * o[4] + o[3] + o[2] / 3);
-        if (legendOdds >= 1 && legends < 3) { legendOdds -= 1; legends++; legendPaid += 3 * c; }
+        if (legendOdds >= 1 && legends < 3) { legendOdds -= 1; legends++; }
         dirty();
       } });
     }

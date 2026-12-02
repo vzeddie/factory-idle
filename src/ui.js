@@ -152,7 +152,6 @@ function draw(alpha, time) {
           for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, c.clogged));
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, c.clogged));
         }
-        if (c.t === 'staff' && sim.unpaid) sg.globalAlpha = .45; // off work until paid
         A.tile(sg, c, {
           ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
@@ -201,7 +200,7 @@ function draw(alpha, time) {
     at(i, () => {
       if (!big) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
-      if (mods[i] && !sim.unpaid) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
+      if (mods[i]) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
       if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
       if (c.op) A.mode(sg, c.op);
       if (why) A.warn(sg, time, why === 'by');
@@ -648,13 +647,6 @@ function hud() {
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
   $('rpstat').hidden = !researching();
-  if (!!sim.unpaid !== !!ui.unpaid) {
-    ui.unpaid = !!sim.unpaid;
-    if (ui.unpaid) toast('Not enough money for wages: staff have stopped work');
-  }
-  $('money').classList.toggle('unpaid', !!sim.unpaid);
-  const crew = $('tabs').querySelector('[data-tab="staff"]');
-  if (crew) crew.classList.toggle('ping', !!sim.unpaid);
   $('speedx').textContent = (ui.speed === 0.5 ? '½' : ui.speed) + '×';
   $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : 'speed';
   $('speed').setAttribute('aria-label', `Game speed ${ui.speed} times${S.warp >= 1 ? `. ${warpText(S.warp)} of warp banked` : ''}`);
@@ -1085,8 +1077,13 @@ function effectText(b) {
 }
 const flawName = a => { const f = F.flawOf(a.flaw); return f ? f[4] : 'Flaw'; };
 const flawLine = a => a.flaw && el('p', { class: 'bad' }, `${flawName(a)}: ${perkText(a.flaw)}`);
-const staffMods = () => sim.unpaid ? null : sim.mods; // what staff give now: nothing while unpaid
-const roomNow = () => sim.unpaid ? null : sim.mods.room;
+const staffMods = () => sim.mods; // what staff give now
+const roomNow = () => sim.mods.room;
+/* A share of sales, readable however small: wages are a few thousandths of a percent early on. */
+const share = x => { const p = x * 100; return p >= 10 ? p.toFixed(0) + '%' : p >= 1 ? p.toFixed(1) + '%' : p > 0 ? +p.toPrecision(2) + '%' : '0%'; };
+/* What a share of sales comes to a second at the floor's measured sales. */
+const shareCash = x => { const p = ui.proj, n = p ? x * (p.money + p.wages) : 0; return n >= 0.005 ? ` (${pay(n)} /s)` : ''; }; // nothing under a cent
+const wageText = (a, bench) => `Takes ${share(F.wageOf(S, a, bench))} of sales${shareCash(F.wageOf(S, a, bench))}`;
 /* Who on staff does what to the building at r, i: from those in reach, and whole-room perks that apply to it. */
 function staffOn(c, r, i) {
   const m = sim.mods[r] && sim.mods[r][i], R = sim.mods.room && sim.mods.room[r];
@@ -1255,7 +1252,7 @@ function renderInspector() {
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))), flawLine(staff),
-    el('p', { class: sim.unpaid ? 'bad' : 'dim' }, sim.unpaid ? 'Unpaid: not working until wages can be met' : `Paid ${pay(F.wageOf(staff))} /s`)));
+    el('p', { class: 'dim' }, wageText(staff, false))));
   else {
     if (c.t === 'buyer') {
       const now = F.purityRange(S, c.g);
@@ -1580,7 +1577,7 @@ function prestigeModal() {
     let body;
     if (step === 'staff') body = [
       el('h2', {}, 'Who comes along?'),
-      el('p', { class: 'dim' }, `Pick up to ${many(info.keep, 'member')} of staff. They rejoin on the bench, on a beginner's wage; the rest leave.`),
+      el('p', { class: 'dim' }, `Pick up to ${many(info.keep, 'member')} of staff. They rejoin on the bench; the rest leave.`),
       el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${a.name}, ${RARITY[a.rar].n}${a.flaw ? ' · ' + flawName(a) : ''}`)], () => {
         if (pick.has(a.id)) pick.delete(a.id); else if (pick.size < info.keep) pick.add(a.id); else return toast(`You can bring ${info.keep}: tap a chosen one to swap`);
         render();
@@ -1744,18 +1741,21 @@ const clock = sec => sec >= 3600 ? span(sec) : `${Math.floor(sec / 60)}:${String
 const oddsPct = p => p <= 0 ? '0%' : p < 0.0005 ? '<0.1%' : p < 0.0995 ? (p * 100).toFixed(1) + '%' : Math.round(p * 100) + '%';
 function staffBody() {
   const out = [], cost = F.recruitCost(S), refresh = () => { changed(); renderPanel(); };
-  const full = F.benchFull(S), seat = F.seatCost(S), more = S.seats < F.SEATS.max;
+  const full = F.seatsFull(S), seat = F.seatCost(S), more = F.canBuySeat(S), seats = F.seatsOf(S), wage = F.payroll(S);
   F.bankRerolls(S, 0); // a bank that just opened shows its reroll at once
   const rr = S.reroll, bank = rr.cap ? el('p', { class: 'dim' }, `Rerolls banked: ${rr.n} of ${rr.cap}`, rr.n < rr.cap ? [' · the next in ', el('span', { 'data-rewait': '' }, clock(rr.wait))] : '',
     '. A reroll sends the applicants on show away and brings three new ones at once; each takes as long to bank again as the wait for the next batch.') : null;
   out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
-    el('div', { class: 'grow' }, el('h3', {}, `Bench ${F.benchCount(S)} of ${F.benchCap(S)}`),
-      el('p', { class: sim.unpaid ? 'bad' : 'dim' }, `Wages ${pay(F.payroll(S))} /s${sim.unpaid ? '. Unpaid: staff have stopped work' : ''}. Benched staff get half pay.`)),
-    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat }))));
+    el('div', { class: 'grow' }, el('h3', {}, `Seats: ${S.staff.length} of ${seats} taken`),
+      el('p', { class: 'dim' }, `${F.benchCount(S)} on the bench. Wages take ${share(wage)} of sales${shareCash(wage)}.`)),
+    more && btn(`+1 seat ${money(seat)}`, () => { if (result(F.buySeat(S))) refresh(); }, { class: 'primary', 'data-cost': seat })),
+    el('p', { class: 'dim' }, `Staff take a share of every sale, which grows with each room you own: now ${share(F.wageRate(S))} for each point of a staffer's weight` +
+      ` (about ${share(F.wageRate(S) * 0.7)} for a Common, ${share(F.wageRate(S) * 2.6)} for a Legendary), half on the bench. ` +
+      (more ? 'Everyone on staff needs a seat, on the floor or benched.' : seats < 100 ? 'Everyone on staff needs a seat. More seats come later.' : 'Everyone on staff needs a seat.'))));
   if (!F.feature(S, 'staff')) out.push(el('p', { class: 'dim' }, 'Hiring opens again as the factory starts to earn. Your staff from the last run are on the bench: place them on the floor.'));
   else if (S.applicants) {
     out.push(el('h3', {}, 'Hire one'), ...S.applicants.map((a, k) => staffCard(a, btn('Hire ' + a.name, () => { if (result(F.hire(S, k))) refresh(); }, { class: 'primary', disabled: full }),
-      el('span', { class: 'dim' }, `Paid ${pay(F.wageOf(a))} /s`))));
+      el('span', { class: 'dim' }, wageText(a, true)))));
     out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
       btn(ui.arm === 'decline' ? 'Tap again: all three leave' : 'Decline all', () => { if (!armed('decline')) return renderPanel(); if (result(F.decline(S))) refresh(); }, { class: 'danger' }),
       rr.cap ? btn(`Reroll (${rr.n} of ${rr.cap})`, () => { if (result(F.reroll(S))) { buzz(); refresh(); } }, { class: 'primary', disabled: rr.n < 1 }) : null),
@@ -1767,8 +1767,8 @@ function staffBody() {
     out.push(el('div', { class: 'card' },
       S.wait > 0 ? btn(['Next applicants in ', el('span', { 'data-wait': '' }, clock(S.wait))], null, { disabled: true })
         : btn('Recruit for ' + money(cost), () => { if (result(F.recruit(S))) refresh(); }, { class: 'primary', disabled: full, 'data-cost': cost }),
-      el('p', { class: 'dim' }, full ? 'The bench is full. Put someone to work, promote, let someone go or buy a seat.' : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
-      el('p', { class: 'dim' }, `Each recruit makes the next wait 1 minute, ×3 for everyone on staff, on the floor or benched. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
+      el('p', { class: 'dim' }, full ? `Every seat is taken. ${more ? 'Buy a seat, promote' : 'Promote'} or let someone go.` : `3 applicants, hire 1. Rare+ guaranteed within ${until}.`),
+      el('p', { class: 'dim' }, `Each recruit makes the next wait longer the more staff you have: a minute with one, 8 with four, half an hour with ten, 2 hours with 25. With ${n} now, the next would wait ${span(F.hireWait(S))}.`),
       bank,
       el('p', { class: 'dim' }, 'Odds now: ' + odds.map((p, k) => `${RARITY[k].n} ${oddsPct(p)}`).join(' · ') + '. They get better as the factory earns more.'),
       F.level(S) >= F.FLAW.from && el('p', { class: 'dim' }, 'Most applicants have a flaw (in red): ' +
@@ -1787,9 +1787,9 @@ function staffBody() {
   for (const a of S.staff.slice().sort((x, y) => y.rar - x.rar || x.id - y.id)) {
     const pos = F.staffPos(S, a.id);
     const put = btn(pos ? 'Move' : 'Place on floor', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
-    const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); }, { disabled: full })
+    const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); })
       : btn(ui.arm === 'fire' + a.id ? 'Tap again to dismiss' : `Dismiss, +${money(a.paid * .25)}`, () => { if (!armed('fire' + a.id)) return renderPanel(); if (result(F.dismiss(S, a.id))) refresh(); }, { class: 'danger' });
-    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${pay(F.wageOf(a) * (pos ? 1 : F.WAGE.bench))} /s`)));
+    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${share(F.wageOf(S, a, !pos))} of sales`)));
   }
   return out;
 }

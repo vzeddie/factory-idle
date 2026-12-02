@@ -1167,62 +1167,76 @@ test('stored blueprints are checked before use', () => {
 
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
-test('wages follow the hire price, perk strength and reach', () => {
+// Every room bought, so wages are at their full rate; a few research ideas raise the seats, so leave those out.
+const allRooms = s => { s.rooms = F.ROOMS.map((_, r) => F.emptyRoom(r)); return s; };
+const noSeatResearch = s => { for (const [f] of F.SEAT_CAPS) for (const t of F.RESEARCH) if (t.feature === f) delete s.research[t.id]; return s; };
+test('wages weigh perk strength, reach and flaws, and grow with the rooms owned', () => {
   const a = { paid: 2400, rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.5 }] };
-  near(F.wageOf(a), 1, 1e-9);
-  near(F.wageOf(Object.assign({}, a, { paid: 4800 })), 2, 1e-9);
-  near(F.wageOf(Object.assign({}, a, { perks: [{ m: 0.5 }, { m: 0.5 }] })), 1.5, 1e-9);
-  near(F.wageOf(Object.assign({}, a, { rar: 4 })), 1.5, 1e-9, 'reach 3');
-  assert.strictEqual(F.wageOf({ rar: 0, perks: [] }), 0, 'nothing paid, nothing owed');
+  near(F.wageWeight(a), 1, 1e-9);
+  near(F.wageWeight(Object.assign({}, a, { paid: 4800 })), 1, 1e-9, 'the hire price no longer counts');
+  near(F.wageWeight(Object.assign({}, a, { perks: [{ m: 0.5 }, { m: 0.5 }] })), 1.5, 1e-9);
+  near(F.wageWeight(Object.assign({}, a, { rar: 4 })), 1.5, 1e-9, 'reach 3');
+  const s = F.newState();
+  near(F.wageRate(s), F.WAGE.rate / 64, 1e-12, 'the Garage alone: a sixty-fourth');
+  s.rooms = s.rooms.concat([1, 2, 3].map(r => F.emptyRoom(r))); near(F.wageRate(s), F.WAGE.rate / 4, 1e-12, 'four rooms: a quarter');
+  allRooms(s); near(F.wageRate(s), F.WAGE.rate, 1e-12);
+  near(F.wageOf(s, a), F.WAGE.rate, 1e-12); near(F.wageOf(s, a, true), F.WAGE.rate * F.WAGE.bench, 1e-12, 'half while benched');
 });
-test('staff are paid every tick, half while benched', () => {
-  const s = rich(); s.money = 1000;
-  worker(s, 1, 0, 0.5, 2400); worker(s, 2, 0, 0.5, 2400);
-  assert(F.place(s, 0, at(6, 8), { t: 'staff', sid: 1 }).ok);
-  near(F.payroll(s), 1.5, 1e-9);
-  F.createSim(s).run(10);
-  near(s.money, 1000 - 15, 1e-6);
+test('staff take their share of every sale, after the levy, half while benched, and never more than the cap', () => {
+  const s = allRooms(F.newState()); s.money = 0; s.rooms[0] = F.newState().rooms[0]; // the starter line, with every room owned
+  const before = F.project(s);
+  worker(s, 1, 0, 4.5, 150); // weight 5: 1% of sales
+  assert(F.place(s, 0, at(6, 8), { t: 'staff', sid: 1 }).ok); // beside nothing it boosts
+  near(F.payroll(s), 5 * F.WAGE.rate, 1e-12);
+  const p = F.project(s), gross = p.money + p.wages + p.levy;
+  near(gross, before.money, 1e-9, 'staff in a corner add nothing'); near(p.wages / gross, 0.01, 1e-9, 'and take 1% of sales');
+  const sim = F.createSim(s); sim.run(60); assert(s.money > 0 && s.spent.wages > 0, 'paid from sales: no debt, even from nothing');
+  assert(F.remove(s, 0, at(6, 8)).ok); near(F.payroll(s), 5 * F.WAGE.rate * F.WAGE.bench, 1e-12, 'benched: half');
+  for (let k = 2; k < 200; k++) worker(s, k, 4, 9, 150);
+  assert.strictEqual(F.payroll(s), F.WAGE.cap, 'together they never take more than the cap');
 });
-test('when wages cannot be paid, staff bonuses stop and money never goes below zero', () => {
-  const build = money => {
-    const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0);
-    worker(s, 1, 0, 1, 2400 * 100);
-    F.place(s, 0, at(1, 1), { t: 'staff', sid: 1 });
-    s.money = money; return s;
+test('staff are never left unpaid: with no money at all, their perks still work', () => {
+  const build = withStaff => {
+    const s = rich(); dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0); s.money = 0;
+    if (withStaff) { worker(s, 1, 0, 1, 2400 * 100); F.place(s, 0, at(1, 1), { t: 'staff', sid: 1 }); }
+    F.createSim(s).run(30); return s;
   };
-  const paid = build(1e9), broke = build(0), simA = F.createSim(paid), simB = F.createSim(broke);
-  simA.run(20); simB.run(20);
-  assert(!simA.unpaid && simB.unpaid);
-  assert(broke.money >= 0 && broke.money < F.payroll(broke) * F.DT, 'savings stay short of a tick of wages: ' + broke.money);
-  assert(paid.made.iron_ingot > broke.made.iron_ingot * 1.5, `${paid.made.iron_ingot} vs ${broke.made.iron_ingot}`);
+  const a = build(true), b = build(false);
+  assert(a.made.iron_ingot > b.made.iron_ingot * 1.5, `${a.made.iron_ingot} vs ${b.made.iron_ingot}`);
 });
-test('measured earnings are after wages, and time away never takes money below zero', () => {
-  const s = F.newState(), before = F.project(s).money;
-  worker(s, 1, 0, 0.5, 2400 * 10); F.place(s, 0, at(6, 8), { t: 'staff', sid: 1 }); s.money = 1e6;
-  const p = F.project(s);
-  near(p.wages, 10, 1e-6); near(p.money, before - 10, 0.2);
-  s.money = 50; const r = F.applyAway(s, 3600, p);
-  assert(r.money < 0); assert.strictEqual(s.money, 0);
+test('away pay is after wages', () => {
+  const s = allRooms(F.newState()); s.rooms[0] = F.newState().rooms[0];
+  worker(s, 1, 0, 4.5, 150); F.place(s, 0, at(6, 8), { t: 'staff', sid: 1 }); s.money = 0;
+  const p = F.project(s), r = F.applyAway(s, 3600, p);
+  assert(r.money > 0); near(s.spent.wages, p.wages * r.used * r.eff, 1e-6);
 });
-test('the bench holds three, more seats can be bought, and full means no hiring', () => {
-  const s = rich(); s.money = 1e7;
+test('everyone on staff has a seat: three free, up to ten bought, and research brings 25, 50 and 100', () => {
+  const s = noSeatResearch(rich()); s.money = 1e12;
   for (let k = 0; k < 3; k++) { s.wait = 0; assert(F.recruit(s).ok); assert(F.hire(s, 0).ok); }
-  assert.strictEqual(F.benchCount(s), 3); assert(F.benchFull(s));
-  s.wait = 0; assert(!F.recruit(s).ok, 'nowhere to sit');
+  assert.strictEqual(F.seatsOf(s), 3); assert(F.seatsFull(s));
+  s.wait = 0; assert(/seat/.test(F.recruit(s).err), 'no seat, no recruit');
   const a = s.staff[0]; assert(F.place(s, 0, at(6, 8), { t: 'staff', sid: a.id }).ok);
-  assert(!F.benchFull(s)); assert(F.recruit(s).ok); assert(F.hire(s, 0).ok);
-  assert(!F.remove(s, 0, at(6, 8)).ok, 'cannot send anyone back to a full bench');
+  assert(F.seatsFull(s), 'on the floor they keep their seat');
+  assert(F.remove(s, 0, at(6, 8)).ok, 'and can always go back to the bench');
   const m = s.money; assert(F.buySeat(s).ok); assert.strictEqual(m - s.money, F.SEATS.base);
-  assert(F.remove(s, 0, at(6, 8)).ok); assert.strictEqual(F.benchCount(s), 4);
+  assert(!F.seatsFull(s)); assert(F.recruit(s).ok); assert(F.hire(s, 0).ok);
   assert.strictEqual(F.seatCost(s), F.SEATS.base * F.SEATS.mult);
-  F.buySeat(s); F.buySeat(s); assert(!F.buySeat(s).ok, 'at most six seats'); assert.strictEqual(F.benchCap(s), 6);
+  while (F.canBuySeat(s)) assert(F.buySeat(s).ok);
+  assert.strictEqual(F.seatsOf(s), 10); assert(/research/.test(F.buySeat(s).err), 'ten is as many as money buys');
+  near(F.SEATS.base * Math.pow(F.SEATS.mult, F.SEATS.max - 1), 8.86e9, 1e8, 'the tenth costs about a Hangar');
+  const caps = F.SEAT_CAPS.map(([f]) => F.RESEARCH.find(t => t.feature === f).id);
+  s.research[caps[0]] = true; assert.strictEqual(F.seatsOf(s), 25);
+  s.research[caps[1]] = true; assert.strictEqual(F.seatsOf(s), 50);
+  s.research[caps[2]] = true; assert.strictEqual(F.seatsOf(s), 100);
+  const t = noSeatResearch(rich()); t.research[caps[0]] = true; assert.strictEqual(F.seatsOf(t), 25, 'research brings the seats, bought or not');
+  assert(!F.canBuySeat(t)); assert.strictEqual(F.completion(t).parts.find(x => x[0] === 'Seats')[1], F.SEATS.max, 'and counts as every seat bought');
 });
-test('a save over the bench limit keeps everyone, and seats survive saving', () => {
-  const s = rich(); for (let k = 0; k < 5; k++) s.staff.push(F.makeStaff(s, 0, Math.random));
+test('a save with more staff than seats keeps everyone, and seats survive saving', () => {
+  const s = noSeatResearch(rich()); for (let k = 0; k < 5; k++) s.staff.push(F.makeStaff(s, 0, Math.random));
   s.seats = 1; const back = F.revive(JSON.parse(JSON.stringify(s)));
-  assert.strictEqual(back.staff.length, 5); assert.strictEqual(back.seats, 1); assert(F.benchFull(back));
+  assert.strictEqual(back.staff.length, 5); assert.strictEqual(back.seats, 1); assert(F.seatsFull(back));
   s.seats = 9; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).seats, 0);
-  assert(F.promote(back, 0).ok, 'promoting frees seats'); assert.strictEqual(F.benchCount(back), 3);
+  assert(F.promote(back, 0).ok, 'promoting frees seats'); assert.strictEqual(back.staff.length, 3); assert(!F.seatsFull(back));
 });
 
 /* ---------- belt pieces ---------- */
@@ -1718,20 +1732,22 @@ test('skipping ahead pays and counts about what running the floor would', () => 
 
 /* ---------- hiring, totals and history ---------- */
 const staffer = (s, id) => s.staff.push({ id, name: 'S' + id, title: 'Smelter', rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.1 }], look: 1, paid: 100 });
-test('each recruit makes the next wait: a minute, times three for everyone on staff', () => {
+test('each recruit makes the next wait: a minute times the staff to the power 1.5', () => {
   const s = rich(); s.money = 1e12;
   assert.strictEqual(F.hireWait(s), 60);
   assert(F.recruit(s).ok); assert.strictEqual(s.wait, 60); F.hire(s, 0);
   assert(!F.recruit(s).ok, 'not before the wait is up');
   const sim = F.createSim(s); sim.run(59); assert(!F.recruit(s).ok); sim.run(1.1); assert(F.recruit(s).ok, 'it counts down in game time');
-  assert.strictEqual(s.wait, 180, 'one on staff: three minutes'); F.hire(s, 0);
+  assert.strictEqual(s.wait, 60, 'one on staff: still a minute'); F.hire(s, 0);
   F.place(s, 0, at(6, 8), { t: 'staff', sid: s.staff[0].id }); // on the floor counts as much as the bench
-  assert.strictEqual(F.hireWait(s), 60 * 9);
-  for (let k = 0; k < 4; k++) staffer(s, 100 + k);
-  assert.strictEqual(F.hireWait(s), 60 * Math.pow(3, 6), 'six on staff: twelve hours');
-  s.wait = 0; s.seats = 3; assert(F.recruit(s).ok); const due = s.wait;
+  near(F.hireWait(s), 60 * Math.pow(2, 1.5), 1e-9);
+  for (let k = 0; k < 2; k++) staffer(s, 100 + k);
+  assert.strictEqual(F.hireWait(s), 480, 'four on staff: eight minutes');
+  for (let k = 0; k < 96; k++) staffer(s, 200 + k);
+  assert.strictEqual(F.hireWait(s), 60000, 'a hundred: about seventeen hours');
+  s.staff = s.staff.slice(0, 6); s.wait = 0; s.seats = 3; assert(F.recruit(s).ok); const due = s.wait;
   F.dismiss(s, 100); assert.strictEqual(s.wait, due, 'letting someone go doesn\'t shorten it');
-  s.owed = 5 * 3600; F.collectOwed(s, true); near(s.wait, due - 5 * 3600, 1e-6, 'time away counts');
+  s.owed = 300; F.collectOwed(s, true); near(s.wait, due - 300, 1e-6, 'time away counts');
   assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).wait, s.wait);
 });
 test('applicants get rarer and better as the factory earns more', () => {
@@ -1755,7 +1771,7 @@ test('the ledger counts what was spent, by kind, and refunds come off', () => {
   s.mile.elbow = 1; F.buyAway(s, 'cap'); assert(s.spent.night > 0);
   s.wait = 0; F.recruit(s); assert(s.spent.staff > 0);
   staffer(s, 7); F.place(s, 0, at(6, 8), { t: 'staff', sid: 7 }); s.staff[s.staff.length - 1].paid = 2400 * 10;
-  const sim = F.createSim(s); sim.run(10); near(s.spent.wages, sim.wages, 1e-6, 'wages as they are paid');
+  const sim = F.createSim(s); sim.run(10); near(s.spent.wages || 0, sim.wages, 1e-6, 'wages as they are paid (out of sales: none here)');
   const t = F.newState(); t.rp = 1e9; for (const r of F.RESEARCH) if (!r.req.length) { for (const [kind, item, n] of r.clue) t[{ study: 'study', make: 'made', sell: 'sales' }[kind]][item] = n; }
   assert(F.buyResearch(t, 'shaping').ok); assert.strictEqual(t.rpSpent, F.RESEARCH[0].cost);
 });
@@ -1807,7 +1823,7 @@ test('prestige opens with the Hangar and starts over one level up, keeping names
   assert(F.knownIdea(n, 'shaping') && n.legacy.miles.includes('black'));
   assert.strictEqual(n.legacy.runs.length, 1); assert.strictEqual(n.legacy.runs[0].earned, 5e9);
   // Each later prestige keeps one more, up to the most the bench can ever hold.
-  const t = F.newState(); t.prestige = 3; assert.strictEqual(F.keepCount(t), 4); t.prestige = 50; assert.strictEqual(F.keepCount(t), F.BENCH + F.SEATS.max);
+  const t = F.newState(); t.prestige = 3; assert.strictEqual(F.keepCount(t), 4); t.prestige = 50; assert.strictEqual(F.keepCount(t), F.PRESTIGE.keepMax);
 });
 test('without purity (prestige 0) every purity system is gone, and it all comes back at prestige 1', () => {
   const s = F.newState(); s.money = 1e9;
@@ -2168,10 +2184,10 @@ test('a flaw works like a perk turned around, on the tiles in reach, within limi
   for (const [x, y] of [[0, 1], [1, 0], [1, 2]]) crew(s, x, y, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'value', t: 'seller', m: -0.3 });
   m = F.computeMods(s)[0]; assert.strictEqual(m[at(1, 1)].value, F.FLOOR.value, 'flaws stack only so far');
   const w = { paid: 2400, rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.5 }] };
-  near(F.wageOf(w), 1, 1e-9);
-  near(F.wageOf(Object.assign({}, w, { flaw: { k: 'value', t: 'seller', m: -0.1 } })), 1 - F.FLAW.cut * F.RARITY[0].m, 1e-9, 'a flaw comes off the wage');
-  near(F.wageOf(Object.assign({}, w, { flaw: { k: 'wage', t: 'self', m: 0.5 } })), 1.5, 1e-9, 'Pricey: paid half as much again');
-  near(F.wageOf({ paid: 2400, rar: 0, perks: [{ k: 'rust', t: 'belt', m: 0.9 }] }), 0.8, 1e-9, 'a Greaser is paid for a third of their big figure');
+  near(F.wageWeight(w), 1, 1e-9);
+  near(F.wageWeight(Object.assign({}, w, { flaw: { k: 'value', t: 'seller', m: -0.1 } })), 1 - F.FLAW.cut * F.RARITY[0].m, 1e-9, 'a flaw comes off the wage');
+  near(F.wageWeight(Object.assign({}, w, { flaw: { k: 'wage', t: 'self', m: 0.5 } })), 1.5, 1e-9, 'Pricey: paid half as much again');
+  near(F.wageWeight({ paid: 2400, rar: 0, perks: [{ k: 'rust', t: 'belt', m: 0.9 }] }), 0.8, 1e-9, 'a Greaser is paid for a third of their big figure');
   assert(a.flaw);
 });
 test('Refiners make goods purer, Sloppy staff less pure, and Graders let machines take goods under their minimum', () => {
@@ -2224,7 +2240,7 @@ test('Greasers and Line bosses slow rust on belts; Careless staff speed it up', 
   assert.strictEqual(ride(RUSTY, 5).best, 59);
   assert.strictEqual(ride(RUSTY, 5, s => { for (const x of [1, 2]) crew(s, x, 1, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'rust', t: 'belt', m: -1 }, 1); }).best, 58, 'two tiles count double');
 });
-test('an Air warden clears more smog in their room and a Grid boss gives more mains; the strongest counts, and only when paid', () => {
+test('an Air warden clears more smog in their room and a Grid boss gives more mains; the strongest counts', () => {
   const s = rich(2); s.prestige = TOP; const air = F.clearing(s), kw = F.mains(s);
   crew(s, 5, 5, 3, [{ k: 'air', t: 'room', m: 0.3 }, { k: 'mains', t: 'room', m: 0.4 }]);
   near(F.clearing(s) - air, F.AIR[0] * F.SMOG.air * 0.3, 1e-9); near(F.mains(s) - kw, F.AIR[0] * F.POWER.mains * 0.4, 1e-9);
@@ -2232,9 +2248,8 @@ test('an Air warden clears more smog in their room and a Grid boss gives more ma
   crew(s, 2, 2, 4, [{ k: 'air', t: 'room', m: 0.2 }], null, 1);
   near(F.clearing(s) - air, (F.AIR[0] * 0.3 + F.AIR[1] * 0.2) * F.SMOG.air, 1e-9, 'each room its own');
   near(F.clearing(s, undefined, null), air, 1e-9);
-  s.smog = 1.5 * air; const sim = F.createSim(s); sim.step(); const paid = sim.share;
-  s.staff.forEach(a => { a.paid = 1e9; }); s.money = 0; sim.refresh(); sim.step(); sim.step();
-  assert(sim.unpaid && sim.share > paid + 0.05, 'unpaid, the room perks stop: ' + paid + ' then ' + sim.share);
+  s.smog = 1.5 * air; const sim = F.createSim(s); sim.step();
+  near(sim.share, F.levyOf(s.smog, F.clearing(s)), 0.01, 'the levy counts the wardens');
 });
 // Does this member of staff fit the level: every perk and flaw in play, whole-room perks only for Epic and up,
 // no flaw below prestige 1, and none working against their own perks?

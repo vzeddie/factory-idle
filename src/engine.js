@@ -574,6 +574,10 @@ const RESEARCH = [
   T('avionics', 'Avionics', 480000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
   T('rocketry', 'Rocketry', 800000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
   T('finetune', 'Fine tuning', 640000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
+  // More seats than money buys (see SEAT_CAPS).
+  T('personnel', 'Personnel office', 40000000, ['headhunting', 'robotics'], [['sell', '*', 8000000]], { feature: 'seats25' }),
+  T('quarters', 'Staff quarters', 150000000, ['personnel', 'titanium'], [['sell', '*', 30000000]], { feature: 'seats50' }),
+  T('township', 'Company town', 400000000, ['quarters', 'avionics'], [['sell', '*', 40000000]], { feature: 'seats100' }),
   // Pollution: these exist only at prestige levels that have it (see LEVELS).
   T('scrubbing', 'Scrubbing', 60000, ['fluxing'], [['make', 'flux', 30]], { machines: ['scrubber'], mech: 'pollution' }),
   T('catalysts', 'Catalysts', 2500000, ['scrubbing', 'gold'], [['study', 'flux', 40]], { bonus: { smog: 0.2 }, mech: 'pollution' }),
@@ -752,33 +756,45 @@ function fitRoster(s, rng = () => random(s)) {
   for (const a of s.staff.concat(s.applicants || [])) if (fitStaff(s, a, rng)) n++;
   return n;
 }
-/* Wages. Staff are paid every tick: a worker costs about their hire price every 40 minutes, more for strong
-   perks and wide reach, and half that while benched. When the money can't cover a tick's wages nobody is
-   paid and every staff bonus stops, until there is money again: the factory slows down, it never goes into debt. */
-const WAGE = { every: 2400, base: 0.5, bench: 0.5 };
+/* Wages. Staff take a share of every sale, after the pollution levy. The share grows with the factory, so early on
+   staff cost next to nothing and wages become something to weigh later in the game. A member of staff's weight is 0.5
+   plus their perks' strength (big-multiplier perks counted for their strength before it: see PERKS), less a flaw's
+   cut, a quarter more for each step of reach past the first, and half as much again for the Pricey. Each point of
+   weight takes `rate` of sales once every room is owned, and (rooms owned ÷ all rooms)² of that before: 1/64 of it in
+   the Garage, a quarter with four rooms. Benched staff take half. A share of each sale can always be paid, so wages
+   never put a factory in debt or stop its staff; together they take at most `cap`. */
+const WAGE = { rate: 0.002, base: 0.5, bench: 0.5, cap: 0.9 };
 const perkPay = p => { const e = PERKS.find(x => x[0] === p.k && x[1] === p.t); return p.m * (e && e[6] || 1); };
-function wageOf(a) {
+function wageWeight(a) {
   const f = a.flaw, cut = f && f.k !== 'wage' ? FLAW.cut * RARITY[a.rar].m : 0;
-  return (a.paid || 0) / WAGE.every * Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + perkPay(p), 0) - cut)
+  return Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + perkPay(p), 0) - cut)
     * (1 + (RARITY[a.rar].reach - 1) / 4) * (f && f.k === 'wage' ? 1 + f.m : 1);
 }
+const wageRate = s => WAGE.rate * Math.pow(Math.min(1, s.rooms.length / ROOMS.length), 2); // a point of weight's share
+/* The share of every sale one member of staff takes: on the floor, or benched. */
+const wageOf = (s, a, bench = false) => wageWeight(a) * wageRate(s) * (bench ? WAGE.bench : 1);
 function onFloor(s) {
   const on = new Set();
   for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'staff') on.add(c.sid);
   return on;
 }
-function payroll(s) {
+function payroll(s) { // the share of every sale all staff take together
   const on = onFloor(s);
-  return s.staff.reduce((t, a) => t + wageOf(a) * (on.has(a.id) ? 1 : WAGE.bench), 0);
+  return Math.min(WAGE.cap, s.staff.reduce((t, a) => t + wageOf(s, a, !on.has(a.id)), 0));
 }
-/* The bench holds staff who aren't on the floor: three seats, and up to three more to buy. */
-const BENCH = 3, SEATS = { base: 2500, mult: 4, max: 3 };
-const benchCap = s => BENCH + s.seats;
+/* Seats: everyone on staff has one, on the floor or benched. Three come free and seven more can be bought, each about
+   eleven times the last, up to ten (the tenth near the Hangar's price). Research then raises the number of seats to
+   25, 50 and 100 (SEAT_CAPS), seats and all. A factory with more staff than seats keeps them, but can't recruit or
+   hire until it has a seat free. */
+const FREE_SEATS = 3, SEATS = { base: 5000, mult: 11, max: 7 };
+const SEAT_CAPS = [['seats25', 25], ['seats50', 50], ['seats100', 100]];
+const seatsOf = s => SEAT_CAPS.reduce((n, [f, k]) => feature(s, f) ? Math.max(n, k) : n, FREE_SEATS + s.seats);
+const seatsFull = s => s.staff.length >= seatsOf(s);
 const benchCount = s => { const on = onFloor(s); return s.staff.filter(a => !on.has(a.id)).length; };
-const benchFull = s => benchCount(s) >= benchCap(s);
 const seatCost = s => Math.round(SEATS.base * Math.pow(SEATS.mult, s.seats));
+const canBuySeat = s => s.seats < SEATS.max && seatsOf(s) < FREE_SEATS + SEATS.max + 1;
 function buySeat(s) {
-  if (s.seats >= SEATS.max) return { ok: false, err: 'The bench is as long as it gets' };
+  if (!canBuySeat(s)) return { ok: false, err: s.seats >= SEATS.max ? 'Ten seats is as many as money buys: research brings more' : 'Research has brought more seats than money buys' };
   const cost = seatCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
   pay(s, cost, 'staff'); s.seats++;
@@ -786,12 +802,12 @@ function buySeat(s) {
 }
 const recruitCost = s => Math.round(150 * Math.pow(1.2, s.hires));
 const PITY = 8;
-/* After each recruit the next waits HIRING.wait seconds, times HIRING.mult for every member of staff then (on the
-   floor or benched): 1 min with nobody, 3 with one, 9 with two … 12 h with six. Letting someone go afterwards
-   doesn't shorten it, so recruiting, hiring and selling back in a loop gets nowhere fast. It counts down in game
-   time, time away included. */
-const HIRING = { wait: 60, mult: 3 };
-const hireWait = s => HIRING.wait * Math.pow(HIRING.mult, s.staff.length);
+/* After each recruit the next waits HIRING.wait seconds times the number of staff then (on the floor or benched) to the
+   power HIRING.pow: 1 min with one or nobody, 8 with four, 32 with ten, 2 h with 25, 6 h with 50 and 17 h with 100,
+   so a roster of a hundred takes about a month of waits. Letting someone go afterwards doesn't shorten it. It counts
+   down in game time, time away included. */
+const HIRING = { wait: 60, pow: 1.5 };
+const hireWait = s => HIRING.wait * Math.pow(Math.max(1, s.staff.length), HIRING.pow);
 /* Three applicants at today's odds. Every PITY-th recruit's batch has a Rare or better, rerolled or not. */
 function batch(s, rng) {
   const odds = oddsOf(s), list = [];
@@ -802,7 +818,7 @@ const pity = (s, list, rng) => { if (s.hires % PITY === 0 && !list.some(a => a.r
 function recruit(s, rng = Math.random) {
   if (!feature(s, 'staff')) return { ok: false, err: 'Nobody is hiring yet' };
   if (s.applicants) return { ok: false, err: 'Hire one of the current applicants, or decline them all, first' };
-  if (benchFull(s)) return { ok: false, err: 'The bench is full: put someone to work, promote or let someone go' };
+  if (seatsFull(s)) return { ok: false, err: 'Every seat is taken: buy a seat, promote or let someone go' };
   if (s.wait > 0) return { ok: false, err: 'No new applicants yet' };
   const cost = recruitCost(s);
   if (s.money < cost) return { ok: false, err: 'Not enough money' };
@@ -850,7 +866,7 @@ function reroll(s, rng = Math.random) {
 }
 function hire(s, k) {
   if (!s.applicants || !s.applicants[k]) return { ok: false, err: 'No applicant there' };
-  if (benchFull(s)) return { ok: false, err: 'The bench is full: put someone to work, promote or let someone go' };
+  if (seatsFull(s)) return { ok: false, err: 'Every seat is taken: buy a seat, promote or let someone go' };
   s.staff.push(s.applicants[k]); s.applicants = null;
   return { ok: true };
 }
@@ -925,7 +941,7 @@ function computeMods(s) {
   return mods;
 }
 /* A staff figure on a tile: what staff in reach give, plus the room's whole-room perk of that kind, within the caps.
-   `mods` is null while staff go unpaid. */
+   `mods` may be null: no staff. */
 function staffStat(mods, r, i, k) {
   if (!mods) return 0;
   const m = mods[r] && mods[r][i], R = mods.room && mods.room[r];
@@ -1161,7 +1177,7 @@ function completion(s) {
     ['Upgrades', upLevels(s), upMax(s)],
     ['Tuning', kindsOf(s).reduce((n, t) => n + Math.min(cap, s.tune[t] || 0), 0), kinds * cap],
     ['Night shift', s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)],
-    ['Bench seats', s.seats, SEATS.max],
+    ['Seats', Math.min(SEATS.max, seatsOf(s) - FREE_SEATS), SEATS.max], // bought, or brought by research
   ];
   // Bigger parts count for more, by the square root of their size, so three bench seats don't weigh as much as all the tuning.
   const weight = parts.reduce((t, [, , of]) => t + Math.sqrt(of), 0);
@@ -1177,7 +1193,7 @@ const roomShown = s => !!ROOMS[s.rooms.length] && s.earned >= ROOMS[s.rooms.leng
 // and turns on the next mechanic in LEVELS. Mechanics stack: level 3 has the first three. Levels past the last
 // mechanic add speed and a staff place only. Research, milestones and buildings with a `mech` exist only at levels
 // that have that mechanic, and a mechanic's rules in the simulation ask mech(s, id) before they apply.
-const PRESTIGE = { gate: 5, speed: 1.1, keepMax: BENCH + SEATS.max }; // gate: rooms owned (the Hangar is the fifth)
+const PRESTIGE = { gate: 5, speed: 1.1, keepMax: 6 }; // gate: rooms owned (the Hangar is the fifth); keepMax: staff a fresh start keeps
 // `tease` is all a player sees of a mechanic before choosing to start over; `d` explains it once they have.
 const LEVELS = [
   { mech: 'purity', n: 'Purity', tease: 'Not all ore is equal. Look closer at what comes off the trucks, and some of it will turn out to be worth far more than the rest.',
@@ -1370,8 +1386,7 @@ function remove(s, r, i) {
   if (!c || isFixed(c)) return no('Nothing to remove');
   if (isBig(c.t)) clearFoot(s.rooms[r], r, i);
   if (c.t === 'staff') {
-    if (benchFull(s)) return no('The bench is full');
-    s.rooms[r][i] = null; return { ok: true, refund: 0 };
+    s.rooms[r][i] = null; return { ok: true, refund: 0 }; // back to the bench, in the same seat
   }
   const refund = refundOf(s, c);
   pay(s, -refund, 'build');
@@ -1806,7 +1821,7 @@ const SCRUB = BURNERS.scrubber;
 const burning = c => !!c && own(BURNERS, c.t) && c.burn > 0;
 const AIR = ROOMS.map((_, r) => emptyRoom(r).filter(c => !c).length); // each room's floor tiles, before any blasting
 /* Smog the air of the rooms owned clears a second. Blasted partitions are floor too. An Air warden on staff clears
-   more in their room. `R` is the rooms' whole-room perks (computeMods(s).room), or null while staff go unpaid. */
+   more in their room. `R` is the rooms' whole-room perks (computeMods(s).room), or null for none. */
 const roomsOf = s => computeMods(s).room;
 function clearing(s, B = bonuses(s), R = roomsOf(s)) {
   let n = 0;
@@ -2048,7 +2063,7 @@ function conditions(s, mods = computeMods(s)) {
 }
 function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
-  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, unpaid: false, ...CONDITION_COUNTS() };
+  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, ...CONDITION_COUNTS() };
   sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); };
   sim.depots = coverOf(s, 'depot');
   const repaired = (r, j) => { const by = sim.depots[r] && sim.depots[r].get(j); return !!by && by.some(k => burning(s.rooms[r][k])); };
@@ -2079,8 +2094,8 @@ function createSim(s) {
     if (c) c.sa = (c.sa || 0) + n; // this tick's share, for the building's own reading (`sm`)
   }
   sim.pay = payroll(s); sim.payN = s.staff.length;
-  const modAt = (r, i) => sim.unpaid ? null : sim.mods[r][i]; // unpaid staff give nothing
-  const staffNow = () => sim.unpaid ? null : sim.mods;
+  const modAt = (r, i) => sim.mods[r][i];
+  const staffNow = () => sim.mods;
 
   function give(r, j, from, it, pu, carry, g0) {
     const c = s.rooms[r][j];
@@ -2099,8 +2114,9 @@ function createSim(s) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
       case 'seller': case 'bigsell': {
-        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1), cut = v * sim.share;
-        s.money += v - cut; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
+        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
+        s.money += v - cut - wage; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
+        if (wage) { s.spent.wages = (s.spent.wages || 0) + wage; sim.wages += wage; } // staff take their share after the levy
         if (sim.pure) { sim.puSum += pu; sim.puN++; }
         if (sim.pure && sim.rusty && g0 && g0.l) { // what this good would have fetched without the points it lost on the way
           const loss = v * (worth(Math.min(100, pu + g0.l)) / worth(pu) - 1);
@@ -2174,7 +2190,7 @@ function createSim(s) {
     // Pollution: this tick's sales pay the levy for the smog as it stands; what this tick makes moves the reading.
     sim.dirty = mech(s, 'pollution'); sim.smog = 0; sim.pure = pure(s);
     // Power: this tick runs at the voltage the readings give; what it draws and makes moves them.
-    const R = sim.unpaid ? null : sim.mods.room; // whole-room perks: Air wardens and Grid bosses
+    const R = sim.mods.room; // whole-room perks: Air wardens and Grid bosses
     sim.powered = mech(s, 'power'); sim.use = 0; sim.gen = 0; sim.volt = voltage(s, R);
     sim.worn = mech(s, 'wear');
     sim.rusty = mech(s, 'rust'); sim.rustEvery = rustTiles(s);
@@ -2184,9 +2200,6 @@ function createSim(s) {
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
-    const due = sim.pay * DT;
-    if (due > 0 && s.money >= due) { s.money -= due; s.spent.wages = (s.spent.wages || 0) + due; sim.wages += due; sim.unpaid = false; }
-    else sim.unpaid = due > 0;
     const tick = s.tick, step = beltSpeed(s) * DT, src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
@@ -2367,8 +2380,8 @@ function projector(s, warm = 150, measure = 180) {
     for (const k of TALLIES) { tallies[k] = {}; for (const it in copy[k]) { const n = copy[k][it] - (start[k][it] || 0); if (n > 0) tallies[k][it] = n / measure; } }
     // Money is what is left after wages and the pollution levy; it can be negative when staff cost more than the floor earns.
     return { money: (sim.earned - sim.wages - sim.levy) / measure, wages: sim.wages / measure, levy: sim.levy / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
-      tallies, best: copy.best, smog: copy.smog, clear: clearing(copy, undefined, sim.unpaid ? null : sim.mods.room), volt: sim.ticks ? sim.voltSum / sim.ticks : 1,
-      pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy, sim.unpaid ? null : sim.mods) };
+      tallies, best: copy.best, smog: copy.smog, clear: clearing(copy, undefined, sim.mods.room), volt: sim.ticks ? sim.voltSum / sim.ticks : 1,
+      pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy, sim.mods) };
   };
 }
 /* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
@@ -2621,7 +2634,7 @@ const api = {
   clearGoods, refusing, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, branchAhead, routeLevel, ROUTE_LOOK, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, defaultIns, isDoor, setPorts, retoolCost, inRelOf, defaultRel, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stampClash, stamp, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
-  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, REROLL, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
+  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, REROLL, promote, WAGE, wageOf, wageWeight, wageRate, payroll, onFloor, FREE_SEATS, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, fitStaff, fitRoster, ROOM_RAR, CAPS, FLOOR, BELTS, hits, clash, staffStat, perkPay, roomsOf,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
