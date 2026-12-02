@@ -10,6 +10,15 @@ Nothing here is built. **Agreed with the user on 2026-12-02: flat +20% a level, 
 
 `speedOf(n) = 1 + 0.2n`: prestige 1 runs at 1.2×, 5 at 2.0×, 10 at 3.0×. Re-run `node tools/pacing.js --prestige 1..5` afterwards and retune each mechanic so its level stays in the test band (each level is now faster than it was tuned for, so expect to make wear and rust a little harsher).
 
+## The 15× cap (decided 2026-12-02)
+
+"Let's have all final speed ups capped at like 15x. 10x is insane already so 15x must be wild. If all bonuses add up to more than 15x, just do 15x."
+
+- **What counts:** the speed of the whole clock, i.e. prestige speed (up to 3×) × Overclock (up to 1.3×) × the speed button (up to 4× with warp). At the very top that's 15.6×, so the cap trims the button to just under 4× there; below prestige ~9 it never bites.
+- **What doesn't count:** bonuses on single machines or belts (tuning, staff perks, research, Overdrive, belt upgrades). They're rates, not time: capping them would bend ratios, because a boosted machine would stop speeding up while the others didn't.
+- **How:** one line where the frame loop picks the speed: the button runs at `min(ui.speed, 15 / F.clock(S))`, and the speed button shows the real figure.
+- **The dev build too**, so testing matches play: its 10× button would be trimmed at high prestige.
+
 ## Where the real limit is (it isn't animation)
 
 - **Animation**: the floor's animations are capped at 3× (`ANIM_MAX`) whatever the speed, so they never strobe. Not a limit.

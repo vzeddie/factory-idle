@@ -6,7 +6,8 @@ Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prest
 
 - **Free 2× until the Foundry is bought.** At prestige 0 it unlocks at $250K earned; from prestige 1 on it's there from minute one.
 - **2× is the most the free speed gives** ("so as to not go too stupid fast as prestige speed ups add up"). The free 4× and the 8× unlock are dropped.
-- After the Foundry, speed is as it is today: 2× and 4× by spending banked warp. (My reading: say if you also want warp capped at 2×.)
+- After the Foundry, speed is as it is today: 2× and 4× by spending banked warp.
+- **Everything together is capped at 15×** (user, 2026-12-02: "If all bonuses add up to more than 15x, just do 15x"). See "The 15× cap" in 2026-12-02-PRESTIGE_SPEED.md.
 - Measured: prestige 0 with free 2× from $250K until the Foundry ends at 39.1 days (today 38.8); the Mill comes at 41 min instead of 51.
 
 The rest of this file is the analysis that led there.
