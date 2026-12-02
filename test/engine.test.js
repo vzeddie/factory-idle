@@ -1,5 +1,7 @@
 const F = require('../src/engine.js');
+const FW = require('../src/words.js');
 const assert = require('assert');
+const fs = require('fs'), path = require('path');
 const [N_, E, S, Wd] = [0, 1, 2, 3];
 const at = (x, y, r = 0) => y * F.ROOMS[r].w + x;
 let passed = 0;
@@ -918,6 +920,46 @@ test('every building has its own look', () => {
     looks.add(A.LOOK[k][2].toString() + A.LOOK[k][0]);
   }
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
+});
+test('every skin draws every good, machine and building, and the rest of its look', () => {
+  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js');
+  const known = new Set('.omldwkysbrg'), hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
+    assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
+  };
+  const parts = ['line', 'gold', 'glow', 'belt', 'deck', 'shapes', 'body', 'bigBody', 'hatch', 'looks', 'trim', 'buyer', 'seller', 'lift', 'split', 'sorter',
+    'scrubber', 'generator', 'depot', 'solar', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
+  for (const sk of FW.SKINS) {
+    const S = A.skinArt(sk.id);
+    assert(S, `${sk.id} has art of its own`);
+    for (const k of parts) assert(S[k] !== undefined && S[k] !== null, `${sk.id} gives ${k}`);
+    if (S.items) assert.deepStrictEqual(Object.keys(S.items).sort(), Object.keys(F.ITEMS).sort(), `${sk.id} draws exactly the game's goods`);
+    for (const id of Object.keys(F.ITEMS)) {
+      const [shape, col] = S.items ? S.items[id] : [F.ITEMS[id].shape, F.ITEMS[id].c], rows = S.shapes[shape] || A.SHAPES[shape];
+      assert(rows, `${sk.id}: ${id} has no sprite (${shape})`);
+      grid(rows, 10, 10, `${sk.id}: ${shape}`);
+      for (const row of rows) for (const ch of row) assert(known.has(ch), `${sk.id}: ${shape} has an unknown pixel ${ch}`);
+      assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
+    }
+    const looks = new Set();
+    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab']) {
+      const look = S.looks[k];
+      assert(look && hex(look[0]) && hex(look[1]) && typeof look[2] === 'function', `${sk.id}: ${k} has a look`);
+      if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());
+    }
+    assert.strictEqual(looks.size, Object.keys(F.MACHINES).length, `${sk.id}: every machine looks different`);
+    assert.strictEqual(S.floors.length, F.ROOMS.length, `${sk.id} has a floor for every room`);
+    assert.strictEqual(S.trim.length, F.MAX_GRADE + 1, `${sk.id} trims every contract grade`);
+    grid(S.person.rows, 14, 15, `${sk.id}: staff`); grid(S.coin, 10, 10, `${sk.id}: coin`); grid(S.flask, 10, 10, `${sk.id}: flask`); grid(S.spark, 7, 7, `${sk.id}: spark`);
+    for (const c of [S.line, S.gold, S.glow, ...Object.values(S.belt), ...S.deck, S.person.mat, ...S.person.shirts]) assert(hex(c), `${sk.id}: ${c} must be #rrggbb`);
+    assert(S.haze.length === 3 && S.haze.every(n => Number.isInteger(n) && n >= 0 && n < 256), `${sk.id}: haze is r, g, b`);
+    assert.strictEqual(A.useSkin(sk.id), true, `${sk.id} can be put in use`);
+  }
+  assert.strictEqual(A.useSkin('steampunk'), false, 'an unknown skin draws as industrial');
+  A.useSkin('industrial');
+  // Every skin's art is in the built page, and a skin offered to players has art of its own.
+  const build = fs.readFileSync(path.join(__dirname, '..', 'build.js'), 'utf8');
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'src')).filter(f => /^art-.*\.js$/.test(f))) assert(build.includes(`'${f}'`), `build.js includes ${f}`);
+  for (const sk of FW.SKINS) if (sk.ready) assert(A.skinArt(sk.id), `${sk.id} is offered to players and has art`);
 });
 test('goods follow the drawn belt from edge to edge', () => {
   const A = require('../src/art.js'), T = A.T;
@@ -2461,8 +2503,6 @@ test('flaws and whole-room perks are saved, and a bad flaw makes a bad save', ()
   a.flaw = { k: 'value', t: 'seller', m: 'lots' }; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))), null);
 });
 /* ---------- skins: the master dictionary (src/words.js) ---------- */
-const FW = require('../src/words.js');
-const fs = require('fs'), path = require('path');
 const SKIN_N = FW.SKINS.length;
 // Runs fn with a skin in use, and always goes back to industrial, the skin every other test reads.
 const inSkin = (id, fn) => { FW.use(id); try { return fn(); } finally { FW.use('industrial'); } };

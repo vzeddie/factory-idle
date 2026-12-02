@@ -15,10 +15,10 @@
 'use strict';
 
 const SKINS = [
-  // `ready`: its art is drawn. Until then the skin shows only in the dev build, with the industrial art.
+  // `ready`: its art is drawn (art-<id>.js). Until then a skin shows only in the dev build, with the industrial art.
   { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true },
-  { id: 'scifi', n: 'Star Foundry', d: 'An orbital fabrication station, mining asteroids to build starships.', ready: false },
-  { id: 'fantasy', n: 'Arcane Works', d: 'An enchanted workshop of forges and familiars, building sky galleons.', ready: false },
+  { id: 'scifi', n: 'Star Foundry', d: 'An orbital fabrication station, mining asteroids to build starships.', ready: true },
+  { id: 'fantasy', n: 'Arcane Works', d: 'An enchanted workshop of forges and familiars, building sky galleons.', ready: true },
 ];
 
 const DICT = {

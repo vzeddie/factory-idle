@@ -6,7 +6,7 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu can switch between the skins (industrial, sci-fi and fantasy) at any time; the sci-fi and fantasy skins have their names so far, and their art is still to come. It keeps its own save, separate from the game's, and never uses the account save.
+Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu can switch between the skins (industrial, sci-fi and fantasy) at any time, without waiting for prestige 1. It keeps its own save, separate from the game's, and never uses the account save.
 
 Saves from before the rooms were redesigned no longer load if they had bought the Mill or any later room, because those rooms changed shape; an unreadable save is kept in the browser under its own key rather than overwritten. Saves that stayed within the first two rooms still load, and are converted if they come from an older version.
 
@@ -36,6 +36,7 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 - **Pollution (prestige 2):** purchasers and machines make smog while they work, sales a little and dumped slag or scrap a lot. The air of your rooms clears some; each 10% over it takes 5% of every sale, up to 90%, so it can thin your profit but never sink you. Recyclers, slag crushers and flux mills take smog out, Clean mode halves a machine's, and scrubbers fed with flux halve it for the tiles around them. A meter in the rooms bar shows where you stand.
 - **Power (prestige 3):** purchasers and machines draw power while they work. Each room's mains give a little; solar panels and coal generators (which make smog) give more, from the Plant menu. Short of power, everything runs slower in proportion, never stopping. A meter in the rooms bar shows where you stand.
 - **Wear (prestige 4):** machines wear as they run and lose up to a quarter of their speed within minutes. Maintenance depots fed with gears keep the machines around them in repair.
+- **Skins:** from prestige 1, **Menu → Look** switches the whole game between three looks: Foundry Floor (industrial, the look it began with), Star Foundry (sci-fi: an orbital station mining asteroids to build starships) and Arcane Works (fantasy: an enchanted workshop building sky galleons). Every name, word, colour, icon and animation changes with it, money and research points included; nothing else does, and any save, or save code, works in any skin.
 - **Rust (prestige 5):** goods lose a point of purity for every 3 belt tiles they ride (lifts and bridges excepted), so compact layouts pay. Coated belts and Sealed lines slow it.
 
 ## Develop
@@ -54,14 +55,15 @@ bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # n
 | --- | --- |
 | `src/words.js` | The master dictionary: every name and word the game shows, in each skin (industrial, sci-fi, fantasy) |
 | `src/engine.js` | Rules and fixed-tick simulation, no DOM |
-| `src/art.js` | Pixel art: item sprites, machines, belts, staff, floors, page textures |
+| `src/art.js` | Pixel art shared by every skin, and the industrial skin's: item sprites, machines, belts, staff, floors, page textures |
+| `src/art-scifi.js`, `src/art-fantasy.js` | The sci-fi and fantasy skins' art, each registering with `art.js` |
 | `src/ui.js` | Canvas rendering, camera, touch gestures, build menu, panels, saving |
 | `src/index.html`, `src/style.css` | Page shell and styles |
 | `build.js` | Inlines everything, fonts included, into one file, plus the dev build |
 | `tools/pacing.js` | A model of a strong player, used to balance the game's length; a test keeps it at about a month |
 | `android/` | The APK wrapper: manifest, one WebView activity, icon, and `build-apk.sh`, which uses the SDK's build tools directly (no Gradle) |
 
-Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`, by id; their names, in every skin, are in `src/words.js`, and a new good, machine or idea needs a line there too (the tests fail without one). So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
+Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`, by id; their names, in every skin, are in `src/words.js`, and a new good, machine or idea needs a line there too, and a good or machine a sprite or look in each skin's art file (the tests fail without them). So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
 
 ## Releases
 

@@ -240,7 +240,7 @@ function draw(alpha, time) {
   });
   // Smog over what the air clears hangs over the floor as a brown haze, thicker as the levy grows.
   const haze = F.levy(S);
-  if (haze > 0) { sg.fillStyle = `rgba(92,70,44,${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
+  if (haze > 0) { sg.fillStyle = `rgba(${A.haze().join(',')},${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
   const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
   if (sel !== null) frameOf(sel, '#ffffff');
   const coached = r === 0 && coaching() && TUTORIAL[S.tut].tile;
@@ -1758,14 +1758,15 @@ function historyCard() {
   const t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
   const Y = v => v <= 0 ? H - B : H - B - (Math.log10(v) - lo) / (hi - lo) * (H - B - Tp);
   const label = d => { const v = d < 0 ? String(Number(Math.pow(10, d).toFixed(-d))) : fmt(Math.pow(10, d)).replace(/\.0+(?=\D|$)/, ''); return (key === 2 ? rp(v) : cash(v)) + '/s'; };
+  const css = getComputedStyle(document.documentElement), inks = { grid: css.getPropertyValue('--graph-grid').trim(), text: css.getPropertyValue('--graph-text').trim(), line: css.getPropertyValue('--line').trim() };
   g.font = '11px "Jersey 15", monospace'; g.textBaseline = 'middle';
   const every = Math.max(1, Math.ceil((hi - lo) / 5)); // at most six labelled lines
   for (let d = lo; d <= hi; d += every) {
     const y = Math.round(Y(Math.pow(10, d)));
-    g.fillStyle = '#d9b98a'; g.fillRect(L, y, W - L - R, 1);
-    g.fillStyle = '#6b4a34'; g.textAlign = 'right'; g.fillText(label(d), L - 4, y);
+    g.fillStyle = inks.grid; g.fillRect(L, y, W - L - R, 1);
+    g.fillStyle = inks.text; g.textAlign = 'right'; g.fillText(label(d), L - 4, y);
   }
-  g.fillStyle = '#241410'; g.fillRect(L, H - B, W - L - R, 2); g.fillRect(L - 1, Tp, 2, H - B - Tp + 2);
+  g.fillStyle = inks.line; g.fillRect(L, H - B, W - L - R, 2); g.fillRect(L - 1, Tp, 2, H - B - Tp + 2);
   const ink = key === 2 ? '#2f8fc4' : '#3d8f3a';
   g.fillStyle = key === 2 ? 'rgba(47,143,196,.22)' : 'rgba(61,143,58,.22)';
   for (const [a, b, v] of steps) { const x = Math.round(X(a)), w = Math.max(1, Math.round(X(b)) - x), y = Math.round(Y(v)); g.fillRect(x, y, w, H - B - y); }
@@ -1776,7 +1777,7 @@ function historyCard() {
     if (prev !== null) g.fillRect(x - 1, Math.min(prev, y), 2, Math.abs(prev - y) + 2);
     g.fillRect(x, y - 1, Math.max(1, x2 - x), 2); prev = y;
   }
-  g.fillStyle = '#6b4a34'; g.textBaseline = 'alphabetic';
+  g.fillStyle = inks.text; g.textBaseline = 'alphabetic';
   g.textAlign = 'left'; g.fillText(dur(now - t0) + ' ago', L, H - 4);
   g.textAlign = 'right'; g.fillText('now', W - R, H - 4);
   cv.setAttribute('aria-label', tr(`${key === 2 ? '{Research}' : 'Money'} a second over ${dur(now - t0)}, on a log scale`));
@@ -1958,6 +1959,14 @@ function skinBody() {
 /* Put the save's skin in use: its words everywhere, then everything drawn again. */
 function applySkin() {
   FW.use(S.skin);
+  // The art draws in the skin if it has art of its own (a skin without, in the dev build, keeps the industrial art).
+  const drawn = A.useSkin(S.skin) ? S.skin : 'industrial', root = document.documentElement;
+  if (root.dataset.skin !== drawn) {
+    root.dataset.skin = drawn; // the stylesheet's colours for the skin
+    for (const [k, v] of Object.entries(A.textures())) root.style.setProperty('--tx-' + k, v);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', getComputedStyle(root).getPropertyValue('--chrome').trim() || '#4a2c1c');
+  }
   const name = FW.SKINS[FW.skinAt()].n;
   document.title = DEV ? name + ' (dev)' : name;
   cv.setAttribute('aria-label', tr('{Factory} {floor}'));
@@ -2278,7 +2287,6 @@ bars.observe($('hud')); bars.observe($('tabs'));
 $('pclose').addEventListener('click', () => openPanel('floor'));
 
 async function start(hot) {
-  for (const [k, v] of Object.entries(A.textures())) document.documentElement.style.setProperty('--tx-' + k, v);
   resize();
   const local = (!DEV && hot && hot.v && F.revive(hot)) || readLocal();
   let settled = false;

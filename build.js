@@ -32,7 +32,8 @@ function page(dev) {
   html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${read('style.css')}`);
   html = fill(html, '/*@@WORDS@@*/', script('words.js'));
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
-  html = fill(html, '/*@@ART@@*/', script('art.js'));
+  // The shared art and the industrial skin, then each other skin's art, which registers itself with it.
+  html = fill(html, '/*@@ART@@*/', ['art.js', 'art-scifi.js', 'art-fantasy.js'].map(script).join('\n'));
   html = fill(html, '/*@@UI@@*/', fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off'));
   return html;
 }
