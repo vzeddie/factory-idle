@@ -36,6 +36,7 @@ const PLAYER = {
   rpOdds: 0.25, // while saving for research, this share of research income goes on upgrades
   wages: 0.15, // staff are hired only while the wage bill stays under this share of income
   assayer: 6, // purity points staff add to purchases once there are any
+  ride: 3, // belt tiles a good rides from one machine to the next (rust takes a point every so many)
 };
 
 /* The building that makes each good. Blast furnaces and recyclers are second ways to make iron ingots. */
@@ -82,30 +83,31 @@ function pace(opts = {}) {
 
   /* ---- a line of each product, at today's speeds: per good a second, its machines, purchasers and floor ---- */
   let B = F.bonuses(s), cache = null;
+  const rideLoss = () => F.mech(s, 'rust') ? P.ride / F.rustTiles(s) : 0; // purity a good loses between stages
   const orePurity = ore => { if (!F.pure(s)) return F.PAR; const [a, b] = F.purityRange(s, grade[ore]); return Math.min(100, (a + b) / 2 + (hires ? P.assayer : 0)); };
   function line(G, memo) {
     if (memo[G]) return memo[G];
     let out;
     // `pos` and `neg`: smog made and taken out for each good a second, by the purchasers and machines at work (pollution only).
     if (WASTE.includes(G)) { // refuse comes off other lines for nothing; it only needs belts
-      out = { mach: {}, fl: {}, buy: {}, w: {}, floor: 0.3, by: {}, made: {}, runs: {}, pu: 30, ok: true, pos: 0, neg: 0 };
+      out = { mach: {}, fl: {}, buy: {}, w: {}, floor: 0.3, by: {}, made: {}, runs: {}, pu: 30, ok: true, pos: 0, neg: 0, kw: 0 };
     } else if (own(BUY_COST, G)) {
       const n = 1 / F.buyRate(s, null);
-      out = { mach: {}, fl: {}, buy: { [G]: n }, w: { [G]: 1 }, floor: n * (1 + P.belts), by: {}, made: { [G]: 1 }, runs: {}, pu: orePurity(G), ok: F.oreList(s).includes(G), pos: F.SMOG.buy * n, neg: 0 };
+      out = { mach: {}, fl: {}, buy: { [G]: n }, w: { [G]: 1 }, floor: n * (1 + P.belts), by: {}, made: { [G]: 1 }, runs: {}, pu: orePurity(G), ok: F.oreList(s).includes(G), pos: F.SMOG.buy * n, neg: 0, kw: F.POWER.buy * n };
     } else {
       const k = MAKER[G], m = MACHINES[k];
       if (!k || !F.unlocked(s, k)) return (memo[G] = { ok: false });
       const cycles = 1 / F.makes(m), n = cycles / F.craftRate(s, k, null, B), sm = F.smogOf(k, 'std') * n;
       out = { mach: { [k]: n }, fl: { [k]: n * floorOf(k) }, buy: {}, w: {}, floor: n * floorOf(k), by: {}, made: { [G]: 1 }, runs: { [k]: cycles }, pu: 0, ok: true,
-        pos: Math.max(0, sm), neg: Math.min(0, sm) };
+        pos: Math.max(0, sm), neg: Math.min(0, sm), kw: F.drawOf(k) * n };
       let sum = 0, cnt = 0;
       for (const x of m.in) {
-        const q = F.need(m, x) * cycles, sub = line(x, memo);
-        if (!sub.ok || sub.pu < F.minPu(s, k)) return (memo[G] = { ok: false });
-        sum += sub.pu * F.need(m, x); cnt += F.need(m, x);
+        const q = F.need(m, x) * cycles, sub = line(x, memo), arrive = Math.max(0, sub.pu - rideLoss()); // rust on the way in
+        if (!sub.ok || arrive < F.minPu(s, k)) return (memo[G] = { ok: false });
+        sum += arrive * F.need(m, x); cnt += F.need(m, x);
         for (const f of ['mach', 'fl', 'buy', 'by', 'made', 'runs']) for (const key in sub[f]) add(out[f], key, sub[f][key] * q);
         for (const key in sub.w) add(out.w, key, sub.w[key] * F.need(m, x));
-        out.floor += sub.floor * q; out.pos += sub.pos * q; out.neg += sub.neg * q;
+        out.floor += sub.floor * q; out.pos += sub.pos * q; out.neg += sub.neg * q; out.kw += sub.kw * q;
       }
       for (const key in out.w) out.w[key] /= cnt; // purity is the average of what goes in
       out.pu = Math.round(sum / cnt);
@@ -120,7 +122,8 @@ function pace(opts = {}) {
     for (const G of Object.keys(MAKER).concat(ORES)) {
       const l = line(G, memo);
       if (!l.ok) continue;
-      let value = F.saleValue(s, G, l.pu, null, B);
+      const sold = Math.max(0, l.pu - rideLoss()); // rust on the way to the seller or lab
+      let value = F.saleValue(s, G, sold, null, B);
       for (const x in l.by) value += l.by[x] * F.saleValue(s, x, Math.round(l.pu * 0.6), null, B);
       const study = F.REPORTS.includes(G) && F.unlocked(s, 'center') ? F.CENTER_RP : F.unlocked(s, 'biglab') ? F.BULK : 1;
       const per = P.eff * staffBoost() / l.floor; // goods a second per floor tile
@@ -129,7 +132,7 @@ function pace(opts = {}) {
       // Refuse is dumped, the dirtiest thing of all, until slag crushers and recyclers can take it (and take smog out).
       let pos = l.pos, neg = l.neg;
       for (const x in l.by) if (recycle) { const k = x === 'slag' ? 'crusher' : 'recycler'; neg += l.by[x] * (F.SMOG.green[k] / F.craftRate(s, k, null, B) + F.SMOG.sale); } else pos += l.by[x] * F.SMOG.dump;
-      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, l.pu, null, B) * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per };
+      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, sold, null, B) * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
     }
     return list;
   }
@@ -142,24 +145,65 @@ function pace(opts = {}) {
   const smoggy = () => F.mech(s, 'pollution'), SCRUB_FLOOR = 1.3 / 8;
   const spt = (p, scrub) => (p.pos + (1 - lab) * F.SMOG.sale * p.per) * Math.max(0, 1 - B.smog) * (scrub ? F.SMOG.scrub : 1) + p.neg; // smog a second per tile
   const roomAir = r => (F.AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (ROOMS[r].outdoor ? F.SMOG.outdoor : 1) * F.SMOG.air * (1 + B.air);
-  function air() {
-    if (!smoggy()) return { f: 1, L: 0, smog: 0, clear: 1, scrub: false };
-    const list = prod(), clear = F.clearing(s, B), gross = income();
-    const at = scrub => {
-      let smog = 0; for (const G in tiles) if (list[G] && tiles[G]) smog += tiles[G] * spt(list[G], scrub);
-      const f = scrub ? 1 / (1 + SCRUB_FLOOR) : 1, L = F.levyOf(Math.max(0, smog * f), clear);
-      return { f, L, smog, clear, scrub, net: gross * f * (1 - L) };
+  /* ---- power: what the lines draw, what the mains give, and what makes up the difference ---- */
+  // Past the mains the player builds coal generators once it can (a generator, its belts and its share of a coal
+  // purchaser for every 12 kW, making smog where pollution is in play), else solar panels (a tile and a bit for every
+  // 2 kW), else lets the floor brown out: whichever leaves the most output. `pf` is the share of the floor left
+  // making goods, `volt` the speed it runs at; dK and dM are more kW drawn and more mains, to judge a purchase.
+  const powered = () => F.mech(s, 'power'), GEN_FLOOR = 2.5, SOLAR_FLOOR = 1.2;
+  function grid(dK = 0, dM = 0) {
+    if (!powered()) return { pf: 1, volt: 1, smog: 0, kw: 0, gen: 0 };
+    const list = prod();
+    let kw = dK, used = 0;
+    for (const G in tiles) if (list[G] && tiles[G]) { kw += tiles[G] * list[G].kwt; used += tiles[G]; }
+    kw = Math.max(0, kw) * Math.max(0, 1 - B.power);
+    const supply = F.mains(s) + dM, gap = Math.max(0, kw - supply), out = 1 + B.gen;
+    const brown = { pf: 1, volt: gap ? supply / kw : 1, smog: 0, kw, gen: 0 };
+    if (!gap) return brown;
+    const plants = [brown];
+    if (F.unlocked(s, 'generator')) { const n = gap / (F.POWER.gen * out); plants.push({ pf: used / (used + n * GEN_FLOOR), volt: 1, smog: smoggy() ? n * F.POWER.smog : 0, kw, gen: gap }); }
+    if (F.unlocked(s, 'solar')) { const n = gap / (F.POWER.solar * out); plants.push({ pf: used / (used + n * SOLAR_FLOOR), volt: 1, smog: 0, kw, gen: gap, solar: n }); }
+    return plants.reduce((a, b) => b.pf * b.volt > a.pf * a.volt ? b : a);
+  }
+  /* ---- wear: worn machines, or depots and the floor and gears they take ---- */
+  // Without depots every machine runs worn, so each line needs more of them. Once depots are researched the player
+  // can keep every line in repair instead, at a depot and its share of a gear line for every 8 tiles (12 with Field
+  // crews). Whichever leaves more output; `wf` is the share of full output left.
+  const DEPOT_FLOOR = 2;
+  function wear() {
+    if (!F.mech(s, 'wear')) return { wf: 1, kept: false };
+    const list = prod(), keep = 1 - F.WEAR.loss * Math.max(0, 1 - B.wear);
+    let out = 0, all = 0;
+    for (const G in tiles) {
+      const p = list[G]; if (!p || !tiles[G]) continue;
+      let mfl = 0; for (const k in p.l.fl) mfl += p.l.fl[k];
+      out += tiles[G] * p.l.floor / (p.l.floor + mfl * (1 / keep - 1)); all += tiles[G];
+    }
+    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? 1 / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
+    return kept > worn ? { wf: kept, kept: true } : { wf: worn, kept: false };
+  }
+  /* The factory's utilities: power and wear, then smog and the levy. `f` is the share of full output left after them
+     all. dS and dC are more smog and more air, to judge a purchase; `scrub` holds the scrubber choice fixed. */
+  function air(dK = 0, dM = 0, dS = 0, dC = 0, scrub) {
+    const g = grid(dK, dM), w = wear(), e = g.pf * g.volt * w.wf;
+    if (!smoggy()) return { f: e, L: 0, smog: 0, clear: 1, scrub: false, g, w };
+    const list = prod(), clear = F.clearing(s, B) + dC, gross = income();
+    const at = sc => {
+      let smog = dS; for (const G in tiles) if (list[G] && tiles[G]) smog += tiles[G] * spt(list[G], sc);
+      const f = (sc ? 1 / (1 + SCRUB_FLOOR) : 1) * e, L = F.levyOf(Math.max(0, smog * f + g.smog), clear);
+      return { f, L, smog, clear, scrub: sc, net: gross * f * (1 - L), g, w };
     };
+    if (scrub !== undefined) return at(scrub);
     const plain = at(false);
     if (!F.unlocked(s, 'scrubber')) return plain;
     const scrubbed = at(true);
     return scrubbed.net > plain.net ? scrubbed : plain;
   }
-  /* What a purchase earns after the levy: g more gross income a second, dS more smog, dC more air, given the air `a`
-     and gross income `inc` as they are. */
-  function afterLevy(a, inc, g, dS = 0, dC = 0) {
-    const L2 = F.levyOf(Math.max(0, (a.smog + dS) * a.f), a.clear + dC);
-    return (inc + g) * a.f * (1 - L2) - inc * a.f * (1 - a.L);
+  /* What a purchase earns after the levy and power: g more gross income a second, dS more smog, dC more air, dK more
+     kW drawn, dM more mains, given the utilities `a` and gross income `inc` as they are. */
+  function afterLevy(a, inc, g, dS = 0, dC = 0, dK = 0, dM = 0) {
+    const b = air(dK, dM, dS, dC, a.scrub);
+    return (inc + g) * b.f * (1 - b.L) - inc * a.f * (1 - a.L);
   }
 
   /* ---- purchasers: each more of one ore costs 15% more, and joins on the contract the others have ---- */
@@ -201,7 +245,8 @@ function pace(opts = {}) {
     const wages = (hirePaid.slice(0, regulars()).reduce((t, x) => t + x, 0) + legendPaid) / F.WAGE.every * 0.7;
     const a = air(), scale = o => { for (const k in o) o[k] *= a.f; };
     [made, sold, runs, study].forEach(scale);
-    return { money: money * a.f * (1 - a.L), rp: rp * a.f, made, sold, runs, study, wages, levy: money * a.f * a.L, smog: a.smog * a.f, clear: a.clear, scrub: a.scrub };
+    return { money: money * a.f * (1 - a.L), rp: rp * a.f, made, sold, runs, study, wages, levy: money * a.f * a.L, smog: a.smog * a.f, clear: a.clear, scrub: a.scrub,
+      kw: a.g.kw, volt: a.g.volt, pf: a.g.pf, solar: a.g.solar || 0, wf: a.w.wf, kept: a.w.kept };
   }
 
   /* ---- research clues: a trickle of goods sent to a lab, or made on the side ---- */
@@ -232,6 +277,8 @@ function pace(opts = {}) {
   function sideRuns(dt, r) {
     for (const k of KINDS) if (F.unlocked(s, k) && (s.runs[k] || 0) < TUNE.after) add(s.runs, k, P.trickle * dt);
     if (r.scrub) add(s.runs, 'scrubber', Object.values(tiles).reduce((a, b) => a + b, 0) / 8 / F.SCRUB.every * dt); // a scrubber per 8 tiles, a flux each 8 s
+    if (F.mech(s, 'rust') && rideLoss() < 1) { let n = 0; for (const x in r.sold) n += r.sold[x]; add(s.runs, 'fresh', n * (1 - rideLoss()) * dt); } // goods that lost nothing
+    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a gear each 10 s
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
     if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
@@ -255,7 +302,9 @@ function pace(opts = {}) {
     s.rooms = s.rooms.map((_, r) => {
       const cells = F.emptyRoom(r, s.open[r]), share = OPEN[r] / total;
       for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
-      for (let k = Math.round(machines * share); k > 0; k--) cells.push({ t: 'smelter', u: 0.97 });
+      for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
+      if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
+      if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
       return cells;
     });
     s.staff = [...Array(legends)].map((_, k) => ({ id: k, rar: F.RARITY.length - 1, perks: [] }));
@@ -263,31 +312,31 @@ function pace(opts = {}) {
 
   /* ---- what money can buy, and how fast each pays back ---- */
   function options() {
-    const list = prod(), out = [], A = air(), inc0 = income(), sptNow = G => list[G] ? spt(list[G], A.scrub) : 0;
+    const list = prod(), out = [], A = air(), inc0 = income(), sptNow = G => list[G] ? spt(list[G], A.scrub) : 0, kwt = G => list[G] ? list[G].kwt : 0;
     const avail = Object.keys(list).filter(G => list[G].ipt > 0);
     const best = avail.reduce((a, G) => !a || list[G].ipt > list[a].ipt ? G : a, null);
     const used = Object.values(tiles).reduce((a, b) => a + b, 0), chunk = Math.min(labor, Math.max(2, Math.ceil(used * 0.05)));
     if (chunk >= 1 && free > 0.5) for (const G of avail) {
       const n = Math.min(free, chunk);
-      out.push({ what: 'build ' + G, cost: buildCost(G, n), gain: n * list[G].ipt * (1 - lab), dS: n * sptNow(G), go: () => build(G, n) });
+      out.push({ what: 'build ' + G, cost: buildCost(G, n), gain: n * list[G].ipt * (1 - lab), dS: n * sptNow(G), dK: n * kwt(G), go: () => build(G, n) });
     } else if (chunk >= 1 && best) { // the floor is full: rebuild the poorest line as the best
       const worst = Object.keys(tiles).filter(G => tiles[G] > 0.5).reduce((a, G) => !a || (list[G] ? list[G].ipt : 0) < (list[a] ? list[a].ipt : 0) ? G : a, null);
       if (worst && worst !== best) {
         const n = Math.min(tiles[worst], chunk), was = list[worst] ? list[worst] : { ipt: 0, cpt: 0 };
         out.push({ what: `rebuild ${worst} as ${best}`, cost: Math.max(1, buildCost(best, n) - was.cpt * n), gain: n * (list[best].ipt - was.ipt) * (1 - lab),
-          dS: n * (sptNow(best) - sptNow(worst)), go: () => { tiles[worst] -= n; free += n; build(best, n); } });
+          dS: n * (sptNow(best) - sptNow(worst)), dK: n * (kwt(best) - kwt(worst)), go: () => { tiles[worst] -= n; free += n; build(best, n); } });
       }
     }
-    const fill = n => best ? { cost: buildCost(best, n), gain: n * list[best].ipt * (1 - lab), dS: n * sptNow(best) } : { cost: 0, gain: 0, dS: 0 };
+    const fill = n => best ? { cost: buildCost(best, n), gain: n * list[best].ipt * (1 - lab), dS: n * sptNow(best), dK: n * kwt(best) } : { cost: 0, gain: 0, dS: 0, dK: 0 };
     const next = ROOMS[s.rooms.length];
     if (next && F.roomShown(s)) {
       const n = OPEN[s.rooms.length], f = fill(n);
-      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dC: roomAir(s.rooms.length), go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); } });
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(s.rooms.length), dM: F.AIR[s.rooms.length] * F.POWER.mains, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); } });
     }
     for (let r = 0; r < s.rooms.length; r++) for (const p of PARTS[r]) {
       if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;
       const f = fill(p.tiles.length);
-      out.push({ what: 'blast', cost: p.cost + f.cost, price: p.cost, gain: f.gain, dS: f.dS, dC: p.tiles.length * roomAir(r) / Math.max(1, F.AIR[r] + (s.open[r] ? s.open[r].length : 0)), go: () => {
+      out.push({ what: 'blast', cost: p.cost + f.cost, price: p.cost, gain: f.gain, dS: f.dS, dK: f.dK, dM: p.tiles.length * F.POWER.mains, dC: p.tiles.length * roomAir(r) / Math.max(1, F.AIR[r] + (s.open[r] ? s.open[r].length : 0)), go: () => {
         while (s.open.length <= r) s.open.push([]);
         s.open[r].push(...p.tiles); free += p.tiles.length;
       } });
@@ -299,7 +348,7 @@ function pace(opts = {}) {
       const f = (1 + TUNE.step * (lvl + 1)) / (1 + TUNE.step * lvl);
       let gain = 0;
       for (const G in tiles) { const p = list[G]; if (p && p.l.fl[k]) gain += tiles[G] * p.ipt * (p.l.floor / (p.l.floor - p.l.fl[k] * (1 - 1 / f)) - 1); }
-      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, dS: A.smog * gain * (1 - lab) / Math.max(1e-9, inc0), go: () => { s.tune[k] = lvl + 1; dirty(); } });
+      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, dS: 0, go: () => { s.tune[k] = lvl + 1; dirty(); } }); // smog and power go by time at work, so faster makes no more
     }
     // A better contract raises the purity, and so the worth, of everything made from that ore.
     for (const ore of F.pure(s) ? ORES : []) { // contracts come with purity
@@ -315,7 +364,7 @@ function pace(opts = {}) {
       out.push({ what: 'away ' + u.id, cost: F.awayCost(s, u), gain: (after - before) * income() / DAY + 1e-12, go: () => { s.away[u.id]++; } });
     }
     // With pollution, what each buy earns is counted after the levy it adds or lifts.
-    if (smoggy()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC);
+    if (smoggy() || powered()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC, x.dK, x.dM);
     return out;
   }
   const income = () => { let m = 0; const list = prod(); for (const G in tiles) if (list[G]) m += tiles[G] * list[G].ipt; return m * (1 - lab); };
@@ -402,6 +451,7 @@ function pace(opts = {}) {
   function check() {
     syncFloor();
     if (smoggy()) { const a = air(); s.smog = a.smog * a.f; } // the reading the pollution milestones look at
+    if (powered()) { const g = grid(); s.pw = { use: g.kw, gen: g.gen }; } // and the power ones
     for (const n of F.discover(s)) {
       if (n.k === 'mile') { note('mile', n.id, MILESTONES.find(x => x.id === n.id).n); dirty(); }
       if (n.k === 'idea') dirty();

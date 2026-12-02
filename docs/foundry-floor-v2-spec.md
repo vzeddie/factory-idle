@@ -329,7 +329,7 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 - **What a level gives.** Purchasers, machines and belts all run 10% faster per level, compounding (`clock()`), so ratios are unchanged and away pay, warp and the dev skip carry it with no extra code: they measure the floor. Each level turns on the next mechanic in `LEVELS`; mechanics stack. Levels past the last mechanic give speed and a staff place only.
 - **What carries over.** Blueprints (kept on the device, apart from the save), the names of every good, idea and milestone found in any run (`legacy`: unknown goods and "???" ideas show their names, milestones their rewards, but discovering them still counts only in this run), a record of each run, the tutorial as seen, banked warp up to the new cap, and staff: 1 at the first prestige and 1 more each time after, up to 6, the most a bench can ever hold (`keepCount`). Kept staff rejoin on the bench at the first recruit's price ($150), so their wages are small and a run never starts in debt to its stars; the Staff tab opens at once to place them, and hiring opens again with the Payroll milestone. Everything else starts over.
 - **Mechanic gating.** `mech(s, id)` says whether a mechanic is on. Research, milestones, upgrades and buildings carry an optional `mech` and exist only at levels that have it (`live`, `ideas`, `goals`, `kindsOf`, `unlocked`); the Everything card, Polymath, Fully upgraded and the tune-every-kind milestones count only what exists in the run, and research out of play counts for nothing (no unlocks, features or bonuses). A prerequisite that belongs to a mechanic not in play is replaced by its own prerequisites (`reqs`), so the tree holds together at every level. A mechanic's rules in the simulation ask `mech()` before they apply.
-- **Levels.** 1: purity. 2: pollution. The order lives only in `LEVELS`, so mechanics can be reordered without touching their code, as purity and pollution were.
+- **Levels.** 1: purity. 2: pollution. 3: power. 4: wear. 5: rust. The order lives only in `LEVELS`, so mechanics can be reordered without touching their code, as purity and pollution were.
 - **Save.** `prestige`, `legacy`, `smog` and `always` are new fields with defaults, so older saves load at prestige 0. `always` lists mechanics on whatever the level: a save from before prestige keeps purity that way (see below). Dev tools have "Prestige now", which skips the Hangar and keeps the best staff.
 
 ### Purity, prestige 1 (moved from the base game)
@@ -375,30 +375,66 @@ Work makes smog. The rule is per second of work, not per run, so tuning, Overclo
 - **Scrubbers** (Scrubbing, 60K RP after Fluxing; clue: make 30 flux; $8,000) take flux from any side, hold 4, and burn one every 8 seconds. While one burns, the buildings on the 8 tiles around it make half their smog; scrubbers don't stack. Selecting one shows its reach on the floor. This puts slag to work: slag and coal make flux, and flux runs scrubbers.
 - **Research and milestones (prestige 2 and up).** Catalysts (2.5M RP, −20% smog), Tall stacks (20M RP, +25% air). Blue skies (own 20 machines while the air clears all your smog, +5% sale value), Fresh air (burn 1,000 flux, −10% smog), Net zero (take out all the smog you make with 40+ machines, +5% speed): a stretch goal the model never reaches.
 - **Interface.** A smog meter leads the rooms bar: "132% smog · levy 16%", green, amber near 100% and red when a levy is taken; tapping it gives the numbers and what makes and removes smog. The inspector states each building's smog as facts, and whether a scrubber covers it. Smog over the air hangs on the floor as a brown haze that thickens with the levy. Scrubbers have their own Air menu.
-- **Overlays.** The Loads button now cycles off → Loads → Smog → off (`OVERLAYS` in `ui.js`); without pollution it toggles Loads as before. The Smog overlay puts each building's own smog a second on it (`c.sm`, measured and smoothed like the factory's reading, so idle time and scrubbers show; idle buildings read 0.0, green machines a negative blue figure), shades the tiles burning scrubbers are halving, and gives the room's total on the button. Readings, flux and burn time are volatile state, so undo doesn't count them as changes to the floor.
+- **Overlays.** The Loads button cycles off → Loads → Smog → Power → Wear → Rust → off (`OVERLAYS` in `ui.js`), each only where its mechanic is in play; in the base game it toggles Loads as before. The Smog overlay puts each building's own smog a second on it (`c.sm`, measured and smoothed like the factory's reading, so idle time and scrubbers show; idle buildings read 0.0, green machines a negative blue figure), shades the tiles burning scrubbers are halving, and gives the room's total on the button. Readings, flux and burn time are volatile state, so undo doesn't count them as changes to the floor.
 - **Balance.** The pacing model models pollution (`--prestige 2`): it recycles refuse once it can, judges every purchase by what it earns after the levy it adds or lifts, and covers its lines with scrubbers (a scrubber and its share of flux and belts for every 8 tiles) whenever that leaves more money. An unchecked floor would sit near 180% of its air (a 40% levy); the model keeps the levy under about 10%. With ×1.21 speed and two kept stars it reaches the Hangar at 2.8 days, the same as at prestige 1: pollution takes back what the level's speed and second star give. A test keeps prestige 2 between 0.85 and 1.3 of prestige 1's time, and scrubbers between the Annex and the Foundry.
 
-### Plan: prestiges 3 to 6 and beyond
+### Power, prestige 3 (added after prestige)
 
-Each is an entry in `LEVELS` with its own `mech` id, built from the hooks purity and pollution use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
+Purchasers and machines draw power while they work, like smog: by the second, not by the run, so faster machines draw no more.
 
-| Hook | Used by purity and pollution | Used next by |
+| What | Power |
+|---|---|
+| Purchaser, while buying | 0.5 kW drawn |
+| Smelting / shaping / combining / assembling machine, while running | 2 / 1 / 1.5 / 3 kW drawn |
+| Scrubber or depot, while it burns | 0.5 kW drawn |
+| The mains, for every floor tile of every room owned | 0.2 kW (the Garage 12.6) |
+| Solar panel (1×1, $300; Solar power, 60 RP after Logistics) | 2 kW, always |
+| Coal generator (1×1, $1,200; Coal power, 900 RP after Alloys) | 8 kW while it burns a coal (one every 4 s), and 1.5 smog a second |
+
+- **Brownout.** When the floor draws more than the mains and plants give, every purchaser and machine runs at supply ÷ demand of its speed (`voltage`). It never stops anything, and belts need no power. Both readings are smoothed over about 5 seconds (`s.pw`).
+- **Burners.** Scrubbers, generators and maintenance depots share one pattern (`BURNERS`): a good fed from any side, one burned every so often, and the job done while it burns.
+- **Research and milestones.** Efficient drives (150K RP, −20% drawn), Smart grid (6M RP, +25% from plants). Lights on (20 machines and no brownout), Sunny side (40 solar panels), Surplus (twice the power you use, with 40+ machines; a stretch goal).
+- **Interface.** A power meter leads the rooms bar ("⚡136% power", red as "brownout"), with a tip giving the numbers. The Power overlay shows what each building draws and what plants make (+8.0). The inspector states each building's draw. Scrubbers, panels, generators and depots share a Plant menu.
+- **Balance.** The pacing model draws power per good on every line. Past the mains it builds whichever leaves the most output: coal generators (a generator, belts and its share of a coal purchaser per 8 kW, with their smog), solar panels (a tile and a bit per 2 kW) or a brownout. Prestige 3 reaches every room within a day of prestige 2.
+
+### Wear, prestige 4 (added after power)
+
+- **Wear.** A machine wears while it runs, from new to fully worn in 3 minutes of work (twice as fast in Overdrive); a fully worn machine runs 25% slower (`wornSpeed`). Idle machines neither wear nor recover on their own. Wear settles within minutes, so the measured rate holds for time away.
+- **Maintenance depots** (Upkeep, 200 RP after Gear cutting; $2,500) burn a gear every 10 seconds. While one burns, machines on the 8 tiles around it don't wear, and worn ones come back to new within 30 seconds.
+- **Research and milestones.** Hardened parts (120K RP: worn machines lose 30% less), Field crews (4M RP: depots reach 12 tiles). Well kept (20 machines, none worn past 10%), Crew chief (1,000 gears in depots, a further 10% less lost), Overhaul (10 depots at work at once).
+- **Interface.** The inspector gives a machine's wear and the speed it keeps, and whether a depot covers it. The Wear overlay shows each machine's wear and shades the tiles working depots reach.
+- **Balance.** The model either lets machines run worn (each line needs more of them) or keeps them in repair (a depot and its share of a gear line per 8 tiles), whichever leaves more output; the two come out close, so either is a fair way to play. Prestige 4 reaches every room within a day of prestige 3.
+
+### Rust, prestige 5 (added after wear)
+
+- **Rust.** A good loses a point of purity for every 3 belt tiles it rides (`RUST`); splitters and sorters count, lifts and bridges don't. Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same. A 30-tile trunk line costs 10 points, enough to drop late goods below their machines' minimums.
+- **Research and milestones.** Coated belts (60K RP: a point every 6 tiles), Sealed lines (9M RP: every 12). Spotless (sell 10,000 goods that lost nothing on the way), Tight ship (30 machines whose goods arrive less than a point the worse).
+- **Interface.** Machines, sellers and labs keep a reading of what their goods lost on the way (`rl`); the Rust overlay shows it (−4.0), and the inspector of a belt says how fast it rusts.
+- **Balance.** The model has goods ride 3 tiles between machines, so rust costs it under a point a stage, which contracts make up; real layouts with long trunks and lifts lose more. Prestige 5 reaches the Hangar with prestige 4 and the last room a little sooner.
+
+### The Ledger's conditions (added after rust)
+
+- **Right now** in the Ledger gains a **Conditions** card, one line for each mechanic in play, measured with everything else over the same three minutes: the purity of goods sold and what it makes them worth; smog against the air and the levy it takes; power drawn against the mains and plants, and the speed a shortfall leaves; machines' average wear, the speed they keep and how many depots keep in repair; how much purity goods lose on the way and what that costs at the sellers; and any generator, scrubber or depot out of fuel. Problems show in red. In the base game there is nothing to show.
+- **Totals** gain what rust has cost at the sellers (`s.lost.rust`, the money goods would have fetched without the points they lost on the way) and the full output lost to brownouts (`s.lost.brown`, seconds of the whole floor's output). Time away counts both, at the measured rates. The pollution levy was already there, under spending.
+
+### Plan: prestige 6 and beyond
+
+Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
+
+| Hook | Used by | Used next by |
 |---|---|---|
 | `LEVELS` entry: name, teaser, description | Purity, Pollution | every level |
 | `mech` on research, milestones, upgrades and buildings | Assaying, Better suppliers, the washer, six purity milestones; Scrubbing, Catalysts, Tall stacks, three milestones, the scrubber | every level |
 | `reqs`: prerequisites from a mechanic not in play are replaced by their own | Smart routing and Circuits without Assaying | any research a later mechanic inserts |
-| `mech(s, id)` checks in the simulation | purity's worth, minimums and purchases; smog and the levy | power, wear, rust |
-| A factory-wide reading worked out at the start of each tick | smog → levy on sales | power → machine speed |
-| A building that burns a good and helps the tiles in its reach | scrubber (flux) | maintenance depot (gears, plates) |
-| Bonus kinds in `bonuses()` | smog, air | power, wear |
+| `mech(s, id)` checks in the simulation | purity's worth, minimums and purchases; smog and the levy; brownout; wear; rust | charters |
+| A factory-wide reading worked out at the start of each tick | smog → levy on sales; power → voltage | |
+| A burner (`BURNERS`): a good fed from any side, burned to do a job, maybe for the tiles in reach | scrubber (flux), generator (coal), depot (gears) | |
+| Bonus kinds in `bonuses()` | smog, air, power, gen, wear | charters |
 | Choices made at prestige time, kept in the new state | the staff who come along | charters |
-| Pacing model: a per-good cost on each line, and gains judged after it | smog per good, the levy | power per good, upkeep per good |
-| An entry in `OVERLAYS`: a figure per building, cycled on the Loads button | Smog | Power drawn, Wear, Rust (purity lost per tile) |
+| Pacing model: a per-good cost on each line, and gains judged after it | smog and kW per good; the levy, plants, depots and rust | charters |
+| An entry in `OVERLAYS`: a figure per building, cycled on the Loads button | Smog, Power, Wear, Rust | |
 
-Everything a mechanic does lives in the simulation, so the projection, away pay, warp and the dev skip follow it with no extra work. One constraint follows: the projection measures about five minutes, so any slow build-up (wear) must settle within minutes, or the measured rate will not match a long absence.
+Everything a mechanic does lives in the simulation, so the projection, away pay, warp and the dev skip follow it with no extra work. One constraint follows: the projection measures about five minutes, so any slow build-up must settle within minutes (as wear does), or the measured rate will not match a long absence.
 
-1. **Power (prestige 3).** Machines draw power while they run (by kind, like smog); purchasers draw a little. Coal generators (belt-fed coal, Annex era) are cheap and make smog; solar arrays (2×2, Foundry era) need no fuel but take floor; battery banks, built from battery cells, add capacity late. When demand passes supply every machine runs at supply ÷ demand speed, a brownout, never a stop, shown on a power meter beside the smog meter. Power and pollution pull against each other: coal is cheap and dirty, clean power costs floor.
-2. **Wear (prestige 4).** Each machine wears with use and slows, down to about half speed. A maintenance depot, fed gears or plates, keeps the machines in its reach in repair, giving the earliest goods a late-game use. Wear settles within a few minutes of running, so the projection still holds for time away.
-3. **Rust (prestige 5).** Goods lose a little purity for every belt tile they ride (lifts and bridges excepted), so compact layouts pay and the big late rooms invite trouble. Coated belts (research) slow it. It needs purity in play, which every level from 1 has.
-4. **Charters (prestige 6).** At each fresh start from here, the confirm screen offers three charters to choose from, for example electronics sell for 50% more while smelting runs 20% slower. The charter lives in the state and works through `bonuses()`, `saleValue` and `craftRate`. It is cheap to build and makes each later run different.
-5. **Beyond.** Levels past the last mechanic keep adding 10% speed and a staff place (up to 6). New mechanics append to `LEVELS`; their order is the only thing that numbers them, so they can be reordered without touching their code, as purity and pollution were.
+1. **Charters (prestige 6).** At each fresh start from here, the confirm screen offers three charters to choose from, for example electronics sell for 50% more while smelting runs 20% slower. The charter lives in the state and works through `bonuses()`, `saleValue` and `craftRate`. It is cheap to build and makes each later run different.
+2. **Beyond.** Levels past the last mechanic keep adding 10% speed and a staff place (up to 6). New mechanics append to `LEVELS`; their order is the only thing that numbers them, so they can be reordered without touching their code, as purity and pollution were.

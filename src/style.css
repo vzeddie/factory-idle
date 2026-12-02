@@ -161,6 +161,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .ledger { gap: 4px; }
 .ledger .row { flex-wrap: nowrap; }
 .ledger b { font-weight: 400; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.ledger.conditions .cond p { font-size: 15px; margin: 0 0 4px; }
+.ledger.conditions b.bad { color: var(--bad); }
 .share { width: 56px; height: 9px; flex: none; background: #6b4a34; border: 2px solid var(--line); box-sizing: content-box; }
 .share i { display: block; height: 100%; background: var(--gold); }
 #tabs button.ping[data-tab="journal"]::after { background: var(--gold); }

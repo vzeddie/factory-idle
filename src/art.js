@@ -64,7 +64,7 @@ const FONT = {
   3: ['111', '001', '111', '001', '111'], 4: ['101', '101', '111', '001', '001'], 5: ['111', '100', '111', '001', '111'],
   6: ['111', '100', '111', '101', '111'], 7: ['111', '001', '001', '010', '010'], 8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'], '%': ['101', '001', '010', '100', '101'],
-  '.': ['0', '0', '0', '0', '1'], '-': ['000', '000', '111', '000', '000'],
+  '.': ['0', '0', '0', '0', '1'], '-': ['000', '000', '111', '000', '000'], '+': ['000', '010', '111', '010', '000'],
   '^': ['00100', '01110', '10101', '00100', '00100'], v: ['00100', '00100', '10101', '01110', '00100'],
 };
 const SKIN = ['#f3c9a5', '#d9a278', '#b07850', '#845636', '#e8b48c', '#6a432b'];
@@ -189,7 +189,8 @@ function ports(g, c, o) {
   o = o || {};
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
-  if (c.t === 'lift' || c.t === 'scrubber') { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
+  if (c.t === 'lift' || F.BURNERS[c.t]) { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
+  if (c.t === 'solar') return; // takes nothing in
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -517,6 +518,34 @@ function scrubber(g, c, time, on) {
   for (let k = 0; k < F.SCRUB.hold; k++) px(g, 6 + k * 3, 18, 2, 2, k < (c.fx || 0) ? '#e6cf86' : '#2f5e4c');
   if (on) px(g, 10 + step(time, 5, 3), 0, 3, 1, 'rgba(235,255,248,.85)'); // clean air leaving the top
 }
+/* A coal generator: a squat boiler with a chimney, a firebox that glows while it burns, and a gauge of the coal it holds. */
+function generator(g, c, time, on) {
+  body(g, '#4d4f5c');
+  stack(g, 17, '#6b5a55', on, step(time, 7, 3));
+  px(g, 4, 6, 11, 11, LINE); px(g, 5, 7, 9, 9, '#2b2d36');
+  if (on) { const f = step(time, 9, 3); px(g, 6, 11 + (f === 1), 7, 4, '#ff7a1a'); px(g, 7 + f, 10, 3, 3, GOLD); px(g, 8, 13, 2, 1, '#fff3b0'); }
+  else px(g, 6, 14, 7, 1, '#5a3a2a');
+  for (let k = 0; k < F.BURNERS.generator.hold; k++) px(g, 16, 9 + k * 3, 4, 2, k < (c.fx || 0) ? '#3b3f45' : '#757986');
+  px(g, 5, 18, 14, 1, '#ffd23f'); // the busbar
+}
+/* A maintenance depot: a tool cabinet with a wrench on its door, a lamp that blinks while it works, and its gears. */
+function depot(g, c, time, on) {
+  body(g, '#c08a3e');
+  px(g, 4, 4, 16, 13, LINE); px(g, 5, 5, 14, 11, '#8a5a28'); px(g, 5, 5, 14, 1, '#d9a860');
+  for (let k = 0; k < 5; k++) px(g, 7 + k * 2, 13 - k * 2, 2, 2, '#d7dde2'); // the wrench
+  px(g, 6, 13, 3, 3, '#d7dde2'); px(g, 15, 5, 3, 3, '#d7dde2'); px(g, 16, 6, 1, 1, '#8a5a28');
+  px(g, 3, 1, 4, 3, LINE); px(g, 4, 2, 2, 1, on && step(time, 3, 2) ? '#ffd23f' : '#6b4a2a'); // the lamp
+  for (let k = 0; k < F.BURNERS.depot.hold; k++) px(g, 6 + k * 3, 18, 2, 2, k < (c.fx || 0) ? '#d7dde2' : '#6b4a2a');
+}
+/* A solar panel: a tilted grid of blue cells in a frame, with a glint that crosses it. */
+function solar(g, time) {
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+  px(g, 1, 3, 22, 18, LINE); px(g, 2, 4, 20, 16, '#c9d2d8');
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) { px(g, 3 + x * 5, 5 + y * 5, 4, 4, '#1f4f9a'); px(g, 3 + x * 5, 5 + y * 5, 4, 1, '#3f7fd8'); }
+  const k = step(time, 2, 12);
+  if (k < 4) for (let y = 0; y < 3; y++) px(g, 3 + k * 5, 6 + y * 5, 1, 1, '#ffffff');
+  px(g, 10, 20, 4, 3, LINE); px(g, 11, 20, 2, 2, '#757986'); // the post
+}
 function sorter(g, c) {
   px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
   px(g, 7, 7, 10, 10, LINE); px(g, 8, 8, 8, 8, '#2c3044');
@@ -572,6 +601,9 @@ function tile(g, c, o) {
   }
   if (c.t === 'sorter') sorter(g, c);
   else if (c.t === 'scrubber') scrubber(g, c, time, on);
+  else if (c.t === 'generator') generator(g, c, time, on);
+  else if (c.t === 'depot') depot(g, c, time, on);
+  else if (c.t === 'solar') { solar(g, time); return; }
   else if (c.t === 'buyer') buyer(g, c, time, on);
   else if (c.t === 'lift' || c.t === 'exit') {
     const up = c.t === 'lift', base = up ? '#e58a25' : '#5f9a3e', label = String((up ? c.to : c.from) + 1);
