@@ -41,3 +41,11 @@ Idea 2's head start became seed money and RP from prestige 1 (2026-12-02-SEED_MO
 - `speedOf` (one line, plus the cap), and the text that says "10% faster" (levels in `src/words.js`, welcome and teaser cards in `src/ui.js`).
 - Retune mechanics with the pacing model at each level.
 - A test that the fastest belt at the cap moves less than a tile per step.
+
+## Tasks (work package 3, see 2026-12-02-AGENT_TASKS.md)
+
+- [ ] `speedOf(n) = min(3, 1 + 0.2n)`; drop `PRESTIGE.speed` or repurpose it as the step (0.2) and add the cap (3).
+- [ ] Every text that says "10% faster" (level text in `words.js`, welcome, teaser and Journal cards in `ui.js`, README, spec).
+- [ ] 15× cap in the frame loop: run at `min(ui.speed, 15 / F.clock(S))`, dev build included; the speed button shows the real figure.
+- [ ] Test: the fastest belt at the cap (all belt upgrades, full Overclock, prestige 10) moves under a tile per step.
+- [ ] `node tools/pacing.js --prestige 1` … `5`: retune each mechanic so its level stays in band.

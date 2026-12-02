@@ -63,3 +63,11 @@ If you'd rather keep it purely banked time: unlocks only decide which speeds the
 
 - Speeds offered by earnings, level and rooms; free before the Foundry, warp after; 8× spends 7 s of warp a second.
 - Pacing: teach the model the free window and keep the band.
+
+## Tasks (work package 3, see 2026-12-02-AGENT_TASKS.md)
+
+- [ ] Engine helper `freeFast(s)`: true while the Foundry isn't bought (rooms < 4) and either `level(s) >= 1` or `s.earned >= 250000`.
+- [ ] `cycleSpeed`: offer 2× when `freeFast` or warp is banked; 4× only with warp. In the frame loop, 2× during `freeFast` spends no warp; above 2× spends warp as today.
+- [ ] Toasts: when free 2× first unlocks, and when buying the Foundry ends it.
+- [ ] Pacing model: play at 2× while `freeFast` (production and waits at 2×, building at real time), as measured in the plan.
+- [ ] Tests: offered speeds by earnings, level and rooms; no warp spent at free 2×.

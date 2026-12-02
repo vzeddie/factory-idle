@@ -46,3 +46,13 @@ Roughly the size of PR #36 each.
 ## Size
 
 The HTML is 683 KB with five looks (432 KB before any). Four more adds roughly 250 KB, to ~930 KB; the APK grows less (it's compressed). Fine for a single file, but worth knowing if you plan many more: past ~10 looks I'd lazy-load art per look.
+
+## Tasks (work packages 4–7, one look each, strictly one after another; see 2026-12-02-AGENT_TASKS.md)
+
+For each look:
+- [ ] Name sheet: every dictionary entry in `src/words.js` for the new column, plus money and RP units. Publish it for the user's review and **stop until they approve it**.
+- [ ] Facts (educational looks only): one per good, each checked against a source; red "Game licence" notes where needed.
+- [ ] `src/words.js`: the column, the `SKINS` entry (`first` for Living Reef and Stardust; `edu` for both), `FACTS`.
+- [ ] `src/art-<id>.js`, `build.js`, `src/style.css` colour block, the art test.
+- [ ] `node test/engine.test.js`, `node tools/pacing.js` (unchanged), `node build.js && node tools/skin-check.js`; screenshots of the picker, the Garage and a late room for the user.
+- [ ] README and the spec's "Skins" section.

@@ -105,3 +105,12 @@ A huge build that takes deliveries in stages: e.g. 5,000 robots, then 2,000 sate
 5. Maybe a new room sized for big machines, since the late rooms are already full by then. Optional.
 
 Big: roughly the size of the pollution or power levels each, plus art for 9 looks.
+
+## Tasks (work package 9, after Charters; see 2026-12-02-AGENT_TASKS.md)
+
+- [ ] With the user: pick which machines (suggested: Arc foundry, Catalytic reactor, Heat core) and confirm prestige 7.
+- [ ] Name sheet for those machines and any new goods (the catalyst) in every look; user review.
+- [ ] Engine: `LEVELS` entry (`mech: 'mega'`), machines using `isBig`/`footSize`, `mixed`, `makes`, `BURNERS`; new code for the catalyst loop (and programmable recipe if chosen); research and milestones with `mech`.
+- [ ] Pacing model taught to build them; `node tools/pacing.js --prestige 7`.
+- [ ] Art for every look (big, animated, through `double()`).
+- [ ] Spec section, README, tests.

@@ -82,3 +82,12 @@ Wages are weight × 0.2% × (rooms/8)². In the Garage a Common on the floor tak
 ## Work
 
 Reach roll ~50 lines + three new shapes + card diagram; rarity odds and removing pity ~5 lines; wage threshold ~10 lines + 5 dictionary entries. Tests: reach odds and shapes, old staff keep base reach, no guaranteed Rare, wage below threshold is exactly 0.
+
+## Tasks (work package 2, see 2026-12-02-AGENT_TASKS.md)
+
+- [ ] `reachCells`: radius up to 4, shapes 4–6 (squares of radius 2, 3, 4).
+- [ ] Staff carry `reach`; rolled in `makeStaff` from a per-rarity table; promotion re-rolls; old saves default to the rarity's base (Legendary base becomes 4). Use `a.reach` wherever `RARITY[a.rar].reach` is read today (mods, wageWeight, reach preview).
+- [ ] Staff card: a small reach diagram.
+- [ ] Remove `PITY` and `pity()`; Rare odds `[0, 18, 1.2]`.
+- [ ] Wage: share below 0.0001 (0.01%) is exactly 0; card shows a dictionary line per look (`words.js`) instead of the percentage; Ledger skips them.
+- [ ] Tests from the plan; `node tools/pacing.js` (Star hire, Dream team, whole band) and fix anything that drifts out.

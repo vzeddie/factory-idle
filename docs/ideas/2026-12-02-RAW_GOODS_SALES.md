@@ -32,3 +32,10 @@ Coal (blast furnace) and sand (refinery, grinder, crusher) are raw goods **and**
 - `saleValue` / `labValue` of each raw good is 10% of before; slag and scrap likewise.
 - Every recipe still at least doubles its inputs' value (inputs only got cheaper).
 - Pacing band still passes.
+
+## Tasks (work package 2, see 2026-12-02-AGENT_TASKS.md)
+
+- [ ] `RAW = 0.1` applied in `saleValue` and `labValue` for goods in `BUY_COST` (after purity's `worth`).
+- [ ] Slag and scrap values and RP to a tenth in `ITEMS`.
+- [ ] Seller tip and item info: the "tenth of their value" fact, in every look.
+- [ ] Tests from the plan; pacing band (byproduct coal and sand income drops).

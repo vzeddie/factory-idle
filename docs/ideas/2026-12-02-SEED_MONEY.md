@@ -34,3 +34,10 @@ The user's idea (2026-12-02), revised the same day: no ready-built factory ("eac
 - UI: the line on the last start-over screen and the welcome card.
 - Tests: amounts per level and the cap; seed not counted as earned or studied.
 - Pacing model: start prestige runs with the seed (`node tools/pacing.js --prestige N` should show slightly earlier first rooms).
+
+## Tasks (work package 3, see 2026-12-02-AGENT_TASKS.md)
+
+- [ ] `seedOf(level)` in the engine; added to money and RP in the fresh-start code, not to `earned` or studied totals; Ledger line "Seed money".
+- [ ] Last start-over screen and welcome card show the amounts; words for each look.
+- [ ] Pacing model starts prestige runs with the seed.
+- [ ] Tests from the plan.
