@@ -1,19 +1,24 @@
 /* Foundry Floor pixel art. Everything is drawn in art pixels, 24 to a tile, and scaled up by the page.
-   Nothing touches the DOM until something is drawn, so Node can check the sprite data. */
+   Nothing touches the DOM until something is drawn, so Node can check the sprite data.
+   This file draws the industrial skin and holds what every skin shares. The other skins (art-scifi.js,
+   art-fantasy.js) register with addSkin; useSkin picks the one in use, and everything is drawn again in it. */
 (function (root) {
 'use strict';
 const F = root.FF || require('./engine.js');
 const { ITEMS, MACHINES, ROOMS, TIERS, DX, DY, RARITY, opp } = F;
-const T = 24, MID = T / 2, LINE = '#241410', GOLD = '#ffd23f';
-const SURFACE = '#4b465c', CHEVRON = '#b6acd8', RAIL = '#a7b0c2', RAIL_HI = '#dde3ee';
+const T = 24, MID = T / 2;
+// The skin in use sets these (see useSkin): the outline colour, the accent, and the belts'.
+let LINE = '#241410', GOLD = '#ffd23f';
+let SURFACE = '#4b465c', CHEVRON = '#b6acd8', RAIL = '#a7b0c2', RAIL_HI = '#dde3ee';
 const JAM_SURFACE = '#6e2f38', JAM_CHEVRON = '#e8604f'; // a line that has stopped
 const QUEUE_SURFACE = '#6b5530', QUEUE_CHEVRON = '#f2c14e'; // a line that is queuing but still moving
-// Arrowheads on the edges of fixtures: [fill, outline, shine]
-const PORT = {
+// Arrowheads on the edges of fixtures: [fill, outline, shine]. The same in every skin, so the arrows always read alike.
+const portColours = () => ({
   in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
   by: ['#2a2c35', '#ff8a3d', '#6b6f7e'], low: ['#8d899c', LINE, '#c9c6d6'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
   prio: ['#ffffff', LINE, '#ffd23f'], // a splitter's priority side
-};
+});
+let PORT = portColours();
 
 /* ---------- sprites: one character per art pixel, "." is clear ---------- */
 const SHAPES = {
@@ -90,8 +95,16 @@ function rows(g, art, pal, x, y, k) {
   x = x || 0; y = y || 0; k = k || 1;
   art.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (col) px(g, x + i * k, y + j * k, k, k, col); } });
 }
-const basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: GOLD, s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43' };
-const sprite = id => { const it = ITEMS[id]; return cached('item:' + id, 10, 10, c => rows(c, SHAPES[it.shape], Object.assign({}, basePalette, { m: it.c, l: light(it.c), d: dark(it.c) }))); };
+// Sprite letters: o outline, m l d the good's colour (and lighter and darker), w white, k near black, y gold, s silver,
+// b blue, r red, g the skin's glow.
+const palette = () => ({ o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: S.glow });
+let basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GOLD };
+/* A good's [shape, colour] in the skin in use: the industrial skin uses the engine's own. */
+const lookOf = id => S.items ? S.items[id] : [ITEMS[id].shape, ITEMS[id].c];
+const sprite = id => {
+  const [shape, col] = lookOf(id);
+  return cached('item:' + id, 10, 10, c => rows(c, S.shapes[shape] || SHAPES[shape], Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) })));
+};
 // Purity marks (a good's tier pip, a machine's minimum) show only while purity is in play; the interface says so.
 let pureShown = true;
 const showPurity = on => { pureShown = !!on; };
@@ -165,8 +178,9 @@ function bridge(g, vFrom, hFrom, frame) {
   g.drawImage(track([vFrom], [opp(vFrom)], frame), 0, 0);
   px(g, 0, 3, T, 19, 'rgba(20,8,4,.4)');
   g.drawImage(track([hFrom], [opp(hFrom)], frame), 0, 0);
+  const [hi, lo] = S.deck; // the bridge's two rails, in the skin's colours
   for (const y of [2, 19]) {
-    px(g, 1, y, 22, 4, LINE); px(g, 2, y + 1, 20, 1, '#ffe58a'); px(g, 2, y + 2, 20, 1, '#d99b16');
+    px(g, 1, y, 22, 4, LINE); px(g, 2, y + 1, 20, 1, hi); px(g, 2, y + 2, 20, 1, lo);
     for (const x of [1, 11, 20]) { px(g, x, y - 1, 3, 5, LINE); px(g, x + 1, y, 1, 3, GOLD); }
   }
 }
@@ -246,13 +260,13 @@ function stash(g, c, rec, x, y, w) {
 }
 /* A big building: its machinery repeated on every tile, and a wide hatch showing the product in the middle. */
 function bigTile(g, c, o, fw, fh) {
-  const look = LOOK[c.t], W = fw * T, H = fh * T, time = o.time || 0, on = !!o.working;
-  bigBody(g, look[0], W, H);
+  const look = S.looks[c.t], W = fw * T, H = fh * T, time = o.time || 0, on = !!o.working;
+  S.bigBody(g, look[0], W, H);
   for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) { g.save(); g.translate(x * T, y * T); look[2](g, time + (x + y) * .37, on); g.restore(); }
   const k = fw > 1 && fh > 1 ? 2 : 1, hs = 14 * k, x0 = Math.round(W / 2 - hs / 2), y0 = Math.round(H / 2 - hs / 2) - k;
   px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
   const rec = MACHINES[c.t];
-  if (!rec) rows(g, c.t === 'bigsell' ? COIN : FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
+  if (!rec) rows(g, c.t === 'bigsell' ? S.coin : S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
   else {
     item(g, rec.out, W / 2, y0 + hs / 2, undefined, k);
     if (c.p !== null && c.p !== undefined) {
@@ -519,7 +533,7 @@ const LOOK = {
 const TRIM = ['#e2cba8', '#e39a5c', '#dfe8f2', '#ffd23f', '#9ff6ff', '#ff9ff0'];
 function buyer(g, c, time, on) {
   body(g, '#8d6440');
-  const trim = TRIM[c.g || 0];
+  const trim = S.trim[c.g || 0];
   for (let k = 0; k < 4; k++) { px(g, 2 + k, 2 + k, 1, 1, trim); px(g, 21 - k, 2 + k, 1, 1, trim); }
   for (const x of [2, 20]) px(g, x, 6, 2, 12, dark(trim, .25));
   px(g, 2, 2, 20, 1, trim);
@@ -593,9 +607,9 @@ function crate(g) {
   for (const [x, y] of [[3, 3], [19, 3], [3, 19], [19, 19]]) px(g, x, y, 2, 2, '#4a3a34');
 }
 function person(g, a, x, y, time) {
-  const look = a.look | 0, hat = RARITY[a.rar].c, skin = SKIN[(look >> 3) % 6], shirt = SHIRT[look % 6];
+  const P = S.person, look = a.look | 0, hat = RARITY[a.rar].c, skin = SKIN[(look >> 3) % 6], shirt = P.shirts[look % P.shirts.length];
   const blink = time !== undefined && (time + (look % 97) / 10) % 4 < .15;
-  rows(g, PERSON, { o: LINE, h: hat, H: dark(hat, .3), w: light(hat, .65), s: skin, e: blink ? dark(skin, .2) : '#1b1210', m: dark(skin, .35), t: shirt, T: dark(shirt, .3) }, x, y);
+  rows(g, P.rows, { o: LINE, h: hat, H: dark(hat, .3), w: light(hat, .65), s: skin, e: blink ? dark(skin, .2) : '#1b1210', m: dark(skin, .35), t: shirt, T: dark(shirt, .3), g: S.glow, v: P.visor || '#1b1210' }, x, y);
 }
 function mat(g, rar) {
   const ring = RARITY[rar].c;
@@ -603,53 +617,65 @@ function mat(g, rar) {
     const cut = Math.max(0, 4 - Math.min(y - 1, 22 - y));
     px(g, 1 + cut, y, 22 - cut * 2, 1, LINE);
     if (y > 1 && y < 22) px(g, 2 + cut, y, 20 - cut * 2, 1, ring);
-    if (y > 3 && y < 20) px(g, 4 + cut, y, 16 - cut * 2, 1, '#4a342a');
+    if (y > 3 && y < 20) px(g, 4 + cut, y, 16 - cut * 2, 1, S.person.mat);
   }
 }
 function portrait(g, a, time) { mat(g, a.rar); person(g, a, 5, 4, time); }
+
+function split(g) {
+  px(g, 4, 4, 16, 16, LINE); px(g, 5, 5, 14, 14, '#5f7688'); px(g, 5, 5, 14, 1, '#c5d5e0'); px(g, 5, 17, 14, 2, '#3f5363');
+  px(g, 9, 9, 6, 6, LINE); px(g, 10, 10, 4, 4, '#c5d5e0'); // the hub; its arrows are ports
+}
+/* A lift's entry (orange, ^) and exit (green, v), with the number of the room at the other end. */
+function lift(g, c) {
+  const up = c.t === 'lift', base = up ? '#e58a25' : '#5f9a3e';
+  body(g, base);
+  liftLabel(g, c, '#fff6dc');
+}
+function liftLabel(g, c, col, x = 0, y = 0) { // shared: every skin numbers its lifts the same way
+  const up = c.t === 'lift', label = String((up ? c.to : c.from) + 1), mark = up ? '^' : 'v';
+  for (const [dx, ink] of [[1, LINE], [0, col]]) { text(g, mark, 5 + dx + x, 9 + dx + y, ink, 1); text(g, label, 12 + dx + x, 6 + dx + y, ink, 2); } // clear of the edge arrows
+}
+function seller(g, c, time) {
+  body(g, '#e0a21c');
+  for (let x = 2; x < 22; x++) {
+    const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e';
+    px(g, x, 2, 1, 4, col); if ((x - 2) % 4 === 1 || (x - 2) % 4 === 2) px(g, x, 6, 1, 1, col);
+  }
+  px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
+  rows(g, COIN, basePalette, 7, 8);
+  if (Math.floor(time * 2) % 4 === 0) px(g, 9, 10, 1, 2, '#ffffff');
+}
 
 /* One fixture with its top left at (0,0). Belts underneath are drawn by the caller. */
 function tile(g, c, o) {
   o = o || {};
   const time = o.time || 0, on = !!o.working;
   if (c.t === 'wall') return;
-  if (c.t === 'pillar') return crate(g);
-  if (c.t === 'partition') return partition(g);
+  if (c.t === 'pillar') return S.crate(g);
+  if (c.t === 'partition') return S.partition(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (F.isBig(c.t)) { const [fw, fh] = F.footSize(c.t, c.d); return bigTile(g, c, o, fw, fh); } // its arrows are drawn by the floor
   if (c.t === 'split') {
-    px(g, 4, 4, 16, 16, LINE); px(g, 5, 5, 14, 14, '#5f7688'); px(g, 5, 5, 14, 1, '#c5d5e0'); px(g, 5, 17, 14, 2, '#3f5363');
-    px(g, 9, 9, 6, 6, LINE); px(g, 10, 10, 4, 4, '#c5d5e0'); // the hub; its arrows are ports
+    S.split(g, c);
     if (o.ports !== false) ports(g, c, o);
     return;
   }
-  if (c.t === 'sorter') sorter(g, c);
-  else if (c.t === 'scrubber') scrubber(g, c, time, on);
-  else if (c.t === 'generator') generator(g, c, time, on);
-  else if (c.t === 'depot') depot(g, c, time, on);
-  else if (c.t === 'solar') { solar(g, time); return; }
-  else if (c.t === 'buyer') buyer(g, c, time, on);
-  else if (c.t === 'lift' || c.t === 'exit') {
-    const up = c.t === 'lift', base = up ? '#e58a25' : '#5f9a3e', label = String((up ? c.to : c.from) + 1);
-    body(g, base);
-    const mark = up ? '^' : 'v';
-    for (const [dx, col] of [[1, LINE], [0, '#fff6dc']]) { text(g, mark, 5 + dx, 9 + dx, col, 1); text(g, label, 12 + dx, 6 + dx, col, 2); } // clear of the edge arrows
-  } else if (c.t === 'seller') {
-    body(g, '#e0a21c');
-    for (let x = 2; x < 22; x++) {
-      const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e';
-      px(g, x, 2, 1, 4, col); if ((x - 2) % 4 === 1 || (x - 2) % 4 === 2) px(g, x, 6, 1, 1, col);
-    }
-    px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
-    rows(g, COIN, basePalette, 7, 8);
-    if (Math.floor(time * 2) % 4 === 0) px(g, 9, 10, 1, 2, '#ffffff');
-  } else {
-    const look = LOOK[c.t];
+  if (c.t === 'sorter') S.sorter(g, c);
+  else if (c.t === 'scrubber') S.scrubber(g, c, time, on);
+  else if (c.t === 'generator') S.generator(g, c, time, on);
+  else if (c.t === 'depot') S.depot(g, c, time, on);
+  else if (c.t === 'solar') { S.solar(g, time); return; }
+  else if (c.t === 'buyer') S.buyer(g, c, time, on);
+  else if (c.t === 'lift' || c.t === 'exit') S.lift(g, c, time);
+  else if (c.t === 'seller') S.seller(g, c, time);
+  else {
+    const look = S.looks[c.t];
     if (!look) return;
-    body(g, look[0]);
+    S.body(g, look[0]);
     look[2](g, time, on);
-    hatch(g, look[1]);
-    if (c.t === 'lab') rows(g, FLASK, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
+    S.hatch(g, look[1]);
+    if (c.t === 'lab') rows(g, S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
     else {
       const rec = MACHINES[c.t];
       item(g, rec.out || 'flux', 12, 10);
@@ -732,7 +758,7 @@ function brackets(g, color, W = T, H = T) {
   }
 }
 const SPARK = ['..ooo..', '.oyyyo.', 'oywyyyo', 'oywyyyo', 'oyyyyyo', '.oyyyo.', '..ooo..'];
-function coin(g, x, y) { rows(g, SPARK, basePalette, x, y); }
+function coin(g, x, y) { rows(g, S.spark, basePalette, x, y); }
 function glyph(g, id) { rows(g, ICONS[id], basePalette); } // 12 x 12
 
 /* ---------- floors ---------- */
@@ -816,35 +842,41 @@ const FLOORS = [
 function floor(room) {
   const def = ROOMS[room], w = def.w * T, h = def.h * T;
   return cached('floor:' + room, w, h, g => {
-    FLOORS[room % FLOORS.length](g, w, h, random(41 + room * 97));
+    S.floors[room % S.floors.length](g, w, h, random(41 + room * 97));
     for (let x = 0; x < w; x += T) { px(g, x + T - 1, 0, 1, h, 'rgba(30,14,8,.2)'); px(g, x, 0, 1, h, 'rgba(255,255,255,.09)'); }
     for (let y = 0; y < h; y += T) { px(g, 0, y + T - 1, w, 1, 'rgba(30,14,8,.2)'); px(g, 0, y, w, 1, 'rgba(255,255,255,.09)'); }
     const solid = (x, y) => x >= 0 && y >= 0 && x < def.w && y < def.h && def.plan[y][x] === '#';
     const open = (x, y) => x >= 0 && y >= 0 && x < def.w && y < def.h && !solid(x, y);
     for (let y = 0; y < def.h; y++) for (let x = 0; x < def.w; x++) {
       if (!solid(x, y)) continue;
-      const X = x * T, Y = y * T;
-      px(g, X, Y, T, T, '#2a1611');
-      for (let row = 0; row < T; row += 6) for (let bx = (row % 12 ? -6 : 0); bx < T; bx += 12) px(g, X + Math.max(0, bx), Y + row, Math.min(11, T - Math.max(0, bx), 11 + bx), 5, '#4a281f');
-      // A wooden lip wherever the wall meets floor.
-      for (let side = 0; side < 4; side++) {
-        if (!open(x + DX[side], y + DY[side])) continue;
-        [LINE, '#e0a560', '#ad6f3a', LINE].forEach((col, k) => {
-          if (side === 0) px(g, X, Y + k, T, 1, col); else if (side === 2) px(g, X, Y + T - 1 - k, T, 1, col);
-          else if (side === 3) px(g, X + k, Y, 1, T, col); else px(g, X + T - 1 - k, Y, 1, T, col);
-        });
-      }
+      S.wall(g, x * T, y * T, [0, 1, 2, 3].filter(side => open(x + DX[side], y + DY[side])));
     }
+  });
+}
+/* Where a wall stands in a room, and the sides it meets open floor on. The industrial wall is brick with a wooden lip. */
+function wall(g, X, Y, sides) {
+  px(g, X, Y, T, T, '#2a1611');
+  for (let row = 0; row < T; row += 6) for (let bx = (row % 12 ? -6 : 0); bx < T; bx += 12) px(g, X + Math.max(0, bx), Y + row, Math.min(11, T - Math.max(0, bx), 11 + bx), 5, '#4a281f');
+  for (const side of sides) lip(g, X, Y, side, [LINE, '#e0a560', '#ad6f3a', LINE]);
+}
+/* Bands of colour along one side of a wall tile, outermost first: where a wall meets the floor. */
+function lip(g, X, Y, side, bands) {
+  bands.forEach((col, k) => {
+    if (side === 0) px(g, X, Y + k, T, 1, col); else if (side === 2) px(g, X, Y + T - 1 - k, T, 1, col);
+    else if (side === 3) px(g, X + k, Y, 1, T, col); else px(g, X + T - 1 - k, Y, 1, T, col);
   });
 }
 
 /* ---------- page textures (CSS backgrounds) ---------- */
-function textures() {
-  const url = (w, h, paint) => {
-    const k = 3, c = surface(w * k, h * k), g = c.getContext('2d');
-    g.scale(k, k); paint(g, random(w * 31 + h));
-    return `url(${c.toDataURL()})`;
-  };
+// Each skin paints four: brick (behind everything), wood (the lower bar), board (the top and tab bars), paper (cards).
+const textureUrl = (w, h, paint) => {
+  const k = 3, c = surface(w * k, h * k), g = c.getContext('2d');
+  g.scale(k, k); paint(g, random(w * 31 + h));
+  return `url(${c.toDataURL()})`;
+};
+const textures = () => S.textures();
+function industrialTextures() {
+  const url = textureUrl;
   const planks = (base, seam) => (g, r) => {
     for (let y = 0; y < 32; y += 8) {
       const c = mix(base, r() < .5 ? '#000000' : '#ffffff', r() * .07), joint = (r() * 60) | 0;
@@ -870,7 +902,42 @@ function textures() {
   };
 }
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures };
+/* ---------- skins ---------- */
+// What a skin draws. Every skin gives all of it (the tests check): its outline, accent and glow colours, its belts
+// and bridge rails, each good's [shape, colour] and any shapes of its own, a machine body, big-building body and
+// hatch, a look for every machine (and the lab and big buildings), the special buildings, staff, floors for every
+// room, walls, page textures, and the colour smog hangs over the floor in.
+const INDUSTRIAL = {
+  line: '#241410', gold: '#ffd23f', glow: '#ffd23f',
+  belt: { surface: '#4b465c', chevron: '#b6acd8', rail: '#a7b0c2', railHi: '#dde3ee' },
+  deck: ['#ffe58a', '#d99b16'],
+  items: null, shapes: SHAPES, // the engine's own shapes and colours
+  body, bigBody, hatch, looks: LOOK, trim: TRIM,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate,
+  person: { rows: PERSON, shirts: SHIRT, mat: '#4a342a' },
+  coin: COIN, flask: FLASK, spark: SPARK,
+  floors: FLOORS, wall, textures: industrialTextures, haze: [92, 70, 44],
+};
+const SKINS = { industrial: INDUSTRIAL };
+let S = INDUSTRIAL;
+const addSkin = (id, def) => { SKINS[id] = def; };
+/* Draw in a skin from now on. Returns whether it has art of its own (an unknown skin draws as industrial). */
+function useSkin(id) {
+  S = SKINS[id] || INDUSTRIAL;
+  LINE = S.line; GOLD = S.gold;
+  ({ surface: SURFACE, chevron: CHEVRON, rail: RAIL, railHi: RAIL_HI } = S.belt);
+  PORT = portColours(); basePalette = palette();
+  cache.clear();
+  return S === SKINS[id];
+}
+const skinArt = id => SKINS[id];
+const haze = () => S.haze;
+// Helpers a skin's own file draws with.
+const kit = { T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
+  SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
+
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
+  INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
