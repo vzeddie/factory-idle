@@ -491,7 +491,7 @@ function takesAt(cells, r, j, from) {
   if (!c) return false;
   if (c.t === 'sub' || isBig(c.t)) { const a = anchorOf(cells, j); return !!cells[a] && portAt(cells, r, a, j, from) === 'in'; }
   if (isDoor(c.t)) return !c.ins || c.ins.includes(from);
-  return c.t === 'lift' || c.t === 'scrubber' || (c.t !== 'split' && takesFrom(c, from));
+  return c.t === 'lift' || own(BURNERS, c.t) || (c.t !== 'split' && takesFrom(c, from));
 }
 
 const BUILD = {
@@ -507,6 +507,8 @@ const BUILD = {
   bigsell: { n: 'Wholesale dock', cost: 2500 },
   biglab: { n: 'Lab hall', cost: 6000 },
   scrubber: { n: 'Scrubber', cost: 8000, mech: 'pollution' }, // only at prestige levels with pollution
+  generator: { n: 'Coal generator', cost: 1200, mech: 'power' },
+  solar: { n: 'Solar panel', cost: 300, mech: 'power' },
 };
 for (const k in MACHINES) BUILD[k] = Object.assign({ n: MACHINES[k].n, cost: MACHINES[k].cost }, MACHINES[k].mech ? { mech: MACHINES[k].mech } : {});
 
@@ -573,6 +575,11 @@ const RESEARCH = [
   T('scrubbing', 'Scrubbing', 60000, ['fluxing'], [['make', 'flux', 30]], { machines: ['scrubber'], mech: 'pollution' }),
   T('catalysts', 'Catalysts', 2500000, ['scrubbing', 'gold'], [['study', 'flux', 40]], { bonus: { smog: 0.2 }, mech: 'pollution' }),
   T('stacks', 'Tall stacks', 20000000, ['catalysts', 'assembly'], [['sell', '*', 500000]], { bonus: { air: 0.25 }, mech: 'pollution' }),
+  // Power.
+  T('solar', 'Solar power', 60, ['logistics'], [['make', 'iron_ingot', 150]], { machines: ['solar'], mech: 'power' }),
+  T('coalpower', 'Coal power', 900, ['alloys'], [['study', 'coal', 20]], { machines: ['generator'], mech: 'power' }),
+  T('drives', 'Efficient drives', 150000, ['coalpower', 'motors'], [['make', 'motor', 300]], { bonus: { power: 0.2 }, mech: 'power' }),
+  T('grid', 'Smart grid', 6000000, ['drives', 'circuits'], [['study', 'circuit', 300]], { bonus: { gen: 0.25 }, mech: 'power' }),
 ];
 // Upgrades bought with research points. Each stays hidden until a research or milestone opens it (see upOpen).
 // Each level costs `mult` times the last and then `steep` times more again for every level already bought, so
@@ -815,6 +822,7 @@ function newState() {
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
     legacy: { goods: [], ideas: [], miles: [], runs: [] }, // what earlier runs found, and how each went
     smog: 0, // smog made a second, smoothed (pollution only)
+    pw: { use: 0, gen: 0 }, // power drawn and made (generators and panels) a second, in kW, smoothed (power only)
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
@@ -837,7 +845,7 @@ function newCell(t, d, extra) {
   if (isMachine(t) && MACHINES[t].wash) Object.assign(c, { outIt: [], curIt: null }); // which ore each finished one is
   if (isMachine(t) && MACHINES[t].mixed) c.pass = []; // [item, purity] passing straight through
   if (isDoor(t)) c.ins = [c.d];
-  if (t === 'scrubber') Object.assign(c, { fx: 0, burn: 0 }); // flux waiting, and seconds left on the one burning
+  if (own(BURNERS, t)) Object.assign(c, { fx: 0, burn: 0 }); // fuel waiting, and seconds left on the one burning
   return Object.assign(c, extra || {});
 }
 
@@ -952,13 +960,17 @@ const MILESTONES = [
   // Pollution, at prestige levels that have it.
   Object.assign(Mi('blueskies', 'Blue skies', 'Own 20 machines while the air clears all your smog', '', s => [smogUnder(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'pollution' }),
   Object.assign(Mi('freshair', 'Fresh air', 'Burn 1,000 flux in scrubbers', '', s => [s.runs.scrubber || 0, 1000], s => !!s.research.scrubbing, { bonus: { smog: 0.1 } }), { mech: 'pollution' }),
+  // Power.
+  Object.assign(Mi('lightson', 'Lights on', 'Own 20 machines with no brownout', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'power' }),
+  Object.assign(Mi('sunny', 'Sunny side', 'Own 40 solar panels', '', s => [owned(s, 'solar'), 40], s => !!s.research.solar, { bonus: { speed: 0.03 } }), { mech: 'power' }),
+  Object.assign(Mi('surplus', 'Surplus', 'Have twice the power you use, with 40+ machines', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.05 } }), { mech: 'power' }),
   Object.assign(Mi('netzero', 'Net zero', 'Take out all the smog you make, with 40+ machines', '', s => [s.smog <= 0.01 && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('blueskies'), { bonus: { speed: 0.05 } }), { mech: 'pollution' }),
 ];
 const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s));
 const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= need; };
 /* What research and milestones add on top of everything else, as fractions. */
 function bonuses(s) {
-  const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0 }; // smog: less made; air: more cleared
+  const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0, power: 0, gen: 0 }; // smog: less made; air: more cleared; power: less drawn; gen: more made
   const add = x => { if (x) for (const k in x) b[k] += x[k]; };
   for (const t of RESEARCH) if (s.research[t.id] && live(s, t)) add(t.bonus);
   for (const m of MILESTONES) if (s.mile[m.id]) add(m.gives.bonus);
@@ -1000,6 +1012,8 @@ const LEVELS = [
     d: 'Every good now has a purity, from 0 to 100%. Purer goods sell and teach for more, up to 2.3 times as much, and advanced machines turn away anything below their minimum. Better contracts buy purer ore, sorters can split a line by purity, and the flux washer cleans ore.' },
   { mech: 'pollution', n: 'Pollution', tease: 'Something in the air. The next factory\'s work will leave a mark on the sky, and someone will want paying for it.',
     d: 'Purchasers, machines and sellers make smog as they work. Smog beyond what the air of your rooms can clear takes a share of every sale. Recycling waste, Clean mode and scrubbers cut it.' },
+  { mech: 'power', n: 'Power', tease: 'The lights flicker. The next factory will want more than the mains can give it.',
+    d: 'Purchasers and machines draw power while they work. Every room brings a little from the mains; solar panels and coal generators make more, though coal makes smog. When the floor wants more than it has, everything runs slower in proportion: a brownout, never a stop.' },
 ];
 const level = s => s.prestige || 0;
 const mech = (s, id) => LEVELS.slice(0, level(s)).some(L => L.mech === id) || (!!s.always && s.always.includes(id));
@@ -1495,7 +1509,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn']);
+  'jam', 'clogged', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* The tiles whose layout differs between `before` (a copy of s.rooms taken earlier) and now. */
@@ -1599,7 +1613,15 @@ const SMOG = {
   ease: 20, // seconds the smog reading takes to settle
   scrub: 0.5, // what a scrubbed building makes, as a share
 };
-const SCRUB = { fuel: 'flux', every: 8, hold: 4, reach: 2 }; // one flux runs a scrubber 8 s; it holds 4; it reaches the 8 tiles around it
+// Burners: buildings that burn a good fed from any side. One lasts `every` seconds and a burner holds `hold` more.
+// While one burns the building does its job: a scrubber halves the smog of the buildings in `reach` (2 is the 8 tiles
+// around it), a generator makes power.
+const BURNERS = {
+  scrubber: { fuel: 'flux', every: 8, hold: 4, reach: 2 },
+  generator: { fuel: 'coal', every: 4, hold: 4, reach: 0 },
+};
+const SCRUB = BURNERS.scrubber;
+const burning = c => !!c && own(BURNERS, c.t) && c.burn > 0;
 const AIR = ROOMS.map((_, r) => emptyRoom(r).filter(c => !c).length); // each room's floor tiles, before any blasting
 /* Smog the air of the rooms owned clears a second. Blasted partitions are floor too. */
 function clearing(s, B = bonuses(s)) {
@@ -1613,13 +1635,13 @@ const levy = s => mech(s, 'pollution') ? levyOf(s.smog, clearing(s)) : 0;
 const smogUnder = s => mech(s, 'pollution') && s.smog <= clearing(s);
 /* Smog a machine of kind t makes a second while it runs, before scrubbers and research. */
 const smogOf = (t, op) => own(SMOG.green, t) ? SMOG.green[t] : SMOG.run[MACHINES[t].group] * (SMOG.op[op] || 1);
-/* For each room, a map from each building (by its anchor tile) to the scrubbers that reach it. */
-function scrubCover(s) {
+/* For each room, a map from each building (by its anchor tile) to the burners of kind t that reach it. */
+function coverOf(s, t) {
   return s.rooms.map((cells, r) => {
     const cover = new Map();
     cells.forEach((c, i) => {
-      if (!c || c.t !== 'scrubber') return;
-      for (const k of reachCells(r, i, SCRUB.reach)) {
+      if (!c || c.t !== t) return;
+      for (const k of reachCells(r, i, BURNERS[t].reach)) {
         const j = anchorOf(cells, k);
         if (j < 0 || !cells[j] || isFixed(cells[j])) continue;
         if (!cover.has(j)) cover.set(j, []);
@@ -1629,7 +1651,32 @@ function scrubCover(s) {
     return cover;
   });
 }
+const scrubCover = s => coverOf(s, 'scrubber');
 const scrubbing = c => !!c && c.t === 'scrubber' && c.burn > 0;
+
+/* ---------- power (prestige 3 and up: see LEVELS) ---------- */
+// Purchasers and machines draw power while they work, and scrubbers while they burn. The mains give every room a
+// little, by its floor area; coal generators (while they burn, and making smog where pollution is in play) and solar
+// panels add more. When the floor wants more than it has, everything that draws power runs at supply ÷ demand of
+// its speed: a brownout, never a stop. Belts need no power.
+const POWER = {
+  buy: 0.5, run: { smelt: 2, parts: 1, combine: 1.5, assemble: 3 }, burner: 0.5, // kW drawn while working
+  mains: 0.2, // kW the mains give per floor tile of every room owned
+  gen: 8, solar: 2, // kW from a generator while it burns, and from a solar panel always
+  smog: 1.5, // smog a second a burning generator makes, where pollution is in play
+  ease: 5, // seconds the readings take to settle
+};
+function mains(s) {
+  let n = 0;
+  for (let r = 0; r < s.rooms.length; r++) n += AIR[r] + (s.open[r] ? s.open[r].length : 0);
+  return n * POWER.mains;
+}
+/* What a building draws (kW) while it works, before research. */
+const drawOf = t => isMachine(t) ? POWER.run[MACHINES[t].group] : t === 'buyer' ? POWER.buy : own(BURNERS, t) && t !== 'generator' ? POWER.burner : 0;
+const supplied = s => mains(s) + s.pw.gen;
+/* The share of full speed everything that draws power runs at: 1 unless demand passes supply. */
+const voltage = s => mech(s, 'power') && s.pw.use > 0 ? Math.min(1, supplied(s) / s.pw.use) : 1;
+const powerOK = s => mech(s, 'power') && voltage(s) >= 1;
 
 /* ---------- simulation ---------- */
 const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)); // Overclock and prestige: the whole floor runs faster
@@ -1722,7 +1769,7 @@ function canTake(c, from, it, pu, s) { // `s` decides whether purity is in play;
     case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
-    case 'scrubber': return it === SCRUB.fuel && c.fx < SCRUB.hold;
+    case 'scrubber': case 'generator': return it === BURNERS[c.t].fuel && c.fx < BURNERS[c.t].hold;
     default: return (wants(c, from, it) || spills(c, from, it)) && pu >= minPu(s, c.t);
   }
 }
@@ -1778,6 +1825,17 @@ function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, unpaid: false };
   sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); };
+  // Power drawn (kW) by a working building, and made by a generator or panel, this tick; each keeps its own reading.
+  function draw(r, j, kw) {
+    if (!sim.powered) return;
+    kw *= Math.max(0, 1 - sim.B.power); sim.use += kw;
+    const c = s.rooms[r][j]; if (c) c.pa = (c.pa || 0) + kw;
+  }
+  function supply(r, j, kw) {
+    if (!sim.powered) return;
+    kw *= 1 + sim.B.gen; sim.gen += kw;
+    const c = s.rooms[r][j]; if (c) c.pa = (c.pa || 0) - kw;
+  }
   sim.cover = scrubCover(s);
   // Smog made this tick (n is in smog, not smog a second). A building near a scrubber with flux makes half; research
   // cuts everything a little. What green machines take out is not scrubbed.
@@ -1816,7 +1874,7 @@ function createSim(s) {
         if (WASTE_ITEMS.includes(it)) emit(r, j, SMOG.dump);
         break;
       }
-      case 'scrubber': c.fx++; break;
+      case 'scrubber': case 'generator': c.fx++; break;
       default:
         if (MACHINES[c.t].mixed && c.inv[it] && c.inv[it].length >= 2 * need(MACHINES[c.t], it)) c.pass.push([it, pu]); // no room: on it goes
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
@@ -1870,6 +1928,8 @@ function createSim(s) {
     sim.B = bonuses(s); sim.route = routeLevel(s); sim.ahead = sim.route ? new Map() : null;
     // Pollution: this tick's sales pay the levy for the smog as it stands; what this tick makes moves the reading.
     sim.dirty = mech(s, 'pollution'); sim.smog = 0; sim.pure = pure(s);
+    // Power: this tick runs at the voltage the readings give; what it draws and makes moves them.
+    sim.powered = mech(s, 'power'); sim.use = 0; sim.gen = 0; sim.volt = voltage(s);
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
@@ -1886,7 +1946,7 @@ function createSim(s) {
         if (c.t === 'buyer') {
           const busy = c.out.length < 2;
           if (busy) {
-            c.p += DT * buyRate(s, m); emit(r, i, SMOG.buy * DT);
+            c.p += DT * buyRate(s, m) * sim.volt; emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
             if (c.p >= 1 - EPS) { c.p = Math.max(0, c.p - 1); buy(c, m); }
           }
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
@@ -1908,8 +1968,8 @@ function createSim(s) {
           if (c.p === null && ready()) start(0);
           const busy = c.p !== null;
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B) * opOf(c).speed;
-            c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT);
+            const inc = DT * craftRate(s, c.t, m, sim.B) * opOf(c).speed * sim.volt;
+            c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT); draw(r, i, drawOf(c.t));
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
               for (let k = makes(rec); k > 0; k--) c.out.push(c.cur);
@@ -1929,9 +1989,12 @@ function createSim(s) {
           if (c.out.length) src.push(r, i, 0);
           if (c.by.length) src.push(r, i, 1);
           if (c.pass && c.pass.length) src.push(r, i, 2);
-        } else if (c.t === 'scrubber') { // burns one flux at a time; while it burns, everything in reach makes half the smog
+        } else if (own(BURNERS, c.t)) { // burns one at a time: a scrubber halves smog in reach, a generator makes power
           if (c.burn > 0) c.burn = Math.max(0, c.burn - DT);
-          if (c.burn <= 0 && c.fx > 0) { c.fx--; c.burn += SCRUB.every; bump(s.runs, 'scrubber'); }
+          if (c.burn <= 0 && c.fx > 0) { c.fx--; c.burn += BURNERS[c.t].every; bump(s.runs, c.t); }
+          if (c.burn > 0 && c.t === 'generator') { supply(r, i, POWER.gen); emit(r, i, POWER.smog * DT); }
+          else if (c.burn > 0) draw(r, i, POWER.burner);
+        } else if (c.t === 'solar') { supply(r, i, POWER.solar);
         } else if (c.t === 'bridge') {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
@@ -1995,6 +2058,10 @@ function createSim(s) {
     // Whatever is still waiting queues up, and each tile keeps track of how blocked it has been.
     for (const cells of s.rooms) for (const c of cells) {
       if (!c) continue;
+      if (sim.powered && (c.pa || c.pk)) { // each building's power (kW, drawn less made), smoothed, for the Power overlay
+        c.pk = (c.pk || 0) + ((c.pa || 0) - (c.pk || 0)) * DT / POWER.ease; c.pa = 0;
+        if (Math.abs(c.pk) < 1e-4) c.pk = 0;
+      }
       if (sim.dirty && (c.sa || c.sm)) { // each building's smog a second, smoothed like the factory's, for the Smog overlay
         c.sm = (c.sm || 0) + ((c.sa || 0) / DT - (c.sm || 0)) * DT / SMOG.ease; c.sa = 0;
         if (Math.abs(c.sm) < 1e-4) c.sm = 0;
@@ -2018,6 +2085,7 @@ function createSim(s) {
       }
     }
     if (sim.dirty) s.smog += (sim.smog / DT - s.smog) * DT / SMOG.ease;
+    if (sim.powered) { s.pw.use += (sim.use - s.pw.use) * DT / POWER.ease; s.pw.gen += (sim.gen - s.pw.gen) * DT / POWER.ease; }
   };
   sim.run = seconds => { for (let n = Math.round(seconds / DT); n > 0; n--) sim.step(); };
   return sim;
@@ -2042,7 +2110,7 @@ function projector(s, warm = 150, measure = 180) {
     for (const k of TALLIES) { tallies[k] = {}; for (const it in copy[k]) { const n = copy[k][it] - (start[k][it] || 0); if (n > 0) tallies[k][it] = n / measure; } }
     // Money is what is left after wages and the pollution levy; it can be negative when staff cost more than the floor earns.
     return { money: (sim.earned - sim.wages - sim.levy) / measure, wages: sim.wages / measure, levy: sim.levy / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
-      tallies, best: copy.best, smog: copy.smog, clear: clearing(copy) };
+      tallies, best: copy.best, smog: copy.smog, clear: clearing(copy), volt: voltage(copy) };
   };
 }
 /* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
@@ -2188,6 +2256,7 @@ function revive(raw) {
   s.always = Array.isArray(raw.always) ? raw.always.filter(id => LEVELS.some(L => L.mech === id)) : [];
   if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
   if (!Number.isFinite(s.smog)) s.smog = 0;
+  s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen) } : { use: 0, gen: 0 };
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
     miles: ids(L.miles, id => MILESTONES.some(m => m.id === id)),
@@ -2232,7 +2301,9 @@ function revive(raw) {
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
       if (c.sm !== undefined && !Number.isFinite(c.sm)) delete c.sm;
       delete c.sa;
-      if (c.t === 'scrubber' && !(int(c.fx, SCRUB.hold) && Number.isFinite(c.burn) && c.burn >= 0 && c.burn <= SCRUB.every)) Object.assign(c, { fx: 0, burn: 0 });
+      if (own(BURNERS, c.t) && !(int(c.fx, BURNERS[c.t].hold) && Number.isFinite(c.burn) && c.burn >= 0 && c.burn <= BURNERS[c.t].every)) Object.assign(c, { fx: 0, burn: 0 });
+      if (c.pk !== undefined && !Number.isFinite(c.pk)) delete c.pk;
+      delete c.pa;
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(okPure) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (isMachine(c.t) && c.inRel !== undefined && !(Array.isArray(c.inRel) && c.inRel.length === portsOf(c.t) && !isBig(c.t)
         && c.inRel.every(k => k >= 1 && k <= 3) && new Set(c.inRel).size === c.inRel.length && !(hasSide(c.t) && c.inRel.includes(c.side)))) delete c.inRel;
@@ -2283,7 +2354,8 @@ const api = {
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
-  SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing,
+  SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
+  POWER, mains, drawOf, supplied, voltage, powerOK,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -603,7 +603,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
@@ -1805,9 +1805,11 @@ test('pollution exists only from its prestige level: its research, milestones an
   assert.strictEqual(F.ideaState(s, F.RESEARCH.find(t => t.id === 'catalysts')), 'hidden');
   F.createSim(s).run(30); assert.strictEqual(s.smog, 0, 'prestige 0 has no smog');
   s.prestige = SMOGGY;
-  assert(F.unlocked(s, 'scrubber')); assert(F.ideas(s).length === F.RESEARCH.length && F.goals(s).length === F.MILESTONES.length);
+  const here = x => !x.mech || F.LEVELS.slice(0, SMOGGY).some(L => L.mech === x.mech); // this level's mechanics and those before
+  assert(F.unlocked(s, 'scrubber')); assert(F.ideas(s).length === F.RESEARCH.filter(here).length && F.goals(s).length === F.MILESTONES.filter(here).length);
   const parts = Object.fromEntries(F.completion(s).parts.map(([n, , of]) => [n, of]));
-  assert.strictEqual(parts.Research, F.RESEARCH.length); assert.strictEqual(parts.Milestones, F.MILESTONES.length);
+  assert.strictEqual(parts.Research, F.ideas(s).length); assert.strictEqual(parts.Milestones, F.goals(s).length);
+  s.prestige = F.LEVELS.length; assert(F.ideas(s).length === F.RESEARCH.length && F.goals(s).length === F.MILESTONES.length, 'the top level has everything');
 });
 test('the levy is a straight line: each 10% of smog over what the air clears takes 5% of sales, up to 90%', () => {
   near(F.levyOf(50, 100), 0, 1e-12); near(F.levyOf(100, 100), 0, 1e-12); near(F.levyOf(110, 100), 0.05, 1e-12);
@@ -1915,6 +1917,43 @@ test('the dev build can put a factory at any prestige level as it stands, or sta
   assert.deepStrictEqual(res.state.legacy.goods, ['plate']); assert(F.mech(res.state, 'pollution') && F.pure(res.state));
   F.createSim(res.state).run(5);
 });
+/* ---------- power ---------- */
+const POWERED = F.LEVELS.findIndex(L => L.mech === 'power') + 1; // the first level with power
+test('power exists only from its level: below it nothing draws and nothing browns out', () => {
+  const s = rich(); s.prestige = POWERED - 1; s.research.solar = s.research.coalpower = true;
+  assert(!F.unlocked(s, 'generator') && !F.unlocked(s, 'solar'));
+  F.createSim(s).run(20); assert.deepStrictEqual(s.pw, { use: 0, gen: 0 }); assert.strictEqual(F.voltage(s), 1);
+  s.prestige = POWERED; assert(F.unlocked(s, 'generator') && F.unlocked(s, 'solar') && F.mech(s, 'pollution'), 'power comes with every earlier mechanic');
+});
+test('working buildings draw power; past what the mains and plants give, everything slows in proportion', () => {
+  const s = rich(); s.prestige = POWERED;
+  near(F.mains(s), F.AIR[0] * F.POWER.mains, 1e-9, 'the Garage\'s mains');
+  put(s, 1, 1, 'smelter', E); cell(s, 1, 1).inv = { iron_ore: [40, 40, 40, 40] };
+  const sim = F.createSim(s);
+  for (let k = 0; k < 600; k++) { cell(s, 1, 1).inv.iron_ore = [40, 40, 40, 40]; cell(s, 1, 1).out = []; sim.step(); }
+  near(s.pw.use, F.POWER.run.smelt, 0.01, 'a smelter draws 2 kW while it runs'); near(cell(s, 1, 1).pk, F.POWER.run.smelt, 0.01, 'and reads it');
+  assert.strictEqual(F.voltage(s), 1);
+  s.pw.use = 2 * F.supplied(s); near(F.voltage(s), 0.5, 1e-9, 'twice the demand: half speed');
+  const c = cell(s, 1, 1); c.p = 0; const before = c.p; sim.volt = 0.5;
+  const rate = F.craftRate(s, 'smelter', null); sim.step();
+  assert(c.p - before < rate * F.DT * 0.6, 'the smelter slowed: ' + (c.p - before) / (rate * F.DT));
+});
+test('a coal generator burns a coal every 4 seconds for 8 kW, and makes smog; a solar panel gives 2 kW always', () => {
+  const s = rich(); s.prestige = POWERED; s.research.solar = s.research.coalpower = true;
+  put(s, 1, 1, 'generator', 0); put(s, 4, 4, 'solar', 0);
+  const g = cell(s, 1, 1); g.fx = 2;
+  assert(F.canTake(g, 3, 'coal', 50) && !F.canTake(g, 3, 'iron_ore', 50));
+  const sim = F.createSim(s);
+  let smog = 0; for (let k = 0; k < 300; k++) { sim.step(); smog += sim.smog; } // 30 s: two coal, 8 s of burning
+  assert.strictEqual(g.fx, 0); assert(!F.burning(g), 'out of coal'); assert.strictEqual(s.runs.generator, 2);
+  near(smog, 8 * F.POWER.smog, 0.2, 'smog only while it burns');
+  near(cell(s, 4, 4).pk, -F.POWER.solar, 0.01, 'the panel reads as making 2 kW');
+  for (let k = 0; k < 300; k++) { g.fx = 4; sim.step(); } // kept fed
+  near(s.pw.gen, F.POWER.gen + F.POWER.solar, 0.05, 'generator and panel together');
+  s.research.grid = true; s.research.drives = true; sim.B = F.bonuses(s);
+  assert(F.bonuses(s).gen === 0.25 && F.bonuses(s).power === 0.2);
+  assert(F.layoutSig(g) === F.layoutSig(Object.assign({}, g, { fx: 0, burn: 0, pk: 3 })), 'fuel and readings are not floor edits');
+});
 test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
   const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;
   put(s, 2, 2, 'scrubber', 0); Object.assign(cell(s, 2, 2), { fx: 3, burn: 4 });
@@ -1926,18 +1965,20 @@ test('prestige, smog, scrubbers and what earlier runs found survive a save', () 
   const old = JSON.parse(JSON.stringify(F.newState())); delete old.prestige; delete old.legacy; delete old.smog;
   const o = F.revive(old); assert.strictEqual(o.prestige, 0); assert.deepStrictEqual(o.legacy.runs, []); assert.strictEqual(o.smog, 0);
 });
-test('prestige levels are balanced: purity speeds a strong player up, pollution takes the next level\'s gains back', () => {
+test('prestige levels are balanced: purity speeds a strong player up, each later mechanic takes its level\'s gains back', () => {
   const { pace } = require('../tools/pacing.js');
   const DAY = 86400, at = (r, id) => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; };
-  const PURE = F.LEVELS.findIndex(L => L.mech === 'purity') + 1;
-  const base = pace({ until: 'Hangar' }), one = pace({ prestige: PURE, until: 'Hangar' }), two = pace({ prestige: SMOGGY, until: 'Hangar' });
-  const [t0, t1, t2] = [base, one, two].map(r => at(r, 'Hangar'));
-  console.log(`   the Hangar at ${[t0, t1, t2].map(t => (t / DAY).toFixed(1)).join(', ')} days at prestige 0, ${PURE} and ${SMOGGY}`);
-  assert(t1 / t0 > 0.6 && t1 / t0 < 1, `purity, speed and a kept star make prestige ${PURE} quicker, not trivial: ${(t1 / t0).toFixed(2)}`);
-  assert(t2 / t1 > 0.85 && t2 / t1 < 1.3, `pollution costs about what prestige ${SMOGGY}'s speed and star give: ${(t2 / t1).toFixed(2)}`);
+  const runs = [0, ...F.LEVELS.map((_, k) => k + 1)].map(L => pace({ prestige: L, until: 'Hangar' })), t = runs.map(r => at(r, 'Hangar'));
+  console.log(`   the Hangar at ${t.map(x => (x / DAY).toFixed(1)).join(', ')} days at prestige 0 to ${F.LEVELS.length}`);
+  F.LEVELS.forEach((L, k) => {
+    const ratio = t[k + 1] / t[k];
+    if (L.mech === 'purity') assert(ratio > 0.6 && ratio < 1, `purity, speed and a kept star make prestige ${k + 1} quicker, not trivial: ${ratio.toFixed(2)}`);
+    else assert(ratio > 0.85 && ratio < 1.3, `${L.n} costs about what prestige ${k + 1}'s speed and star give: ${ratio.toFixed(2)}`);
+  });
+  const two = runs[SMOGGY];
   assert(at(two, 'scrubbing') > at(two, 'Annex') && at(two, 'scrubbing') < at(two, 'Foundry'), 'scrubbers come in the mid game');
   // At the gate there is still plenty left to find, so playing on is a real choice.
-  const left = F.prestigeInfo(base.s);
+  const left = F.prestigeInfo(runs[0].s);
   assert(left.ready && left.goods >= 8 && left.ideas >= 8, `still to find at the Hangar: ${left.goods} goods, ${left.ideas} ideas`);
 });
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
