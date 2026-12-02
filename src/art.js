@@ -108,6 +108,9 @@ const sprite = id => {
 // Purity marks (a good's tier pip, a machine's minimum) show only while purity is in play; the interface says so.
 let pureShown = true;
 const showPurity = on => { pureShown = !!on; };
+// The meters of what idle machines are holding are a setting, off unless the player turns them on (see `stash`).
+let stashShown = false;
+const showStash = on => { stashShown = !!on; };
 function item(g, id, x, y, pu, k = 1) { // centred on (x, y); a corner pip shows the purity tier of a real good
   const X = Math.round(x), Y = Math.round(y);
   g.drawImage(sprite(id), X - 5 * k, Y - 5 * k, 10 * k, 10 * k);
@@ -238,6 +241,23 @@ function bigBody(g, c, W, H) {
   px(g, 2, 2, W - 4, 1, light(c, .45)); px(g, 2, 3, 1, H - 9, light(c, .25));
   px(g, W - 3, 3, 1, H - 9, dark(c, .22)); px(g, 2, H - 6, W - 4, 1, dark(c, .15)); px(g, 2, H - 5, W - 4, 3, dark(c, .35));
 }
+/* What an idle machine is sitting on, where a working one shows its progress: a meter for each input, filled in that
+   good's colour, with a notch between the goods it can hold when that is only a few. `x`, `y` and `w` place the
+   meter's inner track (2 px tall); nothing is drawn while it holds nothing. */
+function stash(g, c, rec, x, y, w) {
+  const inv = c.inv || {}, extra = Object.keys(inv).filter(k => !rec.in.includes(k) && inv[k].length); // a washer's ore is not one of its inputs
+  const kinds = rec.in.concat(extra);
+  if (!kinds.some(k => inv[k] && inv[k].length)) return;
+  const n = kinds.length, seg = Math.max(1, Math.floor((w - (n - 1)) / n)), total = seg * n + n - 1, x0 = x + Math.floor((w - total) / 2);
+  px(g, x0 - 1, y - 1, total + 2, 4, LINE);
+  kinds.forEach((k, j) => {
+    const cap = rec.in.includes(k) ? F.holdOf(rec, k) : 2, have = inv[k] ? inv[k].length : 0, sx = x0 + j * (seg + 1);
+    const col = ITEMS[k] ? ITEMS[k].c : '#ffffff', rgb = [1, 3, 5].map(i => parseInt(col.slice(i, i + 2), 16));
+    px(g, sx, y, seg, 2, rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 < 90 ? '#a39a92' : '#4a3a31'); // dark goods (coal) need a pale track
+    if (have) px(g, sx, y, Math.min(seg, Math.max(1, Math.round(seg * have / cap))), 2, col);
+    if (cap <= 4 && seg >= cap * 2) for (let u = 1; u < cap; u++) px(g, sx + Math.round(seg * u / cap), y, 1, 2, LINE);
+  });
+}
 /* A big building: its machinery repeated on every tile, and a wide hatch showing the product in the middle. */
 function bigTile(g, c, o, fw, fh) {
   const look = S.looks[c.t], W = fw * T, H = fh * T, time = o.time || 0, on = !!o.working;
@@ -252,7 +272,7 @@ function bigTile(g, c, o, fw, fh) {
     if (c.p !== null && c.p !== undefined) {
       const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = y0 + hs + 1;
       px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
-    }
+    } else if (stashShown) stash(g, c, rec, Math.round(W / 2 - 5 * k), y0 + hs + 2, 10 * k);
     if (rec.min && pureShown) gem(g, W - 7, H - 7, F.tierOf(rec.min));
   }
 }
@@ -731,7 +751,7 @@ function tile(g, c, o) {
       item(g, rec.out || 'flux', 12, 10);
       if (c.p !== null && c.p !== undefined) { // progress, kept clear of the edge arrows
         px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, c.p)), 1, '#8dff96');
-      }
+      } else if (stashShown) stash(g, c, rec, 7, 16, 10);
       if (rec.min && pureShown) gem(g, 17, 17, F.tierOf(rec.min));
     }
   }
@@ -987,7 +1007,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;

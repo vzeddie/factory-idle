@@ -22,7 +22,9 @@ const ui = {
   undo: [], redo: [], pre: null, // edits that can be undone, undos that can be redone, and the floor as the current touch began
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
+  heldMeters: (() => { try { return localStorage.getItem(LOCAL + '-held') === '1'; } catch (e) { return false; } })(), // a setting for this device, off until turned on
 };
+A.showStash(ui.heldMeters);
 
 /* ================= formatting and DOM ================= */
 const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
@@ -1947,6 +1949,12 @@ function devLevels() {
 }
 function menuBody() {
   const out = DEV ? devBody() : [];
+  const setHeld = on => { ui.heldMeters = on; A.showStash(on); try { localStorage.setItem(LOCAL + '-held', on ? '1' : '0'); } catch (e) { /* kept for this session only */ } renderPanel(); };
+  out.push(el('h3', {}, 'Settings'),
+    el('p', { class: 'dim' }, 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
+    el('div', { class: 'row' },
+      btn('Off', () => setHeld(false), { class: 'chip', 'aria-pressed': String(!ui.heldMeters) }),
+      btn('On', () => setHeld(true), { class: 'chip', 'aria-pressed': String(ui.heldMeters) })));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
