@@ -98,6 +98,7 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .row.actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .row.actions button { flex: 1 0 auto; white-space: nowrap; }
+#inspector .row.actions { flex-wrap: wrap; overflow-x: visible; } /* a busy machine's buttons take a second line rather than hiding off the edge */
 .row.line { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 17px; white-space: nowrap; }
 .state { display: flex; align-items: center; gap: 8px; min-height: 20px; white-space: nowrap; overflow: hidden; }
 .goods { display: flex; gap: 6px; font-size: 13px; min-width: 0; overflow: hidden; }

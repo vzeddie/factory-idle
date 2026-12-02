@@ -1383,9 +1383,8 @@ function renderInspector() {
   actions.push(staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
     : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
   kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
-  const scroll = box.querySelector('.actions'), left = scroll ? scroll.scrollLeft : 0, top = box.scrollTop;
+  const top = box.scrollTop;
   box.replaceChildren(...kids); box.hidden = false; box.scrollTop = top;
-  box.querySelector('.actions').scrollLeft = left;
   goodsSig = '';
   liveInspector();
   inspectorScroll();
