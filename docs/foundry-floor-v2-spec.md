@@ -179,7 +179,7 @@ All five phases are in. Where the build settled something this spec left open, o
 | Building tools | No separate tool: with Move, a tap moves one building and a drag selects an area. Blueprints are named "Blueprint N" when saved and renamed in the Menu. Mirroring a 2×2 puts its output on the matching corner for its new facing, which is not always the mirror image. |
 | Android | The app has a JavaScript bridge to save a file and a file chooser to import one. It compiles against Android 7 (API 24); the APK itself was not built here. |
 
-### Staff wages and the bench (added after v2)
+### Staff wages and the bench (added after v2; replaced by "Seats, waits and wages" below)
 
 - **Wages are paid every tick.** A worker costs `hire price ÷ 2,400 × (0.5 + total perk strength) × (1 + ¼ per extra tile of reach)` a second, so a common costs roughly their hire price every 50 minutes and a Legendary about 2.5 times that. Benched staff are on half pay. Promoted staff inherit the hire prices of the three they replace, so their pay does too.
 - **No debt.** If a tick's wages can't be met, nobody is paid that tick and every staff bonus stops until there is money again. The money shows red, unpaid staff fade on the floor, and the Staff tab flags it.
@@ -243,7 +243,7 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 
 ### The long game (added after v2)
 
-Goal: getting everything (all research, milestones, goods, rooms, walls, upgrades, tuning, night shifts and bench seats) takes about a month of regular play, easy at first and harder with each room. Before this, an hour of play and a night away earned about $1M: every product line paid for itself within seconds to minutes, even satellites, so money compounded almost unchecked.
+Goal: getting everything (all research, milestones, goods, rooms, walls, upgrades, tuning, night shifts and seats) takes about a month of regular play, easy at first and harder with each room. Before this, an hour of play and a night away earned about $1M: every product line paid for itself within seconds to minutes, even satellites, so money compounded almost unchecked.
 
 **Measuring it.** `tools/pacing.js` models a strong player: lines built in exact ratios (85% of the ideal rate), 8 floor tiles laid a minute, sessions at 07:30 (½ h), 12:30 (½ h) and 18:00 (2 h), and away pay in between. It buys whatever pays back soonest (counting the wait to afford it), keeps enough output going to labs to afford the next research within a day, spends a tenth of its income on odds and ends while saving, and hires staff only while wages stay small next to income. It doesn't learn the game, so the first hours run faster than for a new player; after that, waiting for money dominates and the model is closer to the truth. A test runs it and checks the bands below.
 
@@ -314,7 +314,7 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 
 ### Hiring waits, rising odds, totals and the income graph (added after the dev build)
 
-- **Hiring wait.** After each recruit the next waits 1 minute × 3 for every member of staff at that moment, on the floor or benched (`HIRING`, `hireWait`): 1 min with nobody, 3, 9, 27, 81 min, 4 h with five, 12 h with six, 36 h with seven, 4.5 days with eight. Letting someone go afterwards doesn't shorten it. It counts down in game time and while away (`s.wait`). The Staff page shows "Next applicants in m:ss", and what the next wait would be. In practice a roster tops out around six or seven; growing it means promoting or letting people go.
+- **Hiring wait** (since made gentler: see "Seats, waits and wages"). After each recruit the next waits 1 minute × 3 for every member of staff at that moment, on the floor or benched (`HIRING`, `hireWait`): 1 min with nobody, 3, 9, 27, 81 min, 4 h with five, 12 h with six, 36 h with seven, 4.5 days with eight. Letting someone go afterwards doesn't shorten it. It counts down in game time and while away (`s.wait`). The Staff page shows "Next applicants in m:ss", and what the next wait would be. In practice a roster tops out around six or seven; growing it means promoting or letting people go.
 - **Rising odds.** Each rarity's chance slides with total money earned, from the first $1K to the first $1T (`RARITY[].odds`, `oddsOf`): 80/18/2/0/0% at first, about 68/22/7/2/0.3% at $1M, 54/26/13/5/1.3% at $1B, 40/30/18/9/3% at $1T. Epic and Legendary ramp in late. The Staff page shows today's odds. The Rare-or-better guarantee every 8 recruits stays.
 - **Totals.** Every purchase and refund goes through `pay(s, cost, kind)`, so `s.spent` holds money spent by kind: buildings (refunds and undos come off), rooms and walls, tuning, contracts, hiring and seats, wages, night shift. Research points earned and spent (`rpEarned`, `rpSpent`), time away and the start date are kept too. Time away now counts its gross sales as earned and its wages as spent (`credit`). Saves from before keep their earnings, and the ledger notes that spending is counted from the update.
 - **Income graph.** `record(s, now)` keeps `[time, money earned, research earned]` every 5 minutes. Past 120 points every other one is dropped and the spacing doubles; totals are cumulative, so each remaining stretch shows the average of the two it replaced, and a month of play fits in the same points as an hour. The Ledger draws it as average earnings (or research) a second over each stretch, on a log scale, time away included. Nothing is recorded while time away waits to be collected, and skipping ahead in the dev build moves the history's clock on.
@@ -323,11 +323,11 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 
 ### Prestige (added after hiring waits)
 
-- **When.** Once the Hangar is bought (`PRESTIGE.gate`, the fifth room, about day 3.6 for the strong player model), the Journal's Goals tab opens with a card offering a fresh start, and a toast says so the first time. Prestiging is always optional: a run can carry on to rockets and beyond. At that point the strong player model still has 14 goods (drones, robots, satellites and everything aerospace), 17 ideas and 23 milestones to find, and the card counts them, so the choice is between playing on and seeing what comes next. A test keeps at least 8 goods and 8 ideas unfound at the gate.
+- **When.** Once the Hangar is bought (`PRESTIGE.gate`, the fifth room, about day 3.6 for the strong player model), the Journal's Goals tab opens with a card offering a fresh start, and a toast says so the first time. Prestiging is always optional: a run can carry on to rockets and beyond. At that point the strong player model still has 14 goods (drones, robots, satellites and everything aerospace), 18 ideas and 23 milestones to find, and the card counts them, so the choice is between playing on and seeing what comes next. A test keeps at least 8 goods and 8 ideas unfound at the gate.
 - **What comes next stays a teaser.** Each level in `LEVELS` has a name, a `tease` and a description `d`. Before starting over the player sees only "Prestige N: ???" and the teaser ("Not all ore is equal…", then "Something in the air…"); the description appears in a welcome card once the new run starts, and on the Journal card afterwards.
 - **Two steps to confirm.** "Start over…" opens a picker for the staff who come along (skipped when there are none), then a last screen: what ends (money, rooms, research, milestones, upgrades, tuning, contracts), what comes along, the teaser, and one "Yes, start prestige N" button. The factory left behind goes into the backup ring first.
 - **What a level gives.** Purchasers, machines and belts all run 10% faster per level, compounding (`clock()`), so ratios are unchanged and away pay, warp and the dev skip carry it with no extra code: they measure the floor. Each level turns on the next mechanic in `LEVELS`; mechanics stack. Levels past the last mechanic give speed and a staff place only.
-- **What carries over.** Blueprints (kept on the device, apart from the save), the names of every good, idea and milestone found in any run (`legacy`: unknown goods and "???" ideas show their names, milestones their rewards, but discovering them still counts only in this run), a record of each run, the tutorial as seen, banked warp up to the new cap, and staff: 1 at the first prestige and 1 more each time after, up to 6, the most a bench can ever hold (`keepCount`). Kept staff rejoin on the bench at the first recruit's price ($150), so their wages are small and a run never starts in debt to its stars; the Staff tab opens at once to place them, and hiring opens again with the Payroll milestone. Everything else starts over.
+- **What carries over.** Blueprints (kept on the device, apart from the save), the names of every good, idea and milestone found in any run (`legacy`: unknown goods and "???" ideas show their names, milestones their rewards, but discovering them still counts only in this run), a record of each run, the tutorial as seen, banked warp up to the new cap, and staff: 1 at the first prestige and 1 more each time after, up to 6 (`keepCount`, `PRESTIGE.keepMax`). Kept staff rejoin on the bench at the first recruit's price ($150, which only sets what letting them go refunds); a run with more of them than its three free seats can't recruit until it buys seats. The Staff tab opens at once to place them, and hiring opens again with the Payroll milestone. Everything else starts over.
 - **Mechanic gating.** `mech(s, id)` says whether a mechanic is on. Research, milestones, upgrades and buildings carry an optional `mech` and exist only at levels that have it (`live`, `ideas`, `goals`, `kindsOf`, `unlocked`); the Everything card, Polymath, Fully upgraded and the tune-every-kind milestones count only what exists in the run, and research out of play counts for nothing (no unlocks, features or bonuses). A prerequisite that belongs to a mechanic not in play is replaced by its own prerequisites (`reqs`), so the tree holds together at every level. A mechanic's rules in the simulation ask `mech()` before they apply.
 - **Levels.** 1: purity. 2: pollution. 3: power. 4: wear. 5: rust. The order lives only in `LEVELS`, so mechanics can be reordered without touching their code, as purity and pollution were.
 - **Save.** `prestige`, `legacy`, `smog` and `always` are new fields with defaults, so older saves load at prestige 0. `always` lists mechanics on whatever the level: a save from before prestige keeps purity that way (see below). Dev tools have "Prestige now", which skips the Hangar and keeps the best staff.
@@ -346,7 +346,7 @@ Purity was in the base game from the start; it is now the prestige 1 mechanic, s
 | Research | no Assaying: Circuits takes its prerequisites instead | Assaying (Better suppliers, purity sorting) |
 | Upgrades | no Better suppliers | Better suppliers |
 | Flux washer | doesn't exist (Fluxing gives the flux mill only) | as before |
-| Staff | no Assayers rolled | Assayers |
+| Staff | no Assayers, Refiners or Graders rolled | Assayers, Refiners and Graders (see Staff perks and flaws) |
 | Overdrive | faster and dirtier only | also −10 purity |
 | Milestones | 44: none of Fine work, Pristine, Top grade, Hundred percent, Clean ore, Clean sweep | all 50 |
 | Interface | no purity pips on goods, gems on machines, purity bars, contract buttons, thresholds or purity figures | as before |
@@ -417,6 +417,71 @@ Purchasers and machines draw power while they work, like smog: by the second, no
 - **Right now** in the Ledger gains a **Conditions** card, one line for each mechanic in play, measured with everything else over the same three minutes: the purity of goods sold and what it makes them worth; smog against the air and the levy it takes; power drawn against the mains and plants, and the speed a shortfall leaves; machines' average wear, the speed they keep and how many depots keep in repair; how much purity goods lose on the way and what that costs at the sellers; and any generator, scrubber or depot out of fuel. Problems show in red. In the base game there is nothing to show.
 - **Totals** gain what rust has cost at the sellers (`s.lost.rust`, the money goods would have fetched without the points they lost on the way) and the full output lost to brownouts (`s.lost.brown`, seconds of the whole floor's output). Time away counts both, at the measured rates. The pollution levy was already there, under spending.
 
+### Staff perks and flaws (added after the Ledger's conditions)
+
+Each mechanic brings staff who help with it, and from prestige 1 most applicants come with a flaw.
+
+**Perks for each mechanic.** A perk carries the mechanic it belongs to (`PERKS`, sixth column) and is rolled only while that mechanic is in play, as the Assayer always was. Like every perk they work on the tiles in reach, except whole-room perks.
+
+| Mechanic | In reach (any rarity) | Whole room (Epic and Legendary only) |
+|---|---|---|
+| Purity | Assayer: purchasers buy purer (as before). Refiner: machines' goods come out purer (strength × 50 points, ×0.6). Grader: machines take goods that many points under their minimum (×1). | none |
+| Pollution | Steward: buildings make less smog (×1.5, up to −60%) | Air warden: the room's air clears more (×0.8) |
+| Power | Electrician: buildings draw less (×1.5, up to −60%) | Grid boss: the room's mains give more (×1) |
+| Wear | Mechanic: worn machines lose less speed (×2.5, up to all of it) | Crew boss: the same for every machine in the room (×0.8) |
+| Rust | Greaser: goods rust slower on belts, splitters and sorters (×3, up to not at all) | Line boss: the same for every belt in the room (×0.8) |
+
+- New targets: `machine` (machines, not purchasers), `all` (purchasers, machines, sellers, labs and burners) and `belt` (belts, splitters and sorters). Belts can now carry staff figures, so rust counts a fraction of a tile where staff slow it (`g.w` is no longer a whole number).
+- **Whole room.** `computeMods` also returns `mods.room[r]`: for each kind, the strongest whole-room perk placed in that room; two Air wardens in one room don't add up. A tile's wear and rust are what staff in reach give plus the room's, within the caps (`staffStat`). Air and mains are worked out per room (`clearing`, `mains`), so the smog and power meters, the levy and the brownout all follow.
+- **Wages.** Perks with a big multiplier are paid for their strength before it (`PERKS`, seventh column): a Greaser costs about what a Smelter of the same rarity does, not three times as much. Whole-room perks are paid a quarter more.
+- Unpaid staff give nothing, whole-room perks included.
+
+**Flaws, from prestige 1** (`FLAWS`, `FLAW`). A flaw works like a perk turned around, on the tiles in the staffer's reach, with a negative strength:
+
+| Flaw | Does | From |
+|---|---|---|
+| Pushover | sellers pay less (×0.8) | prestige 1 |
+| Chatterbox | labs study less (×1) | prestige 1 |
+| Slowcoach | one family (purchasers, smelting, shaping, combining or assembly) runs slower (×1) | prestige 1 |
+| Pricey | paid half as much again; touches nothing on the floor | prestige 1 |
+| Sloppy | machines' goods come out less pure (×0.6) | purity |
+| Smoker | buildings make more smog (×1.5) | pollution |
+| Wasteful | buildings draw more power (×1.5) | power |
+| Heavy-handed | worn machines lose more speed (×2.5) | wear |
+| Careless | goods rust faster on belts (×3) | rust |
+
+- **Odds.** Common 70%, Uncommon 55%, Rare 35%, Epic 20%, Legendary never. At today's hiring odds that is about two applicants in three early in a run and one in two late. Prestige 0, including old saves that kept purity, has none.
+- **The trade.** A flawed staffer's perks roll 35% stronger, and their wage drops by their rarity's strength (Pricey's rises by half instead). Placed so the flaw touches nothing that matters, they beat a clean staffer; placed carelessly, they cost more than they give.
+- **Never against themselves.** A flaw is never the same figure as one of the staffer's perks on targets that overlap (`clash`): a Smelter is never slow at smelting, a Foreman never slow at anything, a Steward never a Smoker, a Crew boss never Heavy-handed. Other pairings are fair: a Smelter can be a Smoker, so their smelters run faster and dirtier.
+- **Limits.** A tile's figures are summed, then held between `FLOOR` and `CAPS`: flaws can take at most half of a tile's speed, sale value or research, 20 points of purity, or double its smog, power drawn, wear loss or rust.
+- **Getting rid of one.** Promotion makes a new staffer at the next rarity, rolled at that rarity's odds, so three flawed Epics promote into a Legendary with no flaw. There is no other way to remove one.
+- **Carried over.** Kept staff keep their flaws at prestige; staff from before this change have none. `revive` checks a flaw's kind and strength.
+- **Only what is in play.** New staff are rolled only from the perks and flaws of the mechanics in play, so prestige 1 brings Pushover, Chatterbox, Slowcoach, Pricey and Sloppy, and nothing about smog, power, wear or rust. Prestige only goes up, so kept staff always fit. Where a roster could fall out of step (the dev build's level switch, or a save from a higher level loaded at a lower one), `fitRoster` retrains staff and waiting applicants as the level changes and as a save loads: a perk or flaw out of play is rolled again from those in play, as strong a roll as before (a new first perk brings a new job title), and below prestige 1 the flaw goes with the extra strength it gave. Staff who already fit are left alone.
+
+**Interface.** Staff cards (applicants, your staff, the inspector) list the flaw in red under the perks, by name ("Pushover: −16% sale value for sellers"). Selected staff shade their reach green, and red where the flaw reaches a building it affects. A tile a flaw reaches shows a red minus on the floor, beside the green plus of a boost. A building's inspector lists who does what to it ("Staff: +24% speed (Moss), −41% smog (Cleo)") and, in red, the flaws ("Flaws: +20% smog (Moss)"); its smog, power, wear and rust lines include staff. The Staff page gives the flaw odds from prestige 1, the welcome card of each level names its new staff, and prestige 1's explains flaws. The keep picker shows each staffer's flaw.
+
+**Balance.** The pacing model counts staff in aggregate (a share of output for each member, more for Legendaries) rather than perk by perk, so these change none of its numbers. A strong player can usually pick a clean applicant (one of three is clean about 70% of the time early in a run) or place a flawed one where the flaw touches nothing, and then the stronger perks come out a little ahead; the mechanic perks make each mechanic a little cheaper. Both are small next to what the model already gives staff, so the level-to-level bands stand as they were.
+
+### Declining applicants, and rerolls (added after staff perks and flaws)
+
+- **Decline all.** Three applicants still come with each recruit, and now none of them has to be hired: "Decline all" (tap twice) sends them away (`decline`). It is free and doesn't count as a recruit. The next batch comes when the wait that began with that recruit runs out, so a player who took longer than the wait to decide can recruit again at once.
+- **Rerolls.** Headhunting (12M RP after Bookkeeping and Computing; clue: sell 60,000 goods; about day 4 for the strong player model, just after the Hangar) adds a reroll bank (`reroll`, `bankRerolls`, `s.reroll`): a reroll sends the applicants on show away and brings three new ones at once, without the wait, at no cost and without counting as a recruit. The new ones are hired on the same terms (`paid`) as the ones they replace, and the guaranteed Rare of every eighth recruit survives a reroll.
+- **The bank** holds 1 reroll, and Talent scouts (an upgrade Headhunting opens; 60M then 300M RP) adds one a level, up to 3. A new place comes with a reroll in it, so the research gives one at once. A spent reroll is banked again after the same wait as the next batch of applicants would take (`hireWait`, as it stands when that wait starts: 3 minutes with one on staff, 4 hours with five), one at a time, in game time, while away and in the dev build's skip.
+- **Interface.** Under the applicants: "Decline all", "Reroll (n of 3)", how long declining would leave you waiting, and the bank with a countdown to its next reroll. With nobody on show, the recruit card shows the bank too.
+- **Save.** `reroll: { n, wait, cap }`, defaulting to empty; `cap` is the bank's size when last looked at, so a bank that grows fills its new places.
+- **Balance.** A reroll banks in the same wait as the next batch, so the pacing model counts two batches a wait towards Legendaries once it has Headhunting: Dream team comes at day 4.8 instead of 5.8, and everything at 35.1 days instead of 34.6 (Talent scouts is maxed at day 25.6).
+
+### Seats, waits and wages (added after rerolls)
+
+Play-testing found the bench's three extra seats bought within the first hour, and wages too small to notice: in the pacing model they were 0.001–0.003% of income in every era, because they followed the hire price ($150, +20% a recruit) while income grew a millionfold.
+
+- **Seats are for everyone.** Every member of staff takes a seat, on the floor or on the bench (`seatsOf`, `seatsFull`); with every seat taken you can't recruit or hire. Three are free and seven more can be bought, each 11 times the last: $5K, $55K, $605K, $6.7M, $73M, $805M and $8.9B, so the tenth comes about with the Hangar. Then research raises the number of seats outright (`SEAT_CAPS`): Personnel office to 25 (40M RP, after Headhunting and Robotics; about the Yard), Staff quarters to 50 (150M RP; about day 13), Company town to 100 (400M RP; about day 20). Sending staff back to the bench needs no seat; they keep theirs. Saves with more staff than seats keep everyone but can't recruit until under. The Everything card's "Seats" part counts seats bought, or brought by research.
+- **A gentler hiring wait.** The next batch waits 1 minute × staff^1.5 (`HIRING.pow`): 1 minute with one, 8 with four, 32 with ten, 2 hours with 25, 6 with 50 and 17 with 100. Reaching 25 staff takes about a day of waits, 50 about five days and 100 about a month. Letting someone go still doesn't shorten a wait under way.
+- **Wages are a share of every sale**, taken after the pollution levy (`wageOf`, `payroll`): each member of staff's weight (0.5 + perk strength, as before, with flaws and reach) times a rate that grows with the rooms owned, `0.2% × (rooms ÷ 8)²` (`wageRate`). In the Garage a point of weight takes 0.003% of sales; with three rooms 0.028%; with five 0.08%; with all eight 0.2%. So a Common takes about 0.14% and a Legendary about 0.5% late in the game, half on the bench; 10 staff come to about 2–3% of sales late on, 25 about 6%, 50 about 12–15% and 100 about 30%. All staff together take at most 90%.
+- **No debt, no unpaid staff.** A share of each sale can always be paid, so the unpaid state (bonuses stopping, the red money, staff fading) is gone. Earnings, the ledger, away pay and warp are all after wages, as before.
+- **Does a member of staff pay their way?** Measured on small layouts: a Smelter perk beside the starter's smelter (the bottleneck) adds 18%, beside the purchaser nothing; on a balanced line one speed perk alone adds nothing, the matching pair 15%; a Broker beside one of two sellers 6%; bonus output on both smelters 18%. A staffer pays back when their perk times the share of sales through the tiles they help beats their wage: late in the game a Common Broker needs about 1% of sales through its sellers and a Smelter at a bottleneck a line worth about 0.8% of income, so good placement, not perfect, pays; a staffer beside nothing just costs their wage.
+- **Balance.** The pacing model pays wages as this share (a typical hire weighs 0.8, a Legendary 2.5), needs a seat for each hire and buys seats as it can. With the gentler wait it sees many more applicants early: Star hire at 19 hours and Dream team at day 1.8 (before: day 2 and 4.8). Rooms at 0, 0, 1.6, 3.6, 8.6, 15.6 and 27.0 days, everything at 36.6 (before: 25.8 and 35.1).
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
@@ -431,6 +496,7 @@ Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the fi
 | A burner (`BURNERS`): a good fed from any side, burned to do a job, maybe for the tiles in reach | scrubber (flux), generator (coal), depot (gears) | |
 | Bonus kinds in `bonuses()` | smog, air, power, gen, wear | charters |
 | Choices made at prestige time, kept in the new state | the staff who come along | charters |
+| Staff perks with a `mech`, rolled only while it is in play, and whole-room perks (`mods.room`) | Assayer, Refiner, Grader; Steward, Air warden; Electrician, Grid boss; Mechanic, Crew boss; Greaser, Line boss | each new mechanic |
 | Pacing model: a per-good cost on each line, and gains judged after it | smog and kW per good; the levy, plants, depots and rust | charters |
 | An entry in `OVERLAYS`: a figure per building, cycled on the Loads button | Smog, Power, Wear, Rust | |
 
