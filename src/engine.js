@@ -4,6 +4,7 @@
 
 const DT = 0.1, EPS = 1e-9;
 // A belt tile queues this many goods, spaced evenly. Goods only advance into free space, so a jam backs up.
+// Deeper belts (an upgrade) add slots, packing the goods closer: see slotsOf.
 const SLOTS = 3, GAP = 1 / SLOTS;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // N E S W
 const opp = d => (d + 2) & 3;
@@ -532,7 +533,7 @@ const RESEARCH = [
   T('wire', 'Wire drawing', 40, ['copper', 'shaping'], [['study', 'copper_ingot', 10]], { machines: ['drawer'] }),
   T('gears', 'Gear cutting', 60, ['shaping'], [['study', 'plate', 10]], { machines: ['cutter'] }),
   T('routing', 'Smart routing', 2000, ['logistics', 'copper'], [['sell', '*', 2500]], { feature: 'routing', machines: ['sorter'] }), // sorters, by good; Assaying adds by purity
-  T('sensing', 'Clog sensing', 150000, ['routing'], [['sell', '*', 12000]], { feature: 'sensing' }),
+  T('sensing', 'Clog sensing', 150000, ['routing'], [['sell', '*', 12000]], { feature: 'sensing', ups: ['depth'] }),
   // Sellers and labs start with one open side. Each step opens more, at a much higher price.
   T('dock1', 'Double doors', 3200, ['logistics'], [['sell', '*', 3000]], { feature: 'intake1' }),
   T('dock2', 'Loading bays', 3800000, ['dock1', 'routing'], [['sell', '*', 20000]], { feature: 'intake2' }),
@@ -604,6 +605,7 @@ const RESEARCH = [
 // prices climb faster and faster: the first few come easily, the last only near the end of the game.
 const REPEAT = [
   { id: 'belt', n: 'Faster belts', d: '+25% belt speed', base: 160, mult: 21, steep: 3, max: 4 },
+  { id: 'depth', n: 'Deeper belts', d: '+1 good per belt tile, packed closer', base: 300000, mult: 100, max: 2 }, // opened by Clog sensing
   { id: 'buy', n: 'Faster delivery', d: '+10% purchase rate', base: 120, mult: 2.39, steep: 1.12, max: 11 },
   { id: 'assay', n: 'Better suppliers', d: '+2% ore purity', base: 240, mult: 3.56, steep: 1.2, max: 8, mech: 'purity' },
   { id: 'mach', n: 'Process methods', d: '+10% speed for every machine', base: 400, mult: 2.75, steep: 1.15, max: 10 },
@@ -988,7 +990,7 @@ const TALLIES = ['made', 'sales', 'study', 'runs'];
 function newState() {
   const s = {
     v: 5, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
-    rep: { belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0, scouts: 0 }, away: { cap: 0, eff: 0 },
+    rep: { belt: 0, depth: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0, scouts: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
     made: {}, sales: {}, study: {}, runs: {}, tune: {}, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
@@ -1909,7 +1911,11 @@ const powerOK = s => mech(s, 'power') && voltage(s) >= 1;
 /* ---------- simulation ---------- */
 const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)); // Overclock and prestige: the whole floor runs faster
 const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt) * clock(s); // tiles per second
-const beltRate = s => beltSpeed(s) * SLOTS; // the most goods per second one belt can carry
+/* Goods a belt tile holds: three, and Deeper belts add one each. They sit closer, so a belt carries more a second and a
+   jam holds more goods before it backs up. */
+const slotsOf = s => SLOTS + (s.rep.depth || 0);
+const gapOf = s => 1 / slotsOf(s);
+const beltRate = s => beltSpeed(s) * slotsOf(s); // the most goods per second one belt can carry
 // `m` is a tile's staff boosts and `B` the research and milestone bonuses, worked out once a tick in the simulation.
 const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * clock(s) * (1 + (m ? m.speed : 0));
 const craftRate = (s, t, m, B = bonuses(s)) =>
@@ -1926,21 +1932,24 @@ function random(s) {
 }
 
 /* ---- belt queues ---- */
-const hasRoom = q => q.length < SLOTS && (!q.length || q[q.length - 1].p >= GAP - 1e-6);
-function advance(q, step) {
+// `n` is how many goods a tile holds (slotsOf), and so how far apart they sit.
+const hasRoom = (q, n = SLOTS) => q.length < n && (!q.length || q[q.length - 1].p >= 1 / n - 1e-6);
+function advance(q, step, n = SLOTS) {
   let cap = Infinity;
+  const gap = 1 / n;
   for (const g of q) {
     if (g.p < cap) g.p = Math.min(g.p + step, cap);
-    cap = g.p - GAP;
+    cap = g.p - gap;
   }
 }
-function settle(q) { // after a blocked step: the front waits at the edge and the rest queue behind it
+function settle(q, n = SLOTS) { // after a blocked step: the front waits at the edge and the rest queue behind it
   let cap = 1;
-  for (const g of q) { if (g.p > cap) g.p = cap; cap = g.p - GAP; }
+  const gap = 1 / n;
+  for (const g of q) { if (g.p > cap) g.p = cap; cap = g.p - gap; }
 }
-function enqueue(q, g, step) {
+function enqueue(q, g, step, n = SLOTS) {
   if (q.length) { // join behind the last one; if the queue is packed, sit exactly one space back
-    const x = Math.max(0, q[q.length - 1].p - GAP);
+    const x = Math.max(0, q[q.length - 1].p - 1 / n);
     g.p = x < step ? x : Math.min(g.p, x);
   }
   q.push(g);
@@ -1996,7 +2005,7 @@ const spills = (c, from, it) => isMachine(c.t) && !!MACHINES[c.t].mixed && (from
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
 function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether purity is in play; without it, it is
   if (!c) return false;
-  const room = q => soon ? q.length < SLOTS : hasRoom(q);
+  const n = s ? slotsOf(s) : SLOTS, room = q => soon ? q.length < n : hasRoom(q, n);
   switch (c.t) {
     case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && room(c.q);
     case 'split': return (!c.ins || c.ins.includes(from)) && room(c.q);
@@ -2030,30 +2039,31 @@ function offering(c, d, tick) {
 
 /* What lies down side d of the splitter at i, up to ROUTE_LOOK tiles along the belts: whether the line is
    backed up, and how many free places it has. Splitters use this once Clog sensing / Load balancing is known. */
-const ROUTE_LOOK = 6, ROUTE_CAP = SLOTS * ROUTE_LOOK;
+const ROUTE_LOOK = 6;
 function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
   const cells = s.rooms[r];
   const key = memo && `${r}:${i}:${d}:${budget}`;
   if (memo && memo.has(key)) return memo.get(key);
+  const slots = slotsOf(s), cap = slots * ROUTE_LOOK;
   let at = i, dir = d, room = 0, clogged = false;
   for (let n = 0; n < budget; n++) {
     const j = nb(r, at, dir), c = j >= 0 && cells[anchorOf(cells, j)];
     if (!c) break;
-    if (c.t === 'belt') { room += SLOTS - c.q.length; clogged = clogged || !!c.clogged; at = j; dir = c.d; continue; }
-    if (c.t === 'bridge') { const q = c.lanes[dir & 1]; room += SLOTS - q.length; at = j; continue; } // straight on through
+    if (c.t === 'belt') { room += slots - c.q.length; clogged = clogged || !!c.clogged; at = j; dir = c.d; continue; }
+    if (c.t === 'bridge') { const q = c.lanes[dir & 1]; room += slots - q.length; at = j; continue; } // straight on through
     if (c.t === 'split') { // look on through it, down its roomiest line
-      room += SLOTS - c.q.length; clogged = clogged || !!c.clogged;
+      room += slots - c.q.length; clogged = clogged || !!c.clogged;
       const rest = budget - n - 1;
       if (rest > 0) room += Math.max(0, ...splitLinks(cells, r, j).outs.map(k => branchAhead(s, r, j, k, rest, memo).room));
-    } else if (c.q) { room += SLOTS - c.q.length; clogged = clogged || !!c.clogged; } // a sorter or lift: the end of the look
+    } else if (c.q) { room += slots - c.q.length; clogged = clogged || !!c.clogged; } // a sorter or lift: the end of the look
     else if (isMachine(c.t)) { // the free places left in its input buffers
       const rec = MACHINES[c.t];
       room += rec.in.reduce((t, x) => t + Math.max(0, 2 * need(rec, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
       clogged = clogged || !!c.clogged;
-    } else if (!isMaker(c.t)) room = ROUTE_CAP; // sellers and labs never fill up
+    } else if (!isMaker(c.t)) room = cap; // sellers and labs never fill up
     break;
   }
-  const out = { room: Math.min(room, ROUTE_CAP), clogged }; // capped, so lines that all end in sellers count the same
+  const out = { room: Math.min(room, cap), clogged }; // capped, so lines that all end in sellers count the same
   if (memo) memo.set(key, out);
   return out;
 }
@@ -2192,8 +2202,8 @@ function createSim(s) {
       if ((c.t === 'seller' || c.t === 'bigsell') && !lost) bump(s.runs, 'fresh');
     }
     switch (c.t) {
-      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT); c.last = from; break;
-      case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT); break;
+      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT, slotsOf(s)); c.last = from; break;
+      case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT, slotsOf(s)); break;
       case 'seller': case 'bigsell': {
         const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
         s.money += v - cut - wage; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
@@ -2278,7 +2288,7 @@ function createSim(s) {
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
-    const tick = s.tick, step = beltSpeed(s) * DT, src = [];
+    const tick = s.tick, step = beltSpeed(s) * DT, slots = slotsOf(s), src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
       for (let i = 0; i < cells.length; i++) {
@@ -2347,11 +2357,11 @@ function createSim(s) {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
             if (!q.length) continue;
-            advance(q, step);
+            advance(q, step, slots);
             if (q[0].p >= 1 - EPS) src.push(r, i, k);
           }
         } else if (c.q && c.q.length) {
-          advance(c.q, step);
+          advance(c.q, step, slots);
           if (c.q[0].p >= 1 - EPS) src.push(r, i, 0);
         }
       }
@@ -2389,8 +2399,8 @@ function createSim(s) {
             }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
-            if (e && e.t === 'exit' && hasRoom(e.q)) {
-              enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), step); ok = true; c.sent = (c.sent || 0) + 1;
+            if (e && e.t === 'exit' && hasRoom(e.q, slots)) {
+              enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), step, slots); ok = true; c.sent = (c.sent || 0) + 1;
             }
           }
           if (ok) q.shift();
@@ -2410,10 +2420,10 @@ function createSim(s) {
         c.sm = (c.sm || 0) + ((c.sa || 0) / DT - (c.sm || 0)) * DT / SMOG.ease; c.sa = 0;
         if (Math.abs(c.sm) < 1e-4) c.sm = 0;
       }
-      if (c.t === 'bridge') { for (const q of c.lanes) if (q.length && q[0].p >= 1 - EPS) settle(q); }
+      if (c.t === 'bridge') { for (const q of c.lanes) if (q.length && q[0].p >= 1 - EPS) settle(q, slots); }
       else if (c.q) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
-        if (stuck) settle(c.q);
+        if (stuck) settle(c.q, slots);
         track(c, stuck, .4, .25);
         // Queuing behind a slow line is one thing (yellow on the floor); held up by a stop is another (red). Only
         // the floor shows it, so a measurement on a copy doesn't spend the time.
@@ -2570,7 +2580,7 @@ function revive(raw) {
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
   fitRoster(s); // a save from another level (or another version) keeps only staff perks and flaws in play here
   const okPure = a => Array.isArray(a) && a.length <= 8 && a.every(x => int(x, 100));
-  const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100)
+  const okQueue = q => Array.isArray(q) && q.length <= slotsOf(s) && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100)
     && (g.w === undefined || (Number.isFinite(g.w) && g.w >= 0 && g.w < 100)) && (g.l === undefined || int(g.l, 100)));
   for (let r = 0; r < s.rooms.length; r++) {
     const cells = s.rooms[r], plan = emptyRoom(r, s.open[r]);
@@ -2654,7 +2664,7 @@ const api = {
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
   POWER, mains, drawOf, supplied, voltage, powerOK, conditions, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
-  SLOTS, GAP, blocked, stall, load, efficiency,
+  SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FF = api;
