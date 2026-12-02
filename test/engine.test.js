@@ -1255,6 +1255,13 @@ test('stamping is all or nothing', () => {
   const t = F.newState(); t.money = 1e6;
   assert(!F.stamp(t, 0, 0, 6, { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'chipfab', d: E }] }).ok, 'nothing unlocked');
 });
+test('blueprint slots: 5 to start, 10 with Drafting, 20 with the late research, and back to 5 after a fresh start', () => {
+  const s = F.newState(); assert.strictEqual(F.bpCap(s), 5);
+  s.research.timing = true; s.research.drafting = true; assert.strictEqual(F.bpCap(s), 10);
+  s.research.computing = true; s.research.archives = true; assert.strictEqual(F.bpCap(s), 20);
+  while (s.rooms.length < F.PRESTIGE.gate) { s.money = 1e15; assert(F.buyRoom(s).ok); }
+  const res = F.prestige(s, []); assert(res.ok, res.err); assert.strictEqual(F.bpCap(res.state), 5);
+});
 test('a blueprint from an earlier run builds what is unlocked and leaves the rest out', () => {
   const t = F.newState(); t.money = 1e6;
   const bp = { w: 4, h: 1, cells: [{ dx: 0, dy: 0, t: 'buyer', d: E, ore: 'iron_ore' }, { dx: 1, dy: 0, t: 'chipfab', d: E },
