@@ -130,6 +130,8 @@ function sold(r, i) {
 }
 const rejecting = c => F.isMachine(c.t) && c.rej !== undefined && S.tick - c.rej >= 0 && S.tick - c.rej < 6;
 const refusing = c => F.refusing(S, c);
+// How a belt, splitter or sorter is drawn: 0 running freely, 1 queuing (yellow), 2 stopped (red).
+const jamOf = c => c.stopped ? 2 : c.clogged ? 1 : 0;
 function draw(alpha, time) {
   const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT;
   const frame = Math.floor(time * F.beltSpeed(S) * T) % 8;
@@ -143,14 +145,14 @@ function draw(alpha, time) {
       if (c.t === 'belt') {
         let ins = c.ins ? c.ins.slice() : fedSides(r, i).filter(k => k !== c.d);
         if (!ins.length) ins = [c.q.length && c.q[0].f !== c.d ? c.q[0].f : opp(c.d)];
-        sg.drawImage(A.track(ins, [c.d], frame, c.clogged), 0, 0);
+        sg.drawImage(A.track(ins, [c.d], frame, jamOf(c)), 0, 0);
       } else if (c.t === 'bridge') A.bridge(sg, laneFrom(r, i, 0, 2), laneFrom(r, i, 3, 1), frame);
       else {
         const links = c.t === 'split' ? F.splitLinks(cells, r, i) : null;
-        if (c.t === 'sorter') sg.drawImage(A.track([opp(c.d)], F.outDirs(c), frame, c.clogged), 0, 0);
+        if (c.t === 'sorter') sg.drawImage(A.track([opp(c.d)], F.outDirs(c), frame, jamOf(c)), 0, 0);
         if (links) { // a stub of belt toward each connected side, running the way the goods go
-          for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, c.clogged));
-          for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, c.clogged));
+          for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, jamOf(c)));
+          for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, jamOf(c)));
         }
         A.tile(sg, c, {
           ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
@@ -178,9 +180,8 @@ function draw(alpha, time) {
     };
     if (c.t === 'belt' || c.t === 'exit') queue(c.q, () => c.d);
     else if (c.t === 'split') {
-      const outs = F.splitLinks(cells, r, i).outs;
-      const next = outs.includes(c.prio) ? c.prio : [0, 1, 2, 3].map(a => (c.rr + a) & 3).find(d => outs.includes(d));
-      queue(c.q, () => next === undefined ? null : next, .5);
+      const aim = c.q.length ? F.splitAim(S, r, i, sim.mods) : undefined; // where the engine will really send it, full lines skipped
+      queue(c.q, () => aim === undefined ? null : aim, .5);
     }
     else if (c.t === 'sorter') queue(c.q, it => F.sortsAhead(c, it.i, it.pu) ? c.d : F.sideDir(c), .5);
     else if (c.t === 'lift') queue(c.q, () => null);
@@ -633,8 +634,9 @@ function hud() {
   $('loads').setAttribute('aria-label', `${ov ? 'Showing ' + ov.n.toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`);
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
-  $('undo').hidden = !ui.undo.length; $('undon').textContent = ui.undo.length;
-  $('redo').hidden = !ui.redo.length; $('redon').textContent = ui.redo.length;
+  $('pausebar').hidden = !ui.paused; $('app').classList.toggle('paused', ui.paused);
+  $('undo').disabled = !ui.undo.length; $('undon').textContent = ui.undo.length || '';
+  $('redo').disabled = !ui.redo.length; $('redon').textContent = ui.redo.length || '';
   $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
@@ -752,7 +754,7 @@ function cycleSpeed() {
   ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
-function togglePause() { ui.paused = !ui.paused; buzz(); hud(); toast(ui.paused ? 'Paused: you can still build' : 'Running'); }
+function togglePause() { ui.paused = !ui.paused; buzz(); hud(); toast(ui.paused ? 'Paused: you can still build and undo' : 'Running'); }
 const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
   if (ui.arm === key) { ui.arm = null; return true; }
@@ -1099,7 +1101,7 @@ const ARROWS = ['↑', '→', '↓', '←'];
    {room} is the room at the other end of a lift. Machines explain themselves with their recipe. */
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap a belt to turn it.'],
-  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that have backed up, and later to pick the emptiest line.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that are queuing or backed up, and later to pick the emptiest line.'],
   sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
   bridge: ['Lets two belts cross', 'Two belts cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between rooms', 'Goods fed in here come out of its exit in the {room}. Lifts come in pairs: the entry in one room, the exit in another.'],
@@ -1223,12 +1225,13 @@ function status(c, r, i) {
   }
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   if (!q) return ['', 'dim'];
-  if (c.clogged) {
+  if (c.stopped) {
     // Say so when the good at the front is one the building ahead can never take.
     const g = q[0], k = c.t === 'belt' || c.t === 'exit' ? F.nb(r, i, c.d) : -1, j = k >= 0 ? F.anchorOf(S.rooms[r], k) : -1, m = j >= 0 && S.rooms[r][j];
     if (g && m && F.isMachine(m.t) && !F.takesIn(MACHINES[m.t], g.i)) return [`Stuck: the ${MACHINES[m.t].n.toLowerCase()} can't use ${lower(g.i)}`, 'bad'];
-    return ['Backed up', 'bad'];
+    return ['Backed up: the line ahead has stopped', 'bad'];
   }
+  if (c.clogged) return ['Queuing: moving, but slower than goods arrive', 'accent'];
   return [q.length ? 'Carrying' : 'Empty', 'dim'];
 }
 /* The goods a tile is holding, as [item, purity] pairs. */
@@ -1302,7 +1305,7 @@ function renderInspector() {
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
     if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' },
-      F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that have backed up')));
+      F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
     const rust = rustText(c, r, i);
@@ -1453,7 +1456,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id, name]) => btn(name, () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that have backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
+const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: 'Splitters skip lines that are queuing or backed up', balance: 'Splitters send each good down the line with the most room', intake1: 'Sellers and labs open a second, opposite side', intake2: 'Choose any two open sides for sellers and labs',
   intake3: 'Choose up to three open sides, and wide sellers and labs', intake4: 'Sellers and labs open on every side', retool: 'Choose which sides of a machine take goods in', routing: 'Splitters can favour one side', puritysort: 'Sorters can split a line by purity instead', modes: 'Clean and Overdrive modes for machines', labs: 'Labs discovered', staff: 'Hiring opens: the Staff screen', away: 'Night-shift upgrades in the menu', ratios: 'What every machine eats and makes a second', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of machine' };
 const BONUS_NAME = { value: 'sale value', speed: 'machine speed', rp: 'research', air: 'smog the air clears' };
@@ -2083,7 +2086,7 @@ const TUTORIAL = [
   { n: 'Purchasers', tile: 'buyer', text: 'This hatch is an ore purchaser. It buys iron ore and sends it out of its yellow arrow onto the belt. More are under Ores; each costs a little more than the last. Drag with the Belt tool to join things up.' },
   { n: 'Machines', tile: 'smelter', text: 'The smelter turns ore into iron ingots. Goods go in at green arrows and come out at yellow ones. One purchaser keeps two smelters busy, so this line has room for another. Every machine is under Make.' },
   { n: 'Sellers', tile: 'seller', text: 'The seller pays for whatever reaches its open side. Each step of making is worth more than the last. Your money, and what you earn a second, are at the top.' },
-  { n: 'Pause and speed', text: '⏸ stops the floor so you can plan: you can still build and delete. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×.' },
+  { n: 'Pause and speed', text: '⏸ stops the floor so you can plan: you can still build and delete, and undo or redo your last few edits. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×.' },
   { n: 'Unlocking more', text: 'Most of the game is hidden at first. Goals turn up in the Journal, and reaching one unlocks something new, starting with labs. Labs turn goods into research points, and ideas show up as ??? clues to chase. Tap any i for help.' },
 ];
 const coaching = () => !!S && S.tut < TUTORIAL.length && $('modal').hidden;

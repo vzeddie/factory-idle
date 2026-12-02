@@ -213,20 +213,20 @@ The Garage teaches ratios with clean numbers: one purchaser feeds two smelters, 
 
 ### Smarter splitters (added after v2)
 
-- **Clog sensing** (1,500 RP, after Smart routing): a splitter looks up to six tiles down each line, following belts, through bridges and on through other splitters, and skips lines that have backed up while any other is moving. A priority side that has backed up spills to the others. If every line is backed up it takes turns as before.
+- **Clog sensing** (1,500 RP, after Smart routing): a splitter looks up to six tiles down each line, following belts, through bridges and on through other splitters, and skips lines that are queuing or backed up (yellow or red on the floor) while any other is moving. A priority side that has backed up spills to the others. If every line is backed up it takes turns as before.
 - **Load balancing** (9,000 RP, after Clog sensing, Motors and Rolled steel): each good goes down the line with the most free room within those six tiles; ties take turns. Sellers and labs never fill, so lines that end in them count as equally roomy; a machine counts the free places in its input buffers.
 
 ### Undo and greyed buttons (added after v2)
 
-- **Undo** (the ↶ button in the top bar, with a count): each touch that changes the floor (a placement, a delete, a whole belt or erase drag, a move, turn, retool, stamp, nudge or blast) is one undoable edit. Undo puts back only the tiles that edit changed and exactly the money it cost or refunded; money earned since stays, and so does everything else on the floor. An undo is refused if those tiles have changed since, and waits if it can't be paid for. Research, upgrades, hiring and rooms are not floor edits.
+- **Undo** (the ↶ button, with a count, in a row above the floor that shows only while paused; undo and redo keep fixed places there and grey out when empty, so repeated taps never land on the wrong one): each touch that changes the floor (a placement, a delete, a whole belt or erase drag, a move, turn, retool, stamp, nudge or blast) is one undoable edit. Undo puts back only the tiles that edit changed and exactly the money it cost or refunded; money earned since stays, and so does everything else on the floor. An undo is refused if those tiles have changed since, and waits if it can't be paid for. Research, upgrades, hiring and rooms are not floor edits.
 - 5 edits can be undone; **Second thoughts** (2,000 RP, after Time and motion) raises it to 10 and **Hindsight** (15,000 RP, after Second thoughts and Motors) to 15.
 - Every button that costs money or research points is greyed while you can't afford it, and stays up to date as money comes in.
 
 ### Pause and half speed (added after v2)
 
-- A **pause** button (⏸/▶) sits in the top bar from the start. While paused nothing runs and the floor stands still (its animations keep pace with the game speed), but you can still build, delete and plan. Pausing only lasts while the game is open: switching away resumes it, so away earnings work as usual.
+- A **pause** button (⏸/▶) sits in the top bar from the start. While paused nothing runs and the floor stands still (its animations keep pace with the game speed), but you can still build, delete, plan, and undo or redo. Pausing only lasts while the game is open: switching away resumes it, so away earnings work as usual.
 - The **speed** button is there from the start and cycles ½× and 1×; once warp time is banked it cycles ½×, 1×, 2× and 4×. Half speed is free and spends no warp.
-- **Redo** (↷, beside undo): every undo banks a redo that puts the edit back exactly, money included, and a redo can itself be undone. Doing anything new on the floor clears the redos. Redos follow the same 5/10/15 cap and are refused if those tiles have changed since.
+- **Redo** (↷, in the paused row, on the far side of the Paused label from undo): every undo banks a redo that puts the edit back exactly, money included, and a redo can itself be undone. Doing anything new on the floor clears the redos. Redos follow the same 5/10/15 cap and are refused if those tiles have changed since.
 
 ### Exact belts and splitters (added after v2)
 
