@@ -2197,6 +2197,63 @@ test('an Air warden clears more smog in their room and a Grid boss gives more ma
   s.staff.forEach(a => { a.paid = 1e9; }); s.money = 0; sim.refresh(); sim.step(); sim.step();
   assert(sim.unpaid && sim.share > paid + 0.05, 'unpaid, the room perks stop: ' + paid + ' then ' + sim.share);
 });
+// Does this member of staff fit the level: every perk and flaw in play, whole-room perks only for Epic and up,
+// no flaw below prestige 1, and none working against their own perks?
+function fits(s, a) {
+  const on = e => !!e && (!e[5] || F.mech(s, e[5]));
+  for (const p of a.perks) {
+    const e = F.PERKS.find(x => x[0] === p.k && x[1] === p.t);
+    if (!on(e) || (p.t === 'room' && a.rar < F.ROOM_RAR)) return `${a.name}: ${p.k}/${p.t} at prestige ${F.level(s)}`;
+  }
+  if (!a.flaw) return '';
+  if (F.level(s) < F.FLAW.from) return `${a.name}: a flaw at prestige ${F.level(s)}`;
+  if (!on(F.flawOf(a.flaw)) || a.perks.some(p => F.clash(p, a.flaw))) return `${a.name}: ${F.flawOf(a.flaw)[4]} at prestige ${F.level(s)}`;
+  return '';
+}
+test('new staff only ever have perks and flaws that are in play at their level', () => {
+  for (let L = 0; L <= TOP + 1; L++) {
+    const s = rich(); s.always = []; s.prestige = L; const rng = seeded(L + 2), flaws = new Set();
+    for (let k = 0; k < 600; k++) for (let rar = 0; rar < F.RARITY.length; rar++) {
+      const a = F.makeStaff(s, rar, rng), bad = fits(s, a);
+      assert(!bad, bad);
+      if (a.flaw) flaws.add(F.flawOf(a.flaw)[4]);
+    }
+    if (L === 1) assert.deepStrictEqual([...flaws].sort(), ['Chatterbox', 'Pricey', 'Pushover', 'Sloppy', 'Slowcoach'], 'prestige 1: only purity\'s flaws and the general ones');
+  }
+});
+test('dropping a level, or loading a save from a higher one, retrains staff to fit it', () => {
+  const s = rich(); s.always = []; s.prestige = TOP; const rng = seeded(9);
+  for (let k = 0; k < 40; k++) s.staff.push(F.makeStaff(s, k % F.RARITY.length, rng));
+  s.applicants = [0, 1, 2].map(rar => F.makeStaff(s, rar, rng));
+  s.staff.push({ id: 500, name: 'Smoky', title: 'Steward', rar: 3, look: 1, paid: 9, perks: [{ k: 'smog', t: 'all', m: 0.6 }, { k: 'speed', t: 'smelt', m: 0.4 }], flaw: { k: 'power', t: 'all', m: -0.3 } });
+  const before = JSON.parse(JSON.stringify(s.staff));
+  assert(s.staff.some(a => fits(Object.assign({}, s, { prestige: 1 }), a)), 'some would not fit prestige 1');
+  const res = F.setLevel(s, 1);
+  assert(res.ok && res.refit > 0);
+  for (const a of s.staff.concat(s.applicants)) { const bad = fits(s, a); assert(!bad, bad); }
+  const smoky = s.staff.find(a => a.id === 500);
+  assert(smoky.perks[0].k !== 'smog' && smoky.title !== 'Steward', 'a new first perk brings a new title');
+  near(smoky.perks[0].m / F.PERKS.find(x => x[0] === smoky.perks[0].k && x[1] === smoky.perks[0].t)[2], 0.4, 0.01, 'as strong a roll as before');
+  assert.deepStrictEqual(smoky.perks[1], { k: 'speed', t: 'smelt', m: 0.4 }, 'perks in play are untouched');
+  assert(smoky.flaw && F.flawOf(smoky.flaw) && smoky.flaw.k !== 'power', 'still flawed, with a flaw in play');
+  if (smoky.flaw.k !== 'wage') near(-smoky.flaw.m / F.flawOf(smoky.flaw)[2], 0.2, 0.01);
+  assert.strictEqual(smoky.paid, 9, 'same pay grade');
+  const fine = before.filter(a => !fits(Object.assign({}, s, { prestige: 1 }), a)).map(a => a.id);
+  for (const id of fine) assert.deepStrictEqual(s.staff.find(a => a.id === id), before.find(a => a.id === id), 'staff who fit are left alone');
+  F.setLevel(s, 0);
+  assert(s.staff.every(a => !a.flaw && !fits(s, a)), 'the base game: no flaws, only base perks');
+  near(smoky.perks[1].m, Math.round(0.4 / F.FLAW.boost * 100) / 100, 1e-9, 'and without the flaw, without its extra strength');
+  // A save from a higher level, loaded at a lower one, is fitted as it loads.
+  const t = rich(); t.always = []; t.prestige = 1;
+  t.staff.push({ id: 501, name: 'Wren', title: 'Air warden', rar: 4, look: 1, paid: 0, perks: [{ k: 'air', t: 'room', m: 0.3 }, { k: 'rust', t: 'belt', m: 1 }, { k: 'value', t: 'seller', m: 0.3 }] });
+  t.staff.push({ id: 502, name: 'Fern', title: 'Smelter', rar: 0, look: 1, paid: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.2 }], flaw: { k: 'smog', t: 'all', m: -0.2 } });
+  const back = F.revive(JSON.parse(JSON.stringify(t)));
+  for (const a of back.staff) { const bad = fits(back, a); assert(!bad, bad); }
+  assert.deepStrictEqual(back.staff[0].perks[2], { k: 'value', t: 'seller', m: 0.3 });
+  // Prestige keeps staff as they are: they always fit the level above.
+  const u = rich(); u.always = []; u.prestige = 2; hangar(u); const a = F.makeStaff(u, 4, seeded(4)); u.staff.push(a);
+  const next = F.prestige(u, [a.id]).state; assert.deepStrictEqual(next.staff[0].perks, a.perks);
+});
 test('flaws and whole-room perks are saved, and a bad flaw makes a bad save', () => {
   const s = rich(); s.prestige = 1; const a = F.makeStaff(s, 0, () => 0.01); s.staff.push(a);
   assert(a.flaw);

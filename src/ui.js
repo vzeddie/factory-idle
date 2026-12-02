@@ -1816,7 +1816,8 @@ function devLevels() {
     if (fresh) backup(); // the factory left behind is in Backups
     res.state.lastSeen = Date.now();
     adopt(res.state, false); persist(true); renderPanel();
-    toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ×${F.speedOf(n).toFixed(2)} speed`);
+    toast(`${fresh ? 'Fresh factory at' : 'Now at'} prestige ${n}: ${F.LEVELS.slice(0, n).map(L => L.n).join(', ') || 'no mechanics'}, ×${F.speedOf(n).toFixed(2)} speed` +
+      (res.refit ? `. ${res.refit === 1 ? 'One member' : res.refit + ' members'} of staff retrained for this level` : ''));
   };
   return [el('h3', {}, 'Prestige level'),
     el('p', { class: 'dim' }, `At prestige ${lvl} (${F.LEVELS.slice(0, lvl).map(L => L.n).join(', ') || 'no mechanics'}${S.always.length ? `, plus ${S.always.join(', ')} kept from an old save` : ''}). A level keeps this factory as it is and switches only the mechanics and speed; a fresh start begins a new one at that level.`),

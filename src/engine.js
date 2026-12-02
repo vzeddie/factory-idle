@@ -711,6 +711,45 @@ function makeStaff(state, rar, rng) {
   }
   return a;
 }
+/* Makes a member of staff fit the level in play. A perk or flaw whose mechanic isn't in play is rolled again from those
+   that are, keeping how strong a roll it was; a flaw that would now work against one of their perks is rolled again
+   too; and below prestige 1 the flaw goes, and with it the strength it gave their perks. New staff always fit, and
+   prestige only goes up, so this matters when the level drops (the dev build's level switch) or a save comes from one.
+   Returns whether anything changed. */
+function fitStaff(s, a, rng) {
+  const def = RARITY[a.rar], on = e => !!e && (!e[5] || mech(s, e[5])), entry = p => PERKS.find(x => x[0] === p.k && x[1] === p.t);
+  const round = m => Math.max(0.05, Math.round(m * 100) / 100);
+  let changed = false;
+  if (a.flaw && level(s) < FLAW.from) {
+    for (const p of a.perks) p.m = round(p.m / FLAW.boost);
+    delete a.flaw; changed = true;
+  }
+  a.perks.forEach((p, k) => {
+    const e = entry(p);
+    if (on(e) && (p.t !== 'room' || a.rar >= ROOM_RAR)) return;
+    const pool = PERKS.filter(x => on(x) && !a.perks.some(q => q.k === x[0] && q.t === x[1]) && (x[1] !== 'room' || a.rar >= ROOM_RAR));
+    const x = weighted(pool, y => y[3], rng);
+    Object.assign(p, { k: x[0], t: x[1], m: round(p.m / (e ? e[2] : 1) * x[2]) });
+    if (k === 0) a.title = x[4];
+    changed = true;
+  });
+  if (a.flaw) {
+    const f = flawOf(a.flaw);
+    if (!(a.flaw.k === 'wage' ? !!f : on(f)) || a.perks.some(p => clash(p, a.flaw))) {
+      const x = weighted(FLAWS.filter(y => on(y) && !a.perks.some(p => clash(p, { k: y[0], t: y[1] }))), y => y[3], rng);
+      const size = f && f[0] !== 'wage' ? -a.flaw.m / f[2] : def.m; // the roll's strength, before its multiplier
+      a.flaw = { k: x[0], t: x[1], m: x[0] === 'wage' ? x[2] : -round(size * x[2]) };
+      changed = true;
+    }
+  }
+  return changed;
+}
+/* Fits every member of staff, and any applicants waiting, to the level in play; returns how many changed. */
+function fitRoster(s, rng = () => random(s)) {
+  let n = 0;
+  for (const a of s.staff.concat(s.applicants || [])) if (fitStaff(s, a, rng)) n++;
+  return n;
+}
 /* Wages. Staff are paid every tick: a worker costs about their hire price every 40 minutes, more for strong
    perks and wide reach, and half that while benched. When the money can't cover a tick's wages nobody is
    paid and every staff bonus stops, until there is money again: the factory slows down, it never goes into debt. */
@@ -1152,7 +1191,7 @@ function setLevel(s, n, fresh = false, now = 0) {
   }
   s.prestige = n; s.always = [];
   if (!mech(s, 'pollution')) s.smog = 0;
-  return { ok: true, state: s };
+  return { ok: true, state: s, refit: fitRoster(s) }; // staff from a higher level lose what isn't in play
 }
 function prestige(s, keep = [], now = 0, force = false) {
   if (!force && !canPrestige(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
@@ -1170,6 +1209,7 @@ function prestige(s, keep = [], now = 0, force = false) {
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen });
   next.warp = Math.min(s.warp, warpCap(next));
   next.staff = kept.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
+  fitRoster(next);
   return { ok: true, state: next };
 }
 /* Reach any milestones that are due and return what is new since the last call, each thing once:
@@ -2453,6 +2493,7 @@ function revive(raw) {
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m))
     && (a.flaw === undefined || (a.flaw && (own(FLOOR, a.flaw.k) || a.flaw.k === 'wage') && Number.isFinite(a.flaw.m)));
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
+  fitRoster(s); // a save from another level (or another version) keeps only staff perks and flaws in play here
   const okPure = a => Array.isArray(a) && a.length <= 8 && a.every(x => int(x, 100));
   const okQueue = q => Array.isArray(q) && q.length <= SLOTS && q.every(g => g && own(ITEMS, g.i) && Number.isFinite(g.p) && int(g.f, 3) && int(g.pu, 100)
     && (g.w === undefined || (Number.isFinite(g.w) && g.w >= 0 && g.w < 100)) && (g.l === undefined || int(g.l, 100)));
@@ -2533,7 +2574,7 @@ const api = {
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp,
   recruit, recruitCost, hire, dismiss, promote, WAGE, wageOf, payroll, onFloor, BENCH, SEATS, benchCap, benchCount, benchFull, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
-  FLAWS, FLAW, flawOf, ROOM_RAR, CAPS, FLOOR, BELTS, hits, clash, staffStat, perkPay, roomsOf,
+  FLAWS, FLAW, flawOf, fitStaff, fitRoster, ROOM_RAR, CAPS, FLOOR, BELTS, hits, clash, staffStat, perkPay, roomsOf,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
