@@ -1926,9 +1926,7 @@ const fresh = () => { const s = F.newState(); s.rng = (Math.random() * 1e9) | 0;
 const keep = (name, text) => { try { localStorage.setItem(`${LOCAL}-${name}`, text); } catch (e) { /* storage may be blocked */ } };
 function parse(text) {
   try {
-    const raw = JSON.parse(text);
-    if (raw && raw.v === 1) keep('v1', text); // the pre-conversion factory stays recoverable
-    return F.revive(raw);
+    return F.revive(JSON.parse(text));
   } catch (e) { return null; }
 }
 function readLocal() {
@@ -2041,6 +2039,7 @@ function headline(n) {
   if (n.k === 'mile') { const m = F.MILESTONES.find(x => x.id === n.id); return [null, `★ ${m.n}! ${gifts(m.gives).join(', ')}`]; }
   if (n.k === 'item') return [itemIcon(n.id, 24), `New good: ${ITEMS[n.id].n}`];
   if (n.k === 'idea') return [null, `Idea: ${F.RESEARCH.find(t => t.id === n.id).n} can be researched`];
+  if (n.k === 'room') return [null, '✦ Every wall is down and every tile is built on. A hidden room opens.'];
   return [buildIcon(n.id, 24), `Your crew can tune the ${MACHINES[n.id].n} now`];
 }
 function nextNews() {

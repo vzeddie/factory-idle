@@ -719,22 +719,27 @@ test('every recipe adds value', () => {
 });
 
 /* ---------- rooms ---------- */
-test('rooms grow, and every open tile in them can reach every other', () => {
+test('rooms grow, and with every partition blasted every open tile in them can reach every other', () => {
   let last = 0;
   F.ROOMS.forEach((def, r) => {
     assert(def.plan.every(row => row.length === def.w && /^[.#o=]+$/.test(row)), def.n);
-    const cells = F.emptyRoom(r), open = cells.map((c, i) => c ? -1 : i).filter(i => i >= 0);
+    const cells = F.emptyRoom(r), floor = cells.filter(c => !c).length;
     assert.strictEqual(cells.length, def.w * def.h);
-    assert(open.length > last, `${def.n} should have more floor than the room before`); last = open.length;
-    const seen = new Set([open[0]]), todo = [open[0]];
-    while (todo.length) { const i = todo.pop(); for (let d = 0; d < 4; d++) { const j = F.nb(r, i, d); if (j >= 0 && !cells[j] && !seen.has(j)) { seen.add(j); todo.push(j); } } }
-    assert.strictEqual(seen.size, open.length, def.n + ' has a sealed-off area');
+    assert(floor > last, `${def.n} should have more floor than the room before`); last = floor;
+    // Some floor is sealed off until a partition is blasted (the Mill's east wing, the Launch site's pad), but never by walls alone.
+    const go = cells.map((c, i) => !c || c.t === 'partition' ? i : -1).filter(i => i >= 0);
+    const seen = new Set([go[0]]), todo = [go[0]];
+    while (todo.length) { const i = todo.pop(); for (let d = 0; d < 4; d++) { const j = F.nb(r, i, d); if (j >= 0 && (!cells[j] || cells[j].t === 'partition') && !seen.has(j)) { seen.add(j); todo.push(j); } } }
+    assert.strictEqual(seen.size, go.length, def.n + ' has an area that no partition opens onto');
   });
 });
-test('every room can hold a floor converted from the old 7 x 9 rooms', () => {
+test('partitions are bonus floor: a room\'s price buys the rest, and every stretch is priced by its tiles', () => {
   F.ROOMS.forEach((def, r) => {
-    const cells = F.emptyRoom(r);
-    for (let y = 0; y < 9; y++) for (let x = 0; x < 7; x++) assert.strictEqual(cells[at(def.old[0] + x, def.old[1] + y, r)], null, `${def.n} ${x},${y}`);
+    const s = F.newState(); s.rooms = F.ROOMS.map((_, k) => F.emptyRoom(k)); s.money = 1e18;
+    let tiles = 0; const seen = new Set();
+    s.rooms[r].forEach((c, i) => { if (c && c.t === 'partition' && !seen.has(i)) { const b = F.blastArea(s, r, i); b.tiles.forEach(j => seen.add(j)); tiles += b.tiles.length; assert.strictEqual(b.cost, Math.round(def.cost * F.BLAST * b.tiles.length)); } });
+    assert.strictEqual(tiles, def.plan.join('').split('=').length - 1, def.n);
+    assert(def.hidden || r < 2 || tiles > 0, def.n + ' should have something to blast');
   });
 });
 test('walls and pillars cannot be built on, moved or removed', () => {
@@ -792,36 +797,13 @@ test('a save from before discoveries keeps its unlocks without announcing them a
   assert(F.unlocked(back, 'lab') && F.feature(back, 'staff'));
   assert.deepStrictEqual(F.discover(back), [], 'already told');
 });
-const v1 = () => require('./fixtures/v1-save.json');
-test('a save from the last release converts and keeps running', () => {
-  const raw = JSON.parse(JSON.stringify(v1())), s = F.revive(raw);
-  assert(s, 'converted');
-  assert.deepStrictEqual(raw, v1(), 'the original is not modified');
-  assert.strictEqual(s.v, 5); assert.strictEqual(s.rp, raw.rp);
-  assert.strictEqual(s.rooms.length, raw.rooms.length); assert.strictEqual(s.rep.buy, raw.rep.drill); assert.strictEqual(s.rep.belt, raw.rep.belt);
-  assert(s.research.assaying, 'circuits now sit behind assaying');
-  // Only big buildings that no longer fit go, and each is paid back.
-  const count = cells => cells.filter(c => c && !F.isFixed(c) && c.t !== 'sub').length;
-  const lost = s.rooms.reduce((n, cells, r) => n + count(raw.rooms[r]) - count(cells), 0);
-  assert(lost >= 0 && lost <= 5, 'lost ' + lost); // the fixture's five assemblers sit in a tight block
-  assert(lost ? s.money > raw.money : s.money === raw.money, 'refunds only for what was taken out');
-  for (const cells of s.rooms) for (const c of cells) if (c && c.t !== 'staff' && c.t !== 'sub' && !F.isFixed(c)) assert(c.t === 'exit' || F.BUILD[c.t], c.t);
-  const needed = Math.max(...s.rooms.flat().filter(c => c && F.isMachine(c.t)).map(c => F.MACHINES[c.t].min));
-  assert(needed > 0);
-  for (const c of s.rooms.flat()) if (c && c.t === 'buyer') assert(F.purityRange(s, c.g)[0] >= needed, 'old lines keep feeding picky machines');
-  assert(s.staff.every(a => a.perks.every(p => !['drill', 'furnace', 'shaper', 'mixer', 'assembler'].includes(p.t))));
-  const sim = F.createSim(s); sim.run(120);
-  assert(sim.sold.motor > 3 && sim.sold.iron_ingot > 50 && sim.sold.gold_ingot > 0, JSON.stringify(sim.sold));
-  assert(F.revive(JSON.parse(JSON.stringify(s))), 'saves again as the new format');
-});
-test('converted machines refund what was paid for them', () => {
-  const s = F.revive(JSON.parse(JSON.stringify(v1())));
-  const c = s.rooms[0].find(c => c && c.t === 'winder');
-  assert.strictEqual(F.refundOf(s, c), 500);
-});
-test('a damaged old save is refused, not half converted', () => {
-  const bad = JSON.parse(JSON.stringify(v1())); bad.rooms[1].length = 10;
-  assert.strictEqual(F.revive(bad), null);
+test('saves from before the room redesign are refused, not half read', () => {
+  const s = rich(3), raw = JSON.parse(JSON.stringify(s));
+  assert(F.revive(JSON.parse(JSON.stringify(raw))), 'a current save loads');
+  const old = JSON.parse(JSON.stringify(raw)); old.rooms[2] = new Array(12 * 15).fill(null); // the Mill used to be 12 x 15
+  assert.strictEqual(F.revive(old), null, 'floors that no longer match their room');
+  const first = JSON.parse(JSON.stringify(raw)); first.v = 1;
+  assert.strictEqual(F.revive(first), null, 'version 1 saves are no longer converted');
   assert.strictEqual(F.revive({ v: 1, rooms: [] }), null);
 });
 
@@ -1072,19 +1054,48 @@ test('a research center takes only reports, from any side, at 2.5 times the rese
   assert.strictEqual(F.family('center'), 'lab', 'scientists boost it');
 });
 test('partitions block building until blasted open, and stay open in the save', () => {
-  const s = rich(3), r = 2, tile = at(8, 0, r);
-  assert.strictEqual(cell(s, 8, 0, r).t, 'partition'); assert(F.isFixed(cell(s, 8, 0, r)));
+  const s = rich(3), r = 2, tile = at(10, 4, r), door = at(9, 11, r); // the Mill's block above its east wing, and the wing's door
+  assert.strictEqual(cell(s, 10, 4, r).t, 'partition'); assert(F.isFixed(cell(s, 10, 4, r)));
   assert(!F.place(s, r, tile, { t: 'belt', d: E }).ok);
-  const b = F.blastArea(s, r, at(11, 3, r));
+  const b = F.blastArea(s, r, at(13, 7, r));
   assert.strictEqual(b.tiles.length, 16); assert.strictEqual(b.cost, Math.round(F.ROOMS[r].cost * F.BLAST * 16));
   const m = s.money, res = F.blast(s, r, tile);
   assert(res.ok); assert.strictEqual(s.money, m - b.cost);
-  assert.strictEqual(cell(s, 11, 3, r), null); assert.strictEqual(cell(s, 0, 10, r).t, 'partition', 'the other one stays');
-  put(s, 9, 1, 'belt', E, {}, r);
+  assert.strictEqual(cell(s, 13, 7, r), null); assert.strictEqual(cell(s, 9, 11, r).t, 'partition', 'the other one stays');
+  put(s, 11, 5, 'belt', E, {}, r);
   const back = F.revive(JSON.parse(JSON.stringify(s)));
-  assert.strictEqual(back.rooms[r][at(11, 3, r)], null); assert.strictEqual(back.rooms[r][at(9, 1, r)].t, 'belt');
-  assert.strictEqual(back.rooms[r][at(0, 10, r)].t, 'partition');
+  assert.strictEqual(back.rooms[r][at(13, 7, r)], null); assert.strictEqual(back.rooms[r][at(11, 5, r)].t, 'belt');
+  assert.strictEqual(back.rooms[r][door].t, 'partition');
   const poor = rich(3); poor.money = 10; assert(!F.blast(poor, r, tile).ok);
+  assert.strictEqual(F.blastArea(rich(3), r, door).tiles.length, 2, 'the door is two tiles wide, one belt each way');
+});
+
+test('the hidden room opens by itself once every wall is down and every tile is built on', () => {
+  const s = rich(F.BUYABLE), hide = F.ROOMS[F.BUYABLE]; s.earned = 1e18;
+  assert(hide.hidden, 'it comes last'); assert(!F.roomShown(s) && !F.buyRoom(s).ok, 'it is never for sale');
+  assert(hide.w * hide.h > Math.max(...F.ROOMS.slice(0, F.BUYABLE).map(d => d.w * d.h)), 'bigger than any other room');
+  assert(!/[#o=]/.test(hide.plan.join('')), 'and bare');
+  const fill = except => s.rooms.forEach((cells, r) => cells.forEach((c, i) => { if (!c && !(except && except[0] === r && except[1] === i)) cells[i] = F.newCell('belt', E); }));
+  const blastAll = () => s.rooms.forEach((cells, r) => cells.forEach((c, i) => { if (c && c.t === 'partition') { s.money = 1e15; F.blast(s, r, i); } }));
+  fill();
+  assert(!F.hiddenReady(s) && !F.discover(s).some(n => n.k === 'room'), 'every free tile built on, but walls still stand');
+  blastAll();
+  assert(!F.hiddenReady(s), 'the floor under the walls has to be built on too');
+  fill();
+  const spare = s.rooms[1].findIndex(c => c && c.t === 'belt'); s.rooms[1][spare] = null; // one tile lies free again
+  assert(!F.hiddenReady(s) && s.rooms.length === F.BUYABLE, 'one free tile keeps it shut');
+  s.rooms[1][spare] = F.newCell('belt', E);
+  assert(F.hiddenReady(s));
+  assert.deepStrictEqual(F.discover(s).filter(n => n.k === 'room'), [{ k: 'room', id: 'hidden' }]);
+  assert.strictEqual(s.rooms.length, F.BUYABLE + 1);
+  const room = s.rooms[F.BUYABLE];
+  assert(room.length === hide.w * hide.h && room.every(c => !c), 'it opens empty');
+  assert.strictEqual(F.AIR[F.BUYABLE], room.length, 'its floor clears smog and brings power like any other');
+  assert.deepStrictEqual(F.discover(s).filter(n => n.k === 'room'), [], 'it opens once');
+  assert.deepStrictEqual(F.completion(s).parts.find(p => p[0] === 'Rooms'), ['Rooms', F.BUYABLE, F.BUYABLE], 'the secret never shows in the count');
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.rooms.length, F.BUYABLE + 1, 'and it stays in the save');
+  put(back, 3, 3, 'belt', E, {}, F.BUYABLE); assert.strictEqual(cell(back, 3, 3, F.BUYABLE).t, 'belt', 'you can build in it');
 });
 
 /* ---------- areas and blueprints ---------- */
@@ -1676,7 +1687,7 @@ test('completion counts everything there is to get', () => {
   for (const u of F.REPEAT) s.rep[u.id] = u.max;
   for (const k in F.MACHINES) s.tune[k] = F.tuneMax(s);
   for (const k in F.ITEMS) s.made[k] = 1;
-  while (s.rooms.length < F.ROOMS.length) { s.money = 1e15; assert(F.buyRoom(s).ok); }
+  while (s.rooms.length < F.BUYABLE) { s.money = 1e15; assert(F.buyRoom(s).ok); }
   s.rooms.forEach((cells, r) => cells.forEach((x, i) => { if (x && x.t === 'partition') { s.money = 1e15; F.blast(s, r, i); } }));
   Object.assign(s.away, { cap: 4, eff: 4 }); s.seats = F.SEATS.max;
   near(F.completion(s).share, 1, 1e-9);
@@ -2124,7 +2135,7 @@ test('prestige levels are balanced: purity speeds a strong player up, each later
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
   const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;
-  const rooms = F.ROOMS.slice(1).map(def => at(def.n));
+  const rooms = F.ROOMS.slice(1, F.BUYABLE).map(def => at(def.n));
   console.log('   rooms at ' + rooms.map(t => (t / DAY).toFixed(1)).join(', ') + ' days; everything at ' + (at('all') / DAY).toFixed(1) + ' days');
   assert(rooms[0] < 3600, 'the Annex comes within the first hour');
   for (let k = 2; k < rooms.length; k++) assert(rooms[k] - rooms[k - 1] > rooms[k - 1] - rooms[k - 2], `waiting for the ${F.ROOMS[k + 1].n} should take longer than for the ${F.ROOMS[k].n}`);

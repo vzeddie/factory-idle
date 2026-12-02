@@ -8,7 +8,7 @@ Download `factory-idle-vX.Y.html` from the latest release and open it in a brows
 
 Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. It keeps its own save, separate from the game's, and never uses the account save.
 
-Saves from earlier versions are converted on load, and a copy of the old save stays in the same browser. A converted factory keeps what it built and researched, but its discovery tallies start from zero.
+Saves from before the rooms were redesigned no longer load if they had bought the Mill or any later room, because those rooms changed shape; an unreadable save is kept in the browser under its own key rather than overwritten. Saves that stayed within the first two rooms still load, and are converted if they come from an older version.
 
 On Android you can install `factory-idle-vX.Y.apk` from the same release instead (allow installs from your browser or file manager when asked). It’s the same game in a bare WebView, with no permissions. Unless the repository has a signing key set up (see below), each release is signed with a different key, so uninstall the old version before installing a new one, and copy your save code first.
 
@@ -22,7 +22,7 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 - **Tools you research:** Time and motion shows what each machine eats per second and how many suppliers feed it. Bookkeeping adds a ledger of money and research by product.
 
 - **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms. A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
-- **Eight rooms:** a small first floor, a much bigger second one, then larger and oddly shaped floors with walls and pillars, up to an outdoor yard, a works and a launch site. Each costs far more than the last. Pinch to zoom, drag to pan.
+- **Eight rooms:** a small first floor, a much bigger second one, then floors with a shape of their own: an L-shaped mill with a walled-off wing, a foundry built round a sealed furnace, a pillared hangar, an outdoor yard whose bands make a line snake, a works of two halls joined by a narrow neck, and an outdoor launch site with a sealed pad. Hazard-striped partitions are bonus floor you can pay to blast open. Each room costs far more than the last. Pinch to zoom, drag to pan.
 - **Ore purchasers:** each buys one ore at a steady rate. From prestige 1, at a random purity within its contract's range, and contract upgrades raise the range.
 - **One building per product:** 38 machines and 45 goods, from ore to drones, robots, satellites and rockets. Several machines also emit a byproduct (slag or scrap) that needs somewhere to go; it is next to worthless until a crusher, recycler or flux mill makes it into something.
 - **Sorters:** they arrive with Smart routing and send one good (slag and scrap, unless you pick another) aside. From prestige 1, Assaying lets a sorter split a line by purity instead.

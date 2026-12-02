@@ -779,6 +779,14 @@ const FLOORS = [
       for (let n = 0; n < 60; n++) { const a = r() * 6.28, d = r() * 14; px(g, cx + Math.cos(a) * d | 0, cy + Math.sin(a) * d | 0, 1, 1, d < 7 ? '#55524c' : '#7d7a72'); }
     }
   },
+  (g, w, h, r) => { // Hidden room: dark polished stone, flecked with pale light
+    px(g, 0, 0, w, h, '#2f3a4a');
+    for (let y = 0; y < h; y += 2 * T) for (let x = 0; x < w; x += 2 * T) {
+      const c = ['#2f3a4a', '#2a3544', '#34404f'][(r() * 3) | 0];
+      px(g, x, y, 2 * T, 2 * T, '#1c2430'); px(g, x + 1, y + 1, 2 * T - 2, 2 * T - 2, c); px(g, x + 1, y + 1, 2 * T - 2, 1, '#44546a');
+    }
+    for (let k = 0; k < w * h / 60; k++) px(g, (r() * w) | 0, (r() * h) | 0, 1, 1, r() < .5 ? '#6f86a6' : '#9fb6d4');
+  },
 ];
 /* The floor of one room at art size, with its walls built from the room's plan. */
 function floor(room) {
