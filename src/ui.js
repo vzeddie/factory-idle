@@ -1897,7 +1897,7 @@ function menuBody() {
   const out = DEV ? devBody() : [];
   const setHeld = on => { ui.heldMeters = on; A.showStash(on); try { localStorage.setItem(LOCAL + '-held', on ? '1' : '0'); } catch (e) { /* kept for this session only */ } renderPanel(); };
   out.push(el('h3', {}, 'Settings'),
-    el('p', { class: 'dim' }, 'Goods held in machines: when on, a machine that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
+    el('p', { class: 'dim' }, 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
     el('div', { class: 'row' },
       btn('Off', () => setHeld(false), { class: 'chip', 'aria-pressed': String(!ui.heldMeters) }),
       btn('On', () => setHeld(true), { class: 'chip', 'aria-pressed': String(ui.heldMeters) })));
