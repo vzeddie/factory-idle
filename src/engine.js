@@ -1038,6 +1038,7 @@ function newState() {
     lost: { rust: 0, brown: 0 }, // what rust has cost sales ($), and the floor's output lost to brownouts (seconds of full output)
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
+    chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -1238,8 +1239,17 @@ const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milest
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate;
-// Skins (words.js) open once the factory has prestiged: every skin at once, none worth more than another.
+/* Skins (words.js). A new factory picks one of the first skins (`first`), and once it has prestiged every skin opens
+   at once, none worth more than another. Until then the factory keeps the skin it picked. */
 const skinsOpen = s => level(s) >= 1 || s.legacy.runs.length > 0;
+const skinOpen = (s, id) => skinsOpen(s) || id === s.skin || (!s.chosen && Words.SKINS.some(k => k.id === id && k.first));
+function chooseSkin(s, id, final = false) { // `final` settles a new factory's pick
+  if (!Words.SKINS.some(k => k.id === id)) return no('No such look');
+  if (!skinOpen(s, id)) return no('That look opens at prestige 1');
+  s.skin = id;
+  if (final) s.chosen = true;
+  return { ok: true };
+}
 const keepCount = s => Math.min(PRESTIGE.keepMax, level(s) + 1); // staff the next fresh start keeps: 1, then 1 more each time
 const speedOf = n => Math.pow(PRESTIGE.speed, n);
 // Names found in any run show in later runs (as names, not as discoveries: milestones still count this run's finds).
@@ -1267,7 +1277,7 @@ function setLevel(s, n, fresh = false, now = 0) {
   if (!int(n, 999)) return no('No such level');
   if (fresh) {
     const next = newState();
-    Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin });
+    Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
     return { ok: true, state: next };
   }
   s.prestige = n; s.always = [];
@@ -1287,7 +1297,7 @@ function prestige(s, keep = [], now = 0, force = false) {
     miles: union(L.miles, Object.keys(s.mile)),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share }]),
   };
-  Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin });
+  Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
   next.staff = kept.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
   fitRoster(next);
@@ -2713,6 +2723,7 @@ function revive(raw) {
   if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
   if (!Number.isFinite(s.smog)) s.smog = 0;
   if (!Words.SKINS.some(k => k.id === s.skin)) s.skin = 'industrial'; // a skin this version doesn't know, or none
+  s.chosen = raw.chosen !== false; // a factory from before the pick has its skin already
   s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown) } : { rust: 0, brown: 0 };
   s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen) } : { use: 0, gen: 0 };
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
@@ -2821,7 +2832,7 @@ const api = {
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, REROLL, promote, WAGE, wageOf, wageWeight, wageRate, payroll, onFloor, FREE_SEATS, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, perkTitle, flawTitle, staffTitle, fitStaff, fitRoster, ROOM_RAR, CAPS, FLOOR, BELTS, hits, clash, staffStat, perkPay, roomsOf,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, skinsOpen, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, STD, kindsOf, canPrestige, skinsOpen, skinOpen, chooseSkin, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
   POWER, mains, drawOf, supplied, voltage, powerOK, conditions, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

@@ -2699,6 +2699,29 @@ test('the skin is kept in the save, carries across prestige, and changes nothing
   assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
   assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1 })), 'a factory at prestige 1 has skins');
 });
+test('a new factory picks Foundry Floor or Harvest Home; the rest open at prestige 1', () => {
+  assert.deepStrictEqual(FW.SKINS.filter(k => k.first).map(k => k.id), ['industrial', 'agrarian'], 'the two first skins');
+  const s = F.newState();
+  assert(!s.chosen, 'a new factory has not picked yet');
+  assert(F.skinOpen(s, 'agrarian') && F.skinOpen(s, 'industrial'), 'both first skins are on offer');
+  assert(!F.skinOpen(s, 'scifi') && !F.skinOpen(s, 'fantasy'), 'the others are not');
+  assert.strictEqual(F.chooseSkin(s, 'fantasy').err, 'That look opens at prestige 1');
+  assert.strictEqual(F.chooseSkin(s, 'steampunk').err, 'No such look');
+  assert(F.chooseSkin(s, 'agrarian').ok && s.skin === 'agrarian' && !s.chosen, 'trying one on does not settle it');
+  assert(F.chooseSkin(s, 'industrial').ok, 'so the other can still be tried');
+  assert(F.chooseSkin(s, 'agrarian', true).ok && s.chosen, 'Start settles it');
+  assert.strictEqual(F.chooseSkin(s, 'industrial').err, 'That look opens at prestige 1', 'after that the other first skin waits for prestige 1 too');
+  assert(F.chooseSkin(s, 'agrarian').ok, 'the skin in use stays open');
+  assert(F.revive(JSON.parse(JSON.stringify(s))).chosen, 'the pick is saved');
+  const unpicked = F.revive(JSON.parse(JSON.stringify(F.newState())));
+  assert(unpicked && !unpicked.chosen, 'a new factory saved before picking still asks');
+  const old = JSON.parse(JSON.stringify(rich(5))); delete old.chosen;
+  assert(F.revive(old).chosen, 'a factory from before the pick never asks');
+  const next = F.prestige(s, [], 0, true).state;
+  assert(next.chosen && next.skin === 'agrarian', 'a fresh start keeps the pick and does not ask again');
+  assert(['scifi', 'fantasy', 'industrial'].every(id => F.chooseSkin(next, id).ok), 'and every skin opens with it');
+  assert(F.setLevel(s, 2, true).state.chosen, 'nor does a fresh factory from the dev tools');
+});
 test('staff keep industrial names and titles in the save, whatever the skin, and show the skin\'s', () => {
   const s = rich(); s.prestige = 3; s.always = [];
   const made = inSkin('scifi', () => Array.from({ length: 40 }, (_, k) => F.makeStaff(s, k % 5, seeded(k + 1))));

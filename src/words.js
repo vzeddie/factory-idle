@@ -16,10 +16,11 @@
 
 const SKINS = [
   // `ready`: its art is drawn (art-<id>.js). Until then a skin shows only in the dev build, with the industrial art.
-  { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true },
+  // `first`: a new factory can pick it; the rest open at prestige 1.
+  { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true, first: true },
   { id: 'scifi', n: 'Star Foundry', d: 'An orbital fabrication station, mining asteroids to build starships.', ready: true },
   { id: 'fantasy', n: 'Arcane Works', d: 'An enchanted workshop of forges and familiars, building sky galleons.', ready: true },
-  { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true },
+  { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true, first: true },
 ];
 
 const DICT = {
