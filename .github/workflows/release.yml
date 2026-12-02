@@ -6,21 +6,18 @@ on:
   # A "Run workflow" button on the Actions tab, for a push to main that started no run: it releases main as it
   # stands. Run on a commit that already has a version, it rebuilds and re-uploads that release.
   workflow_dispatch:
-  # GitHub sometimes starts a push's run late or not at all (#29 and #30 got none), so every half hour main is
-  # released if it hasn't been yet.
-  schedule:
-    - cron: '17,47 * * * *'
 
 permissions:
   contents: write
 
-# Runs for the same commit (a push, the half-hourly check, the button) take turns instead of racing for its release.
+# Runs for the same commit (a push and the button) take turns instead of racing for its release.
 concurrency:
   group: release-${{ github.sha }}
 
 jobs:
-  # A push or the half-hourly check skips a commit that is already released, or is part of a newer release (so a late
-  # run never makes older code the newest version). The button always releases.
+  # GitHub sometimes starts a push's run late or never (#29 and #30 got none). A push skips a commit that is already
+  # released (by the button, say), or is part of a newer release, so a late run never makes older code the newest
+  # version. The button always releases.
   check:
     runs-on: ubuntu-latest
     outputs:
