@@ -96,15 +96,40 @@ function rows(g, art, pal, x, y, k) {
   art.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (col) px(g, x + i * k, y + j * k, k, k, col); } });
 }
 // Sprite letters: o outline, m l d the good's colour (and lighter and darker), w white, k near black, y gold, s silver,
-// b blue, r red, g the skin's glow.
-const palette = () => ({ o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: S.glow });
+// b blue, r red, g the skin's glow, and any letters the skin adds (`ink`).
+const palette = () => Object.assign({ o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: S.glow }, S.ink);
 let basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GOLD };
 /* A good's [shape, colour] in the skin in use: the industrial skin uses the engine's own. */
 const lookOf = id => S.items ? S.items[id] : [ITEMS[id].shape, ITEMS[id].c];
-const sprite = id => {
-  const [shape, col] = lookOf(id);
-  return cached('item:' + id, 10, 10, c => rows(c, S.shapes[shape] || SHAPES[shape], Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) })));
+const sprite = (id, k = 1) => {
+  const [shape, col] = lookOf(id), art = S.shapes[shape] || SHAPES[shape];
+  return cached(`item:${id}:${k}`, 10 * k, 10 * k, c => rows(c, k === 2 ? double(art) : art, Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) })));
 };
+/* Sprite letter rows at twice the size, for the big buildings, where a stretched sprite looks coarse beside the
+   building's own one-pixel lines. Scale2x rounds its diagonals and corners, then its outer outline is thinned back to
+   one pixel. */
+function double(art) {
+  const H = art.length, W = art[0].length, at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '.' : art[y][x]);
+  const out = Array.from({ length: H * 2 }, () => Array(W * 2).fill('.'));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const P = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+    let e = [P, P, P, P];
+    if (C !== B && A !== D) e = [C === A ? C : P, A === B ? B : P, C === D ? C : P, D === B ? B : P];
+    out[2 * y][2 * x] = e[0]; out[2 * y][2 * x + 1] = e[1]; out[2 * y + 1][2 * x] = e[2]; out[2 * y + 1][2 * x + 1] = e[3];
+  }
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], get = (x, y) => (out[y] && out[y][x]) || '.';
+  const rim = (x, y) => at(x, y) === 'o' && N4.some(([dx, dy]) => at(x + dx, y + dy) === '.'); // an outer outline pixel
+  const thin = out.map(r => r.slice());
+  for (let y = 0; y < H * 2; y++) for (let x = 0; x < W * 2; x++) {
+    if (out[y][x] !== 'o' || !rim(x >> 1, y >> 1)) continue;
+    let open = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (get(x + dx, y + dy) === '.') open = true;
+    if (open) continue;
+    const fill = N4.map(([dx, dy]) => get(x + dx, y + dy)).find(c => c !== 'o' && c !== '.');
+    if (fill) thin[y][x] = fill;
+  }
+  return thin.map(r => r.join(''));
+}
 // Purity marks (a good's tier pip, a machine's minimum) show only while purity is in play; the interface says so.
 let pureShown = true;
 const showPurity = on => { pureShown = !!on; };
@@ -112,8 +137,10 @@ const showPurity = on => { pureShown = !!on; };
 let stashShown = false;
 const showStash = on => { stashShown = !!on; };
 function item(g, id, x, y, pu, k = 1) { // centred on (x, y); a corner pip shows the purity tier of a real good
-  const X = Math.round(x), Y = Math.round(y);
-  g.drawImage(sprite(id), X - 5 * k, Y - 5 * k, 10 * k, 10 * k);
+  const X = Math.round(x), Y = Math.round(y), smooth = g.imageSmoothingEnabled;
+  g.imageSmoothingEnabled = false; // a 3x or bigger good is stretched, but never blurred
+  g.drawImage(sprite(id, k === 2 ? 2 : 1), X - 5 * k, Y - 5 * k, 10 * k, 10 * k);
+  g.imageSmoothingEnabled = smooth;
   if (pu === undefined || !pureShown) return;
   px(g, X + 1, Y + 1, 4, 4, LINE); px(g, X + 2, Y + 2, 2, 2, TIERS[F.tierOf(pu)].c);
 }
@@ -252,7 +279,7 @@ function stash(g, c, rec, x, y, w) {
   px(g, x0 - 1, y - 1, total + 2, 4, LINE);
   kinds.forEach((k, j) => {
     const cap = rec.in.includes(k) ? F.holdOf(rec, k) : 2, have = inv[k] ? inv[k].length : 0, sx = x0 + j * (seg + 1);
-    const col = ITEMS[k] ? ITEMS[k].c : '#ffffff', rgb = [1, 3, 5].map(i => parseInt(col.slice(i, i + 2), 16));
+    const col = ITEMS[k] ? lookOf(k)[1] : '#ffffff', rgb = [1, 3, 5].map(i => parseInt(col.slice(i, i + 2), 16));
     px(g, sx, y, seg, 2, rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 < 90 ? '#a39a92' : '#4a3a31'); // dark goods (coal) need a pale track
     if (have) px(g, sx, y, Math.min(seg, Math.max(1, Math.round(seg * have / cap))), 2, col);
     if (cap <= 4 && seg >= cap * 2) for (let u = 1; u < cap; u++) px(g, sx + Math.round(seg * u / cap), y, 1, 2, LINE);
@@ -266,7 +293,10 @@ function bigTile(g, c, o, fw, fh) {
   const k = fw > 1 && fh > 1 ? 2 : 1, hs = 14 * k, x0 = Math.round(W / 2 - hs / 2), y0 = Math.round(H / 2 - hs / 2) - k;
   px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
   const rec = MACHINES[c.t];
-  if (!rec) rows(g, c.t === 'bigsell' ? S.coin : S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), x0 + (hs - 10) / 2, y0 + (hs - 10) / 2);
+  if (!rec) { // a coin or a flask, drawn at the hatch's own scale
+    const art = c.t === 'bigsell' ? S.coin : S.flask;
+    g.drawImage(cached(`big:${c.t}:${k}`, 10 * k, 10 * k, x => rows(x, k === 2 ? double(art) : art, Object.assign({}, basePalette, { b: '#63ecc9' }))), x0 + (hs - 10 * k) / 2, y0 + (hs - 10 * k) / 2);
+  }
   else {
     item(g, rec.out, W / 2, y0 + hs / 2, undefined, k);
     if (c.p !== null && c.p !== undefined) {
@@ -1008,7 +1038,7 @@ const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, 
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
 const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
-  INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, kit };
+  INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

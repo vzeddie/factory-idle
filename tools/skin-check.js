@@ -16,7 +16,9 @@ const HTML = path.join(__dirname, '..', 'dist', 'factory-idle-dev.html');
 const dumpAt = process.argv.indexOf('--dump'), DUMP = dumpAt > 0 ? process.argv[dumpAt + 1] : null;
 // Industrial words that some lines use in their everyday sense, and lines that name the skins themselves.
 const ALLOW = [/most room/, /has room for another/, /\bnew mechanic\b/, /\bthe mechanics\b/, /In the inspector/, /give off/, /\bworks\b/i,
-  /Foundry Floor|Star Foundry|Arcane Works/, /orbital fabrication/, /as it began/, /\bores\b/i, /\bmakes?\b/i, /\bshaping\b/];
+  /\bores\b/i, /\bmakes?\b/i, /\bshaping\b/];
+// Every skin's own name and description shows in the Look menu whatever the skin, so they never count.
+const ownLine = l => W.SKINS.some(k => l.includes(k.n) || l.includes(k.d));
 
 /* A factory at the top prestige level with everything researched, five rooms, staff on the floor and applicants
    waiting, and one of nearly every building, run for a while so the meters have readings. */
@@ -141,7 +143,7 @@ function bannedFor(k) {
     const found = [];
     for (const e of errors) found.push('page error: ' + e);
     for (const l of lines) if (/\{[A-Za-z]/.test(l)) found.push('unfilled token: ' + l);
-    if (k > 0) for (const [re, p, from] of bannedFor(k)) for (const l of lines) if (re.test(l) && !ALLOW.some(a => a.test(l))) found.push(`"${p}" (${from}): ${l.slice(0, 140)}`);
+    if (k > 0) for (const [re, p, from] of bannedFor(k)) for (const l of lines) if (re.test(l) && !ALLOW.some(a => a.test(l)) && !ownLine(l)) found.push(`"${p}" (${from}): ${l.slice(0, 140)}`);
     console.log(`${id}: ${lines.length} lines of text, ${found.length ? found.length + ' problems' : 'clean'}`);
     for (const f of [...new Set(found)]) console.log('  ' + f);
     bad += found.length;
