@@ -831,6 +831,7 @@ function newState() {
     legacy: { goods: [], ideas: [], miles: [], runs: [] }, // what earlier runs found, and how each went
     smog: 0, // smog made a second, smoothed (pollution only)
     pw: { use: 0, gen: 0 }, // power drawn and made (generators and panels) a second, in kW, smoothed (power only)
+    lost: { rust: 0, brown: 0 }, // what rust has cost sales ($), and the floor's output lost to brownouts (seconds of full output)
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
@@ -1860,9 +1861,29 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
   return out;
 }
 const routeLevel = s => feature(s, 'balance') ? 2 : feature(s, 'sensing') ? 1 : 0;
+/* Counters for the Ledger's conditions, measured with everything else: purity of goods sold, money rust cost at
+   the sellers, and the voltage tick by tick. */
+const CONDITION_COUNTS = () => ({ puSum: 0, puN: 0, rustLoss: 0, voltSum: 0, ticks: 0 });
+/* The floor as it stands, for the Ledger: machines' wear and how many are kept in repair, power drawn and made, how
+   much purity goods lose on the way, and burners out of fuel, by kind. */
+function conditions(s) {
+  const depots = coverOf(s, 'depot'), out = { scrubber: 0, generator: 0, depot: 0 };
+  let n = 0, wear = 0, keep = 0, fixing = 0, rl = 0, rn = 0;
+  s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
+    if (!c) return;
+    if (isMachine(c.t)) {
+      n++; wear += wearOf(c); keep += wornSpeed(s, c);
+      const by = depots[r].get(i); if (by && by.some(k => burning(cells[k]))) fixing++;
+    }
+    if (c.rl !== undefined) { rl += c.rl; rn++; }
+    if (own(BURNERS, c.t) && !burning(c)) out[c.t]++;
+  }));
+  return { machines: n, wear: n ? wear / n : 0, keep: n ? keep / n : 1, fixing, rust: rn ? rl / rn : null, out,
+    use: s.pw.use, gen: s.pw.gen, mains: mains(s) };
+}
 function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
-  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, unpaid: false };
+  const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, unpaid: false, ...CONDITION_COUNTS() };
   sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); };
   sim.depots = coverOf(s, 'depot');
   const repaired = (r, j) => { const by = sim.depots[r] && sim.depots[r].get(j); return !!by && by.some(k => burning(s.rooms[r][k])); };
@@ -1913,6 +1934,11 @@ function createSim(s) {
       case 'seller': case 'bigsell': {
         const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1), cut = v * sim.share;
         s.money += v - cut; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
+        if (sim.pure) { sim.puSum += pu; sim.puN++; }
+        if (sim.pure && sim.rusty && g0 && g0.l) { // what this good would have fetched without the points it lost on the way
+          const loss = v * (worth(Math.min(100, pu + g0.l)) / worth(pu) - 1);
+          sim.rustLoss += loss; s.lost.rust += loss;
+        }
         if (cut) { s.spent.levy = (s.spent.levy || 0) + cut; sim.levy += cut; }
         emit(r, j, WASTE_ITEMS.includes(it) ? SMOG.dump : SMOG.sale);
         bump(s.sales, it); if (pu > s.best) s.best = pu;
@@ -1983,6 +2009,8 @@ function createSim(s) {
     sim.powered = mech(s, 'power'); sim.use = 0; sim.gen = 0; sim.volt = voltage(s);
     sim.worn = mech(s, 'wear');
     sim.rusty = mech(s, 'rust'); sim.rustEvery = rustTiles(s);
+    sim.voltSum += sim.volt; sim.ticks++;
+    if (sim.volt < 1) s.lost.brown += (1 - sim.volt) * DT;
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
@@ -2160,7 +2188,7 @@ function projector(s, warm = 150, measure = 180) {
   const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
   let start = before ? null : books();
   return ticks => {
-    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0 }); start = books(); } }
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0 }, CONDITION_COUNTS()); start = books(); } }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
     const rate = o => { const out = {}; for (const k in o) out[k] = o[k] / measure; return out; };
@@ -2168,7 +2196,8 @@ function projector(s, warm = 150, measure = 180) {
     for (const k of TALLIES) { tallies[k] = {}; for (const it in copy[k]) { const n = copy[k][it] - (start[k][it] || 0); if (n > 0) tallies[k][it] = n / measure; } }
     // Money is what is left after wages and the pollution levy; it can be negative when staff cost more than the floor earns.
     return { money: (sim.earned - sim.wages - sim.levy) / measure, wages: sim.wages / measure, levy: sim.levy / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
-      tallies, best: copy.best, smog: copy.smog, clear: clearing(copy), volt: voltage(copy) };
+      tallies, best: copy.best, smog: copy.smog, clear: clearing(copy), volt: sim.ticks ? sim.voltSum / sim.ticks : 1,
+      pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy) };
   };
 }
 /* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
@@ -2186,6 +2215,7 @@ function credit(s, seconds, p) {
   const cut = (p.levy || 0) * seconds, gross = (p.money + p.wages) * seconds + cut, wages = Math.min(p.wages * seconds, s.money + gross - cut), rp = p.rp * seconds;
   s.money += gross - cut - wages; s.earned += gross; s.spent.wages = (s.spent.wages || 0) + wages;
   if (cut) s.spent.levy = (s.spent.levy || 0) + cut;
+  s.lost.rust += (p.rustLoss || 0) * seconds; s.lost.brown += (1 - (p.volt === undefined ? 1 : p.volt)) * seconds; // time away suffers them too
   s.rp += rp; s.rpEarned += rp;
   return gross - wages;
 }
@@ -2314,6 +2344,7 @@ function revive(raw) {
   s.always = Array.isArray(raw.always) ? raw.always.filter(id => LEVELS.some(L => L.mech === id)) : [];
   if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
   if (!Number.isFinite(s.smog)) s.smog = 0;
+  s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown) } : { rust: 0, brown: 0 };
   s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen) } : { use: 0, gen: 0 };
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
@@ -2416,7 +2447,7 @@ const api = {
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, minPu, PAR, STD, kindsOf, canPrestige, keepCount, speedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogUnder, smogOf, scrubCover, scrubbing, BURNERS, burning, coverOf,
-  POWER, mains, drawOf, supplied, voltage, powerOK, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
+  POWER, mains, drawOf, supplied, voltage, powerOK, conditions, WEAR, wearOf, wornSpeed, worstWear, reachOf, RUST, rustTiles,
   SLOTS, GAP, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

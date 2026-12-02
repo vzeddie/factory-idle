@@ -2016,6 +2016,25 @@ test('rust counts belts, splitters and sorters, not bridges or lifts, and its co
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.deepStrictEqual([back.rooms[0][at(0, 0)].q[0].w, back.rooms[0][at(0, 0)].q[0].l], [2, 4]);
 });
+test('the Ledger\'s conditions: purity sold, what rust costs at the sellers, the voltage, wear and burners out of fuel', () => {
+  const s = rich(2); s.prestige = F.LEVELS.length; delete s.research.coating; delete s.research.sealed;
+  dig(s, 0, 0, E, 'iron_ore', 3, 1);
+  for (let x = 1; x < 9; x++) put(s, x, 0, 'belt', E, {}, 1);
+  put(s, 9, 0, 'seller', Wd, {}, 1); cell(s, 9, 0, 1).ins = [3];
+  put(s, 5, 5, 'generator', 0, {}, 1);
+  s.pw.use = 3 * F.supplied(s); // a floor drawing three times what it has
+  const p = F.project(s);
+  assert(p.pu > 40, 'the purity of what was sold: ' + p.pu);
+  assert(p.rustLoss > 0, 'rust on the way cost money');
+  assert(p.cond.rust === 2 && p.cond.out.generator === 1 && p.cond.machines === 0, 'eight belt tiles: two points');
+  const t = rich(); t.prestige = F.LEVELS.length; put(t, 1, 1, 'smelter', E);
+  const sim = F.createSim(t);
+  for (let k = 0; k < 50; k++) { t.pw.use = 2 * F.supplied(t); cell(t, 1, 1).inv = { iron_ore: [40, 40] }; sim.step(); }
+  near(t.lost.brown, 50 * F.DT * 0.5, 0.01, 'half the output lost for five seconds');
+  const c = F.conditions(t); assert(c.machines === 1 && c.wear > 0 && c.keep < 1);
+  const u = F.newState(); u.money = 0; F.credit(u, 100, { money: 1, wages: 0, levy: 0, rp: 0, rustLoss: 0.5, volt: 0.8 });
+  near(u.lost.rust, 50, 1e-9); near(u.lost.brown, 20, 1e-9, 'time away counts them too');
+});
 test('prestige, smog, scrubbers and what earlier runs found survive a save', () => {
   const s = rich(); s.prestige = 2; s.smog = 12.5; s.research.scrubbing = true;
   put(s, 2, 2, 'scrubber', 0); Object.assign(cell(s, 2, 2), { fx: 3, burn: 4 });

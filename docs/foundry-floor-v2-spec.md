@@ -412,6 +412,11 @@ Purchasers and machines draw power while they work, like smog: by the second, no
 - **Interface.** Machines, sellers and labs keep a reading of what their goods lost on the way (`rl`); the Rust overlay shows it (−4.0), and the inspector of a belt says how fast it rusts.
 - **Balance.** The model has goods ride 3 tiles between machines, so rust costs it under a point a stage, which contracts make up; real layouts with long trunks and lifts lose more. Prestige 5 reaches the Hangar with prestige 4 and the last room a little sooner.
 
+### The Ledger's conditions (added after rust)
+
+- **Right now** in the Ledger gains a **Conditions** card, one line for each mechanic in play, measured with everything else over the same three minutes: the purity of goods sold and what it makes them worth; smog against the air and the levy it takes; power drawn against the mains and plants, and the speed a shortfall leaves; machines' average wear, the speed they keep and how many depots keep in repair; how much purity goods lose on the way and what that costs at the sellers; and any generator, scrubber or depot out of fuel. Problems show in red. In the base game there is nothing to show.
+- **Totals** gain what rust has cost at the sellers (`s.lost.rust`, the money goods would have fetched without the points they lost on the way) and the full output lost to brownouts (`s.lost.brown`, seconds of the whole floor's output). Time away counts both, at the measured rates. The pollution levy was already there, under spending.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.

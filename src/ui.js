@@ -1587,7 +1587,30 @@ function ledgerBody() {
   };
   const levy = p.levy ? `, $${per(p.levy)} /s of pollution levy` : '';
   return [...past, el('h3', {}, 'Right now'), el('p', { class: 'dim' }, `$${per(p.money)} /s after ${p.wages ? `$${per(p.wages)} /s of wages` : 'wages'}${levy}, and ${per(p.rp)} RP /s, at full speed, measured over three minutes.`),
-    ...table('Sales a second', p.value, p.sold, v => '$' + per(v)), ...table('Research a second', p.rpBy, null, v => per(v) + ' RP')];
+    conditionsCard(p), ...table('Sales a second', p.value, p.sold, v => '$' + per(v)), ...table('Research a second', p.rpBy, null, v => per(v) + ' RP')];
+}
+/* What there is to watch over, as measured for "Right now": a line for each prestige mechanic in play, its reading
+   and what it costs. Nothing shows in the base game. */
+function conditionsCard(p) {
+  const c = p.cond, rows = [];
+  const row = (name, value, note, bad) => el('div', { class: 'cond' },
+    el('div', { class: 'row' }, el('span', { class: 'grow' }, name), el('b', { class: bad ? 'bad' : '' }, value)), note && el('p', { class: 'dim' }, note));
+  if (F.pure(S) && p.pu !== null) rows.push(row('Purity', `${Math.round(p.pu)}% sold`,
+    `Goods sold average ${Math.round(p.pu)}% pure, worth ${F.worth(p.pu).toFixed(2)}× their value. Contracts and Assayers raise it; Overdrive${F.mech(S, 'rust') ? ' and rust' : ''} lower it.`));
+  if (F.mech(S, 'pollution')) {
+    const share = Math.max(0, p.smog) / p.clear, L = F.levyOf(Math.max(0, p.smog), p.clear);
+    rows.push(row('Smog', `${pct(share)} of the air`, L > 0 ? `${per(p.smog)} smog a second against ${per(p.clear)} the air clears: the levy takes ${pct(L)} of sales, $${per(p.levy)} /s.`
+      : `${per(p.smog)} smog a second against ${per(p.clear)} the air clears: no levy.`, L > 0));
+  }
+  if (F.mech(S, 'power')) rows.push(row('Power', p.volt < 0.995 ? `${pct(p.volt)} speed` : 'full speed',
+    `${per(c.use)} kW drawn against ${per(c.mains + c.gen)} kW (mains ${per(c.mains)}, generators and panels ${per(c.gen)}).${p.volt < 0.995 ? ' Short of power, everything runs this much slower.' : ''}`, p.volt < 0.995));
+  if (F.mech(S, 'wear') && c.machines) rows.push(row('Wear', `${pct(c.wear)} worn`,
+    `Machines run at ${pct(c.keep)} of their speed on average; depots keep ${fmt(c.fixing)} of ${fmt(c.machines)} in repair.`, c.keep < 0.9));
+  if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('Rust', c.rust < 0.05 ? 'none' : `−${per(c.rust)} purity`,
+    `Goods arrive ${per(c.rust)} points less pure on average.${F.pure(S) && p.rustLoss > 0 ? ` What they lose on the way to sellers costs $${per(p.rustLoss)} /s.` : ''}`, c.rust >= 2));
+  const out = [['generator', 'coal'], ['scrubber', 'flux'], ['depot', 'gears']].filter(([t]) => c.out[t]).map(([t, fuel]) => `${many(c.out[t], F.BUILD[t].n.toLowerCase())} out of ${fuel}`);
+  if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
+  return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;
 }
 const signed = n => n < 0 ? '−' + money(-n) : money(n);
 const dur = sec => sec >= 86400 ? `${Math.floor(sec / 86400)}d ${Math.floor(sec % 86400 / 3600)}h` : span(sec);
@@ -1600,6 +1623,7 @@ function totalsCard() {
   return el('div', { class: 'card ledger totals' },
     row('Money earned', money(S.earned)), row('Money spent', signed(sum(Object.fromEntries(spent)))),
     ...spent.map(([n, v]) => row(n, signed(v), 'sub')),
+    S.lost.rust >= 0.5 && row('Lost to rust at sellers', money(S.lost.rust)), S.lost.brown >= 1 && row('Full output lost to brownouts', S.lost.brown < 60 ? Math.round(S.lost.brown) + 's' : dur(S.lost.brown)),
     row('Research earned', fmt(S.rpEarned) + ' RP'), row('Research spent', fmt(S.rpSpent) + ' RP'),
     row('Goods made', fmt(made)), row('Goods sold', fmt(sum(S.sales))), row('Goods studied', fmt(sum(S.study))),
     row('Time on the floor', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
