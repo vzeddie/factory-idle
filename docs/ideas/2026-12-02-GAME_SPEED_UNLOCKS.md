@@ -1,6 +1,6 @@
 # Game speed: skip the beginning fast, struggle in the middle
 
-Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prestige. **Built** (work package 3): `freeFast`, `FAST`, free 2× in `cycleSpeed` and `spendWarp`, toasts, and the pacing model plays at 2× while it's free (prestige 0: Mill 41 min, Foundry 25.7 h, everything 38.6 days).
+Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prestige. **Built** (work package 3): `freeFast`, `FAST`, free 2× in `cycleSpeed` and `spendWarp`, toasts, and the pacing model plays at 2× while it's free (prestige 0, with package 2 merged: Mill 41 min, Foundry 25.7 h, everything 38.1 days).
 
 ## Decided (2026-12-02)
 

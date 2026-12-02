@@ -183,8 +183,8 @@ const ITEMS = {
   titanium_ore:I(5, 'ore', '#7c8794'),
   rare_earth:  I(6, 'ore', '#6fae8c'),
   // Refuse is next to worthless, to buyers and to labs: it is worth something only once it is made into something.
-  slag:        I(0.05, 'slag', '#8d7466', 0.02),
-  scrap:       I(0.1, 'scrap', '#a5a3b4', 0.03),
+  slag:        I(0.005, 'slag', '#8d7466', 0.002),
+  scrap:       I(0.01, 'scrap', '#a5a3b4', 0.003),
   iron_ingot:  I(4, 'ingot', '#b9c3c9'),
   copper_ingot:I(4, 'ingot', '#f09a5c'),
   glass:       I(7, 'pane', '#a8e4ee'),
@@ -645,13 +645,18 @@ const AWAY = [
 /* ---------- staff ---------- */
 // `odds` is an applicant's chance of each rarity: [at the start, by the end, curve]. Odds slide from the first $1K
 // earned to the first $1T (see oddsOf); a curve above 1 holds the chance back until late.
+// `reach` is where a staffer's reach starts (see reachCells); `rolls` are the chances, [reach, chance], of rolling
+// further when they are made: a Legendary reaches a 5×5 square, or 7×7 one time in three, or 9×9 one in seven.
 const RARITY = [
-  { odds: [80, 40, 1], m: 0.15, perks: 1, reach: 1, c: '#c3cbcd' },
-  { odds: [18, 30, 1], m: 0.20, perks: 1, reach: 1, c: '#72d37a' },
-  { odds: [2, 18, 1], m: 0.24, perks: 2, reach: 1, c: '#5fb0ff' },
-  { odds: [0, 9, 1.5], m: 0.30, perks: 2, reach: 2, c: '#c793ff' },
-  { odds: [0, 3, 2], m: 0.38, perks: 3, reach: 3, c: '#ffb327' },
+  { odds: [80, 40, 1], m: 0.15, perks: 1, reach: 1, rolls: [], c: '#c3cbcd' },
+  { odds: [18, 30, 1], m: 0.20, perks: 1, reach: 1, rolls: [[2, 0.15]], c: '#72d37a' },
+  { odds: [0, 18, 1.2], m: 0.24, perks: 2, reach: 1, rolls: [[2, 0.35], [3, 0.05]], c: '#5fb0ff' },
+  { odds: [0, 9, 1.5], m: 0.30, perks: 2, reach: 2, rolls: [[3, 0.3], [4, 0.1]], c: '#c793ff' },
+  { odds: [0, 3, 2], m: 0.38, perks: 3, reach: 4, rolls: [[5, 0.35], [6, 0.15]], c: '#ffb327' },
 ];
+const MAX_REACH = 6;
+const rollReach = (rar, rng) => { let r = rng(); for (const [n, p] of RARITY[rar].rolls) if ((r -= p) < 0) return n; return RARITY[rar].reach; };
+const staffReach = a => a.reach || RARITY[a.rar].reach; // staff from before reach rolled have their rarity's
 AWAY.forEach(u => Words.named(u, 'away', u.id, ['n', 'd']));
 RARITY.forEach((r, k) => Words.named(r, 'rarity', k, ['n']));
 /* Each rarity's chance for an applicant now, as fractions that add to 1. */
@@ -746,6 +751,7 @@ function makeStaff(state, rar, rng) {
     if (k === 0) title = Words.canon('perk', p[0] + ':' + p[1]); // a save keeps the industrial title
   }
   const a = { id: state.nextId++, name: NAMES[(rng() * NAMES.length) | 0], title, rar, perks, look: (rng() * 100000) | 0, paid: 0 };
+  a.reach = rollReach(rar, rng);
   if (flawed) { // Pricey clashes with nothing, so there is always one to roll
     const f = weighted(FLAWS.filter(f => (!f[4] || inPlay(state, f[4])) && !perks.some(p => clash(p, { k: f[0], t: f[1] }))), x => x[3], rng);
     a.flaw = { k: f[0], t: f[1], m: f[0] === 'wage' ? f[2] : -strength(f[2]) };
@@ -796,18 +802,19 @@ function fitRoster(s, rng = () => random(s)) {
    plus their perks' strength (big-multiplier perks counted for their strength before it: see PERKS), less a flaw's
    cut, a quarter more for each step of reach past the first, and half as much again for the Pricey. Each point of
    weight takes `rate` of sales once every room is owned, and (rooms owned ÷ all rooms)² of that before: 1/64 of it in
-   the Garage, a quarter with four rooms. Benched staff take half. A share of each sale can always be paid, so wages
+   the Garage, a quarter with four rooms. Benched staff take half. A share under `min` is nothing at all: they work for
+   the experience (everyone in the Garage, until about the Mill). A share of each sale can always be paid, so wages
    never put a factory in debt or stop its staff; together they take at most `cap`. */
-const WAGE = { rate: 0.002, base: 0.5, bench: 0.5, cap: 0.9 };
+const WAGE = { rate: 0.002, base: 0.5, bench: 0.5, cap: 0.9, min: 0.0001 };
 const perkPay = p => { const e = PERKS.find(x => x[0] === p.k && x[1] === p.t); return p.m * (e && e[5] || 1); };
 function wageWeight(a) {
   const f = a.flaw, cut = f && f.k !== 'wage' ? FLAW.cut * RARITY[a.rar].m : 0;
   return Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + perkPay(p), 0) - cut)
-    * (1 + (RARITY[a.rar].reach - 1) / 4) * (f && f.k === 'wage' ? 1 + f.m : 1);
+    * (1 + (staffReach(a) - 1) / 4) * (f && f.k === 'wage' ? 1 + f.m : 1);
 }
 const wageRate = s => WAGE.rate * Math.pow(Math.min(1, s.rooms.length / BUYABLE), 2); // a point of weight's share
 /* The share of every sale one member of staff takes: on the floor, or benched. */
-const wageOf = (s, a, bench = false) => wageWeight(a) * wageRate(s) * (bench ? WAGE.bench : 1);
+const wageOf = (s, a, bench = false) => { const w = wageWeight(a) * wageRate(s) * (bench ? WAGE.bench : 1); return w < WAGE.min ? 0 : w; };
 function onFloor(s) {
   const on = new Set();
   for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'staff') on.add(c.sid);
@@ -836,20 +843,18 @@ function buySeat(s) {
   return { ok: true, cost };
 }
 const recruitCost = s => Math.round(150 * Math.pow(1.2, s.hires));
-const PITY = 8;
 /* After each recruit the next waits HIRING.wait seconds times the number of staff then (on the floor or benched) to the
    power HIRING.pow: 1 min with one or nobody, 8 with four, 32 with ten, 2 h with 25, 6 h with 50 and 17 h with 100,
    so a roster of a hundred takes about a month of waits. Letting someone go afterwards doesn't shorten it. It counts
    down in game time, time away included. */
 const HIRING = { wait: 60, pow: 1.5 };
 const hireWait = s => HIRING.wait * Math.pow(Math.max(1, s.staff.length), HIRING.pow);
-/* Three applicants at today's odds. Every PITY-th recruit's batch has a Rare or better, rerolled or not. */
+/* Three applicants at today's odds. Nothing is guaranteed: a Rare is luck, and rerolls. */
 function batch(s, rng) {
   const odds = oddsOf(s), list = [];
   for (let k = 0; k < 3; k++) list.push(makeStaff(s, RARITY.indexOf(weighted(RARITY, x => odds[RARITY.indexOf(x)], rng)), rng));
   return list;
 }
-const pity = (s, list, rng) => { if (s.hires % PITY === 0 && !list.some(a => a.rar >= 2)) list[(rng() * 3) | 0] = makeStaff(s, 2, rng); };
 function recruit(s, rng = Math.random) {
   if (!feature(s, 'staff')) return no('Nobody is hiring yet');
   if (s.applicants) return no('Hire one of the current applicants, or decline them all, first');
@@ -860,7 +865,6 @@ function recruit(s, rng = Math.random) {
   pay(s, cost, 'staff');
   const list = batch(s, rng);
   s.hires++; s.wait = hireWait(s);
-  pity(s, list, rng);
   list.forEach(a => { a.paid = cost; });
   s.applicants = list;
   return { ok: true };
@@ -893,7 +897,6 @@ function reroll(s, rng = Math.random) {
   if (s.reroll.n < 1) return no('No reroll banked yet');
   s.reroll.n--;
   const paid = s.applicants[0].paid, list = batch(s, rng);
-  pity(s, list, rng);
   list.forEach(a => { a.paid = paid; });
   s.applicants = list;
   bankRerolls(s, 0); // the wait for the next one starts now
@@ -930,14 +933,16 @@ function promote(s, rar, rng = Math.random) {
   s.staff.push(a);
   return { ok: true, staff: a };
 }
+/* The tiles a reach covers around tile i: 1 the four sides, 2 the eight around, 3 a diamond of radius 2, and 4, 5
+   and 6 squares of 5×5, 7×7 and 9×9. */
+function inReach(dx, dy, reach) {
+  const man = Math.abs(dx) + Math.abs(dy), che = Math.max(Math.abs(dx), Math.abs(dy));
+  return man > 0 && (reach === 1 ? man === 1 : reach === 2 ? che === 1 : reach === 3 ? man <= 2 : che <= reach - 2);
+}
 function reachCells(r, i, reach) {
-  const out = [], w = ROOMS[r].w, h = ROOMS[r].h, x = i % w, y = (i / w) | 0;
-  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-    const man = Math.abs(dx) + Math.abs(dy), che = Math.max(Math.abs(dx), Math.abs(dy));
-    if (!man) continue;
-    if (reach === 1 && man !== 1) continue;
-    if (reach === 2 && che !== 1) continue;
-    if (reach === 3 && man > 2) continue;
+  const out = [], w = ROOMS[r].w, h = ROOMS[r].h, x = i % w, y = (i / w) | 0, R = Math.max(2, reach - 2);
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    if (!inReach(dx, dy, reach)) continue;
     const X = x + dx, Y = y + dy;
     if (X >= 0 && Y >= 0 && X < w && Y < h) out.push(Y * w + X);
   }
@@ -960,7 +965,7 @@ function computeMods(s) {
     }
     const near = a.perks.filter(p => p.t !== 'room').concat(a.flaw && a.flaw.k !== 'wage' ? [a.flaw] : []);
     const done = new Set();
-    for (const k of reachCells(r, i, RARITY[a.rar].reach)) {
+    for (const k of reachCells(r, i, staffReach(a))) {
       const j = anchorOf(cells, k), t = cells[j] && cells[j].t;
       if (!t || done.has(j)) continue;
       done.add(j);
@@ -1996,8 +2001,10 @@ const beltRate = s => beltSpeed(s) * slotsOf(s); // the most goods per second on
 const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * clock(s) * (1 + (m ? m.speed : 0));
 const craftRate = (s, t, m, B = bonuses(s)) =>
   (1 + 0.1 * s.rep.mach) * clock(s) * (1 + TUNE.step * (s.tune[t] || 0)) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
-const saleValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].v * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0));
-const labValue = (s, it, pu, m, B = bonuses(s)) => ITEMS[it].rp * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.15 * s.rep.labs) * (1 + B.rp) * (1 + (m ? m.rp : 0));
+// Raw goods (anything a purchaser sells, byproduct coal and sand too) fetch and teach RAW of their worth.
+const RAW = 0.1, rawCut = it => own(BUY_COST, it) ? RAW : 1;
+const saleValue = (s, it, pu, m, B = bonuses(s)) => rawCut(it) * ITEMS[it].v * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0));
+const labValue = (s, it, pu, m, B = bonuses(s)) => rawCut(it) * ITEMS[it].rp * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.15 * s.rep.labs) * (1 + B.rp) * (1 + (m ? m.rp : 0));
 const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 /* Seeded, so a saved factory replays the same way and tests are repeatable. */
 function random(s) {
@@ -2789,7 +2796,8 @@ function revive(raw) {
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
   if (s.pick.sort !== 'purity') s.pick.sort = 'item';
   const okStaff = a => a && int(a.rar, RARITY.length - 1) && Array.isArray(a.perks) && a.perks.every(p => p && own(CAPS, p.k) && Number.isFinite(p.m))
-    && (a.flaw === undefined || (a.flaw && (own(FLOOR, a.flaw.k) || a.flaw.k === 'wage') && Number.isFinite(a.flaw.m)));
+    && (a.flaw === undefined || (a.flaw && (own(FLOOR, a.flaw.k) || a.flaw.k === 'wage') && Number.isFinite(a.flaw.m)))
+    && (a.reach === undefined || (int(a.reach, MAX_REACH) && a.reach >= 1)); // saves from before rolled reach have none
   if (!s.staff.every(okStaff) || !(s.applicants === null || (Array.isArray(s.applicants) && s.applicants.every(okStaff)))) return null;
   fitRoster(s); // a save from another level (or another version) keeps only staff perks and flaws in play here
   const okPure = (a, n = 8) => Array.isArray(a) && a.length <= n && a.every(x => int(x, 100));
@@ -2866,7 +2874,7 @@ function revive(raw) {
 }
 
 const api = {
-  DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, PITY, PURITY_POINTS,
+  DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
   MILESTONES, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
@@ -2874,7 +2882,7 @@ const api = {
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setPorts, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
-  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, computeMods, makeStaff,
+  recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, keepCount, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel,

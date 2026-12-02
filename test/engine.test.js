@@ -167,7 +167,7 @@ test('splitter divides between outputs', () => {
   const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E);
   put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'belt', N_); put(s, 1, 0, 'lab', 0);
   const p = F.project(s);
-  near(p.sold.iron_ore, 0.5, 0.05); assert(p.rp > 0.1);
+  near(p.sold.iron_ore, 0.5, 0.05); assert(p.rp > 0.01);
 });
 /* One purchaser into a splitter at (2,4), with a smelter and seller on a branch above and below.
    Each branch turns on the very first tile, the way a quick drag out of the splitter draws it. */
@@ -194,7 +194,7 @@ test('a splitter takes its supply from any side and ignores sides with nothing o
   assert.deepStrictEqual(ins(s, 3, 2), [N_]);
   assert.deepStrictEqual(outs(s, 3, 2), [E, Wd]);
   const p = F.project(s);
-  near(p.sold.iron_ore, 0.5, 0.02, 'half each, nothing held for the empty side'); assert(p.rp > 0.1);
+  near(p.sold.iron_ore, 0.5, 0.02, 'half each, nothing held for the empty side'); assert(p.rp > 0.01);
 });
 test('a splitter shares between three connected sides, and feeds fixtures right beside it', () => {
   const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E);
@@ -451,7 +451,7 @@ test('blast furnace is faster and pushes coal out of its side', () => {
   dig(s, 1, 1, S); line(s, [[1, 2, E]]); dig(s, 1, 3, N_);
   put(s, 2, 2, 'blast', E); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'lab', 0);
   const p = F.project(s);
-  near(p.sold.iron_ingot, 1.25, 0.05, 'ingots/s'); near(p.rp, 1.25 * F.ITEMS.coal.rp * F.worth(35 * 0.6), 0.06, 'dirty coal into the lab'); assert(!p.sold.coal);
+  near(p.sold.iron_ingot, 1.25, 0.05, 'ingots/s'); near(p.rp, 1.25 * F.RAW * F.ITEMS.coal.rp * F.worth(35 * 0.6), 0.006, 'dirty coal into the lab'); assert(!p.sold.coal);
 });
 test('blast furnace stalls when its coal cannot leave, until the port is turned', () => {
   const s = rich(); dig(s, 0, 1, E); put(s, 1, 1, 'blast', E); put(s, 2, 1, 'seller', 0);
@@ -509,11 +509,11 @@ test('a purity perk adds points to what a purchaser buys', () => {
   const seen = purities(s, 300);
   assert(Math.min(...seen) >= 30 && Math.max(...seen) <= 60, `${Math.min(...seen)}-${Math.max(...seen)}`);
 });
-test('recruit, pity, promote, dismiss', () => {
-  const s = rich();
+test('recruit, promote, dismiss; no Rare is guaranteed', () => {
+  const s = rich(); s.earned = 0; // at the start's odds nobody is Rare, however many recruits
   for (let k = 1; k <= 16; k++) {
     s.wait = 0; assert(F.recruit(s).ok); assert(!F.recruit(s).ok, 'must choose first');
-    if (k % F.PITY === 0) assert(s.applicants.some(a => a.rar >= 2), 'pity');
+    assert(s.applicants.every(a => a.rar < 2), 'no guaranteed Rare');
     F.hire(s, 0); F.dismiss(s, s.staff[s.staff.length - 1].id); // keep the bench clear
   }
   for (let k = 0; k < 3; k++) s.staff.push(F.makeStaff(s, 0, Math.random));
@@ -554,8 +554,6 @@ test('Headhunting banks a reroll: three new applicants at once, banked again aft
   F.bankRerolls(s, 2.5 * W); assert.strictEqual(s.reroll.n, 2, 'one at a time'); near(s.reroll.wait, 0.5 * W, 1e-6);
   s.owed = 0.5 * W; F.collectOwed(s, true); assert.strictEqual(s.reroll.n, 3, 'and while away'); assert.strictEqual(s.reroll.wait, 0);
   F.bankRerolls(s, 10 * W); assert.strictEqual(s.reroll.n, 3, 'never past the bank\'s size');
-  // The guaranteed Rare survives a reroll.
-  s.hires = F.PITY; assert(F.reroll(s, () => 0.01).ok); assert(s.applicants.some(a => a.rar >= 2));
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.deepStrictEqual(back.reroll, s.reroll);
   const bad = JSON.parse(JSON.stringify(s)); bad.reroll = { n: -1, wait: 'x' }; assert.deepStrictEqual(F.revive(bad).reroll, { n: 0, wait: 0, cap: 0 });
@@ -1328,6 +1326,21 @@ test('stored blueprints are checked before use', () => {
     { w: 1, h: 1, cells: [{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'gold' }] }, { w: 1, h: 1, cells: [{ dx: -1, dy: 0, t: 'belt', d: 1 }] }]) assert.strictEqual(F.cleanBp(bad), null, JSON.stringify(bad));
 });
 
+test('raw goods and refuse fetch and teach a tenth: a bare ore line is barely worth it', () => {
+  const s = F.newState(), full = (k, f) => F.ITEMS[k][f] * F.ITEMS[k].std * (f === 'v' ? 1 + F.bonuses(s).value : 1 + F.bonuses(s).rp);
+  for (const k of Object.keys(F.BUY_COST)) {
+    near(F.saleValue(s, k, 50), full(k, 'v') * F.RAW, 1e-9, k + ' sells for a tenth');
+    near(F.labValue(s, k, 50), full(k, 'rp') * F.RAW, 1e-9, k + ' teaches a tenth');
+  }
+  near(F.saleValue(s, 'iron_ingot', 50), full('iron_ingot', 'v'), 1e-9, 'what a machine makes is untouched');
+  assert.deepStrictEqual([F.ITEMS.slag.v, F.ITEMS.slag.rp, F.ITEMS.scrap.v, F.ITEMS.scrap.rp], [0.005, 0.002, 0.01, 0.003]);
+  assert(F.saleValue(s, 'scrap', 50) < F.saleValue(s, 'iron_ore', 50), 'refuse stays below raw ore');
+  for (const [t, m] of Object.entries(F.MACHINES)) if (m.out) { // inputs only got cheaper (the washer makes nothing to sell), so every recipe still at least doubles them
+    const cost = m.in.reduce((x, k) => x + F.saleValue(s, k, 50) * (m.q && m.q[k] || 1), 0);
+    assert(F.saleValue(s, m.out, 50) * F.makes(m) >= 2 * cost, t);
+  }
+});
+
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
 // Every room bought, so wages are at their full rate; a few research ideas raise the seats, so leave those out.
@@ -1338,12 +1351,20 @@ test('wages weigh perk strength, reach and flaws, and grow with the rooms owned'
   near(F.wageWeight(a), 1, 1e-9);
   near(F.wageWeight(Object.assign({}, a, { paid: 4800 })), 1, 1e-9, 'the hire price no longer counts');
   near(F.wageWeight(Object.assign({}, a, { perks: [{ m: 0.5 }, { m: 0.5 }] })), 1.5, 1e-9);
-  near(F.wageWeight(Object.assign({}, a, { rar: 4 })), 1.5, 1e-9, 'reach 3');
+  near(F.wageWeight(Object.assign({}, a, { rar: 4 })), 1.75, 1e-9, 'a Legendary from before rolled reach: their base, 5×5');
+  near(F.wageWeight(Object.assign({}, a, { rar: 4, reach: 6 })), 2.25, 1e-9, 'a 9×9 Legendary');
   const s = F.newState();
   near(F.wageRate(s), F.WAGE.rate / 64, 1e-12, 'the Garage alone: a sixty-fourth');
   s.rooms = s.rooms.concat([1, 2, 3].map(r => F.emptyRoom(r))); near(F.wageRate(s), F.WAGE.rate / 4, 1e-12, 'four rooms: a quarter');
   allRooms(s); near(F.wageRate(s), F.WAGE.rate, 1e-12);
   near(F.wageOf(s, a), F.WAGE.rate, 1e-12); near(F.wageOf(s, a, true), F.WAGE.rate * F.WAGE.bench, 1e-12, 'half while benched');
+});
+test('a wage under 0.01% of sales is nothing at all', () => {
+  const s = F.newState(), a = { rar: 0, perks: [{ k: 'speed', t: 'smelt', m: 0.15 }] }; // the Garage: a Common takes ~0.002%
+  assert(F.wageWeight(a) * F.wageRate(s) > 0, 'it would be a sliver');
+  assert.strictEqual(F.wageOf(s, a), 0); assert.strictEqual(F.wageOf(s, a, true), 0);
+  s.staff.push(Object.assign({ id: 1 }, a)); assert.strictEqual(F.payroll(s), 0);
+  allRooms(s); assert(F.wageOf(s, a) >= F.WAGE.min, 'paid once the factory is big');
 });
 test('staff take their share of every sale, after the levy, half while benched, and never more than the cap', () => {
   const s = allRooms(F.newState()); s.money = 0; s.rooms[0] = F.newState().rooms[0]; // the starter line, with every room owned
@@ -2047,13 +2068,14 @@ test('each recruit makes the next wait: a minute times the staff to the power 1.
 });
 test('applicants get rarer and better as the factory earns more', () => {
   const at$ = earned => F.oddsOf({ earned });
-  for (const e of [0, 500, 1e3]) assert.deepStrictEqual(at$(e).map(x => Math.round(x * 100)), [80, 18, 2, 0, 0]);
+  for (const e of [0, 500, 1e3]) assert.deepStrictEqual(at$(e).map(x => Math.round(x * 100)), [82, 18, 0, 0, 0], 'no Rare at the start');
+  assert(at$(1e6)[2] > 0.03 && at$(1e6)[2] < 0.06, 'Rares from about $1M');
   assert.deepStrictEqual(at$(1e12).map(x => Math.round(x * 100)), [40, 30, 18, 9, 3]);
   let last = 0;
   for (const e of [1e3, 1e5, 1e7, 1e9, 1e11, 1e12, 1e15]) { const o = at$(e); near(o.reduce((a, b) => a + b, 0), 1, 1e-9); assert(o[4] >= last); last = o[4]; }
   const s = rich(); s.money = 1e15; s.earned = 0; let seen = 0;
   for (let k = 0; k < 60; k++) { s.wait = 0; F.recruit(s); seen = Math.max(seen, ...s.applicants.map(a => a.rar)); F.hire(s, 0); F.dismiss(s, s.staff[s.staff.length - 1].id); }
-  assert(seen <= 2, 'a new factory sees nobody better than Rare (pity included)');
+  assert(seen <= 1, 'a new factory sees nobody better than Uncommon');
 });
 test('the ledger counts what was spent, by kind, and refunds come off', () => {
   const s = rich(); s.money = 1e9; s.spent = {};
@@ -2459,6 +2481,25 @@ const crew = (s, x, y, rar, perks, flaw, r = 0) => {
   s.staff.push(a); put(s, x, y, 'staff', 0, { sid: a.id }, r);
   return a;
 };
+test('reach rolls with rarity, up to a 9×9 square for a Legendary; old staff keep their rarity\'s base', () => {
+  const tiles = n => F.reachCells(7, 10 * F.ROOMS[7].w + 10, n).length; // the middle of the hidden room: nothing cut off
+  assert.deepStrictEqual([1, 2, 3, 4, 5, 6].map(tiles), [4, 8, 12, 24, 48, 80]);
+  assert.strictEqual(F.reachCells(0, 0, 6).length, 24, 'a corner of the Garage cuts a 9×9 down');
+  const s = rich(), rng = seeded(11), want = [[[1, 1]], [[1, 0.85], [2, 0.15]], [[1, 0.6], [2, 0.35], [3, 0.05]], [[2, 0.6], [3, 0.3], [4, 0.1]], [[4, 0.5], [5, 0.35], [6, 0.15]]];
+  want.forEach((odds, rar) => {
+    const n = {}; for (let k = 0; k < 3000; k++) { const r = F.makeStaff(s, rar, rng).reach; n[r] = (n[r] || 0) + 1; }
+    assert.deepStrictEqual(Object.keys(n).map(Number).sort(), odds.map(o => o[0]), F.RARITY[rar].n);
+    for (const [r, p] of odds) near(n[r] / 3000, p, 0.03, `${F.RARITY[rar].n} reach ${r}`);
+  });
+  const old = { id: 1, name: 'Ada', title: 'Smelter', rar: 4, perks: [{ k: 'speed', t: 'smelt', m: 0.4 }], look: 1, paid: 0 };
+  s.staff.push(old); put(s, 3, 4, 'staff', 0, { sid: 1 });
+  assert.strictEqual(F.staffReach(old), 4);
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(F.staffReach(back.staff.find(a => a.id === 1)), 4, 'a save from before: a Legendary reaches 5×5');
+  const bad = JSON.parse(JSON.stringify(s)); bad.staff[bad.staff.length - 1].reach = 9; assert.strictEqual(F.revive(bad), null, 'no reach past 9×9');
+  let seen = new Set(); for (let k = 0; k < 40; k++) { for (let j = 0; j < 3; j++) s.staff.push(Object.assign(F.makeStaff(s, 3, rng), { id: 1000 + k * 3 + j })); seen.add(F.promote(s, 3, rng).staff.reach); }
+  assert(seen.size > 1 && [...seen].every(r => r >= 4), 'promotion rolls reach afresh, at the new rarity\'s odds');
+});
 test('flaws come from prestige 1: most applicants have one, fewer the rarer, never a Legendary', () => {
   const s = rich(), rng = seeded(7); // purity kept from before prestige, at level 0: no flaws
   for (let rar = 0; rar < F.RARITY.length; rar++) for (let k = 0; k < 50; k++) assert(!F.makeStaff(s, rar, rng).flaw, 'none at prestige 0');

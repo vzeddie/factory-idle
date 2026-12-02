@@ -574,6 +574,8 @@ const DICT = {
     onstaff: ['on staff', 'in the crew', 'among your hirelings', 'on the farm', 'in the crew'], // "everyone on staff"
     scrubbing: ['scrubbing', 'shielding', 'warding', 'hunting', 'hunting'], // what a working scrubber is doing
     seat: ['seat', 'bunk', 'bed', 'cot', 'bunk'],
+    raw: ['raw goods|raw goods', 'raw cargo|raw cargo', 'raw reagents|raw reagents', 'raw produce|raw produce', 'raw stock|raw stock'], // what purchasers sell: "Raw goods fetch a tenth"
+    experience: ['working for the experience', 'logging flight hours', 'apprenticed for the lore', 'working for room and board', 'volunteering'], // a staffer whose wage rounds to nothing
     purchaser: ['purchaser', 'cargo drop', 'trader’s cart', 'produce crate', 'supply crate'],
     buys: ['purchaser', 'drop', 'cart', 'crate', 'crate'], // after a good's name: "Iron ore purchaser", "Ferrite drop"
     smelter: ['smelter', 'refiner', 'forge', 'mill', 'seed tray'], // the first machines, as a kind
