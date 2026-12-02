@@ -2068,8 +2068,8 @@ function clearJams(s, r) {
    further; a Butterfingers does the opposite. */
 const FIXER = { fee: 0.1, tiers: [
   { reach: 4, every: 5, speed: 3, work: 1.5 },
-  { reach: 6, every: 3, speed: 6, work: 1 },
-  { reach: 8, every: 2, speed: 10, work: 0.6 },
+  { reach: 6, every: 3, speed: 5, work: 1 },
+  { reach: 8, every: 2, speed: 7, work: 0.8 },
 ] };
 const fixTier = s => feature(s, 'fixer3') ? 2 : feature(s, 'fixer2') ? 1 : 0;
 function fixerStat(s, mods, r, i) {

@@ -208,7 +208,7 @@ function ports(g, c, o) {
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
   if (c.t === 'lift' || F.BURNERS[c.t]) { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
-  if (c.t === 'solar') return; // takes nothing in
+  if (c.t === 'solar' || c.t === 'fixer') return; // takes nothing in
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -564,6 +564,75 @@ function solar(g, time) {
   if (k < 4) for (let y = 0; y < 3; y++) px(g, 3 + k * 5, 6 + y * 5, 1, 1, '#ffffff');
   px(g, 10, 20, 4, 3, LINE); px(g, 11, 20, 2, 2, '#757986'); // the post
 }
+/* ---------- fixers: the shed, and who goes out from it to clear a jam ---------- */
+/* A tool crib: a steel locker on hazard stripes. Its shutter is down while the handyman is home, and rolled up,
+   showing the pegboard with a gap where the toolbox hangs, while they are out; a beacon turns while they are. */
+function fixer(g, c, time, on) {
+  body(g, '#7a8090');
+  px(g, 4, 4, 16, 13, LINE);
+  if (!on) {
+    for (let y = 5; y < 16; y += 2) { px(g, 5, y, 14, 1, '#c9ceda'); px(g, 5, y + 1, 14, 1, '#8d93a6'); } // the shutter
+    px(g, 10, 14, 4, 1, LINE);
+  } else {
+    px(g, 5, 5, 14, 11, '#6b5a40'); px(g, 5, 5, 14, 2, '#c9ceda'); px(g, 5, 7, 14, 1, LINE); // rolled up, over the pegboard
+    for (let y = 9; y < 16; y += 2) for (let x = 6; x < 19; x += 2) px(g, x, y, 1, 1, '#4a3a2a');
+    px(g, 7, 9, 1, 6, '#c9ceda'); px(g, 6, 9, 3, 2, '#c9ceda'); // a hammer
+    px(g, 15, 9, 3, 1, '#c9ceda'); px(g, 16, 10, 1, 5, '#c9ceda'); // a wrench; the toolbox's hook between them is bare
+    px(g, 11, 10, 2, 1, '#4a3a2a');
+  }
+  for (let x = 3; x < 21; x++) for (let y = 18; y < 21; y++) px(g, x, y, 1, 1, (x + y) % 4 < 2 ? GOLD : LINE); // hazard stripes
+  px(g, 10, 0, 4, 3, LINE); px(g, 11, 1, 2, 1, on ? (step(time, 4, 2) ? '#ff4f3d' : '#7a2a20') : '#5a5f6e'); // the beacon
+}
+/* Who goes out: a person walking, a claw on an arm, or a drone. Each is drawn round (0, 0), the spot it stands on;
+   `o` says whether it is moving, working or carrying, and which way it faces. */
+const HANDY = ['...oooo...', '..oyyyyo..', '.oyyyyyyo.', '.oooooooo.', '..osesso..', '..osssso..', '.obbbbbbo.',
+  'osbbbbbbso', 'osbBbbBbso', '.obbbbbbo.', '..oboobo..'];
+const STRIDE = [['..ob..bo..', '..ok..ko..'], ['.ob....bo.', '.ok....ko.']];
+function walker(g, time, o, pal) { // a person with a toolbox, hammering when at work
+  const k = o.moving ? step(time, 6, 2) : 0, bob = o.moving ? k : 0;
+  rows(g, HANDY.concat(STRIDE[k]), pal, -5, -12 - bob);
+  const side = o.dir < 0 ? -8 : 5;
+  if (o.work) {
+    const up = step(time, 5, 2);
+    px(g, side, -8 - up * 2, 3, 2, LINE); px(g, side + 1, -7 - up * 2, 1, 5, pal.k); // the hammer
+    if (!up) { px(g, side + (o.dir < 0 ? -2 : 3), -4, 1, 1, '#ffffff'); px(g, side + (o.dir < 0 ? -3 : 4), -6, 1, 1, pal.y); }
+  } else { px(g, side, -5 - bob, 4, 4, LINE); px(g, side + 1, -4 - bob, 2, 2, pal.r); } // the toolbox
+  if (o.carry) item(g, o.carry, 0, -18 - bob);
+}
+function claw(g, time, o, pal) { // a three-pronged claw that opens and shuts while it works
+  const shut = o.work ? step(time, 4, 2) : o.carry ? 1 : 0, spread = shut ? 1 : 3;
+  px(g, -4, -5, 9, 5, LINE); px(g, -3, -4, 7, 3, pal.m); px(g, -3, -4, 7, 1, pal.l);
+  for (const sx of [-1, 1]) { px(g, sx * spread - 1, 0, 3, 5, LINE); px(g, sx * spread, 0, 1, 4, pal.l); }
+  px(g, -1, 0, 3, 3, LINE); px(g, 0, 0, 1, 2, pal.l);
+  if (o.carry) item(g, o.carry, 0, 7);
+}
+function drone(g, time, o, pal) { // four rotors that blur, an eye and a blinking light; it hangs what it carries below
+  const spin = step(time, 24, 2), y = o.moving || o.work ? 0 : -1;
+  px(g, -9, -5 + y, 18, 1, LINE);
+  for (const x of [-9, 6]) px(g, x - spin, -7 + y, 4 + spin * 2, 1, pal.l);
+  px(g, -4, -5 + y, 9, 6, LINE); px(g, -3, -4 + y, 7, 4, pal.m); px(g, -3, -4 + y, 7, 1, pal.l);
+  px(g, -1, -3 + y, 3, 2, pal.e); if (step(time, 2, 2)) px(g, 3, -4 + y, 1, 1, pal.r);
+  if (o.work && step(time, 8, 2)) { px(g, -2, 3, 1, 1, '#ffffff'); px(g, 2, 4, 1, 1, pal.y); }
+  if (o.carry) item(g, o.carry, 0, 6 + y);
+}
+const HELPER_INK = { y: '#f2c14e', s: '#e0a878', e: '#1b1210', b: '#3b6fb6', B: '#28508a', k: '#4a3a34', r: '#d8432e', m: '#8d93a6', l: '#c9ceda' };
+/* The arm a claw hangs from: a girder from the shed to the claw. */
+function boom(g, x0, y0, x1, y1) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0))), [main, hi] = S.boom;
+  for (const pass of [0, 1]) for (let k = 0; k <= n; k++) {
+    const x = Math.round(x0 + (x1 - x0) * k / n), y = Math.round(y0 + (y1 - y0) * k / n);
+    if (pass === 0) px(g, x - 2, y - 2, 4, 4, LINE); else px(g, x - 1, y - 1, 2, 2, k % 4 < 2 ? main : hi);
+  }
+  px(g, Math.round(x0) - 3, Math.round(y0) - 3, 6, 6, LINE); px(g, Math.round(x0) - 2, Math.round(y0) - 2, 4, 4, hi); // the pivot
+}
+/* One of the shed's helpers, at (x, y) on the floor: tier 0 walks, 1 is a claw, 2 a drone (see FIXER). */
+function helper(g, tier, x, y, time, o) {
+  const h = S.helpers;
+  g.save(); g.translate(Math.round(x), Math.round(y));
+  [h.walker, h.claw, h.drone][tier](g, time, o, Object.assign({ o: LINE }, h.ink));
+  g.restore();
+}
+
 function sorter(g, c) {
   px(g, 3, 3, 18, 18, LINE); px(g, 4, 4, 16, 16, '#6a6f86'); px(g, 4, 4, 16, 1, '#c3c8dc'); px(g, 4, 18, 16, 2, '#434860');
   px(g, 7, 7, 10, 10, LINE); px(g, 8, 8, 8, 8, '#2c3044');
@@ -646,6 +715,7 @@ function tile(g, c, o) {
   else if (c.t === 'generator') S.generator(g, c, time, on);
   else if (c.t === 'depot') S.depot(g, c, time, on);
   else if (c.t === 'solar') { S.solar(g, time); return; }
+  else if (c.t === 'fixer') { S.fixer(g, c, time, on); return; }
   else if (c.t === 'buyer') S.buyer(g, c, time, on);
   else if (c.t === 'lift' || c.t === 'exit') S.lift(g, c, time);
   else if (c.t === 'seller') S.seller(g, c, time);
@@ -893,7 +963,8 @@ const INDUSTRIAL = {
   deck: ['#ffe58a', '#d99b16'],
   items: null, shapes: SHAPES, // the engine's own shapes and colours
   body, bigBody, hatch, looks: LOOK, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  helpers: { walker, claw, drone, ink: HELPER_INK }, boom: ['#f2c14e', '#4a3a34'], // a hazard-striped girder
   person: { rows: PERSON, shirts: SHIRT, mat: '#4a342a' },
   coin: COIN, flask: FLASK, spark: SPARK,
   floors: FLOORS, wall, textures: industrialTextures, haze: [92, 70, 44],
@@ -913,10 +984,10 @@ function useSkin(id) {
 const skinArt = id => SKINS[id];
 const haze = () => S.haze;
 // Helpers a skin's own file draws with.
-const kit = { T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
+const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;

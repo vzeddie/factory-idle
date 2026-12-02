@@ -164,7 +164,7 @@ function draw(alpha, time) {
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, jamOf(c)));
         }
         A.tile(sg, c, {
-          ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
+          ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'fixer' ? !!c.job : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
         });
         sg.globalAlpha = 1;
@@ -238,6 +238,14 @@ function draw(alpha, time) {
     sg.fillStyle = 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
     sg.fillStyle = '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
   });
+  if (sel !== null && cells[sel] && cells[sel].t === 'fixer') { // a fixer's reach: a square, jams in it flagged red
+    const reach = F.fixerStat(S, sim.mods, r, sel).reach, x0 = sel % def.w, y0 = (sel / def.w) | 0;
+    for (let j = 0; j < cells.length; j++) {
+      const x = j % def.w, y = (j / def.w) | 0;
+      if (j === sel || Math.max(Math.abs(x - x0), Math.abs(y - y0)) > reach || F.isFixed(cells[j])) continue;
+      at(j, () => { sg.fillStyle = 'rgba(255,210,63,.2)'; sg.fillRect(1, 1, T - 2, T - 2); });
+    }
+  }
   // Smog over what the air clears hangs over the floor as a brown haze, thicker as the levy grows.
   const haze = F.levy(S);
   if (haze > 0) { sg.fillStyle = `rgba(${A.haze().join(',')},${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
@@ -268,6 +276,7 @@ function draw(alpha, time) {
       }
     }
   }
+  drawHelpers(r, time);
   coins = coins.filter(c => c.r === r && time - c.born < .7);
   for (const c of coins) {
     const age = Math.max(0, time - c.born);
@@ -276,6 +285,31 @@ function draw(alpha, time) {
     sg.globalAlpha = 1;
   }
   present();
+}
+
+/* Each fixer's helper, where it is on its round (see F.FIXER): home by the shed, on the way, at work on a jammed
+   machine, or bringing what it took away back. A claw draws the arm it hangs from; a drone flies an arc. */
+function drawHelpers(r, time) {
+  const def = ROOMS[r], cells = S.rooms[r];
+  cells.forEach((c, i) => {
+    if (!c || c.t !== 'fixer') return;
+    const st = F.fixerStat(S, sim.mods, r, i), tier = st.tier, job = c.job;
+    const hx = (i % def.w) * T + T / 2, hy = ((i / def.w) | 0) * T + T / 2;
+    let x = hx, y = hy, f = 0, o = { dir: 1 };
+    const home = [[hx + 7, hy + 10], [hx + 5, hy - 2], [hx, hy - 6]][tier]; // by the door, folded over the roof, on the roof
+    if (job && cells[job.at]) {
+      const t = cells[job.at], [fw, fh] = F.isBig(t.t) ? F.footSize(t.t, t.d) : [1, 1];
+      const tx = (job.at % def.w) * T + fw * T / 2, ty = ((job.at / def.w) | 0) * T + fh * T / 2 + [9, -1, -4][tier];
+      const trip = Math.max(1e-6, job.d / st.speed);
+      f = job.ph === 0 ? 1 - job.t / trip : job.ph === 1 ? 1 : job.t / trip;
+      f = Math.max(0, Math.min(1, f));
+      x = home[0] + (tx - home[0]) * f; y = home[1] + (ty - home[1]) * f;
+      if (tier === 2) y -= Math.sin(Math.PI * f) * 10; // a drone flies an arc
+      o = { dir: (tx >= home[0]) === (job.ph < 2) ? 1 : -1, moving: job.ph !== 1, work: job.ph === 1, carry: job.ph === 2 ? job.it : null };
+    } else [x, y] = home;
+    if (tier === 1) A.boom(sg, hx, hy - 7, x, y - 5);
+    A.helper(sg, tier, x, y, time, o);
+  });
 }
 
 /* ================= edits ================= */
@@ -647,6 +681,13 @@ function hud() {
   $('pausebar').hidden = !ui.paused; $('app').classList.toggle('paused', ui.paused);
   $('undo').disabled = !ui.undo.length; $('undon').textContent = ui.undo.length || '';
   $('redo').disabled = !ui.redo.length; $('redon').textContent = ui.redo.length || '';
+  // Jams: a count on the paused row's button for this room, and a red mark on every room that has one.
+  const here = F.jamsIn(S, ui.room).length;
+  $('unjam').disabled = !here; $('unjamn').textContent = here || ''; $('unjam').setAttribute('aria-label', tr(`Clear jams in this {room} (${here})`));
+  for (const b of $('rooms').querySelectorAll('[data-room]')) {
+    const n = F.jamsIn(S, +b.dataset.room).length;
+    b.classList.toggle('jammed', n > 0); b.title = n ? `${n} jammed` : '';
+  }
   $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
@@ -777,7 +818,7 @@ function goRoom(k) {
   renderRooms(); renderContext(); renderInspector(); hud();
 }
 function renderRooms() {
-  const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room) }));
+  const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k }));
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
   const next = F.roomShown(S) && ROOMS[S.rooms.length];
@@ -855,7 +896,7 @@ const PINNED = ['select', 'move', 'erase', 'belt']; // named in the dictionary's
 const MENUS = [
   { id: 'ores', show: 'buyer', list: () => ['buyer'] }, // named in the dictionary's `menu`
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
-  { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift'] },
+  { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
   { id: 'plant', show: null, list: () => ['solar', 'generator', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
 ];
@@ -1071,6 +1112,7 @@ function perkWords(p) {
     case 'air': return `the {air} clears ${x} more {smog}`;
     case 'mains': return `${x} more {power} from the {mains}`;
     case 'wage': return `paid ${x} more`;
+    case 'fix': return `{build:fixer/sl} ${up ? 'look' : 'are'} ${x} ${up ? 'more often and reach further' : 'slower and reach less far'}`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[p.k]} for ${on}`;
   }
 }
@@ -1085,6 +1127,7 @@ function effectText(b) {
     case 'power': return `${up ? '−' : '+'}${x} {power} drawn`;
     case 'wear': return `${up ? '−' : '+'}${x} speed lost to {wear}`;
     case 'rust': return `{rusts} ${x} ${up ? 'slower' : 'faster'}`;
+    case 'fix': return `${up ? '+' : '−'}${x} quicker at jams`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[b.k]}`;
   }
 }
@@ -1125,6 +1168,7 @@ const HELP = {
   buyer: [null, 'Buys ore and sends it out of the front.'],
   depot: ['Keeps {machine/s} in repair', 'Uses {item:gear/la}, fed from any side, every 10 seconds. While it works, {machine/s} on the 8 tiles around it don\'t {wear}, and {worn} ones come back to new.'],
   generator: ['{Item:coal} into {power}', 'Burns {item:coal/l}, fed from any side, one every 4 seconds. While it burns it makes 8 {kW} of {power}, and {smog}.'],
+  fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
   scrubber: ['Halves {smog} nearby', 'Burns {item:flux/l}, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their {smog}.'],
 };
@@ -1221,6 +1265,11 @@ function status(c, r, i) {
   if (c.t === 'scrubber') return F.scrubbing(c) ? ['{Scrubbing}', 'good'] : ['Out of {item:flux/l}', 'bad'];
   if (c.t === 'generator') return F.burning(c) ? ['Making {power}', 'good'] : ['Out of {item:coal/l}', 'bad'];
   if (c.t === 'solar') return ['Making {power}', 'good'];
+  if (c.t === 'fixer') {
+    const j = c.job, t = j && S.rooms[r][j.at], name = t && F.isMachine(t.t) ? MACHINES[t.t].n.toLowerCase() : '{machine}';
+    if (!j) return ['Watching for jams', 'good'];
+    return [['On the way to the ' + name, 'Fixing the ' + name, 'Coming back'][j.ph], j.ph === 1 ? 'good' : 'accent'];
+  }
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {item:gear/sl}', 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
@@ -1331,6 +1380,11 @@ function renderInspector() {
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
+    if (c.t === 'fixer') {
+      const st = F.fixerStat(S, mod ? sim.mods : null, r, i);
+      kids.push(line(el('span', {}, `Reach ${st.reach} tiles · looks every ${+st.every.toFixed(1)} s`)));
+      kids.push(line(el('span', { class: 'dim' }, `Keeps ${pct(F.FIXER.fee)} of what it throws away · ${fmt(S.runs.fixer || 0)} jams cleared so far`)));
+    }
     const rust = rustText(c, r, i);
     if (rust) kids.push(line(el('span', { class: 'dim' }, rust)));
     const worn = wearText(c, r, i);
@@ -1504,7 +1558,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
 /* What a milestone or research gives, in words. */
@@ -1526,7 +1580,7 @@ function clueLine([kind, item, n]) {
   const key = [kind, item, n].join('|'), have = Math.min(n, F.tally(S, kind, item));
   return el('div', { class: 'clue' },
     el('div', { class: 'row' }, item === '*' ? null : goodIcon(item, 20),
-      el('span', { class: 'grow' }, item === '*' ? 'Any goods' : goodName(item), el('span', { class: 'dim' }, ' · ' + FW.word('clue', kind))),
+      el('span', { class: 'grow' }, kind === 'jam' ? tr('Any {machine}') : item === '*' ? 'Any goods' : goodName(item), el('span', { class: 'dim' }, ' · ' + FW.word('clue', kind))),
       el('span', { class: 'tag', 'data-tally': key }, `${fmt(have)}/${fmt(n)}`)),
     el('div', { class: 'meter rp' }, el('i', { 'data-tally': key, style: `width:${pct(have / n)}` })));
 }
@@ -2275,6 +2329,11 @@ $('speed').addEventListener('click', cycleSpeed);
 $('pause').addEventListener('click', togglePause);
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
+$('unjam').addEventListener('click', () => { // free, by hand: throws away what was in each jammed machine
+  const res = F.clearJams(S, ui.room);
+  toast(res.n ? `Cleared ${res.n} ${res.n === 1 ? 'jam' : 'jams'}; threw away ${res.goods} ${res.goods === 1 ? 'good' : 'goods'}` : 'No jams here');
+  hud();
+});
 $('loads').addEventListener('click', cycleOverlay);
 new ResizeObserver(() => resize()).observe(stageEl);
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.

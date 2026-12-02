@@ -389,6 +389,34 @@ function textures() {
   };
 }
 
+/* ---------- fixers ---------- */
+function fixer(g, c, time, on) { // a brownie nook: an alcove carved in a block of stone under a rune arch, a candle lit while the brownie is home
+  body(g, '#6a6070');
+  px(g, 7, 6, 10, 14, L); px(g, 8, 5, 8, 1, L); px(g, 9, 4, 6, 1, L); // the arch
+  const inside = on ? '#1a1220' : '#4a3020';
+  px(g, 8, 7, 8, 12, inside); px(g, 9, 6, 6, 1, inside); px(g, 10, 5, 4, 1, inside);
+  if (!on) { px(g, 11, 15, 2, 3, '#e8dcc0'); px(g, 11, 13 + step(time, 5, 2), 2, 2, step(time, 3, 2) ? '#ffd88a' : '#ffb040'); } // a candle
+  const glow = on ? (step(time, 3, 2) ? GLOW : '#4a8a7a') : GLOW;
+  for (const [x, y] of [[5, 8], [5, 12], [5, 16], [18, 8], [18, 12], [18, 16], [9, 2], [14, 2]]) px(g, x, y, 1, 2, glow); // runes
+  px(g, 6, 19, 12, 2, '#8a8090'); px(g, 6, 19, 12, 1, '#b0a8b8'); // the step
+}
+function hand(g, time, o) { // a spectral hand at the end of a ribbon of light: it pinches while it works
+  const shut = o.work ? step(time, 4, 2) : o.carry ? 1 : 0;
+  px(g, -6, -7, 13, 14, 'rgba(200,168,255,.28)');
+  px(g, -4, -5, 9, 6, L); px(g, -3, -4, 7, 4, '#c8a8ff'); px(g, -3, -4, 7, 1, '#efe2ff');
+  for (let k = 0; k < 4; k++) { const len = shut ? 2 : 4; px(g, -4 + k * 2, 0, 3, len + 1, L); px(g, -3 + k * 2, 0, 1, len, '#c8a8ff'); }
+  if (o.carry) item(g, o.carry, 0, 8);
+}
+function pixie(g, time, o) { // a pixie on fluttering wings, leaving sparkles behind it
+  const flap = step(time, 14, 2), y = o.moving || o.work ? Math.round(Math.sin(time * 7)) : 0;
+  for (const sx of [-1, 1]) px(g, sx < 0 ? -7 : 3, -7 + y + flap, 4, flap ? 3 : 5, 'rgba(200,255,240,.75)');
+  px(g, -2, -6 + y, 5, 9, L); px(g, -1, -2 + y, 3, 4, GLOW); px(g, -1, -5 + y, 3, 3, '#f5d8c0'); px(g, -1, -6 + y, 3, 1, '#b88cff');
+  if (o.moving && step(time, 6, 2)) px(g, o.dir < 0 ? 5 : -6, 2 + y, 1, 1, '#ffd23f');
+  if (o.work) for (let k = 0; k < 3; k++) if (step(time, 6, 3) === k) px(g, -4 + k * 4, 4, 1, 1, '#ffffff');
+  if (o.carry) item(g, o.carry, 0, 9 + y);
+}
+const HELPER_INK = { y: '#7a4a24', s: '#d8a878', e: '#1a1220', b: '#4f7a3a', B: '#355a26', k: '#3a2614', r: '#c8a060', m: IRON, l: '#c8a8ff' };
+
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GLOW });
 A.addSkin('fantasy', {
   line: L, gold: '#b88cff', glow: GLOW,
@@ -396,7 +424,8 @@ A.addSkin('fantasy', {
   deck: ['#c9b89a', '#7a6a50'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  helpers: { walker: K.walker, claw: hand, drone: pixie, ink: HELPER_INK }, boom: ['#6a4a9a', '#c8a8ff'], // a brownie, a spectral hand, a pixie
   person: { rows: PERSON, shirts: ROBES, mat: '#2a2234' },
   coin: POUCH, flask: OPENBOOK, spark: STAR,
   floors: FLOORS, wall, textures, haze: [110, 60, 140],

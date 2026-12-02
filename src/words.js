@@ -131,7 +131,7 @@ const DICT = {
     generator: ['Coal generator', 'Carbon reactor', 'Ember well'],
     depot: ['Maintenance depot', 'Repair bay', 'Tinkery|Tinkeries'],
     solar: ['Solar panel', 'Solar array', 'Sun altar'],
-    fixer: ['Fixer’s shed', 'Service hub', 'Brownie nook'],
+    fixer: ['Tool crib', 'Service hub', 'Brownie nook'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
