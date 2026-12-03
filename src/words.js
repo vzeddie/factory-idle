@@ -23,7 +23,7 @@ const SKINS = [
   { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true, first: true },
   { id: 'forestry', n: 'Greenwood', d: 'A tree nursery that grows seed into saplings, crosses and grafts new trees, and plants woodland. Every good comes with a true fact.', ready: true, first: true, edu: true },
   { id: 'reef', n: 'Living Reef', d: 'A coral nursery that rears spawn into larvae, crosses and grows corals, and plants them out as reefs. Every good comes with a true fact.', ready: true, first: true, edu: true },
-  { id: 'encore', n: 'Encore', d: 'A band on the rise, turning hums and beats into songs and albums, and taking them on a world tour.', ready: false },
+  { id: 'encore', n: 'Encore', d: 'A band on the rise, turning hums and beats into songs and albums, and taking them on a world tour.', ready: true },
 ];
 
 const DICT = {
