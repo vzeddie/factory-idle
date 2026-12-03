@@ -217,6 +217,7 @@ function draw(alpha, time) {
     if (big && ui.ports) for (const p of F.footPorts(cells, r, i)) {
       // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
       if (c.t === 'center' && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
+      if (p.kind === 'closed') continue; // Retooling III closed it
       at(p.j, () => A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'));
     }
     at(i, () => {
@@ -1529,13 +1530,15 @@ function renderInspector() {
       kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k)}`, () => tap(k),
         { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) }))));
     }
-    if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there
-      const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0;
+    if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
+      const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0, three = F.feature(S, 'retool3'), inMode = three && ui.edgeMode === 'in';
       const cellAt = (x, y, kid) => el('span', { style: `grid-column:${x + 2};grid-row:${y + 2}` }, kid);
       const body = F.footTiles(r, i, c.t, c.d).map(j => cellAt(j % W - x0, ((j / W) | 0) - y0, el('span', { class: 'foot' })));
       const edges = F.footPorts(S.rooms[r], r, i).map(p => cellAt(p.j % W - x0 + F.DX[p.side], ((p.j / W) | 0) - y0 + F.DY[p.side],
-        btn((p.kind === 'out' ? ARROW_OUT : ARROW_IN)[p.side], () => { if (result(F.setOut(S, r, i, p.j, p.side))) changed(); },
-          { class: 'chip side ' + p.kind, 'aria-pressed': String(p.kind === 'out'), 'aria-label': p.kind === 'out' ? 'The output' : 'Make this the output', 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) })));
+        btn(p.kind === 'closed' ? '×' : (p.kind === 'out' ? ARROW_OUT : ARROW_IN)[p.side], () => { if (result((inMode ? F.setIn : F.setOut)(S, r, i, p.j, p.side))) changed(); },
+          { class: 'chip side ' + p.kind, 'aria-pressed': String(inMode ? p.kind === 'in' : p.kind === 'out'), 'aria-label': p.kind === 'out' ? 'The output' : inMode ? (p.kind === 'in' ? 'Input: tap to close or to choose it alone' : 'Closed: tap to open') : 'Make this the output', 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) })));
+      if (three) kids.push(line(['out', 'in'].map(m => btn(m === 'out' ? 'Move output' : 'Choose inputs', () => { ui.edgeMode = m; renderInspector(); }, { class: 'chip', 'aria-pressed': String((ui.edgeMode || 'out') === m) })),
+        el('span', { class: 'dim' }, c.inAt ? `Takes goods on ${c.inAt.length} of ${F.portsOf(c.t)} edges` : 'Takes goods on every edge')));
       kids.push(line(el('span', { class: 'dim' }, fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},36px)` }, body, edges)));
     }
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
@@ -1685,7 +1688,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
 /* What a milestone or research gives, in words. */
