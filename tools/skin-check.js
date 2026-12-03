@@ -24,11 +24,11 @@ const ownLine = l => W.SKINS.some(k => l.includes(k.n) || l.includes(k.d));
    waiting, and one of nearly every building, run for a while so the meters have readings. */
 function lateGame() {
   const s = F.newState();
-  Object.assign(s, { prestige: F.LEVELS.length, always: [], tut: 99, lastSeen: 0, money: 1e15, seats: 7, chosen: true, seed: F.seedOf(F.LEVELS.length) });
+  Object.assign(s, { prestige: F.LEVELS.length, pressures: null, tut: 99, lastSeen: 0, money: 1e15, seats: 7, chosen: true, seed: F.seedOf(F.LEVELS.length) });
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
-  s.legacy.runs.push({ level: F.LEVELS.length - 1, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5 });
+  s.legacy.runs.push({ level: F.LEVELS.length - 1, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: ['purity', 'power'], counted: true });
   // Earlier runs reached more than this one, so the journal shows greyed milestones from them too.
   s.legacy.miles = F.MILESTONES.slice(0, 45).map(m => m.id); s.legacy.mile = Object.fromEntries(s.legacy.miles.map(id => [id, F.LEVELS.length - 1]));
   for (const def of F.ROOMS) delete s.mile['flawless_' + def.id]; // in sight, with how each room stands now
@@ -92,8 +92,8 @@ async function walk(browser, save) {
     }
   }
   await press(await page.$('#tools button[data-tool="select"]'));
-  for (let r = 0, n = await count('#rooms button:not(.smog):not(.buy)'); r < n; r++) {
-    await press(await nth('#rooms button:not(.smog):not(.buy)', r));
+  for (let r = 0, n = await count('#rooms button:not(.smog):not(.buy):not(.lvl)'); r < n; r++) {
+    await press(await nth('#rooms button:not(.smog):not(.buy):not(.lvl)', r));
     const tiles = await page.evaluate(r => window.FoundryDebug.state.rooms[r].map((c, i) => c && !['wall', 'pillar', 'partition', 'sub'].includes(c.t) ? i : -1).filter(i => i >= 0), r);
     for (const i of tiles) {
       const pt = await page.evaluate(([r, i]) => { const w = window.FF.ROOMS[r].w; return window.FoundryDebug.point(i % w, Math.floor(i / w)); }, [r, i]);
@@ -104,7 +104,7 @@ async function walk(browser, save) {
     await press(await page.$(`#tabs button[data-tab="${id}"]`)); await wait(200); await grab('#panel'); await tips('#panel');
     for (let k = 0, n = await count('#ptabs button'); k < n; k++) { await press(await nth('#ptabs button', k)); await wait(200); await grab('#panel'); await tips('#panel'); }
     if (id === 'journal' && (await press(await nth('#ptabs button', 0)), await press(await page.$('#panel button.primary:has-text("Start over")')))) {
-      await grab('#modal'); await press(await page.$('#modal .keep button')); await grab('#modal');
+      await grab('#modal'); await tips('#modal'); await press(await page.$('#modal .pressures button')); await grab('#modal');
       if (await press(await page.$('#modal button.primary'))) await grab('#modal');
       await page.evaluate(() => { document.getElementById('modal').hidden = true; });
     }
@@ -114,8 +114,9 @@ async function walk(browser, save) {
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
     for (let k = 0; k < 6; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
   await press(await page.$('#tabs button[data-tab="menu"]'));
-  for (let k = 0; k < 2; k++) await press(await page.$('#panel button.danger:has-text("Prestige now"), #panel button.danger:has-text("Tap again")'));
-  await grab('#modal');
+  await press(await page.$('#panel button.danger:has-text("Prestige now")')); // the start-over menu, then the new run's welcome
+  await grab('#modal'); await press(await page.$('#modal button.primary')); await grab('#modal');
+  await press(await page.$('#modal button.danger')); await grab('#modal');
   await page.close();
   return { lines, errors };
 }

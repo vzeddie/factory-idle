@@ -1,6 +1,6 @@
 # Prestige with pressures you choose, and every member of staff kept
 
-The user's idea (2026-12-03), replacing the separate "custom runs" plan: "after prestige 1, users can simply pick and choose mechanics. There can be short descriptions in the menu … (sub menu opens with switches to flip). Difficulty ratings. And prestige number is basically how many maximum you have enabled during a run. Like I can start with Power and not Purity to get prestige 1 complete." Then: "Lock your mechanics when you choose them. And also at any time you can give up and prestige again and pick fewer features. We can call features, pressures … I'd like to keep all staff between prestiges now too." **Agreed 2026-12-03.** Nothing here is built.
+The user's idea (2026-12-03), replacing the separate "custom runs" plan: "after prestige 1, users can simply pick and choose mechanics. There can be short descriptions in the menu … (sub menu opens with switches to flip). Difficulty ratings. And prestige number is basically how many maximum you have enabled during a run. Like I can start with Power and not Purity to get prestige 1 complete." Then: "Lock your mechanics when you choose them. And also at any time you can give up and prestige again and pick fewer features. We can call features, pressures … I'd like to keep all staff between prestiges now too." **Agreed 2026-12-03. Built** (work package 10): see the spec's "Prestige with chosen pressures". Changes from this plan: rust without purity costs 2% of a good's value a point (the user's choice after the audit; it cost nothing before), and the stars come from income on day 20, not days to everything, which the model can't reach with power or wear on.
 
 This is still just **Prestige**, not a new mode. On screen the five mechanics (purity, pollution, power, wear, rust) are now called **pressures**. In code they keep their names (`mech`, `MECHS`, `LEVELS`).
 
@@ -63,11 +63,11 @@ Until now each mechanic was only ever played on top of every earlier one (wear a
 
 ## Tasks (work package 10, see the work-package table in 2026-12-03-OVERVIEW.md)
 
-- [ ] Engine: `s.pressures` with save migration from level and `always`; `mech()` reads it; `full`, `counts`; `prestige()` with a pressure list, give-up at any time, the next level from `counts`; `legacy.runs` records pressures and whether the run counted.
-- [ ] Staff: keep everyone and bought seats; remove `keepCount`/`keepMax`/the staff pick; dormant perks and flaws in `fitStaff`, `computeMods`, `wageWeight`; greyed perk lines on the staff card.
-- [ ] Each pressure alone: audit `reqs`, buildings and cross-pressure rules; fix what assumes an earlier pressure.
-- [ ] Pacing: `--pressures` and `--every`; stars per pressure into `LEVELS`; kept crew modelled; every level in its band.
-- [ ] UI: the Prestige sub-menu (header fact, switches with cap, `short`, stars, tap for `d`), confirm screen, pressures by the level in the HUD and Journal, no teasers past prestige 0, welcome card on a pressure's first run.
-- [ ] Words: "pressure(s)" and each pressure's `short` in every look; `tools/skin-check.js` clean.
-- [ ] Tests: migration keeps every old save's mechanics; cap enforced; advancing only with the Hangar and a full set; give-up keeps the level; all staff and seats kept; a dormant perk survives a run without its pressure and works again after; each pressure alone runs and earns; seed and speed follow the level.
-- [ ] Spec section (replacing "kept staff" in "Prestige"), README.
+- [x] Engine: `s.pressures` with save migration from level and `always`; `mech()` reads it; `full`, `counts`; `prestige()` with a pressure list, give-up at any time, the next level from `counts`; `legacy.runs` records pressures and whether the run counted.
+- [x] Staff: keep everyone and bought seats; remove `keepCount`/`keepMax`/the staff pick; dormant perks and flaws in `fitStaff`, `computeMods`, `wageWeight`; greyed perk lines on the staff card.
+- [x] Each pressure alone: audit `reqs`, buildings and cross-pressure rules; fix what assumes an earlier pressure.
+- [x] Pacing: `--pressures` and `--every`; stars per pressure into `LEVELS`; kept crew modelled; every level in its band (the Hangar band, as the test measures it; prestige 3 and up already didn't finish everything within 60 model days before this).
+- [x] UI: the Prestige sub-menu (header fact, switches with cap, `short`, stars, tap for `d`), confirm screen, pressures by the level in the HUD and Journal, no teasers past prestige 0, welcome card on a pressure's first run.
+- [x] Words: "pressure(s)" and each pressure's `short` in every look; `tools/skin-check.js` clean.
+- [x] Tests: migration keeps every old save's mechanics; cap enforced; advancing only with the Hangar and a full set; give-up keeps the level; all staff and seats kept; a dormant perk survives a run without its pressure and works again after; each pressure alone runs and earns; seed and speed follow the level.
+- [x] Spec section (replacing "kept staff" in "Prestige"), README.

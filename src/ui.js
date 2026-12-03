@@ -701,8 +701,8 @@ function hud() {
   if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
   smogMeter(); powerMeter();
   if (F.canPrestige(S) && !S.told.prestige) { // the first time the Hangar is owned in a run
-    S.told.prestige = 1; ui.jping = true;
-    toast(`A fresh start is open: see the {tab:journal}. Prestige ${F.level(S) + 1} runs everything faster and adds something new.`);
+    S.told.prestige = 1;
+    if (F.counts(S)) { ui.jping = true; toast(`This run counts: starting over (in the {tab:journal}) takes you to prestige ${F.level(S) + 1}, faster, with one more {pressure} to choose.`); }
   }
   const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
   if (next && buy) buy.classList.toggle('can', S.money >= next.cost);
@@ -837,6 +837,7 @@ function renderRooms() {
   const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k }));
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
+  if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
   const next = F.roomShown(S) && ROOMS[S.rooms.length];
   if (next) kids.push(btn(ui.arm === 'room' ? 'Tap again to buy' : `+ ${next.n} ${money(next.cost)}`, () => {
     if (S.money < next.cost) return toast(`${next.n} costs ${money(next.cost)}`);
@@ -1187,7 +1188,14 @@ function effectText(b) {
   }
 }
 const flawName = a => F.flawOf(a.flaw) ? F.flawTitle(a.flaw) : 'Flaw';
-const flawLine = a => a.flaw && el('p', { class: 'bad' }, `${flawName(a)}: ${perkText(a.flaw)}`);
+const flawLine = a => a.flaw && el('p', { class: F.dormant(S, a.flaw) ? 'bad off' : 'bad' }, `${flawName(a)}: ${perkText(a.flaw)}${needs(a.flaw)}`);
+/* A perk or flaw for a pressure that's off this run rests: greyed, with what it needs. */
+function needs(p) {
+  if (!F.dormant(S, p)) return '';
+  const e = F.PERKS.find(x => x[0] === p.k && x[1] === p.t) || F.flawOf(p), L = F.LEVELS.find(x => x.mech === e[4]);
+  return ` (needs ${L ? L.n : '{research:fixing}'})`;
+}
+const perkLine = (p, cls = '') => el('p', { class: (cls + (F.dormant(S, p) ? ' off' : '')).trim() }, perkText(p) + needs(p));
 const staffMods = () => sim.mods; // what staff give now
 const roomNow = () => sim.mods.room;
 /* A share of sales, readable however small: wages are a few thousandths of a percent early on. */
@@ -1396,7 +1404,7 @@ function renderInspector() {
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
-  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => el('p', { class: 'dim' }, perkText(p))), flawLine(staff),
+  if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => perkLine(p, 'dim')), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
   else {
     if (c.t === 'buyer') {
@@ -1588,15 +1596,16 @@ function smogText(c, r, i) {
   if (c.t === 'generator') return `{Smog}: ${n(F.POWER.smog)} a second while it burns`;
   return '';
 }
+const rustValue = pts => pct(1 - F.worth(Math.max(0, F.PAR - pts)) / F.worth(F.PAR)); // without purity, what points cost
 /* What rust does here (rust only): how much purity goods lose on the way, or how fast a belt rusts them. */
 function rustText(c, r, i) {
   if (!F.mech(S, 'rust')) return '';
   if (F.BELTS.has(c.t)) {
     const k = F.staffStat(staffMods(), r, i, 'rust');
     if (k >= 1) return '{Rust}: none here, while {staff} look after it';
-    return `{Rust}: goods lose a point of {purity} for every ${per(F.rustTiles(S) / (1 - k))} tiles of {belt}${k ? ' like this one' : ''}`;
+    return `{Rust}: goods lose a point${F.pure(S) ? ' of {purity}' : ' (2% of their value)'} for every ${per(F.rustTiles(S) / (1 - k))} tiles of {belt}${k ? ' like this one' : ''}`;
   }
-  if (c.rl !== undefined) return `{Rust}: goods arrive ${per(c.rl)} points less {pure}, on average`;
+  if (c.rl !== undefined) return `{Rust}: goods arrive ${per(c.rl)} points less {pure}${F.pure(S) ? '' : `, worth ${rustValue(c.rl)} less`}, on average`;
   return '';
 }
 /* How worn a machine is, and what that costs it (wear only). */
@@ -1770,54 +1779,72 @@ function goalsBody() {
 /* ---- prestige ---- */
 const many = (n, word) => `${fmt(n)} ${n === 1 ? word : FW.pluralOf(word)}`; // word may be a token: '{room}' makes '{room}s'
 const staffers = n => `${fmt(n)} ${n === 1 ? '{member}' : '{member/s}'}`;
-/* The way to a fresh start: a hint of what the next level brings, what comes along, and what this run still hides.
-   What a mechanic actually does stays a surprise until the player has started over (see levelCard). */
-const teaseOf = info => info.mech ? info.mech.tease : 'No new mechanic yet: everything just runs faster.';
+/* The way to a fresh start. Prestige 0 sees one teaser for pressures; from prestige 1 all five are shown, with this
+   run's read-only, and starting over (open at any time) states as a fact whether this run counts. */
+const LEVEL = id => F.LEVELS.find(L => L.mech === id);
+const pressureList = ids => ids.length ? ids.map(id => LEVEL(id).n).join(', ') : 'no {pressure/s}';
+const runName = () => `Prestige ${F.level(S)}${F.level(S) ? ' · ' + pressureList(F.pressuresOf(S)) : ''}`;
+const starsOf = L => '★'.repeat(L.stars) + '☆'.repeat(3 - L.stars);
 const seedText = g => `${money(g.money)} {seed} and ${rp(fmt(g.rp))}`;
 const speedText = n => '×' + +F.speedOf(n).toFixed(1);
+const crewText = n => n === 0 ? '' : n === 1 ? 'your one {member}' : `all ${staffers(n)}`; // who comes along
+function countsText(info) {
+  const lvl = F.level(S), on = info.now.length, need = F.full(lvl), hangar = ROOMS[F.PRESTIGE.gate - 1].n;
+  if (info.counts) return `This run counts: starting over takes you to prestige ${info.next}.`;
+  if (on < need) return `This run has ${on} of ${need} {pressure/s} on: starting over keeps you at prestige ${lvl}.`;
+  return `Buy the ${hangar} for this run to count. Starting over before then keeps you at prestige ${lvl}.`;
+}
 function prestigeCard() {
   const info = F.prestigeInfo(S), lvl = F.level(S);
-  if (!info.ready && !lvl) return null;
-  const on = F.LEVELS.slice(0, lvl), runs = S.legacy.runs.length;
-  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? `Prestige ${lvl}` : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `${speedText(lvl)} speed`) : null)];
-  if (lvl) kids.push(...on.map(L => el('p', { class: 'dim' }, `${L.n}: ${L.d}`)),
-    el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`));
-  if (info.ready) kids.push(
-    el('div', { class: 'tease' }, el('b', {}, `Prestige ${info.next}: ???`), el('p', {}, teaseOf(info))),
-    el('p', { class: 'dim' }, `${info.speed > F.speedOf(lvl) ? `Starting over runs everything ${speedText(info.next)} as fast as a first run, and starts you with ${seedText(info.seed)}.`
-      : `Starting over keeps everything at ${speedText(info.next)}, the fastest it gets, and starts you with ${seedText(info.seed)}.`} Blueprints, the names of everything found and up to ${staffers(info.keep)} come along.`),
+  if (!info.ready) return null;
+  const runs = S.legacy.runs.length, on = F.pressuresOf(S);
+  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? runName() : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `${speedText(lvl)} speed`) : null)];
+  if (lvl) kids.push(...on.map(id => el('p', { class: 'dim' }, `${LEVEL(id).n} ${starsOf(LEVEL(id))}: ${LEVEL(id).short}`)),
+    !on.length && el('p', { class: 'dim' }, 'No {pressure/s} this run.'),
+    el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`),
+    el('p', {}, countsText(info)));
+  else kids.push(el('div', { class: 'tease' }, el('b', {}, '{Pressure/s}: ???'), el('p', {}, 'New rules you choose to play under, one more each time you move up.')));
+  kids.push(
+    el('p', { class: 'dim' }, `Starting over runs everything ${speedText(info.next)} as fast as a first run and starts you with ${seedText(info.seed)}. Blueprints${info.staff ? ', the names of everything found and ' + crewText(info.staff) : ' and the names of everything found'} come along.`),
     el('p', { class: 'dim' }, `Still to find in this run: ${many(info.goods, 'good')}, ${many(info.ideas, 'idea')} and ${many(info.goals, '{milestone}')}.`),
-    btn('Start over…', prestigeModal, { class: 'primary' }));
-  else kids.push(el('p', { class: 'dim' }, `The next fresh start opens with the ${ROOMS[F.PRESTIGE.gate - 1].n}.`));
+    btn('Start over…', () => prestigeModal(), { class: 'primary' }));
   return el('div', { class: 'card prestige' }, kids);
 }
-/* Starting over takes two steps: who comes along (when there is anyone), then a last look at what ends, what comes
-   along and a hint of what is next, with the one button that does it. */
-function prestigeModal() {
-  const info = F.prestigeInfo(S), m = $('modal'), pick = new Set(), staff = S.staff.slice().sort((x, y) => y.rar - x.rar || x.id - y.id);
-  let step = staff.length ? 'staff' : 'sure';
+/* Starting over takes two steps: the pressures for the next run (up to its cap, any mix; the last run's and, when
+   moving up, the next one in line come switched on), then a last look at what goes and what comes along, with the one
+   button that does it. `force` (the dev build) counts the run as if the Hangar were owned. */
+function prestigeModal(force = false) {
+  const m = $('modal'), info = force ? Object.assign(F.prestigeInfo(S), { counts: true, next: F.level(S) + 1, cap: F.full(F.level(S) + 1) }) : F.prestigeInfo(S);
+  const pick = new Set(info.pick.slice(0, info.cap));
+  let step = 'pick';
   const close = btn('Not yet', () => { m.hidden = true; });
   const render = () => {
     let body;
-    if (step === 'staff') body = [
-      el('h2', {}, 'Who comes along?'),
-      el('p', { class: 'dim' }, `Pick up to ${staffers(info.keep)}. They rejoin on the bench; the rest leave.`),
-      el('div', { class: 'keep' }, staff.map(a => btn([icon(28, x => A.portrait(x, a)), el('span', {}, `${who(a)}, ${RARITY[a.rar].n}${a.flaw ? ' · ' + flawName(a) : ''}`)], () => {
-        if (pick.has(a.id)) pick.delete(a.id); else if (pick.size < info.keep) pick.add(a.id); else return toast(`You can bring ${info.keep}: tap a chosen one to swap`);
-        render();
-      }, { class: 'chip', 'aria-pressed': String(pick.has(a.id)) }))),
-      el('div', { class: 'row' }, close, btn(pick.size ? 'Next' : 'Next, with nobody', () => { step = 'sure'; render(); }, { class: 'primary' }))];
+    if (step === 'pick') body = [
+      el('h2', {}, 'Start over'),
+      el('p', {}, force ? `Dev: this run counts as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.` : countsText(info)),
+      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. They are locked until you start over again.`),
+      el('div', { class: 'pressures' }, F.LEVELS.map(L => el('div', { class: 'card' },
+        el('div', { class: 'row' },
+          btn(pick.has(L.mech) ? 'On' : 'Off', () => {
+            if (pick.has(L.mech)) pick.delete(L.mech); else if (pick.size < info.cap) pick.add(L.mech);
+            else return toast(`Prestige ${info.next} allows ${info.cap}: switch one off first`);
+            render();
+          }, { class: 'chip', 'aria-pressed': String(pick.has(L.mech)), 'aria-label': L.n }),
+          el('b', { class: 'grow' }, L.n), el('span', { class: 'tag', 'aria-label': `Difficulty ${L.stars} of 3` }, starsOf(L))),
+        el('p', { class: 'dim' }, L.short, ' ', tipBtn(L.d))))),
+      el('div', { class: 'row' }, close, btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
-      const kept = staff.filter(a => pick.has(a.id)).map(a => `${who(a)} (${RARITY[a.rar].n})`);
+      const on = F.LEVELS.filter(L => pick.has(L.mech)).map(L => L.mech);
       body = [
         el('h2', {}, `Start over at prestige ${info.next}?`),
         el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
-        el('p', { class: 'dim' }, `Coming along: ${andList(['your blueprints', 'the names of everything found'].concat(kept))}. You start with ${seedText(info.seed)}, and everything runs ${speedText(info.next)} as fast.`),
-        el('div', { class: 'tease' }, el('b', {}, `Coming next: ${info.mech ? '???' : 'more speed'}`), el('p', {}, teaseOf(info))),
+        el('p', {}, `{Pressure/s} next run: ${pressureList(on)}.`),
+        el('p', { class: 'dim' }, `Your {factory}, money and {research} go. ${info.staff ? FW.upperFirst(crewText(info.staff)) + ', blueprints' : 'Blueprints'} and the names of what you’ve found come along. Everything runs ${speedText(info.next)} as fast, and you start with ${seedText(info.seed)}.`),
         bpNote(),
-        el('p', { class: 'dim' }, 'A copy of this {factory} is kept in Menu → Backups.'),
-        el('div', { class: 'row' }, staff.length ? btn('Back', () => { step = 'staff'; render(); }) : close,
-          btn(`Yes, start prestige ${info.next}`, () => startOver([...pick], false), { class: 'danger' }))];
+        el('p', { class: 'dim' }, 'Menu → Backups keeps a copy of this {factory} for about half an hour, until newer backups replace it.'),
+        el('div', { class: 'row' }, btn('Back', () => { step = 'pick'; render(); }),
+          btn('Yes, start over', () => startOver(on, force), { class: 'danger' }))];
     }
     m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Start over' }, body));
     m.hidden = false;
@@ -1837,31 +1864,34 @@ function bpNote() {
       n < cap ? btn('Save some first', () => { $('modal').hidden = true; openPanel('floor'); setTool('move'); toast('Drag an area, then tap Save'); }) : null,
       n ? btn('Review them', review) : null));
 }
-function startOver(keep, force) {
-  const res = F.prestige(S, keep, Date.now(), force);
+function startOver(pressures, force) {
+  const res = F.prestige(S, pressures, Date.now(), force);
   if (!result(res)) return;
   backup(); // the factory left behind can be restored from the Menu
   const next = res.state; next.lastSeen = Date.now();
   $('modal').hidden = true;
   adopt(next, false); persist(true); openPanel('floor'); levelCard();
 }
-/* What the new level brings, shown once as it starts. */
+/* The welcome to a new run: the full story of each pressure on for the first time (in any run), a line for the rest. */
 function levelCard() {
-  const lvl = F.level(S), L = F.LEVELS[lvl - 1], m = $('modal');
+  const lvl = F.level(S), m = $('modal'), on = F.pressuresOf(S), earlier = S.legacy.runs; // every run before this one
+  const first = on.filter(id => !earlier.some(r => r.pressures.includes(id))), again = on.filter(id => !first.includes(id));
   const opened = skinsHere().filter(k => !k.first); // looks that were "???" until now
+  const has = id => first.includes(id), flawsNew = lvl === F.FLAW.from && !earlier.some(r => r.level >= F.FLAW.from);
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Prestige ' + lvl },
-    el('h2', {}, `Prestige ${lvl}${L ? ': ' + L.n : ''}`),
-    el('p', {}, L ? L.d : 'No new mechanic at this level: just more speed.'),
-    L && L.staff && el('p', {}, L.staff),
-    lvl === F.FLAW.from && el('p', {}, `From now on most applicants have a flaw, shown in red: something they make worse on the tiles around them or, for the ${F.flawTitle({ k: 'wage', t: 'self' })}, a bigger wage. ` +
+    el('h2', {}, runName()),
+    !on.length && el('p', {}, 'No {pressure/s} this run: just the speed.'),
+    ...first.flatMap(id => [el('h3', {}, LEVEL(id).n), el('p', {}, LEVEL(id).d), LEVEL(id).staff && el('p', {}, LEVEL(id).staff)]),
+    ...again.map(id => el('p', { class: 'dim' }, `${LEVEL(id).n}: ${LEVEL(id).short}`)),
+    flawsNew && el('p', {}, `From now on most applicants have a flaw, shown in red: something they make worse on the tiles around them or, for the ${F.flawTitle({ k: 'wage', t: 'self' })}, a bigger wage. ` +
       `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; ${FW.plural('rarity', RARITY.length - 1)} never have one.`),
-    el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'} on the bench.` : ''}`),
-    L && L.mech === 'pollution' && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
-    L && L.mech === 'rust' && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how much {purity} goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
-    L && L.mech === 'wear' && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
-    L && L.mech === 'power' && el('p', { class: 'dim' }, 'The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:solar/s} come early, {build:generator/sl} with {research:alloys}; both are in the {menu:plant} menu.'),
-    lvl === 1 && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
-    L && L.mech === 'purity' && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
+    el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${S.staff.length > 3 ? `All ${staffers(S.staff.length)} are` : `${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'}`} on the bench.${S.staff.some(a => a.perks.concat(a.flaw || []).some(p => F.dormant(S, p))) ? ' Perks for {pressure/s} that are off rest, greyed, until a run that has them.' : ''}` : ''}`),
+    has('pollution') && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
+    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
+    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
+    has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:solar/s} come early, {build:generator/sl} with {research:alloys}; both are in the {menu:plant} menu.${F.mech(S, 'pollution') ? ' {Build:generator/s} make {smog} too.' : ''}`),
+    lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
+    has('purity') && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
     btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
   m.hidden = false;
 }
@@ -1909,8 +1939,8 @@ function conditionsCard(p) {
   if (trips) rows.push(row('{Trip/s}', `${fmt(trips)} this run`, `${fmt(Math.round(S.lost.trip / 60))} {machine}-minutes lost to them so far${down ? `; ${down} {tripped} now` : ''}.${p.volt < 0.995 ? ' At this draw, ' + tripRate(p.volt) : ''}`, down > 0));
   if (F.mech(S, 'wear') && c.machines) rows.push(row('{Wear}', `${pct(c.wear)} {worn}`,
     `{Machine/s} run at ${pct(c.keep)} of their speed on average; {depot/s} keep ${fmt(c.fixing)} of ${fmt(c.machines)} in repair.`, c.keep < 0.9));
-  if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('{Rust}', c.rust < 0.05 ? 'none' : `−${per(c.rust)} {purity}`,
-    `Goods arrive ${per(c.rust)} points less {pure} on average.${F.pure(S) && p.rustLoss > 0 ? ` What they lose on the way to {build:seller/sl} costs ${cash(per(p.rustLoss))} /s.` : ''}`, c.rust >= 2));
+  if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('{Rust}', c.rust < 0.05 ? 'none' : F.pure(S) ? `−${per(c.rust)} {purity}` : `−${rustValue(c.rust)} value`,
+    `Goods arrive ${per(c.rust)} points less {pure} on average${F.pure(S) ? '' : `, worth ${rustValue(c.rust)} less: without {purity}, each point costs 2% of a good’s value`}.${p.rustLoss > 0 ? ` What they lose on the way to {build:seller/sl} costs ${cash(per(p.rustLoss))} /s.` : ''}`, c.rust >= 2));
   const out = [['generator', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
@@ -1978,7 +2008,7 @@ function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, icon(48, x => A.portrait(x, a)),
       el('div', { class: 'grow' }, el('h3', {}, `${who(a)}, ${F.staffTitle(a)}`), el('p', { class: 'tag', style: `color:${RARITY_INK[a.rar]}` }, RARITY[a.rar].n), el('p', { class: 'dim' }, reachText(a))), reachIcon(a)),
-    a.perks.map(p => el('p', {}, perkText(p))), flawLine(a),
+    a.perks.map(p => perkLine(p)), flawLine(a),
     el('div', { class: 'row' }, actions));
 }
 const clock = sec => sec >= 3600 ? span(sec) : `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`; // a countdown
@@ -2054,11 +2084,8 @@ function devBody() {
     el('p', { class: 'dim' }, 'This dev build saves apart from the game. The speed button goes up to 10×, no {warp} needed. Skipping ahead pays what the {floor} earns now (as measured for ' + FW.cash('').trim() + '/s) and counts the goods it makes, sells and studies.'),
     el('div', { class: 'row' }, skip(3600, 'Skip 1 hour'), skip(8 * 3600, 'Skip 8 hours'), skip(86400, 'Skip 1 day')),
     ...devLevels(),
-    el('p', { class: 'dim' }, `Prestiging here goes through the real fresh start, skipping the wait for the ${ROOMS[F.PRESTIGE.gate - 1].n} and keeping your best ${staffers(F.keepCount(S))}.`),
-    btn(ui.arm === 'devprestige' ? 'Tap again' : `Prestige now (to ${F.level(S) + 1})`, () => {
-      if (!armed('devprestige')) return renderPanel();
-      startOver(S.staff.slice().sort((x, y) => y.rar - x.rar).slice(0, F.keepCount(S)).map(a => a.id), true);
-    }, { class: 'danger' })];
+    el('p', { class: 'dim' }, `Prestiging here goes through the real start-over menu, counting this run as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.`),
+    btn(`Prestige now (to ${F.level(S) + 1})…`, () => prestigeModal(true), { class: 'danger' })];
 }
 /* Hop between prestige levels: tap a level to switch this factory to it as it stands, or start a fresh one there. */
 function devLevels() {
@@ -2074,8 +2101,8 @@ function devLevels() {
       (res.refit ? `. ${res.refit === 1 ? 'One {member}' : res.refit + ' {member/s}'} retrained for this level` : ''));
   };
   return [el('h3', {}, 'Prestige level'),
-    el('p', { class: 'dim' }, `At prestige ${lvl} (${F.LEVELS.slice(0, lvl).map(L => L.n).join(', ') || 'no mechanics'}${S.always.length ? `, plus ${S.always.map(id => F.LEVELS.find(L => L.mech === id).n).join(', ')} kept from an old save` : ''}). A level keeps this factory as it is and switches only the mechanics and speed; a fresh start begins a new one at that level.`),
-    el('div', { class: 'row wrap' }, [...Array(top + 1).keys()].map(n => btn(`${n} · ${label(n)}`, () => go(n, false), { class: 'chip', 'aria-pressed': String(n === lvl && !S.always.length) }))),
+    el('p', { class: 'dim' }, `At prestige ${lvl} (${pressureList(F.pressuresOf(S))}). A level keeps this factory as it is and switches only the {pressure/s} (to all the level allows) and speed; a fresh start begins a new one at that level.`),
+    el('div', { class: 'row wrap' }, [...Array(top + 1).keys()].map(n => btn(`${n} · ${label(n)}`, () => go(n, false), { class: 'chip', 'aria-pressed': String(n === lvl && F.pressuresOf(S).length === F.full(n)) }))),
     btn(ui.arm === 'devfresh' ? 'Tap again: this factory goes to Backups' : `Fresh start at prestige ${lvl}`, () => {
       if (!armed('devfresh')) return renderPanel();
       go(lvl, true);
