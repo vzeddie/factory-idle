@@ -112,7 +112,7 @@ async function walk(browser, save) {
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
-    for (let k = 0; k < 6; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
+    for (let k = 0; k < 40; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   for (let k = 0; k < 2; k++) await press(await page.$('#panel button.danger:has-text("Prestige now"), #panel button.danger:has-text("Tap again")'));
   await grab('#modal');
