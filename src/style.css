@@ -75,6 +75,20 @@
   --tease: #123a52; --tease-edge: #3a8aa8; --tease-ink: #e8f8fa; --tease-head: #ffd27a; --prestige-edge: #ff9a7a; --tip: #1a6a8a;
   --graph-grid: #c0d4d4; --graph-text: #24465a; --track: rgba(10, 26, 36, .18);
 }
+/* Encore: black acoustic panels, a worn stage floor, black tolex and a cream gig poster, lit stage red and amber. */
+:root[data-skin="encore"] {
+  --line: #120e14; --ink: #24202a; --cream: #f2ebdd; --paper: #f6efe0;
+  --wood: #6a4a32; --wood-hi: #8e6a4c; --wood-lo: #46301e; --gold: #ffb43a; --gold-lo: #c87a1a;
+  --dim: #5e5464; --good: #2a7a4a; --bad: #c81e34; --accent: #c81e34; --rp: #3a5ab8;
+  --brick-bg: var(--tx-brick, none) #141116; --wood-bg: var(--tx-wood, none) #6a4a32;
+  --board-bg: var(--tx-board, none) #1e1a22; --paper-bg: var(--tx-paper, none) #f6efe0;
+  --chrome: #1e1a22; --wood-top: #d8b890; --gold-top: #ffe0a8; --money: #ffc85a; --rp-ink: #a8c4ff;
+  --cream-hi: #fffaf0; --cream-lo: #c4b8a0; --label: #fff4e0; --card-edge: #d4c4a4; --cost: #4a2a3a; --field: #fffbf2;
+  --locked: #c8bcac; --locked-edge: #a49888; --locked-ink: #3a3034; --clue: #e4d8c4; --clue-edge: #bcae98; --clue-ink: #3a2a4a;
+  --well: #3a3034; --buy: #b4a490; --buy-lo: #74645a; --shade: rgba(18, 10, 20, .45); --shade-lo: rgba(18, 10, 20, .3); --scrim: rgba(14, 8, 16, .8);
+  --tease: #1e1a22; --tease-edge: #e8243c; --tease-ink: #f8f0e4; --tease-head: #ffc85a; --prestige-edge: #ff5a6a; --tip: #c81e34;
+  --graph-grid: #d8ccb8; --graph-text: #4a3a44; --track: rgba(18, 14, 20, .18);
+}
 /* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
 :root[data-skin="fantasy"] {
   --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;

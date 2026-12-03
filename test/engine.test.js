@@ -920,7 +920,7 @@ test('every building has its own look', () => {
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
 });
 test('every skin draws every good, machine and building, and the rest of its look', () => {
-  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js');
+  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-encore.js');
   const base = '.omldwkysbrg', hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
