@@ -5,8 +5,12 @@
 
    node tools/pacing.js              a timeline of the main events
    node tools/pacing.js --all        every event, research included
-   node tools/pacing.js --prestige 1 the same for a run at prestige level 1 (purity), 2 (and pollution) and so on, with a kept Legendary
-                                     and the level's seed money and RP
+   node tools/pacing.js --prestige 1 the same for a run at prestige level 1 (purity), 2 (and pollution) and so on, with the crew of
+                                     the last run kept (3 Legendaries among them) and the level's seed money and RP
+   node tools/pacing.js --prestige 1 --pressures power,rust
+                                     a run at that level with exactly those pressures on, instead of the level's own
+   node tools/pacing.js --every      each pressure alone at prestige 1 (its difficulty stars), then every mix at prestige 5,
+                                     by income on day 20 against no pressures; takes a few minutes
 
    The player plays at 2x while it is free (until the Foundry) and at 1x after; it never spends warp.
 
@@ -63,14 +67,15 @@ const PARTS = ROOMS.map((def, r) => {
 });
 const gapsOf = sch => sch.map(([h, len], k) => ((sch[(k + 1) % sch.length][0] - h - len + 24) % 24 || 24) * HOUR);
 
-/* opts: `days` to play at most; `until`, an event id to stop at (e.g. 'Hangar'); `prestige`, the level to play
-   (pollution from 1), starting with a kept Legendary on a beginner's wage. */
+/* opts: `days` to play at most; `until`, an event id to stop at (e.g. 'Hangar'); `prestige`, the level to play,
+   starting with the last run's crew (P.keep, 3 of them Legendaries: what the model has by the Hangar) on a
+   beginner's wage; `pressures`, the pressures on (default: all the level allows). */
 function pace(opts = {}) {
   const o = Object.assign({ days: 60, schedule: SCHEDULE, step: 60, player: PLAYER, prestige: 0 }, opts);
   const P = Object.assign({}, PLAYER, o.player);
   const floorOf = k => area(k) + (area(k) > 1 ? P.bigBelts : P.belts);
   const s = F.newState();
-  s.rooms = [F.emptyRoom(0)]; s.prestige = o.prestige; s.always = o.always || []; // `always`: mechanics on at any level (for comparisons)
+  s.rooms = [F.emptyRoom(0)]; s.prestige = o.prestige; s.pressures = o.pressures || null;
   const seed = F.seedOf(o.prestige); s.money += seed.money; s.rp += seed.rp; // a fresh start's seed, not counted as earned
   const grade = {}, bought = {};
   for (const ore of ORES) { grade[ore] = 0; bought[ore] = 0; }
@@ -79,7 +84,7 @@ function pace(opts = {}) {
   let free = OPEN[0] - 5, odds = 0, rpOdds = 0, lab = 0, hires = 0, legends = 0, active = 0, now = 0, labor = 0, machines = 0;
   const events = [], done = new Set();
   let wait = 0, legendOdds = 0;
-  if (o.prestige) legends = Math.min(3, F.keepCount({ prestige: o.prestige - 1 })); // stars kept from the last run
+  if (o.prestige) { legends = 3; hires = P.keep; } // every member of staff comes along from the last run
   // Staff kept besides Legendaries: the rest are let go. Wages are a share of sales that grows with the rooms owned.
   const regulars = () => Math.min(hires, P.keep - legends), crew = () => regulars() + legends;
   const wageShare = (more = 0) => F.wageRate(s) * (P.weight * (regulars() + more) + P.legendWeight * legends);
@@ -129,7 +134,8 @@ function pace(opts = {}) {
       const l = line(G, memo);
       if (!l.ok) continue;
       const sold = Math.max(0, l.pu - rideLoss()); // rust on the way to the seller or lab
-      let value = F.saleValue(s, G, sold, null, B);
+      const cut = F.pure(s) ? 1 : F.worth(sold) / F.worth(F.PAR); // without purity, rust costs value instead (see rustCut)
+      let value = F.saleValue(s, G, sold, null, B) * cut;
       for (const x in l.by) value += l.by[x] * F.saleValue(s, x, Math.round(l.pu * 0.6), null, B);
       const study = F.REPORTS.includes(G) && F.unlocked(s, 'center') ? F.CENTER_RP : F.unlocked(s, 'biglab') ? F.BULK : 1;
       const per = P.eff * staffBoost() / l.floor; // goods a second per floor tile
@@ -138,7 +144,7 @@ function pace(opts = {}) {
       // Refuse is dumped, the dirtiest thing of all, until slag crushers and recyclers can take it (and take smog out).
       let pos = l.pos, neg = l.neg;
       for (const x in l.by) if (recycle) { const k = x === 'slag' ? 'crusher' : 'recycler'; neg += l.by[x] * (F.SMOG.green[k] / F.craftRate(s, k, null, B) + F.SMOG.sale); } else pos += l.by[x] * F.SMOG.dump;
-      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, sold, null, B) * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
+      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, sold, null, B) * cut * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
     }
     return list;
   }
@@ -519,15 +525,33 @@ function when(t) {
 
 if (require.main === module) {
   const all = process.argv.includes('--all'), sci = n => n < 1e4 ? n.toFixed(1) : n.toExponential(2);
-  const k = process.argv.indexOf('--prestige'), level = k > 0 ? +process.argv[k + 1] || 0 : 0;
-  const t0 = Date.now(), r = pace({ prestige: level });
-  if (level) console.log(`Prestige ${level}: ${F.LEVELS.slice(0, level).map(L => L.n).join(', ') || 'speed only'}`);
+  const arg = f => { const k = process.argv.indexOf(f); return k > 0 ? process.argv[k + 1] : null; };
+  const level = +arg('--prestige') || 0, pressures = arg('--pressures') ? arg('--pressures').split(',').filter(Boolean) : null;
+  if (process.argv.includes('--every')) { every(); process.exit(0); }
+  const t0 = Date.now(), r = pace({ prestige: level, pressures });
+  if (level || pressures) console.log(`Prestige ${level}: ${F.LEVELS.filter(L => F.mech(r.s, L.mech)).map(L => L.n).join(', ') || 'no pressures'}`);
   for (const e of r.events) if (all || ['room', 'end', 'mile'].includes(e.kind)) console.log(when(e.t).padStart(9), ' ', e.kind.padEnd(8), e.text);
   console.log('\nEach evening:');
   for (const d of r.log.filter((_, k) => k < 5 || k % 5 === 4)) console.log(`  day ${String(d.day + 1).padStart(2)}: $${sci(d.money)}/s, ${sci(d.rp)} RP/s, ${Math.round(d.share * 100)}% complete`);
   const c = F.completion(r.s);
   console.log(`\nAfter ${when(r.now)} (${(r.active / HOUR).toFixed(0)} h played): ${Math.round(c.share * 100)}% complete. ` + c.parts.map(([n, h, of]) => `${n} ${Math.floor(h)}/${of}`).join(', '));
   console.log(`Missing milestones: ${F.goals(r.s).filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
+}
+
+/* Each pressure alone at prestige 1 against none, then all 31 mixes at prestige 5: income on day 20 as a share of the
+   same run's with no pressures, and the day the Hangar comes. Income, not days to everything, because with power or
+   wear on the model doesn't finish within 60 days (at prestige 3 and up even before pressures were chosen). A
+   pressure's stars (LEVELS in src/engine.js) come from the first column: 1 star at 0.97 or more, 2 at 0.85 or more. */
+function every() {
+  const ids = F.LEVELS.map(L => L.mech);
+  const measure = o => { const r = pace(Object.assign({ days: 20 }, o)), h = r.events.find(x => x.id === 'Hangar'); return { pay: r.log[19].money, hangar: h ? h.t / DAY : Infinity }; };
+  const line = (name, m, base) => `  ${name.padEnd(40)} income x${(m.pay / base.pay).toFixed(2)}, Hangar ${m.hangar.toFixed(1)} d`;
+  const one = measure({ prestige: 1, pressures: [] });
+  console.log('Prestige 1, each pressure alone, against none:');
+  for (const id of ids) { const m = measure({ prestige: 1, pressures: [id] }), x = m.pay / one.pay; console.log(line(id, m, one) + `: ${x >= 0.97 ? 1 : x >= 0.85 ? 2 : 3} star(s)`); }
+  const five = measure({ prestige: 5, pressures: [] });
+  console.log('Prestige 5, every mix, against none:');
+  for (let m = 1; m < 1 << ids.length; m++) { const on = ids.filter((_, k) => m & (1 << k)); console.log(line(on.join(', '), measure({ prestige: 5, pressures: on }), five)); }
 }
 
 module.exports = { pace, when, SCHEDULE, PLAYER, MAKER };

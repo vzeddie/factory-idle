@@ -1,6 +1,6 @@
 # Tutorials for labs, staff and every prestige mechanic, with a demo line per mechanic
 
-From play-testing (2026-12-03): a tester "was confused about what [the lab] was and never got any RP for a while" and "ended up not using any staff"; the user wasn't sure how power worked either. The user then asked: "Every new mechanic at a prestige should be explained with a tutorial and ideally a pre-made starter factory that's very basic showing an example of the mechanic." **Agreed 2026-12-03.** Nothing here is built.
+From play-testing (2026-12-03): a tester "was confused about what [the lab] was and never got any RP for a while" and "ended up not using any staff"; the user wasn't sure how power worked either. The user then asked: "Every new mechanic at a prestige should be explained with a tutorial and ideally a pre-made starter factory that's very basic showing an example of the mechanic." **Agreed 2026-12-03. Built** (work package 11): see the spec's "Topic tutorials and pressure demos", which also lists where it differs from this plan.
 
 > **Changed by package 10 (2026-12-03-PRESTIGE_PRESSURES.md):** mechanics are now *pressures* the player picks at each start, in any mix. Every trigger below that said "first run at prestige N" now means **the first run with that pressure on**, and each demo must work with **any** other pressures on or off. Build package 10 first.
 
@@ -52,10 +52,10 @@ On the **first run with a pressure on** (`legacy.demos[id]`; several at once if 
 
 ## Tasks (work package 11)
 
-- [ ] Generalise `renderCoach` to a topic (`main` keeps `S.tut`); `S.tips` save field; triggers when `feature(s, 'labs' | 'staff')` first turns true and on the first run with a pressure on.
-- [ ] Coach pulses for build-bar buttons and tabs; framing for demo tiles.
-- [ ] The 10-minute nudge for labs and staff.
-- [ ] Five demo blueprints; `legacy.demos`; stamped `paid: 0` on the first run with each pressure on.
-- [ ] Power demo: one forced trip on the demo smelter (needs package 14 merged first).
-- [ ] Dictionary entries for every card in every look; `tools/skin-check.js` clean.
-- [ ] Tests: each demo runs and earns alone and with all five on; two new pressures at once both fit; demos appear once per pressure; topics show once; reset works.
+- [x] Generalise `renderCoach` to a topic (`main` keeps `S.tut`); `S.tips` save field; triggers when `feature(s, 'labs' | 'staff')` first turns true and on the first run with a pressure on.
+- [x] Coach pulses for build-bar buttons and tabs; framing for demo tiles.
+- [x] The 10-minute nudge for labs and staff.
+- [x] Five demo blueprints; `legacy.demos`; stamped `paid: 0` on the first run with each pressure on.
+- [x] Power demo: one forced trip on the demo smelter (needs package 14 merged first).
+- [x] Dictionary entries for every card in every look; `tools/skin-check.js` clean.
+- [x] Tests: each demo runs and earns alone and with all five on; two new pressures at once both fit; demos appear once per pressure; topics show once; reset works.

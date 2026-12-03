@@ -1,7 +1,7 @@
 /* Foundry Floor pixel art. Everything is drawn in art pixels, 24 to a tile, and scaled up by the page.
    Nothing touches the DOM until something is drawn, so Node can check the sprite data.
-   This file draws the industrial skin and holds what every skin shares. The other skins (art-scifi.js,
-   art-fantasy.js) register with addSkin; useSkin picks the one in use, and everything is drawn again in it. */
+   This file draws the industrial skin and holds what every skin shares. The other skins (art-<id>.js)
+   register with addSkin; useSkin picks the one in use, and everything is drawn again in it. */
 (function (root) {
 'use strict';
 const F = root.FF || require('./engine.js');

@@ -19,6 +19,7 @@
   --graph-grid: #d9b98a; --graph-text: #6b4a34; --track: rgba(36, 20, 16, .18);
   color-scheme: light;
 }
+/*@@LOOKS@@*/ /* every other look's colours, left out of the bare build */
 /* Star Foundry: gunmetal and deep navy, lit cyan. */
 :root[data-skin="scifi"] {
   --line: #070b18; --ink: #0d1a2e; --cream: #d6e4f2; --paper: #e6eef8;
@@ -117,6 +118,7 @@
   --tease: #2a1a40; --tease-edge: #7a5ab8; --tease-ink: #f0e4ff; --tease-head: #9ff0d0; --prestige-edge: #b89cf0; --tip: #6a4ac4;
   --graph-grid: #d8c4a4; --graph-text: #5a4440; --track: rgba(26, 18, 32, .18);
 }
+/*@@LOOKS@@*/
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; color: var(--ink); font: 400 16px/1.15 var(--font); font-synthesis: none; font-variant-ligatures: none; overflow: hidden; overscroll-behavior: none; }
 body { background: var(--brick-bg); }
@@ -156,6 +158,7 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 #rooms button.smog.near { background: #f3d98a; box-shadow: inset 0 2px 0 #fff3c4, inset 0 -3px 0 #b08d36; }
 #rooms button.smog.over { background: #ee8d74; box-shadow: inset 0 2px 0 #ffbfae, inset 0 -3px 0 #b84a32; }
 #rooms button.smog span { font-size: 13px; }
+#rooms button.lvl { background: var(--tease); color: var(--tease-head); box-shadow: inset 0 0 0 2px var(--tease-edge); }
 
 #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #floor { position: absolute; left: 0; top: 0; display: block; box-shadow: 0 0 0 3px var(--line), 0 0 0 5px var(--wood-hi), 0 0 0 7px var(--wood-lo), 0 0 0 9px var(--line); }
@@ -212,6 +215,7 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .goods > span { display: flex; align-items: center; gap: 1px; }
 .grow { flex: 1; min-width: 0; }
 .dim { color: var(--dim); font-size: 15px; }
+.off { opacity: .55; } /* a staff perk or flaw resting: its pressure is off this run */
 .meter { height: 9px; background: var(--well); border: 2px solid var(--line); flex: none; }
 .meter i { display: block; height: 100%; background: #5fd35a; width: 0; }
 .meter.rp i { background: #48c6e8; }
@@ -246,14 +250,20 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .done-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 14px; }
 /* The tutorial: a card at the foot of the floor, and a pulse on whatever the step is about. */
 #coach { position: absolute; left: 10px; right: 10px; bottom: 10px; max-width: 380px; margin: 0 auto; z-index: 5; gap: 6px; }
+#coach.up { bottom: auto; top: 52px; } /* below the discovery banner */
 #coach h3 { font-size: 19px; }
 #coach p { line-height: 1.2; }
 #coach button { min-height: 36px; padding: 4px 12px; }
 @keyframes coach { 0%, 100% { outline-color: var(--gold); } 50% { outline-color: #ffffff; } }
 #app[data-coach="0"] [data-tool="ores"], #app[data-coach="0"] [data-tool="belt"], #app[data-coach="1"] [data-tool="make"],
 #app[data-coach="2"] [data-tool="sell"], #app[data-coach="2"] .stat.money, #app[data-coach="3"] #pause, #app[data-coach="3"] #speed,
-#app[data-coach="4"] #tabs [data-tab="journal"] { outline: 3px solid var(--gold); outline-offset: -3px; animation: coach 1s steps(2) infinite; }
-@media (prefers-reduced-motion: reduce) { #app[data-coach] * { animation: none !important; } }
+#app[data-coach="4"] #tabs [data-tab="journal"],
+#app[data-coach="labs0"] [data-tool="sell"], #app[data-coach="labs0"] [data-pick="lab"], #app[data-coach="labs2"] #tabs [data-tab="research"],
+#app[data-coach="staff0"] #tabs [data-tab="staff"], #app[data-coach="purity2"] [data-act="upgrade"],
+#app[data-coach="pollution0"] #smog, #app[data-coach="pollution1"] #smog, #app[data-coach="power0"] #pow, #app[data-coach="power2"] #pow,
+#app[data-coach="power3"] [data-act="reboot"], #app[data-coach="wear2"] #loads, #app[data-coach="rust1"] #loads,
+#app[data-nudge="labs"] [data-tool="sell"], #app[data-nudge="labs"] [data-pick="lab"], #app[data-nudge="staff"] #tabs [data-tab="staff"] { outline: 3px solid var(--gold); outline-offset: -3px; animation: coach 1s steps(2) infinite; }
+@media (prefers-reduced-motion: reduce) { #app[data-coach] *, #app[data-nudge] * { animation: none !important; } }
 .card.clue-card { background: var(--clue); box-shadow: inset 0 0 0 2px var(--clue-edge), 3px 3px 0 var(--shade); }
 .card.clue-card h3 { letter-spacing: .12em; color: var(--clue-ink); }
 .clue { display: flex; flex-direction: column; gap: 3px; }
@@ -286,6 +296,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #toast.show { opacity: 1; }
 #modal { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 11; }
 #modal .card { width: 100%; max-width: 320px; padding: 16px; gap: 8px; }
+#modal > .card { max-height: 100%; overflow-y: auto; } /* a welcome with two new pressures runs long */
 #modal .picker { max-height: 100%; overflow-y: auto; }
 /* Looks, in the new-game picker and the Menu's Look sub-panel: a compact two-column grid of small cards. */
 .looks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -299,8 +310,9 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .look canvas { width: 24px; height: 24px; flex: none; }
 .look button { justify-content: center; }
 #modal .big { font-size: 40px; line-height: 1.1; color: var(--accent); }
-#modal .keep { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
-#modal .keep .chip { justify-content: flex-start; min-height: 36px; }
+#modal .pressures { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow-y: auto; }
+#modal .pressures .card { padding: 6px 8px; gap: 2px; box-shadow: none; }
+#modal .pressures .chip { min-width: 44px; min-height: 36px; justify-content: center; }
 .card.prestige { box-shadow: inset 0 0 0 2px var(--prestige-edge), 3px 3px 0 var(--shade); }
 .tease { background: var(--tease); color: var(--tease-ink); border: 2px solid var(--line); border-radius: 3px; padding: 6px 10px 8px; box-shadow: inset 0 0 0 2px var(--tease-edge); }
 .tease b { color: var(--tease-head); font-size: 17px; }

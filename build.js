@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 /* Compiles src/ into self-contained HTML files: the game, and a dev build that plays at up to 10x and can skip
-   ahead, with its own save. Usage: node build.js [version] */
+   ahead, with its own save; and the same pair "bare", with only the first look (SKINS[0]): its names, art and colours.
+   Usage: node build.js [version] [--out DIR] */
 const fs = require('fs');
 const path = require('path');
 
-const version = process.argv[2] || process.env.VERSION || 'dev';
+const args = process.argv.slice(2), outAt = args.indexOf('--out');
+const outDir = outAt >= 0 ? path.resolve(args.splice(outAt, 2)[1]) : path.join(__dirname, 'dist');
+const version = args[0] || process.env.VERSION || 'dev';
 if (!/^(dev|v\d+\.\d+)$/.test(version)) throw new Error(`Bad version "${version}": expected vX.Y`);
 const read = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 
@@ -21,27 +24,50 @@ const fill = (text, marker, value) => {
   if (parts.length !== 2) throw new Error(`Expected exactly one ${marker}`);
   return parts.join(value);
 };
-const script = f => {
-  const code = read(f);
+const script = (f, code = read(f)) => {
   if (/<\/script/i.test(code)) throw new Error(`${f} contains </script`);
   return code;
 };
 
-function page(dev) {
+/* The text between a pair of /*@@LOOKS@@*\/ marker lines is kept as it is in the full build and handed to `bare` in the
+   bare one; the marker lines themselves never reach a build. */
+const looks = (f, isBare, bare) => {
+  const parts = read(f).split(/^\/\*@@LOOKS@@\*\/.*\n/m);
+  if (parts.length !== 3) throw new Error(`Expected one pair of /*@@LOOKS@@*/ lines in ${f}`);
+  return parts[0] + (isBare ? bare() : parts[1]) + parts[2];
+};
+/* The dictionary cut to the first look: every entry, whatever its fields, holds one column per look in SKINS order,
+   so column 0 is the first look's. Anything not in that shape stops the build. */
+function firstLook() {
+  const W = require('./src/words.js'), n = W.SKINS.length;
+  const col = (e, where) => {
+    const ok = Array.isArray(e) && e.length === n && e.every(v => typeof v === 'string' || (Array.isArray(v) && Array.isArray(e[0]) && v.length === e[0].length));
+    if (!ok) throw new Error(`words.js ${where}: expected ${n} columns, one per look, each a string or the same-sized array`);
+    return e.slice(0, 1);
+  };
+  const DICT = {};
+  for (const [t, v] of Object.entries(W.DICT))
+    DICT[t] = Array.isArray(v) ? col(v, t) : Object.fromEntries(Object.entries(v).map(([k, e]) => [k, col(e, `${t}.${k}`)]));
+  const id = W.SKINS[0].id, FACTS = W.FACTS[id] ? { [id]: W.FACTS[id] } : {};
+  return `const SKINS = ${JSON.stringify(W.SKINS.slice(0, 1))};\nconst DICT = ${JSON.stringify(DICT)};\nconst FACTS = ${JSON.stringify(FACTS)};\n`;
+}
+// The shared art and the first look's, then each other look's art, which registers itself with it.
+const ART = ['art.js', 'art-scifi.js', 'art-fantasy.js', 'art-agrarian.js', 'art-forestry.js', 'art-reef.js', 'art-encore.js', 'art-stardust.js'];
+
+function page(dev, bare) {
   let html = read('index.html');
-  html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${read('style.css')}`);
-  html = fill(html, '/*@@WORDS@@*/', script('words.js'));
+  html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${looks('style.css', bare, () => '')}`);
+  html = fill(html, '/*@@WORDS@@*/', script('words.js', looks('words.js', bare, firstLook)));
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
-  // The shared art and the industrial skin, then each other skin's art, which registers itself with it.
-  html = fill(html, '/*@@ART@@*/', ['art.js', 'art-scifi.js', 'art-fantasy.js', 'art-agrarian.js', 'art-forestry.js', 'art-reef.js', 'art-encore.js', 'art-stardust.js'].map(script).join('\n'));
+  html = fill(html, '/*@@ART@@*/', (bare ? ART.slice(0, 1) : ART).map(f => script(f)).join('\n'));
   html = fill(html, '/*@@UI@@*/', fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off'));
   return html;
 }
 
 const name = version === 'dev' ? 'factory-idle' : `factory-idle-${version}`;
-for (const dev of [false, true]) {
-  const out = path.join(__dirname, 'dist', `${name}${dev ? '-dev' : ''}.html`), html = page(dev);
+for (const bare of [false, true]) for (const dev of [false, true]) {
+  const out = path.join(outDir, `${name}${bare ? '-bare' : ''}${dev ? '-dev' : ''}.html`), html = page(dev, bare);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, html);
-  console.log(`${path.relative(__dirname, out)} (${(html.length / 1024).toFixed(0)} KB)`);
+  console.log(`${path.relative(process.cwd(), out)} (${(html.length / 1024).toFixed(0)} KB)`);
 }
