@@ -37,7 +37,7 @@ A new building, prestige 3 only (`mech: 'power'`), the twin of the Tool crib (`f
 - **Still within the game's rules:** no permanent loss, no fail state; trips are temporary and the rate is a fact the tip states ("Over by 20%: a trip about every 50 s").
 - **Away pay and projection** measure the floor over a few minutes; trips settle within 3 minutes, so they fit.
 - **Pacing:** the model treats brownout as a uniform slowdown. Measure trips on a few layouts in the engine and give the model's brownout an extra cost to match (the model may then build plants sooner).
-- **Custom runs** turn trips on and off with power.
+- **Pressures** (2026-12-03-PRESTIGE_PRESSURES.md): trips come and go with power, whichever other pressures are on.
 - **Tutorial and demo:** the prestige 3 topic in 2026-12-03-TUTORIALS_AND_DEMOS.md shows a trip and the Reboot button.
 
 ## Tasks (work package 14)

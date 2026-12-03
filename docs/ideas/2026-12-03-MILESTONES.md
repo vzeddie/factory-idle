@@ -55,7 +55,7 @@ So:
 - **Nothing is carried** into a new run: no bonus, feature or upgrade. Each is earned again.
 - In the Journal, a milestone earned in an earlier run but not yet in this one shows **greyed**, with "Earned in an earlier run (prestige N)", its goal ("Keep a room of 12 machines of 4 kinds 95% busy for 5 minutes") and its reward.
 - The game already keeps the names and rewards of milestones found in any run (`legacy`); this adds the greyed state, the run it was earned in (`legacy.mile[id] = level`), and the goal text. Small.
-- Custom runs (2026-12-03-CUSTOM_RUNS.md) don't earn milestones, so they can't fill this list.
+- (2026-12-03, package 10: PRESTIGE_PRESSURES) Any run earns milestones now, including runs with fewer pressures on; this list is unchanged.
 
 ## Tasks (work package 13)
 
