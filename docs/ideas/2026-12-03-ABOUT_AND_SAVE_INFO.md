@@ -1,6 +1,6 @@
 # About the game, and build info in every save (work package 20)
 
-The user's ideas (2026-12-03): "Save files should contain meta info like version of the game and the short commit hash for debugging purposes" and "Menu should contain About Game button that opens a modal containing version, commit hash, release date, and a link to the GH repo". **Agreed 2026-12-03.** Nothing here is built. Small; can run any time.
+The user's ideas (2026-12-03): "Save files should contain meta info like version of the game and the short commit hash for debugging purposes" and "Menu should contain About Game button that opens a modal containing version, commit hash, release date, and a link to the GH repo". **Agreed 2026-12-03.** **Built.** Small; can run any time.
 
 ## Build info
 
@@ -24,8 +24,8 @@ The user's ideas (2026-12-03): "Save files should contain meta info like version
 
 ## Tasks (work package 20; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] `build.js`: `@@COMMIT@@`, `@@DATE@@` for every build (full, dev, bare).
-- [ ] Save: `S.meta` with `first`; written on every save path; kept on load; shown in Backups.
-- [ ] About modal from the Menu; copy commit; repository link.
-- [ ] Tests: a built page has a 7-character commit or `unknown`; a save round trip keeps `meta.first`; old saves without `meta` load.
-- [ ] README ("Reporting a bug: Menu → About the game"), spec.
+- [x] `build.js`: `@@COMMIT@@`, `@@DATE@@` for every build (full, dev, bare).
+- [x] Save: `S.meta` with `first`; written on every save path; kept on load; shown in Backups.
+- [x] About modal from the Menu; copy commit; repository link.
+- [x] Tests: a built page has a 7-character commit or `unknown`; a save round trip keeps `meta.first`; old saves without `meta` load.
+- [x] README ("Reporting a bug: Menu → About the game"), spec.

@@ -12,6 +12,13 @@ const file = n => fs.readFileSync(path.join(dir, n), 'utf8');
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('ok -', name); }
 
+for (const name of ['factory-idle.html', 'factory-idle-dev.html', 'factory-idle-bare.html', 'factory-idle-bare-dev.html']) {
+  test(`${name}: the page knows its commit, date and build kind`, () => {
+    const html = file(name), kind = name.replace(/^factory-idle-?|\.html$/g, '').replace(/-/g, ' ').replace(/^$/, 'release');
+    assert(/commit: '([0-9a-f]{7}(-dirty)?|unknown)', date: '(\d{4}-\d\d-\d\d|unknown)', kind: '([a-z ]+)'/.test(html));
+    assert(html.includes(`kind: '${kind}'`), kind);
+  });
+}
 for (const name of ['factory-idle-bare.html', 'factory-idle-bare-dev.html']) {
   const html = file(name), full = file(name.replace('-bare', ''));
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);

@@ -966,6 +966,15 @@ test('save round trip, junk rejected', () => {
   const walls = copy(); walls.rooms[2][at(11, 0, 2)] = null;
   assert(F.isFixed(F.revive(walls).rooms[2][at(11, 0, 2)]), 'walls come back from the layout');
 });
+test('build info in a save is kept, never trusted, never a reason to refuse it', () => {
+  const s = F.newState(); s.meta = { v: 'v2.3', commit: 'a1b2c3d', saved: 5, first: { v: 'v1.4', commit: '0000000' } };
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).meta, s.meta, 'first is kept');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(F.newState()))).meta, undefined, 'a save without meta loads');
+  for (const junk of [7, 'x', [], { v: 1 }, { v: 'v1', commit: {} }]) {
+    const c = JSON.parse(JSON.stringify(F.newState())); c.meta = junk;
+    assert.strictEqual(F.revive(c).meta, undefined, JSON.stringify(junk));
+  }
+});
 test('a save from before discoveries keeps its unlocks without announcing them again', () => {
   const s = F.newState(); s.earned = 5000; s.research.shaping = true; s.made.plate = 30;
   dig(s, 0, 3, E); dig(s, 1, 3, E); dig(s, 2, 3, E);
@@ -1002,6 +1011,27 @@ test('every item has a well formed 10 x 10 sprite', () => {
   for (const rows of Object.values(A.ICONS)) { assert.strictEqual(rows.length, 12); rows.forEach(r => assert.strictEqual(r.length, 12, r)); }
   A.PERSON.forEach(r => assert.strictEqual(r.length, 14, r));
   A.GEM.forEach(r => assert.strictEqual(r.length, 7, r));
+});
+test('plain goods: every good has a shape, pattern and dull colour, none the same as another', () => {
+  const A = require('../src/art.js'), seen = new Set();
+  assert.deepStrictEqual(Object.keys(A.PLAIN).sort(), Object.keys(F.ITEMS).sort(), 'a good with no plain look, or one for no good');
+  for (const [k, [key, col]] of Object.entries(A.PLAIN)) {
+    assert(/^plain:(square|circle|diamond|hexagon):\d:[ld]$/.test(key), `${k}: ${key}`);
+    assert(/^#[0-9a-f]{6}$/i.test(col), `${k}: ${col}`);
+    assert(!seen.has(key + col), `${k} looks like another good`); seen.add(key + col);
+  }
+  assert.deepStrictEqual(A.PLAIN.iron_ore.slice(0, 1), ['plain:square:0:d'], 'raw goods are squares');
+  assert(A.PLAIN.rocket[0].startsWith('plain:hexagon'), 'the top products are hexagons');
+});
+test('plain buildings: every building has a short label of its own, in every look', () => {
+  const A = require('../src/art.js'), W = require('../src/words.js');
+  for (const k of W.SKINS) {
+    W.use(k.id); A.useSkin(k.id);
+    const labels = Object.keys(F.BUILD).map(t => A.labelOf(t));
+    assert.strictEqual(new Set(labels).size, labels.length, `${k.id}: two buildings share a label`);
+    for (const l of labels) { assert(l.length >= 1 && l.length <= 4, `${k.id}: "${l}"`); for (const ch of l) assert(A.FONT[ch], `${k.id}: no letter ${ch}`); }
+  }
+  W.use('industrial'); A.useSkin('industrial');
 });
 test('every building has its own look', () => {
   const A = require('../src/art.js'), looks = new Set();

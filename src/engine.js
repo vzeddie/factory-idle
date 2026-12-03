@@ -2459,7 +2459,8 @@ function demo(s) {
 }
 /* ---------- simulation ---------- */
 const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)) * (penalized(s) ? CHARTER.penalty : 1); // Overclock and prestige: the whole floor runs faster; a charter's penalty, slower
-const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt) * (1 + charterSum(s, 'belt')) * clock(s); // tiles per second
+const BELT = 0.8; // a belt's speed with no bonuses, in tiles a second
+const beltSpeed = s => BELT * (1 + 0.25 * s.rep.belt) * (1 + charterSum(s, 'belt')) * clock(s); // tiles per second
 /* Goods a belt tile holds: three, and Deeper belts add one each. They sit closer, so a belt carries more a second and a
    jam holds more goods before it backs up. */
 const slotsOf = s => SLOTS + (s.rep.depth || 0);
@@ -3263,6 +3264,10 @@ function revive(raw) {
   s.pressures = MECHS.filter(id => Array.isArray(raw.pressures) ? raw.pressures.includes(id) : MECHS.slice(0, full(s.prestige)).includes(id) || always.includes(id));
   delete s.always;
   if (!Number.isFinite(s.smog)) s.smog = 0;
+  // Build info (see snap in ui.js): for bug reports only, so a damaged one is dropped, never a reason to refuse a save.
+  const bi = o => o && typeof o.v === 'string' && typeof o.commit === 'string' ? { v: o.v.slice(0, 24), commit: o.commit.slice(0, 24) } : null;
+  const mi = bi(raw.meta), fi = bi(raw.meta && raw.meta.first);
+  if (mi) s.meta = Object.assign(mi, { saved: Number.isFinite(raw.meta.saved) ? raw.meta.saved : 0 }, fi && { first: fi }); else delete s.meta;
   s.charter = okCharter(raw.charter) ? { term: CHARTER.term, len: CHARTER.term / 3600, ...raw.charter } : null; // a broken one is made anew: no charter yet, and an offer
   // A skin this version doesn't know, or none, becomes the first; a one-look (bare) build keeps another look's id, so
   // the save shows in it again back in the full build.
@@ -3403,7 +3408,7 @@ const api = {
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
-  createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
