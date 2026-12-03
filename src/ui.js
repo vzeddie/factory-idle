@@ -2448,18 +2448,18 @@ const TOPIC = {
   purity: [
     { at: [0, 0], n: '{Purity}', text: 'This {purchaser} is on a better {contract}, so its ore is {purer}. The pip in the corner of each good shows its {purity}.' },
     { at: [4, 0], n: 'Worth more', text: '{Purer} goods sell for more: compare this {build:seller/l} with the starter line\'s. Some {machine/s} later take only goods {pure} enough, shown by a gem.' },
-    { at: [0, 0], n: 'Better {contract/s}', text: 'Tap any {purchaser} to upgrade its {contract}. Each step costs more and brings {purer} ore.' }],
+    { at: [0, 0], n: '{Purer} supplies', text: 'Tap any {purchaser} and press ▲ for a better {contract}. Each step costs more and brings {purer} goods.' }],
   pollution: [
     { at: [1, 0], n: '{Smog}', text: '{Purchaser/s} and {machine/s} make {smog} while they work, and each sale makes a little. The {smog} meter is first in the {room/s} bar.' },
     { n: 'Over the limit', text: 'When the {factory} makes more {smog} than its {room/s} clear, every sale loses a share to the {levy}: 5% for each 10% over, at most 90%.' },
     { at: [2, 1], n: '{Machine:crusher}', text: 'This {machine:crusher/l} turns {item:slag/l} into {item:sand/l} and takes {smog} out while it runs. Building more needs {research:recycling}; {build:scrubber/sl} come later.' }],
   power: [
     { n: '{Power}', text: '{Purchaser/s} and {machine/s} draw {power} while they work. The ⚡ meter, first in the {room/s} bar, shows what you have against what you draw.' },
-    { at: [5, 0], n: 'Making {power}', text: 'The {mains} {mainsgive} each {room} a little {power} for its floor tiles. {Build:solar/s} and {build:generator/sl} add more, wherever they stand. Building more {build:solar/sl} needs {research:solar}.' },
+    { at: [5, 0], n: 'Making {power}', text: 'The {mains} {mainsgive} each {room} a little {power} for its size. {Build:solar/s} and {build:generator/sl} add more, wherever they stand. Building more {build:solar/sl} needs {research:solar}.' },
     { n: '{Brownout}', text: () => `Draw more than you have and everything that draws {power} slows to fit: {brownout/a}. Over that, {trip/a} can stop {machine/a} for ${F.TRIP.time / 60} minutes.` },
     { at: [2, 0], n: '{Tripped}', text: 'This {smelter} has {tripped} and stands idle. Tap it and {reboot} it to start it now, or it restarts by itself. {Build:rebooter/s} do it for you.' }],
   wear: [
-    { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} wear as they work, and {worn} ones run up to ${pct(F.WEAR.loss)} slower. This one starts 60% {worn}.` },
+    { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} get {worn} as they work, and run up to ${pct(F.WEAR.loss)} slower for it. This one starts 60% {worn}.` },
     { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {item:gear/sl} keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Building more needs {research:upkeep}.' },
     { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}.' }],
   rust: [
