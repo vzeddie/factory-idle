@@ -281,7 +281,7 @@ The test requires the Annex within the first hour, each room's wait longer than 
 | Machines | The Garage's six keep their prices. Every later machine costs its value added a second (output and byproduct, less inputs, at base speed) times a payback for its era: Annex 10 min, Mill 40 min, Foundry 2.5 h, Hangar 10 h, then about 18 h and 30 h for the aerospace machines. E.g. Motor winder $11K, Chip fab $91K, Computer plant $940K, Satellite bay $10M, Rocket yard $130M | $800, $2.5K, $8K, $50K |
 | Purchasers | Coal $300, sand $400, gold ore $7K, bauxite $27K, lithium $36K, titanium ore $500K, rare earth $600K, each 15% dearer than the last of its ore | $60 … $5K |
 | Contracts | Six grades, at 6, 25, 120, 600 and 4,000 times the purchaser's base price; the sixth buys 90–100% | Five grades, up to 240× |
-| Rooms | Annex $100K (it was $3K at first; a slower start gives new players time to learn the ropes. The aim is about 30 minutes of play before it can be bought: the model's strong player buys it at 19 minutes instead of 6, and a newcomer is slower than the model), Mill $2M, Foundry $1.5B, Hangar $8B, Yard $50B, Works $200B, Launch site $500B | $3K, $40K, $400K, $3M |
+| Rooms | Annex $100K (it was $3K at first; a slower start gives new players time to learn the ropes. The aim is about 30 minutes of play before it can be bought: the model's strong player buys it at 19 minutes instead of 6, and a newcomer is slower than the model), Mill $2M, Foundry $1.5B, Hangar $8.2B (it was $8B until the room achievements' speed made the model's Hangar a session early), Yard $50B, Works $200B, Launch site $500B | $3K, $40K, $400K, $3M |
 | Research | Garage era unchanged (15–80 RP); Annex era ~8× (720–6,400); Mill era ~100× (35K–200K); Foundry era ~1,500× (2.3M–9M); Hangar era ~4,000× (36M–120M); aerospace 120M–1B RP | 15–30K RP |
 | Upgrades | Same first levels; last levels 50M–1B RP (Overclock from 30M) | last levels 10⁴–10⁷ RP |
 | Tuning | Level n costs 10 × the machine's price × 1.45ⁿ. Fine tuning (research) allows levels 11–15 | 5 × price × 2ⁿ, ten levels |
@@ -641,6 +641,18 @@ From docs/ideas/2026-12-03-CHARTERS.md, where the user's answers are recorded. C
 - **Tutorial and demo.** A three-card topic (what a charter is, renewal and the yellow lapse, the red penalty) on the first run with it on. There is no demo line: a charter isn't a building, so `demo` only starts the topic, and the topic points at the Journal.
 - **Pacing.** The model can't play random charters, so it takes an average one's cost on income: `P.charter` (0.5) × base × boons × (lean − 1), so about 5–11% from the Garage to the Foundry and nothing from the Hangar; it picks at once and never lapses. Charters alone at prestige 1: income ×0.92 on day 20 (2 stars), the Hangar at 0.78 of a first run's time. Prestige 6 reaches the Hangar at 3.0 days against prestige 5's 2.8. Prestige 0 is unchanged (everything at 37.8 days). The model never finishes everything at prestige 6 within 60 days, as at prestige 3 and up before.
 - **Save.** `charter` is checked on load (`okCharter`); a broken one is dropped and made anew.
+
+### Achievements (added after Charters)
+
+From docs/ideas/2026-12-03-ACHIEVEMENTS.md, where the user's answers are recorded.
+
+- **The name.** On screen milestones are *achievements* in every look (`term.milestone`, `part.miles`, the tutorial's unlocking card). Code and saves keep their ids (`MILESTONES`, `Mi`, `s.mile`, `legacy.mile`). Charters added none.
+- **Now you're thinking with portals!** (`portals`): build a lift. It gives the lift sale (`feature: 'liftsale'`): `price()` takes $0.01 off every lift while `onSale(s)` (earned this run and `s.sale`, on by default). The price paid is kept on the lift, so refunds match; moving a lift settles the difference at the sale price. The build bar and the lift's context row show the price in cents with an "On Sale!" badge; Menu → Settings has the switch, greyed until it is earned.
+- **Room achievements** (`room_mill` … `room_launch`): open that room, +2% speed each, shown once the room before it is owned. Elbow room stays the Annex's; the hidden room has none.
+- **Full chain** (`fullchain`): every room you can buy owned and each next-door pair joined by at least one lift (`chained`), +2% sale value; shown after Estate.
+- **Look achievements** (`look_<skin>`, made from `Words.SKINS`, so the bare build has only The Foundry): own the Foundry while using that look. They give nothing (Reward: bragging rights) and are shown only for looks open to the player (`skinOpen`), so prestige 0 names no locked look; the Everything card counts only those. Each has the same name in every look's column; skin-check skips them as leaks.
+- **Red Lining** (`redline`, power only): `s.red` counts seconds while the smoothed draw is 95–100% of `supplied` (`REDLINE`), checked once a second; under 95%, overload or a trip (`tripOne`) sets it to 0. 10 minutes gives +10% to the mains (`mains()` reads it directly; `bonuses().mains` shows it).
+- **Pacing.** The model puts a lift between each pair of owned rooms (free: it is cheap) and, with the Foundry owned, switches through the open looks at `skinCost`. Everything comes at 38.6 days (was 38.1). The +2% room speed brought the model's Hangar a session early (3.1 days, breaking "each room waits longer than the last"), so the Hangar is $8.2B instead of $8B, which puts it back at 3.6 days.
 
 ### Plan: prestige 6 and beyond
 

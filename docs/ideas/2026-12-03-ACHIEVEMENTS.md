@@ -1,6 +1,6 @@
 # Achievements: the new name, and new ones for lifts, rooms, looks and red-lining (work package 17)
 
-The user's ideas (2026-12-03, third batch). **Agreed 2026-12-03**; the open points are under "Ask the user first". Nothing here is built.
+The user's ideas (2026-12-03, third batch). **Built** (2026-12-03); the user's answers are under "Decided".
 
 ## 1. "Milestones" becomes "Achievements"
 
@@ -40,15 +40,24 @@ Ask with the question tool, recommended option first, before writing code; recor
 
 ## Tasks (work package 17; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Ask the questions above; record under "Decided".
-- [ ] Dictionary: the achievements word in Foundry Floor and Star Foundry; hard-coded "milestone" text in `src/ui.js`, README and spec.
-- [ ] `portals` + the lift sale in `liftCost`/`price`, cents in `money()` for it, the "On Sale!" badge, the greyed setting.
-- [ ] `fullchain`, `room_<id>`, `look_<skin>` (built from `Words.SKINS`), `redline` (timer, `mains` bonus).
-- [ ] Names in every look; `tools/skin-check.js` clean; the bare build still passes its test.
-- [ ] Pacing: the new bonuses are small; re-run `node tools/pacing.js` and `--prestige 3` (power) to check the band.
-- [ ] Tests: each new achievement's goal and reward; the sale setting greyed until earned; refunds after the sale; Red Lining resets on a trip or a drop under 95%.
-- [ ] Spec section, README.
+- [x] Ask the questions above; record under "Decided".
+- [x] Dictionary: the achievements word in Foundry Floor and Star Foundry; hard-coded "milestone" text in `src/ui.js`, README and spec.
+- [x] `portals` + the lift sale in `liftCost`/`price`, cents in `money()` for it, the "On Sale!" badge, the greyed setting.
+- [x] `fullchain`, `room_<id>`, `look_<skin>` (built from `Words.SKINS`), `redline` (timer, `mains` bonus).
+- [x] Names in every look; `tools/skin-check.js` clean; the bare build still passes its test.
+- [x] Pacing: the new bonuses are small; re-run `node tools/pacing.js` and `--prestige 3` (power) to check the band.
+- [x] Tests: each new achievement's goal and reward; the sale setting greyed until earned; refunds after the sale; Red Lining resets on a trip or a drop under 95%.
+- [x] Spec section, README.
 
 ## Decided
 
-(Filled in by the agent after asking.)
+Asked 2026-12-03; the user's answers:
+
+1. **"Achievements" in every look** (not the themed words): `term.miles`/`term.milestone` say Achievements/achievement in all eight columns.
+2. **Lift sale**: one cent off every lift; the "On Sale!" badge on the lift in the build bar and its price/tip only, not on the floor.
+3. **Full chain**: every buyable room owned and every next-door pair joined by at least one lift.
+4. **Room achievements**: +2% speed each, for the Mill, Foundry, Hangar, Yard, Works and Launch site (Elbow room stays the Annex's). The hidden room gets none.
+5. **Look achievements**: the pin only, no bonus.
+6. **Names**: look achievements: The Foundry, The Engineer (Star Foundry), The Wizard (Arcane Works), The Farmer (Harvest Home), The Forester (Greenwood), The Marine Biologist (Living Reef), The Rock Star (Encore), The Astronomer (Stardust); each keeps its own name in every look's column (only the goal follows the look's room word). Room achievements in Foundry Floor: Milling about (Mill), Hot work (Foundry), Room to taxi (Hangar), Breathing room (Yard), Works in progress (Works), Countdown (Launch site); the other looks get themed names in the same plain spirit.
+
+Charters (package 8) added no achievements, so the rename has none of theirs to cover.

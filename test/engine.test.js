@@ -12,6 +12,7 @@ function rich(rooms = 1) {
   s.money = 1e15; s.rooms = [F.emptyRoom(0)];
   for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true;
   for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
+  s.sale = false; // and no lift sale: prices at their base
   while (s.rooms.length < rooms) assert(F.buyRoom(s).ok);
   s.money = 1e9; // enough for anything a test builds, small enough to count cents
   return unheld(s);
@@ -731,9 +732,9 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     assert(!ids.has(m.id), m.id); ids.add(m.id);
     assert(m.n && m.goal && ['', '$', '%', 's'].includes(m.unit), m.id);
     const g = m.gives, keys = Object.keys(g);
-    assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
+    assert.strictEqual(keys.length, m.id.startsWith('look_') ? 0 : 1, m.id + ' gives one thing (a look achievement nothing)');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
@@ -2215,7 +2216,7 @@ test('completion counts everything there is to get', () => {
   const s = F.newState(), c = F.completion(s);
   assert(c.share > 0 && c.share < 0.1, 'a new factory has a little: ' + c.share);
   const names = c.parts.map(p => p[0]);
-  for (const n of ['Research', 'Milestones', 'Goods found', 'Rooms', 'Upgrades', 'Tuning']) assert(names.includes(n), n);
+  for (const n of ['Research', 'Achievements', 'Goods found', 'Rooms', 'Upgrades', 'Tuning']) assert(names.includes(n), n);
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES) s.mile[m.id] = 1;
   for (const u of F.REPEAT) s.rep[u.id] = u.max;
@@ -2486,7 +2487,7 @@ test('pollution exists only from its prestige level: its research, milestones an
   const here = x => !x.mech || F.LEVELS.slice(0, SMOGGY).some(L => L.mech === x.mech); // this level's mechanics and those before
   assert(F.unlocked(s, 'scrubber')); assert(F.ideas(s).length === F.RESEARCH.filter(here).length && F.goals(s).length === F.MILESTONES.filter(here).length);
   const parts = Object.fromEntries(F.completion(s).parts.map(([n, , of]) => [n, of]));
-  assert.strictEqual(parts.Research, F.ideas(s).length); assert.strictEqual(parts.Milestones, F.goals(s).length);
+  assert.strictEqual(parts.Research, F.ideas(s).length); assert.strictEqual(parts.Achievements, F.goals(s).length); // prestige 1 and up: every look is open
   s.prestige = F.LEVELS.length; s.pressures = null; assert(F.ideas(s).length === F.RESEARCH.length && F.goals(s).length === F.MILESTONES.length, 'the top level has everything');
 });
 test('the levy is a straight line: each 10% of smog over what the air clears takes 5% of sales, up to 90%', () => {
@@ -3408,5 +3409,69 @@ test('time away counts toward the charter, and past the penalty pays at the rate
   near(s.money - before, r.money, 1e-6, 'what the card says is what is paid');
   assert.strictEqual(F.charterPhase(s), 'penalty', 'the clock ran while away');
   near(F.awayGain(s, 3600, p).money, p.money * 3600 * r.eff, 1e-6, 'already under it, the measured rate shows it');
+});
+/* ---------- achievements (2026-12-03) ---------- */
+const mileOf = id => F.MILESTONES.find(m => m.id === id);
+test('the first lift earns Thinking with portals, and the lift sale takes a cent off, refunded as paid, while its setting is on', () => {
+  const s = rich(2); delete s.mile.portals; s.sale = true;
+  const full = 0.02 * F.ROOMS[1].cost;
+  assert(!F.onSale(s) && F.price(s, 'lift', null, 0, 1) === full, 'no sale before it is earned, even with the setting on');
+  assert(F.mileShown(s, mileOf('portals')) && !F.discover(s).some(n => n.id === 'portals'));
+  let m = s.money; put(s, 0, 0, 'lift', E, { to: 1 }); assert.strictEqual(m - s.money, full);
+  assert(F.discover(s).some(n => n.id === 'portals') && F.onSale(s));
+  near(F.price(s, 'lift', null, 0, 1), full - 0.01, 1e-9, '$1,999.99 for the Annex lift');
+  assert.strictEqual(F.price(s, 'split', null, 0), F.BUILD.split.cost, 'only lifts are on sale');
+  m = s.money; put(s, 0, 2, 'lift', E, { to: 1 }); near(m - s.money, full - 0.01, 1e-6);
+  m = s.money; assert(F.remove(s, 0, at(0, 2)).ok); near(s.money - m, full - 0.01, 1e-6, 'the refund is what was paid');
+  s.sale = false; assert(!F.onSale(s) && F.price(s, 'lift', null, 0, 1) === full, 'the setting turns it off');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).sale, false, 'and the save keeps it');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(F.newState()))).sale, true, 'on by default');
+});
+test('each room after the Annex has its achievement, +2% speed, shown once the room before it is owned', () => {
+  const s = rich(2), mill = mileOf('room_mill');
+  assert(!F.MILESTONES.some(m => m.id === 'room_annex' || m.id === 'room_garage' || m.id === 'room_hidden'));
+  assert.strictEqual(F.MILESTONES.filter(m => m.id.startsWith('room_')).length, F.BUYABLE - 2);
+  assert(F.mileShown(s, mill) && !F.mileShown(s, mileOf('room_foundry')));
+  const b = F.bonuses(s).speed; assert(F.buyRoom(s).ok);
+  assert(F.discover(s).some(n => n.id === 'room_mill')); near(F.bonuses(s).speed - b, 0.02, 1e-9);
+});
+test('Full chain wants every room owned and each next-door pair joined by a lift', () => {
+  const s = rich(F.BUYABLE), fc = mileOf('fullchain'); s.money = 1e15; // the far lifts cost billions
+  const free = r => s.rooms[r].findIndex(c => !c), lift = (r, to) => assert(F.place(s, r, free(r), { t: 'lift', d: E, to, at: free(to) }).ok, `lift ${r} to ${to}`);
+  assert.deepStrictEqual(fc.progress(s), [0, F.BUYABLE - 1]);
+  for (let r = 0; r < F.BUYABLE - 2; r++) lift(r, r + 1);
+  assert.deepStrictEqual(fc.progress(s), [F.BUYABLE - 2, F.BUYABLE - 1], 'one pair still apart');
+  lift(1, 0); assert.strictEqual(fc.progress(s)[0], F.BUYABLE - 2, 'a second lift on a joined pair adds nothing');
+  lift(F.BUYABLE - 1, F.BUYABLE - 2); assert.deepStrictEqual(fc.progress(s), [F.BUYABLE - 1, F.BUYABLE - 1], 'joined either way');
+  s.mile.estate = 1; assert(F.discover(s).some(n => n.id === 'fullchain')); near(fc.gives.bonus.value, 0.02, 0);
+});
+test('a look achievement for each look: own the Foundry while using it; nothing but the honour, and no locked look named', () => {
+  assert.deepStrictEqual(F.MILESTONES.filter(m => m.id.startsWith('look_')).map(m => m.id.slice(5)), FW.SKINS.map(k => k.id));
+  const s = rich(3); s.prestige = 0; s.legacy.runs = []; s.skin = 'agrarian';
+  for (const k of FW.SKINS) delete s.mile['look_' + k.id]; s.money = 1e15;
+  assert(!F.MILESTONES.some(m => m.id.startsWith('look_') && F.mileShown(s, m)), 'not before the Foundry');
+  assert(F.buyRoom(s).ok);
+  const shown = F.MILESTONES.filter(m => m.id.startsWith('look_') && F.mileShown(s, m)).map(m => m.id.slice(5));
+  assert.deepStrictEqual(shown, FW.SKINS.filter(k => k.first).map(k => k.id), 'prestige 0: only the starting looks');
+  const news = F.discover(s).map(n => n.id);
+  assert(news.includes('look_agrarian') && !news.includes('look_industrial'));
+  assert.deepStrictEqual(mileOf('look_agrarian').gives, {});
+  s.prestige = 1; assert(F.mileShown(s, mileOf('look_encore')), 'every look from prestige 1');
+});
+test('Red Lining: 95-100% of the power supplied for 10 minutes running, reset by a trip or a drop; it adds 10% to the mains', () => {
+  const s = rich(3); s.prestige = POWERED; s.pressures = null; put(s, 1, 1, 'smelter', E);
+  const red = mileOf('redline'), sim = F.createSim(s), hold = share => { for (let k = 0; k < 10; k++) { busySmelter(s, 1, 1); s.pw.use = F.supplied(s) * share; sim.step(); } }; // a second at a share
+  assert(F.mileShown(s, red));
+  for (let k = 0; k < 300; k++) hold(0.97);
+  assert(Math.abs(s.red - 300) < 1.5, 'counts seconds: ' + s.red);
+  hold(0.9); assert.strictEqual(s.red, 0, 'under 95% starts again');
+  for (let k = 0; k < 100; k++) hold(1); assert(s.red > 90);
+  F.tripOne(s); assert.strictEqual(s.red, 0, 'a trip starts again');
+  hold(1.05); assert.strictEqual(s.red, 0, 'and so does overload');
+  for (let k = 0; k < 600; k++) hold(0.96);
+  const before = F.mains(s);
+  assert(F.discover(s).some(n => n.id === 'redline')); near(F.mains(s) / before, 1.1, 1e-9);
+  const back = F.revive(JSON.parse(JSON.stringify(s))); assert(back.red >= 600, 'the timer is in the save');
+  const off = rich(3); F.createSim(off).run(30); assert.strictEqual(off.red, 0, 'no power, no timer'); assert(!F.goals(off).includes(red));
 });
 console.log(passed, 'tests passed');
