@@ -1317,11 +1317,13 @@ function toggleTip(anchor, text, note) {
   const tip = $('tip');
   if (!tip.hidden && tip.dataset.text === text) return hideTip();
   tip.replaceChildren(tr(text), note ? el('span', { class: 'note' }, note) : ''); tip.dataset.text = text; tip.hidden = false;
-  const app = $('app').getBoundingClientRect(), a = anchor.getBoundingClientRect(), w = Math.min(290, app.width - 24);
-  tip.style.width = w + 'px';
-  const h = tip.offsetHeight, left = Math.max(12, Math.min(app.width - w - 12, a.left + a.width / 2 - w / 2 - app.left));
+  // Worked out in screen pixels, then set in the tip's own, which a big screen's zoom (--z in style.css) scales.
+  const z = parseFloat(getComputedStyle(tip).zoom) || 1;
+  const app = $('app').getBoundingClientRect(), a = anchor.getBoundingClientRect(), w = Math.min(290 * z, app.width - 24);
+  tip.style.width = w / z + 'px';
+  const h = tip.getBoundingClientRect().height, left = Math.max(12, Math.min(app.width - w - 12, a.left + a.width / 2 - w / 2 - app.left));
   const below = a.bottom + 8 + h < app.bottom - 8;
-  tip.style.left = left + 'px'; tip.style.top = (below ? a.bottom - app.top + 8 : a.top - app.top - h - 8) + 'px';
+  tip.style.left = left / z + 'px'; tip.style.top = (below ? a.bottom - app.top + 8 : a.top - app.top - h - 8) / z + 'px';
 }
 function hideTip() { const tip = $('tip'); tip.hidden = true; tip.dataset.text = ''; }
 // Any tap outside the tip closes it.
