@@ -19,6 +19,7 @@
   --graph-grid: #d9b98a; --graph-text: #6b4a34; --track: rgba(36, 20, 16, .18);
   color-scheme: light;
 }
+/*@@LOOKS@@*/ /* every other look's colours, left out of the bare build */
 /* Star Foundry: gunmetal and deep navy, lit cyan. */
 :root[data-skin="scifi"] {
   --line: #070b18; --ink: #0d1a2e; --cream: #d6e4f2; --paper: #e6eef8;
@@ -117,6 +118,7 @@
   --tease: #2a1a40; --tease-edge: #7a5ab8; --tease-ink: #f0e4ff; --tease-head: #9ff0d0; --prestige-edge: #b89cf0; --tip: #6a4ac4;
   --graph-grid: #d8c4a4; --graph-text: #5a4440; --track: rgba(26, 18, 32, .18);
 }
+/*@@LOOKS@@*/
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; color: var(--ink); font: 400 16px/1.15 var(--font); font-synthesis: none; font-variant-ligatures: none; overflow: hidden; overscroll-behavior: none; }
 body { background: var(--brick-bg); }

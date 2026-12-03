@@ -2,6 +2,7 @@
 /* Opens the dev build in each skin with a late-game factory and walks every screen it can reach: the build menus and
    their tips, every building's inspector, each panel and sub-tab, the prestige dialog, the tutorial and the card for a
    new level. It reports any industrial word that shows in another skin, any token left unfilled, and any page error.
+   Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
 
      node build.js && node tools/skin-check.js [--dump DIR]
 
@@ -143,6 +144,22 @@ async function lockedNames(browser) {
   return errors.concat(W.SKINS.filter(k => !k.first && all.includes(k.n)).map(k => `${k.n} is named at prestige 0`));
 }
 
+/* The bare dev build, opened on a save made in another look: no page errors, no Look row in the Menu, and the
+   other look's name nowhere. Returns what went wrong. */
+async function bare(browser, save) {
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } }), errors = [];
+  page.on('pageerror', e => errors.push('page error: ' + e.message));
+  await page.addInitScript(text => localStorage.setItem('foundry-floor-dev-save', text), JSON.stringify(Object.assign({}, save, { skin: W.SKINS[1].id })));
+  await page.goto('file://' + HTML.replace('-dev.html', '-bare-dev.html'));
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.querySelector('#tabs button[data-tab="menu"]').click()); await page.waitForTimeout(200);
+  if (await page.$('#panel button:has-text("Look:")')) errors.push('a Look row in the Menu');
+  const text = await page.evaluate(() => document.body.innerText);
+  if (text.includes(W.SKINS[1].n)) errors.push(`${W.SKINS[1].n} is named`);
+  await page.close();
+  return errors;
+}
+
 /* Industrial names and words that a skin calls something else, unless the skin uses the same word itself. */
 function bannedFor(k) {
   const D = W.DICT, own = [], banned = new Map();
@@ -180,6 +197,10 @@ function bannedFor(k) {
   console.log(`prestige 0: ${locked.length ? locked.length + ' problems' : 'no locked look named'}`);
   for (const f of locked) console.log('  ' + f);
   bad += locked.length;
+  const bareErrors = await bare(browser, save);
+  console.log(`bare: ${bareErrors.length ? bareErrors.length + ' problems' : 'clean'}`);
+  for (const f of bareErrors) console.log('  ' + f);
+  bad += bareErrors.length;
   await browser.close();
   process.exit(bad ? 1 : 0);
 })();
