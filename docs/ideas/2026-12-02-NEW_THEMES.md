@@ -1,6 +1,6 @@
 # Four new looks: Living Reef, Stardust, Encore, Lullaby Works
 
-The pitches are in 2026-12-02-THEME_IDEAS.md. This is the plan for building them. **Living Reef: Built** (work package 4). **Encore: Built** (work package 5). Stardust and Lullaby Works are not built yet.
+The pitches are in 2026-12-02-THEME_IDEAS.md. This is the plan for building them. **Living Reef: Built** (work package 4). **Encore: Built** (work package 5). **Stardust: Built** (work package 6). Lullaby Works is not built yet.
 
 ## Order and where each opens
 
@@ -49,7 +49,7 @@ The HTML is 683 KB with five looks (432 KB before any). Four more adds roughly 2
 
 ## Tasks (work packages 4–7, one look each, strictly one after another; see 2026-12-02-AGENT_TASKS.md)
 
-For each look (ticked for Encore, after Living Reef; untick for the next look):
+For each look (ticked for Stardust, after Living Reef and Encore; untick for the next look):
 - [x] Name sheet: every dictionary entry in `src/words.js` for the new column, plus money and RP units. Publish it for the user's review and **stop until they approve it**.
 - [x] Facts (educational looks only): one per good, each checked against a source; red "Game licence" notes where needed.
 - [x] `src/words.js`: the column, the `SKINS` entry (`first` for Living Reef and Stardust; `edu` for both), `FACTS`. Encore: neither flag, no facts.

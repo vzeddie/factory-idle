@@ -89,6 +89,20 @@
   --tease: #1e1a22; --tease-edge: #e8243c; --tease-ink: #f8f0e4; --tease-head: #ffc85a; --prestige-edge: #ff5a6a; --tip: #c81e34;
   --graph-grid: #d8ccb8; --graph-text: #4a3a44; --track: rgba(18, 14, 20, .18);
 }
+/* Stardust: night sky, a telescope's painted steel, a deep-sky blackboard and a gridded star chart, lit starlight gold and violet. */
+:root[data-skin="stardust"] {
+  --line: #05071a; --ink: #1a1e3e; --cream: #ecebf6; --paper: #f2f0f8;
+  --wood: #4a4a7a; --wood-hi: #6a6aa0; --wood-lo: #2a2a4e; --gold: #ffd27a; --gold-lo: #c8902a;
+  --dim: #5a5a7a; --good: #1e7a5a; --bad: #b8283a; --accent: #5a3ab8; --rp: #5a3ab8;
+  --brick-bg: var(--tx-brick, none) #0c1028; --wood-bg: var(--tx-wood, none) #4a4a7a;
+  --board-bg: var(--tx-board, none) #141a3a; --paper-bg: var(--tx-paper, none) #f2f0f8;
+  --chrome: #141a3a; --wood-top: #c8c8f0; --gold-top: #fff0c8; --money: #ffd27a; --rp-ink: #c8b0ff;
+  --cream-hi: #fbfaff; --cream-lo: #b4b0cc; --label: #eceaff; --card-edge: #c0bcd8; --cost: #2a2a5a; --field: #faf9ff;
+  --locked: #c4c2d6; --locked-edge: #a09cb8; --locked-ink: #24223e; --clue: #dcdaec; --clue-edge: #b0acc8; --clue-ink: #3a2a8a;
+  --well: #24284a; --buy: #9a9ac0; --buy-lo: #5a5a80; --shade: rgba(4, 6, 24, .45); --shade-lo: rgba(4, 6, 24, .3); --scrim: rgba(4, 6, 26, .8);
+  --tease: #141a3a; --tease-edge: #6a5ac8; --tease-ink: #eceaff; --tease-head: #ffd27a; --prestige-edge: #a87aff; --tip: #5a3ab8;
+  --graph-grid: #ccc8e0; --graph-text: #2a2a5a; --track: rgba(10, 12, 40, .18);
+}
 /* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
 :root[data-skin="fantasy"] {
   --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;

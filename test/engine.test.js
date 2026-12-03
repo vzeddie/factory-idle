@@ -991,7 +991,7 @@ test('every building has its own look', () => {
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
 });
 test('every skin draws every good, machine and building, and the rest of its look', () => {
-  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-encore.js');
+  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-encore.js'); require('../src/art-stardust.js');
   const base = '.omldwkysbrg', hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
@@ -3058,8 +3058,8 @@ test('the skin is kept in the save, carries across prestige, and changes nothing
   assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
   assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1, pressures: null })), 'a factory at prestige 1 has skins');
 });
-test('a new factory picks Foundry Floor, Harvest Home, Greenwood or Living Reef; the rest open at prestige 1', () => {
-  assert.deepStrictEqual(FW.SKINS.filter(k => k.first).map(k => k.id), ['industrial', 'agrarian', 'forestry', 'reef'], 'the four first skins');
+test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or Stardust; the rest open at prestige 1', () => {
+  assert.deepStrictEqual(FW.SKINS.filter(k => k.first).map(k => k.id), ['industrial', 'agrarian', 'forestry', 'reef', 'stardust'], 'the five first skins');
   const s = F.newState();
   assert(!s.chosen, 'a new factory has not picked yet');
   assert(['agrarian', 'industrial', 'forestry', 'reef'].every(id => F.skinOpen(s, id)), 'every first skin is on offer');
