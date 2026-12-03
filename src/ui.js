@@ -1515,9 +1515,9 @@ function renderInspector() {
     if (power) kids.push(line(el('span', { class: 'dim' }, power)));
     const smog = smogText(c, r, i);
     if (smog) kids.push(line(el('span', { class: 'dim' }, smog)));
-    const deal = charterOn(c, r, i), says = F.charterPhase(S) === 'penalty' ? '{Charter} penalty: ' : '{Charter}: ';
-    if (deal.good.length) kids.push(line(el('span', { class: 'dim' }, says + deal.good.join(', '))));
-    if (deal.bad.length) kids.push(el('p', { class: 'bad' }, says + deal.bad.join(', ')));
+    const deal = charterOn(c, r, i);
+    if (deal.good.length) kids.push(line(el('span', { class: 'dim' }, '{Charter}: ' + deal.good.join(', '))));
+    if (deal.bad.length) kids.push(el('p', { class: 'bad' }, '{Charter}: ' + deal.bad.join(', ')));
     const crew = staffOn(c, r, i);
     if (crew.good) kids.push(line(el('span', { class: 'dim' }, '{Staff}: ' + crew.good)));
     if (crew.bad) kids.push(el('p', { class: 'bad' }, 'Flaws: ' + crew.bad));
@@ -1837,7 +1837,7 @@ const PHASE = {
   held: { h: 'Pick your first {charter}', now: () => 'Pick {charter/a} below to start the {factory}', more: 'The {factory} waits for your pick, like a pause. You can still build.' },
   term: { h: '{Charter} in force', now: t => `Within {charter} time – ${t} left`, more: 'When the time is up, three new {charter/s} are offered, and this one holds for 3 hours more while you pick.' },
   lapsed: { h: '{Charter} up for renewal', now: t => `{Charter} {lapse} – ${t} until the penalty`, more: 'This {charter} still holds. Pick a new one below before the penalty.' },
-  penalty: { h: 'Penalty!', now: () => 'Penalty – every {boon} and {demerit} works as a 50% {demerit} until you pick', more: 'Until you pick a new {charter} below, every {boon} and {demerit} of this one works as a 50% {demerit}: its {boon/s} turn bad, and any {demerit} worse than 50% eases to 50%.' },
+  penalty: { h: 'Penalty!', now: () => 'Penalty – half speed and half worth until you pick', more: 'The old {charter} no longer counts. Until you pick a new one below, the whole {factory} runs at half speed, and goods sell and teach for half.' },
 };
 const phaseNow = () => tr(PHASE[F.charterPhase(S)].now(hms(charterLeft())));
 const RED = 0.15; // the penalty's share of the bar: it lasts until a pick
@@ -1873,7 +1873,7 @@ function charterBody() {
     el('h3', {}, P.h), charterBar(c),
     el('p', { class: ph === 'penalty' ? 'bad' : ph === 'term' ? 'good' : 'due', 'data-charter': 1 }, phaseNow()),
     el('p', { class: 'dim' }, P.more),
-    c.now && clauseList(F.charterNow(S)))); // under the penalty, as the clauses work now
+    ph !== 'penalty' && c.now && clauseList(c.now)));
   if (F.feature(S, 'charterlen')) out.push(charterLength(c));
   if (c.offer) {
     const left = F.rerollsOf(S) - c.rolls;
@@ -2044,7 +2044,7 @@ function conditionsCard(p) {
     `Goods arrive ${per(c.rust)} points less {pure} on average${F.pure(S) ? '' : `, worth ${rustValue(c.rust)} less: without {purity}, each point costs 2% of a good’s value`}.${p.rustLoss > 0 ? ` What they lose on the way to {build:seller/sl} costs ${cash(per(p.rustLoss))} /s.` : ''}`, c.rust >= 2));
   const deal = F.charterOf(S), ph = F.charterPhase(S);
   if (deal) rows.push(row('{Charter}', ph === 'held' ? 'none yet' : ph === 'penalty' ? 'Penalty' : `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}`,
-    { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or every {boon} and {demerit} works as a 50% {demerit}.`, penalty: 'Every {boon} and {demerit} works as a 50% {demerit} until you pick a new one in the {tab:journal}.' }[ph],
+    { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or the penalty: half speed and half worth.`, penalty: 'Half speed, and goods sell and teach for half, until you pick a new one in the {tab:journal}.' }[ph],
     ph !== 'term'));
   const out = [['generator', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
@@ -2606,7 +2606,7 @@ const TOPIC = {
   charters: [
     { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },
     { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
-    { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: every {boon} and {demerit} of the old {charter} works as a 50% {demerit} until you pick. Inspect a building to see what the {charter} does to it.' }],
+    { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: the old {charter} ends, and the whole {factory} runs at half speed, and goods sell and teach for half, until you pick. Inspect a building to see what the {charter} does to it.' }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],

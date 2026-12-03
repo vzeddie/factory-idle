@@ -3291,7 +3291,7 @@ test('charters grow with the rooms: 2 more clauses a room up to 10, at least one
   const early = lean(1), late = lean(5);
   assert(early > 1.5, `the Garage's demerits weigh more: ${early.toFixed(2)}`); assert(late > 0.8 && late < 1.25, `even at the Hangar: ${late.toFixed(2)}`);
 });
-test('picking, the term, the lapse, and the penalty: every clause a 50% demerit', () => {
+test('picking, the term, the lapse, and the penalty: the old charter ends, half speed and half worth', () => {
   const s = chartered(); let c = F.charterOf(s); s.made.gear = 1;
   put(s, 1, 0, 'smelter', E);
   const pick = [{ k: 'speed', t: 'smelter', m: 0.5 }, { k: 'value', t: 'good:gear', m: -0.7 }, { k: 'cost', t: 'research', m: 0.2 }];
@@ -3301,21 +3301,18 @@ test('picking, the term, the lapse, and the penalty: every clause a 50% demerit'
   assert(!F.pickCharter(s, 1).ok, 'nothing on offer during the term');
   F.fastForward(s, F.CHARTER.term + 1, { money: 0, wages: 0, rp: 0, tallies: Object.fromEntries(['made', 'sales', 'study', 'jammed'].map(k => [k, {}])), best: 0 });
   c = F.charterOf(s);
-  assert.strictEqual(F.charterPhase(s), 'lapsed');
+  assert.strictEqual(F.charterPhase(s), 'lapsed'); assert(!F.penalized(s));
   assert(c.offer && c.offer.length === 3, 'a new offer opens when the term is up'); assert.strictEqual(F.charterNow(s), pick, 'the old charter holds while the pick is due');
   const big = F.RESEARCH.find(t => t.cost > 1e5), v = F.saleValue(s, 'gear', 50, null), k = F.clock(s), idea = F.ideaCost(s, big);
   near(F.computeMods(s)[0][at(1, 0)].speed, 0.5, 1e-9);
   F.charterPass(s, F.CHARTER.grace);
-  assert.strictEqual(F.charterPhase(s), 'penalty');
-  const now = F.charterNow(s);
-  assert.strictEqual(now, F.charterNow(s), 'one list for the whole penalty, so the floor sees one change');
-  assert.deepStrictEqual(now.map(x => [x.k, x.t]), pick.map(x => [x.k, x.t])); assert(now.every(x => x.m === F.CHARTER.bad), 'every clause a 50% demerit');
-  near(F.computeMods(s)[0][at(1, 0)].speed, -0.5, 1e-9, 'the boon on smelters turns bad');
-  near(F.saleValue(s, 'gear', 50, null) / v, 0.5 / 0.3, 1e-9, 'a 70% demerit eases to 50%');
-  near(F.ideaCost(s, big) / idea, 1.5 / 0.8, 1e-4, 'research 20% cheaper becomes 50% dearer');
-  near(F.clock(s), k, 1e-9, 'the clock itself is untouched');
-  assert.deepStrictEqual(pick.map(x => x.m), [0.5, -0.7, 0.2], 'the charter itself is kept');
-  assert(F.pickCharter(s, 2).ok); assert.strictEqual(F.charterPhase(s), 'term'); assert.strictEqual(F.charterNow(s), s.charter.now, 'picking ends it');
+  assert.strictEqual(F.charterPhase(s), 'penalty'); assert(F.penalized(s));
+  assert.strictEqual(F.charterNow(s).length, 0, 'at the penalty the old charter ends');
+  assert(!F.computeMods(s)[0][at(1, 0)], 'its clauses leave the buildings');
+  near(F.clock(s) / k, 0.5, 1e-9, 'half speed');
+  near(F.saleValue(s, 'gear', 50, null) / v, 0.5 / 0.3, 1e-9, 'half worth, without the 70% demerit');
+  near(F.ideaCost(s, big) / idea, 1 / 0.8, 1e-4, 'research back to its price');
+  assert(F.pickCharter(s, 2).ok); assert.strictEqual(F.charterPhase(s), 'term'); assert(!F.penalized(s)); near(F.clock(s), k, 1e-9, 'picking ends it');
 });
 test('with research the next charter runs 2 to 6 hours; the penalty still comes 3 hours after it lapses', () => {
   const s = chartered(); const c = F.charterOf(s); delete s.research.terms;

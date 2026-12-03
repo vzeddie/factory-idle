@@ -2164,14 +2164,14 @@ function tripsIn(s, r) {
 /* With Charters on, the factory works to a charter: boons and at least one demerit, drawn at random and sized to the
    rooms owned. A run starts held: the floor waits, like a pause, until the first pick. A charter runs its term (3
    hours; 2 to 6 with research, chosen for the next pick); then it lapses: three new ones are offered and the old one
-   holds for `grace` more. Past that comes the penalty: until a pick, every clause of the old charter works as a demerit
-   of `bad` (a boon turns bad; a demerit past it eases). Time away counts, like the hiring wait. Picking is in the
-   Journal; `rolls` rerolls of the whole offer, more with research.
+   holds for `grace` more. Past that comes the penalty: the old charter stops counting, and until a pick the floor runs
+   at `penalty` of its speed and goods sell and teach for `penalty` of their worth. Time away counts, like the hiring
+   wait. Picking is in the Journal; `rolls` rerolls of the whole offer, more with research.
    s.charter = { now: clauses in force (null until the first pick), left: seconds until the penalty, term: the length
    of the charter in force, len: hours the next one runs, offer: three clause lists or null, rolls: rerolls used on
    this offer }.
    A clause is { k, t, m }: a stat, what it reaches, and a signed size (+ is good for the player). */
-const CHARTER = { term: 3 * 3600, grace: 3 * 3600, bad: -0.5, lens: [2, 6], rolls: 1, base: 0.1, grow: 0.025, top: 0.25, most: 10, cap: 0.6, dear: 1 };
+const CHARTER = { term: 3 * 3600, grace: 3 * 3600, penalty: 0.5, lens: [2, 6], rolls: 1, base: 0.1, grow: 0.025, top: 0.25, most: 10, cap: 0.6, dear: 1 };
 // A clause's size is base × a roll from its scope's range: the narrower what it reaches, the stronger it is.
 const SPEC = { all: [0.7, 1.3], group: [1, 2], one: [2, 3.5], staff: [5, 10] };
 // The group whose machines make each good, for clauses on "goods from smelting" and so on.
@@ -2257,10 +2257,9 @@ const NONE = [];
 const held = s => charterOn(s) && !(s.charter && s.charter.now);
 // Where the clock stands: 'held', 'term' (in force), 'lapsed' (an offer open, the old charter holds) or 'penalty'; null without Charters.
 const charterPhase = s => !charterOn(s) ? null : held(s) ? 'held' : s.charter.left <= 0 ? 'penalty' : s.charter.left <= CHARTER.grace ? 'lapsed' : 'term';
-// The old charter under the penalty: the same clauses, each a demerit of `bad`. Made once per charter, so the floor sees one change.
-const BAD = new WeakMap();
-const worse = list => { if (!BAD.has(list)) BAD.set(list, list.map(c => ({ ...c, m: CHARTER.bad }))); return BAD.get(list); };
-const charterNow = s => { const c = s.charter; return !c || !c.now || !charterOn(s) ? NONE : c.left > 0 ? c.now : worse(c.now); };
+// Checked every tick and every sale, so the cheap test comes first.
+const penalized = s => !!s.charter && s.charter.left <= 0 && !!s.charter.now && charterOn(s);
+const charterNow = s => s.charter && s.charter.left > 0 && s.charter.now && charterOn(s) ? s.charter.now : NONE;
 const charterSum = (s, k, t) => { let n = 0; for (const c of charterNow(s)) if (c.k === k && (t === undefined || c.t === t)) n += c.m; return n; };
 const rerollsOf = s => CHARTER.rolls + (feature(s, 'charter2') ? 1 : 0) + (feature(s, 'charter3') ? 1 : 0);
 function pickCharter(s, k) {
@@ -2291,8 +2290,9 @@ function charterPass(s, dt) {
   const c = charterOf(s);
   if (c && c.now) { c.left = Math.max(0, c.left - dt); charterOf(s); }
 }
-/* Of `seconds` away from now: how many run as the floor runs now, and how many under a penalty that starts partway.
-   Held, none run. A projection measured under the penalty already shows it. */
+/* Of `seconds` away from now: how many run as the floor runs now, and how many under a penalty that starts partway
+   (the charter gone, half speed, half worth: measured on a copy). Held, none run. A projection measured under the
+   penalty already shows it. */
 function charterAway(s, seconds) {
   const ph = charterPhase(s);
   if (ph === 'held') return [0, 0];
@@ -2314,7 +2314,7 @@ function clauseHits(cl, r, c) {
 }
 // A good's worth to sellers (k 'value') or labs ('rp') under the charter's clauses on goods.
 const goodCh = (ch, it, k) => { let n = 1; for (const c of ch) if (c.k === k && (c.t === 'good:' + it || c.t === 'made:' + MADE[it])) n += c.m; return Math.max(0.1, n); };
-const charterWorth = (s, it, k) => s.charter ? goodCh(charterNow(s), it, k) : 1;
+const charterWorth = (s, it, k) => s.charter ? goodCh(charterNow(s), it, k) * (penalized(s) ? CHARTER.penalty : 1) : 1;
 /* A clause in words, in the skin in use: "Smelters: 20% faster". */
 function clauseText(c) {
   const up = c.m > 0, x = Math.round(Math.abs(c.m) * 100) + '%', [a, b] = c.t.split(':'), more = up ? 'more' : 'less';
@@ -2422,7 +2422,7 @@ function demo(s) {
   return out;
 }
 /* ---------- simulation ---------- */
-const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)); // Overclock and prestige: the whole floor runs faster
+const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)) * (penalized(s) ? CHARTER.penalty : 1); // Overclock and prestige: the whole floor runs faster; a charter's penalty, slower
 const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt) * (1 + charterSum(s, 'belt')) * clock(s); // tiles per second
 /* Goods a belt tile holds: three, and Deeper belts add one each. They sit closer, so a belt carries more a second and a
    jam holds more goods before it backs up. */
@@ -2908,7 +2908,7 @@ function createSim(s) {
 
   sim.step = function () {
     if (held(s)) return; // a run with Charters on waits for its first pick
-    const ch = charterNow(s); // a new pick or the penalty changes what buildings get
+    const ch = charterNow(s); // a new pick, or the penalty ending the old charter, changes what buildings get
     if (sim.mods.length !== s.rooms.length || ch !== sim.ch) { sim.ch = ch; sim.refresh(); }
     if (sim.payN !== s.staff.length) { sim.pay = payroll(s); sim.payN = s.staff.length; }
     sim.B = bonuses(s); sim.route = routeLevel(s); sim.ahead = sim.route ? new Map() : null;
@@ -3367,7 +3367,7 @@ const api = {
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
+  CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
