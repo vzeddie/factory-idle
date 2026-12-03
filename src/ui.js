@@ -1512,7 +1512,7 @@ function renderInspector() {
         if (result(F.setIntake(S, r, i, next))) changed();
       }, { class: 'chip', 'aria-pressed': String(c.ins.includes(k)) }))));
     }
-    const fee = () => c.retooled ? 'Sides' : `Sides · {research:retool/l} ${money(F.retoolCost(c.t))} once`;
+    const fee = () => c.retooled ? 'Sides' : `Sides · {research:retool/l} ${money(F.retoolCost(S, c.t))} once`;
     if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool')) {
       const roles = F.sidesOf(c);
       const tap = k => { // the next role for side k that makes a working machine: alone, or swapped with the side that had it
@@ -1528,7 +1528,7 @@ function renderInspector() {
         toast('That side can’t change');
       };
       kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k)}`, () => tap(k),
-        { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) }))));
+        { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) }))));
     }
     if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
       const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0, three = F.feature(S, 'retool3'), inMode = three && ui.edgeMode === 'in';
@@ -1536,7 +1536,7 @@ function renderInspector() {
       const body = F.footTiles(r, i, c.t, c.d).map(j => cellAt(j % W - x0, ((j / W) | 0) - y0, el('span', { class: 'foot' })));
       const edges = F.footPorts(S.rooms[r], r, i).map(p => cellAt(p.j % W - x0 + F.DX[p.side], ((p.j / W) | 0) - y0 + F.DY[p.side],
         btn(p.kind === 'closed' ? '×' : (p.kind === 'out' ? ARROW_OUT : ARROW_IN)[p.side], () => { if (result((inMode ? F.setIn : F.setOut)(S, r, i, p.j, p.side))) changed(); },
-          { class: 'chip side ' + p.kind, 'aria-pressed': String(inMode ? p.kind === 'in' : p.kind === 'out'), 'aria-label': p.kind === 'out' ? 'The output' : inMode ? (p.kind === 'in' ? 'Input: tap to close or to choose it alone' : 'Closed: tap to open') : 'Make this the output', 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) })));
+          { class: 'chip side ' + p.kind, 'aria-pressed': String(inMode ? p.kind === 'in' : p.kind === 'out'), 'aria-label': p.kind === 'out' ? 'The output' : inMode ? (p.kind === 'in' ? 'Input: tap to close or to choose it alone' : 'Closed: tap to open') : 'Make this the output', 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) })));
       if (three) kids.push(line(['out', 'in'].map(m => btn(m === 'out' ? 'Move output' : 'Choose inputs', () => { ui.edgeMode = m; renderInspector(); }, { class: 'chip', 'aria-pressed': String((ui.edgeMode || 'out') === m) })),
         el('span', { class: 'dim' }, c.inAt ? `Takes goods on ${c.inAt.length} of ${F.portsOf(c.t)} edges` : 'Takes goods on every edge')));
       kids.push(line(el('span', { class: 'dim' }, fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},36px)` }, body, edges)));
