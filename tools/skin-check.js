@@ -114,6 +114,13 @@ async function walk(browser, save) {
       await page.evaluate(() => { document.getElementById('modal').hidden = true; });
     }
   }
+  // The charter's other phases: the penalty, then a run's first pick, which holds the floor (and the pause button).
+  for (const phase of ['penalty', 'held']) {
+    await page.evaluate(ph => { const c = window.FoundryDebug.state.charter; c.left = 0; if (ph === 'held') c.now = null; }, phase);
+    await press(await page.$('#tabs button[data-tab="journal"]'));
+    for (const tab of ['charters', 'ledger']) { await press(await page.$(`#ptabs button[data-tab="${tab}"]`)); await wait(400); await grab('#panel'); }
+    await press(await page.$('#pause')); await grab('#toast'); await grab('#hud');
+  }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))

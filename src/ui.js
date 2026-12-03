@@ -691,7 +691,8 @@ function hud() {
   $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`));
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
-  $('pausebar').hidden = !ui.paused; $('app').classList.toggle('paused', ui.paused);
+  const stopped = ui.paused || F.held(S); // a run with Charters on waits for its first pick
+  $('pausebar').hidden = !stopped; $('app').classList.toggle('paused', stopped);
   $('undo').disabled = !ui.undo.length; $('undon').textContent = ui.undo.length || '';
   $('redo').disabled = !ui.redo.length; $('redon').textContent = ui.redo.length || '';
   // Jams: a count on the paused row's button for this room, and a red mark on every room that has one.
@@ -718,10 +719,10 @@ function hud() {
   $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : free ? 'free' : 'speed';
   $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
   if (free && !S.told.fast && !DEV) { S.told.fast = 1; toast(`2× speed is free until you buy the ${ROOMS[F.FAST.rooms - 1].n}: tap the speed button`); }
-  $('pausex').textContent = ui.paused ? '▶' : '⏸';
+  $('pausex').textContent = stopped ? '▶' : '⏸';
   $('warnoff').hidden = ui.warn;
-  $('pause').setAttribute('aria-pressed', String(ui.paused));
-  $('pause').setAttribute('aria-label', ui.paused ? 'Resume' : 'Pause');
+  $('pause').setAttribute('aria-pressed', String(stopped));
+  $('pause').setAttribute('aria-label', stopped ? 'Resume' : 'Pause');
   const ready = F.ideas(S).some(t => F.ideaState(S, t) === 'open' && S.rp >= F.ideaCost(S, t));
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
@@ -829,7 +830,9 @@ function cycleSpeed() {
   ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
-function togglePause() { ui.paused = !ui.paused; buzz(); hud(); toast(ui.paused ? 'Paused: you can still build and undo' : 'Running'); }
+function togglePause() {
+  if (F.held(S)) { toCharters(); return toast('Pick {charter/a} to start the {factory}'); }
+  ui.paused = !ui.paused; buzz(); hud(); toast(ui.paused ? 'Paused: you can still build and undo' : 'Running'); }
 const researching = () => F.feature(S, 'labs') || Object.keys(S.research).length > 0;
 function armed(key) { // two-tap confirmation for anything that can't be undone
   if (ui.arm === key) { ui.arm = null; return true; }
@@ -1512,9 +1515,9 @@ function renderInspector() {
     if (power) kids.push(line(el('span', { class: 'dim' }, power)));
     const smog = smogText(c, r, i);
     if (smog) kids.push(line(el('span', { class: 'dim' }, smog)));
-    const deal = charterOn(c, r, i);
-    if (deal.good.length) kids.push(line(el('span', { class: 'dim' }, '{Charter}: ' + deal.good.join(', '))));
-    if (deal.bad.length) kids.push(el('p', { class: 'bad' }, '{Charter}: ' + deal.bad.join(', ')));
+    const deal = charterOn(c, r, i), says = F.charterPhase(S) === 'penalty' ? '{Charter} penalty: ' : '{Charter}: ';
+    if (deal.good.length) kids.push(line(el('span', { class: 'dim' }, says + deal.good.join(', '))));
+    if (deal.bad.length) kids.push(el('p', { class: 'bad' }, says + deal.bad.join(', ')));
     const crew = staffOn(c, r, i);
     if (crew.good) kids.push(line(el('span', { class: 'dim' }, '{Staff}: ' + crew.good)));
     if (crew.bad) kids.push(el('p', { class: 'bad' }, 'Flaws: ' + crew.bad));
@@ -1699,7 +1702,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id]) => btn(FW.word('tab', id), () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
+const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
   intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
@@ -1826,40 +1829,71 @@ function countsText(info) {
   if (on < need) return `This run has ${on} of ${need} {pressure/s} on: starting over keeps you at prestige ${lvl}.`;
   return `Buy the ${hangar} for this run to count. Starting over before then keeps you at prestige ${lvl}.`;
 }
-/* Journal > Charters: the charter in force, its clock, and the offer to pick from. */
-const charterLeft = () => { const c = F.charterOf(S); return !c ? 0 : c.offer ? c.left : c.left - F.CHARTER.grace; };
-const charterSig = () => { const c = F.charterOf(S); return c ? [c.now ? 1 : 0, c.offer ? c.rolls : '-', +F.lapsed(S), F.rerollsOf(S)].join('') : ''; };
-// The Journal's buttons: a dot while a pick is due, flashing red once the charter has lapsed.
+/* Journal > Charters: the charter's clock as a bar (green: its term; yellow: lapsed, the old charter holding while a
+   pick is due; red: the penalty) with a marker at now, the charter in force, the next one's length, and the offer. */
+const hms = sec => { sec = Math.max(0, Math.ceil(sec)); return `${Math.floor(sec / 3600)}:${String(Math.floor(sec % 3600 / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; };
+const charterLeft = () => { const c = F.charterOf(S), ph = F.charterPhase(S); return ph === 'term' ? c.left - F.CHARTER.grace : ph === 'lapsed' ? c.left : 0; };
+const PHASE = {
+  held: { h: 'Pick your first {charter}', now: () => 'Pick {charter/a} below to start the {factory}', more: 'The {factory} waits for your pick, like a pause. You can still build.' },
+  term: { h: '{Charter} in force', now: t => `Within {charter} time – ${t} left`, more: 'When the time is up, three new {charter/s} are offered, and this one holds for 3 hours more while you pick.' },
+  lapsed: { h: '{Charter} up for renewal', now: t => `{Charter} {lapse} – ${t} until the penalty`, more: 'This {charter} still holds. Pick a new one below before the penalty.' },
+  penalty: { h: 'Penalty!', now: () => 'Penalty – every {boon} and {demerit} works as a 50% {demerit} until you pick', more: 'Until you pick a new {charter} below, every {boon} and {demerit} of this one works as a 50% {demerit}: its {boon/s} turn bad, and any {demerit} worse than 50% eases to 50%.' },
+};
+const phaseNow = () => tr(PHASE[F.charterPhase(S)].now(hms(charterLeft())));
+const RED = 0.15; // the penalty's share of the bar: it lasts until a pick
+const charterRun = c => (c.now ? c.term : c.len * 3600) + F.CHARTER.grace;
+const charterMark = () => { const c = F.charterOf(S), ph = F.charterPhase(S); return ph === 'penalty' ? 1 - RED / 2 : ph === 'held' ? 0 : (1 - RED) * (1 - c.left / charterRun(c)); };
+const at = x => (x * 100).toFixed(2) + '%';
+function charterBar(c) {
+  const g = (1 - RED) * (charterRun(c) - F.CHARTER.grace) / charterRun(c), y = 1 - RED - g, hours = h => `${h}h`;
+  const seg = (k, w, label) => [el('i', { class: k, style: `width:${at(w)}` }), el('span', { style: `width:${at(w)}` }, label)];
+  const [gi, gl] = seg('g', g, hours((charterRun(c) - F.CHARTER.grace) / 3600)), [yi, yl] = seg('y', y, hours(F.CHARTER.grace / 3600)), [ri, rl] = seg('r', RED, 'penalty');
+  return el('div', { class: 'cbar', 'aria-hidden': 'true' }, el('div', { class: 'cbar-track' }, gi, yi, ri, el('b', { 'data-cmark': 1, style: `left:${at(charterMark())}` })), el('div', { class: 'cbar-lab dim' }, gl, yl, rl));
+}
+const charterSig = () => { const c = F.charterOf(S); return c ? [F.charterPhase(S), c.offer ? c.rolls : '-', F.rerollsOf(S), c.len, +F.feature(S, 'charterlen')].join('') : ''; };
+// The Journal's buttons: pulsing yellow while a pick is due (or the first one, before the floor starts), red under the penalty.
 function charterFlags(b) {
-  const c = F.charterOf(S), gone = F.lapsed(S);
-  b.classList.toggle('alarm', gone);
-  if (c && c.offer && !gone) b.classList.add('ping'); else if (b.dataset.tab === 'charters') b.classList.remove('ping'); // the Journal's own dot is also for milestones
+  const ph = F.charterPhase(S);
+  b.classList.toggle('alarm', ph === 'penalty');
+  b.classList.toggle('warn', ph === 'held' || ph === 'lapsed');
 }
 const clauseList = list => el('div', { class: 'clauses' },
   ...list.filter(c => c.m > 0).map(c => el('p', { class: 'good' }, '+ ' + F.clauseText(c))),
   ...list.filter(c => c.m < 0).map(c => el('p', { class: 'bad' }, '− ' + F.clauseText(c))));
+function charterLength(c) {
+  const [lo, hi] = F.CHARTER.lens, hs = [];
+  for (let h = lo; h <= hi; h++) hs.push(btn(h + 'h', () => { if (result(F.setCharterLen(S, h))) { buzz(); renderPanel(); } }, { class: h === c.len ? 'primary' : '', 'aria-pressed': String(h === c.len) }));
+  return el('div', { class: 'card' }, el('div', { class: 'row' }, el('h3', { class: 'grow' }, 'Next {charter} runs'), ...hs),
+    el('p', { class: 'dim' }, 'From your next pick. Whatever its length, the penalty comes 3 hours after it ends.'));
+}
 function charterBody() {
-  const c = F.charterOf(S), gone = F.lapsed(S), out = [];
+  const c = F.charterOf(S), ph = F.charterPhase(S), P = PHASE[ph], out = [];
   if (!c) return out;
-  out.push(el('div', { class: gone ? 'card lapsed' : 'card' },
-    el('div', { class: 'row' }, el('h3', { class: 'grow' }, gone ? '{Lapse}!' : c.now ? '{Charter} in force' : 'No {charter} yet'),
-      !gone && el('span', { class: 'tag', 'data-charter': 1 }, clock(charterLeft()))),
-    gone ? el('p', { class: 'bad' }, 'The whole {factory} runs at half speed, and goods sell and teach for half, until you pick a new {charter} below.')
-      : el('p', { class: 'dim' }, c.offer ? `Pick a new {charter} below before the clock runs out. If you don’t: {lapse}. Half speed, and goods sell and teach for half, until you pick one.`
-        : 'Up for renewal when the clock runs out. Then you have 3 hours to pick the next.'),
-    c.now && !gone && clauseList(c.now)));
+  out.push(el('div', { class: 'card ' + (ph === 'penalty' ? 'lapsed' : ph === 'term' ? '' : 'due') },
+    el('h3', {}, P.h), charterBar(c),
+    el('p', { class: ph === 'penalty' ? 'bad' : ph === 'term' ? 'good' : 'due', 'data-charter': 1 }, phaseNow()),
+    el('p', { class: 'dim' }, P.more),
+    c.now && clauseList(F.charterNow(S)))); // under the penalty, as the clauses work now
+  if (F.feature(S, 'charterlen')) out.push(charterLength(c));
   if (c.offer) {
     const left = F.rerollsOf(S) - c.rolls;
     out.push(el('div', { class: 'row' }, el('h3', { class: 'grow' }, 'On offer'),
       btn(`Reroll (${left} left)`, () => { if (result(F.rerollCharter(S))) { buzz(); renderPanel(); } }, { class: 'primary', disabled: left < 1 })));
     c.offer.forEach((list, k) => out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, el('h3', { class: 'grow' }, `${list.filter(x => x.m > 0).length} {boon/s}, ${list.filter(x => x.m < 0).length} {demerit/s}`),
-        btn('Pick', () => { if (result(F.pickCharter(S, k))) { toast('{Charter} picked: it runs 3 hours'); changed(); renderPanel(); } }, { class: 'primary' })),
+        btn('Pick', () => {
+          const first = ph === 'held';
+          if (!result(F.pickCharter(S, k))) return;
+          if (first) ui.paused = false; // the first pick starts the floor
+          toast(`{Charter} picked: it runs ${c.term / 3600} hours${first ? '. The {factory} starts' : ''}`); changed(); renderPanel();
+        }, { class: 'primary' })),
       clauseList(list))));
   }
-  out.push(el('p', { class: 'dim' }, 'A {charter} runs 3 hours; time away counts. New ones are sized to the {room/s} you own: more {boon/s} and {demerit/s}, and bigger ones, as the {factory} grows.'));
+  out.push(el('p', { class: 'dim' }, 'Time away counts. New {charter/s} are sized to the {room/s} you own: more {boon/s} and {demerit/s}, and bigger ones, as the {factory} grows.'));
   return out;
 }
+// Before the first pick a run with Charters on waits: this takes the player there.
+function toCharters() { ui.jtab = 'charters'; openPanel('journal'); }
 function prestigeCard() {
   const info = F.prestigeInfo(S), lvl = F.level(S);
   if (!info.ready) return null;
@@ -1957,9 +1991,9 @@ function levelCard() {
     has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
     has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:solar/s} come early, {build:generator/sl} with {research:alloys}; both are in the {menu:plant} menu.${F.mech(S, 'pollution') ? ' {Build:generator/s} make {smog} too.' : ''}`),
     lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
-    has('charters') && el('p', { class: 'dim' }, 'Pick your first {charter} in the {tab:journal}, under {Charter/s}: you have 3 hours. Inspect a building to see what the {charter} does to it.'),
+    has('charters') && el('p', { class: 'dim' }, 'The {factory} waits until you pick your first {charter}, in the {tab:journal} under {Charter/s}. Inspect a building to see what the {charter} does to it.'),
     has('purity') && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
-    btn('Start', () => { m.hidden = true; }, { class: 'primary' })));
+    btn('Start', () => { m.hidden = true; if (F.held(S)) toCharters(); }, { class: 'primary' })));
   m.hidden = false;
 }
 /* How much of everything there is to get has been got: research, milestones, goods, rooms, upgrades, tuning. */
@@ -2008,9 +2042,10 @@ function conditionsCard(p) {
     `{Machine/s} run at ${pct(c.keep)} of their speed on average; {depot/s} keep ${fmt(c.fixing)} of ${fmt(c.machines)} in repair.`, c.keep < 0.9));
   if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('{Rust}', c.rust < 0.05 ? 'none' : F.pure(S) ? `−${per(c.rust)} {purity}` : `−${rustValue(c.rust)} value`,
     `Goods arrive ${per(c.rust)} points less {pure} on average${F.pure(S) ? '' : `, worth ${rustValue(c.rust)} less: without {purity}, each point costs 2% of a good’s value`}.${p.rustLoss > 0 ? ` What they lose on the way to {build:seller/sl} costs ${cash(per(p.rustLoss))} /s.` : ''}`, c.rust >= 2));
-  const deal = F.charterOf(S);
-  if (deal) rows.push(row('{Charter}', F.lapsed(S) ? '{Lapse}' : deal.now ? `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}` : 'none yet',
-    F.lapsed(S) ? 'Half speed, and goods sell and teach for half, until you pick a new one in the {tab:journal}.' : deal.offer ? `Pick one in the {tab:journal} within ${span(deal.left)}. If you don’t: {lapse}, at half speed and half worth.` : `Up for renewal in ${span(deal.left - F.CHARTER.grace)}.`, F.lapsed(S) || !!deal.offer));
+  const deal = F.charterOf(S), ph = F.charterPhase(S);
+  if (deal) rows.push(row('{Charter}', ph === 'held' ? 'none yet' : ph === 'penalty' ? 'Penalty' : `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}`,
+    { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or every {boon} and {demerit} works as a 50% {demerit}.`, penalty: 'Every {boon} and {demerit} works as a 50% {demerit} until you pick a new one in the {tab:journal}.' }[ph],
+    ph !== 'term'));
   const out = [['generator', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
@@ -2434,7 +2469,8 @@ function liveMeters() {
   }
   for (const e of box.querySelectorAll('[data-now]')) e.textContent = tr(flowNow(F.MILESTONES.find(x => x.id === e.dataset.now)));
   for (const e of box.querySelectorAll('[data-wait]')) e.textContent = clock(S.wait);
-  for (const e of box.querySelectorAll('[data-charter]')) e.textContent = clock(charterLeft());
+  for (const e of box.querySelectorAll('[data-charter]')) e.textContent = phaseNow();
+  for (const e of box.querySelectorAll('[data-cmark]')) e.style.left = at(charterMark());
   for (const e of box.querySelectorAll('[data-rewait]')) e.textContent = clock(S.reroll.wait);
   const done = box.querySelectorAll('[data-done]');
   if (done.length) {
@@ -2504,6 +2540,7 @@ function adopt(next, withAway) {
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
   applySkin(); scheduleProject(50);
   if (!S.chosen) skinPicker(); // a new factory picks its look first
+  else if (F.held(S)) toCharters();
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
 /* A short absence is simply played through. A long one is owed until the player picks how to take it. */
@@ -2567,9 +2604,9 @@ const TOPIC = {
     { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {item:gear/sl} keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Building more needs {research:upkeep}.' },
     { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}.' }],
   charters: [
-    { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. Pick your first in the {tab:journal}, under {Charter/s}.' },
-    { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included. Then three new ones are offered, sized to the {room/s} you own, with one reroll.' },
-    { n: '{Lapse}', text: 'Leave the offer for 3 more hours and the {charter} ends in {lapse}: half speed, and goods sell and teach for half, until you pick. Inspect a building to see what the {charter} does to it.' }],
+    { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },
+    { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
+    { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: every {boon} and {demerit} of the old {charter} works as a 50% {demerit} until you pick. Inspect a building to see what the {charter} does to it.' }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
@@ -2662,7 +2699,7 @@ function frame(now) {
   const dt = Math.max(0, (now - last) / 1000); last = now;
   let pace = 1; // how fast the floor's animations run this frame
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
-  else if (ui.paused) { S.lastSeen = Date.now(); pace = 0; } // stopped: time passing while paused is not owed later
+  else if (ui.paused || F.held(S)) { S.lastSeen = Date.now(); pace = 0; } // stopped: time passing while paused, or waiting for a first charter, is not owed later
   else {
     const want = F.topSpeed(S, ui.speed), speed = want > 1 && !DEV ? F.spendWarp(S, dt, want) : want;
     // Goods, money and everything else run at full speed, but machines' flicker and the belts' chevrons top out
