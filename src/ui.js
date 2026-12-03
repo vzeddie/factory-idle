@@ -171,7 +171,7 @@ function draw(alpha, time) {
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, jamOf(c)));
         }
         A.tile(sg, c, {
-          ports: false, time: time + i * .13, working: c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'fixer' ? !!c.job : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
+          ports: false, time: time + i * .13, working: c.trip ? false : c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'fixer' || c.t === 'rebooter' ? !!c.job : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
         });
         sg.globalAlpha = 1;
@@ -221,8 +221,9 @@ function draw(alpha, time) {
         if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
         if (mods[i]) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
         if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
-        if (why) A.warn(sg, time, why === 'by');
-        else if (c.starved && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
+        if (c.trip) A.tripped(sg, c.trip, time); // stopped by an overloaded grid, with the time left
+        else if (why) A.warn(sg, time, why === 'by');
+        else if (c.starved && !c.trip && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
         if (refusing(c)) A.wrong(sg, c.oddIt, time);
         else if (jammed(c)) A.wrong(sg, c.fullIt, time);
         else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
@@ -247,7 +248,7 @@ function draw(alpha, time) {
     sg.fillStyle = 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
     sg.fillStyle = '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
   });
-  if (sel !== null && cells[sel] && cells[sel].t === 'fixer') { // a fixer's reach: a square, jams in it flagged red
+  if (sel !== null && cells[sel] && (cells[sel].t === 'fixer' || cells[sel].t === 'rebooter')) { // a fixer's (or rebooter's) reach: a square
     const reach = F.fixerStat(S, sim.mods, r, sel).reach, x0 = sel % def.w, y0 = (sel / def.w) | 0;
     for (let j = 0; j < cells.length; j++) {
       const x = j % def.w, y = (j / def.w) | 0;
@@ -292,12 +293,12 @@ function draw(alpha, time) {
   present();
 }
 
-/* Each fixer's helper, where it is on its round (see F.FIXER): home by the shed, on the way, at work on a jammed
-   machine, or bringing what it took away back. A claw draws the arm it hangs from; a drone flies an arc. */
+/* Each fixer's (and rebooter's) helper, where it is on its round (see F.FIXER): home by the shed, on the way, at work on
+   a jammed (tripped) machine, or bringing what it took away back. A claw draws the arm it hangs from; a drone flies an arc. */
 function drawHelpers(r, time) {
   const def = ROOMS[r], cells = S.rooms[r];
   cells.forEach((c, i) => {
-    if (!c || c.t !== 'fixer') return;
+    if (!c || (c.t !== 'fixer' && c.t !== 'rebooter')) return;
     const st = F.fixerStat(S, sim.mods, r, i), tier = st.tier, job = c.job;
     const hx = (i % def.w) * T + T / 2, hy = ((i / def.w) | 0) * T + T / 2;
     let x = hx, y = hy, f = 0, o = { dir: 1 };
@@ -734,18 +735,23 @@ function powerMeter() {
   const m = $('pow');
   if (!m) return;
   const have = F.supplied(S, roomNow()), want = S.pw.use, v = F.voltage(S, roomNow());
-  $('powx').textContent = '⚡' + pct(want > 0 ? Math.min(9.99, have / want) : 1); $('powl').textContent = tr(v < 1 ? ' {brownout}' : ' {power}');
-  m.classList.toggle('over', v < 1); m.classList.toggle('near', v >= 1 && want > have * 0.85);
-  m.setAttribute('aria-label', tr(`{Power}: ${per(have)} {kW} for ${per(want)} {kW} drawn${v < 1 ? `, everything at ${pct(v)} speed` : ''}. Tap for details`));
+  const down = S.rooms.reduce((n, cells, r) => n + F.tripsIn(S, r).length, 0); // tripped, every room
+  $('powx').textContent = '⚡' + pct(want > 0 ? Math.min(9.99, have / want) : 1);
+  $('powl').textContent = tr((v < 1 ? ' {brownout}' : ' {power}') + (down ? ` · ${down} {tripped}` : ''));
+  m.classList.toggle('over', v < 1 || down > 0); m.classList.toggle('near', v >= 1 && !down && want > have * 0.85);
+  m.setAttribute('aria-label', tr(`{Power}: ${per(have)} {kW} for ${per(want)} {kW} drawn${v < 1 ? `, everything at ${pct(v)} speed` : ''}${down ? `, ${down} {tripped}` : ''}. Tap for details`));
 }
 function powerTip() {
   const v = F.voltage(S, roomNow()), plants = Math.max(0, S.pw.gen);
   toggleTip($('pow'), `Your {floor} draws ${per(S.pw.use)} {kW}. The {mains} {mainsgive} ${per(F.mains(S, roomNow()))} {kW} and your {generator/s} and {panel/s} ${per(plants)} {kW}. ` +
-    (v < 1 ? `That is not enough, so everything that draws {power} runs at ${pct(v)} of its speed. ` : 'That is enough to run everything at full speed. ') +
+    (v < 1 ? `That is not enough, so everything that draws {power} runs at ${pct(v)} of its speed, and ${tripRate(v)} ` : 'That is enough to run everything at full speed. ') +
     `{Purchaser/s} and {machine/s} draw {power} while they work: ${gerund('smelt', 1)} 2 {kW}, ${gerund('parts', 1)} 1, ${gerund('combine', 1)} 1.5, ${gerund('assemble', 1)} 3, {purchaser/a} 0.5. ` +
     '{Build:solar/s} make 2 {kW} each; {build:generator/sl} 8 {kW} while they burn, and {smog}. Every {room} adds {mains}. ' +
     `${title('power:all', true)} {onstaff} cut what the buildings around them draw, and ${FW.article(title('mains:room'))} raises the {mains} of their {room}.`);
 }
+const mmss = t => { t = Math.ceil(t); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+/* How often something trips at this voltage (see F.TRIP), as a sentence's end. */
+const tripRate = v => `over by ${pct(F.overload(v))}, {trip/a} stops something about every ${Math.round(F.TRIP.every / F.overload(v))} s for ${F.TRIP.time / 60} minutes unless you {reboot} it.`;
 function smogTip() {
   const clear = F.clearing(S, sim.B, roomNow()), made = Math.max(0, S.smog), L = F.levyOf(made, clear);
   toggleTip($('smog'), `Your {factory} makes ${per(made)} {smog} a second and the {air} of your {room/s} clears ${per(clear)} (${pct(made / clear)}). ` +
@@ -914,7 +920,7 @@ const MENUS = [
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', show: null, list: () => ['solar', 'generator', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
+  { id: 'plant', show: null, list: () => ['solar', 'generator', 'rebooter', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1225,6 +1231,7 @@ const HELP = {
   depot: ['Keeps {machine/s} in repair', 'Uses {item:gear/la}, fed from any side, every 10 seconds. While it works, {machine/s} on the 8 tiles around it don\'t {wear}, and {worn} ones come back to new.'],
   generator: ['{Item:coal} into {power}', 'Burns {item:coal/l}, fed from any side, one every 4 seconds. While it burns it makes 8 {kW} of {power}, and {smog}.'],
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
+  rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
   scrubber: ['Halves {smog} nearby', 'Burns {item:flux/l}, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their {smog}.'],
 };
@@ -1331,7 +1338,13 @@ function status(c, r, i) {
     if (!j) return ['Watching for jams', 'good'];
     return [['On the way to the ' + name, 'Fixing the ' + name, 'Coming back'][j.ph], j.ph === 1 ? 'good' : 'accent'];
   }
+  if (c.t === 'rebooter') {
+    const j = c.job, t = j && S.rooms[r][j.at], name = t && F.isMachine(t.t) ? MACHINES[t.t].n.toLowerCase() : t ? '{purchaser}' : '{machine}';
+    if (!j) return ['Watching for {trip/s}', 'good'];
+    return [['On the way to the ' + name, 'Seeing to the ' + name, 'Coming back'][j.ph], j.ph === 1 ? 'good' : 'accent'];
+  }
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {item:gear/sl}', 'bad'];
+  if (c.trip) return [`{Tripped}: back by itself in ${mmss(c.trip)}`, 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
     const m = MACHINES[c.t], short = m.in.filter(k => !(c.inv[k] && c.inv[k].length >= F.need(m, k))).map(lower);
@@ -1442,6 +1455,11 @@ function renderInspector() {
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
+    if (c.t === 'rebooter') {
+      const st = F.fixerStat(S, mod ? sim.mods : null, r, i);
+      kids.push(line(el('span', {}, `Reach ${st.reach} tiles · looks every ${+st.every.toFixed(1)} s`)));
+      kids.push(line(el('span', { class: 'dim' }, `${fmt(S.runs.rebooter || 0)} {trip/s} seen to so far`)));
+    }
     if (c.t === 'fixer') {
       const st = F.fixerStat(S, mod ? sim.mods : null, r, i);
       kids.push(line(el('span', {}, `Reach ${st.reach} tiles · looks every ${+st.every.toFixed(1)} s`)));
@@ -1494,6 +1512,7 @@ function renderInspector() {
         }, { class: 'chip', 'aria-pressed': String(manual), 'aria-label': manual ? 'Set by hand: tap to go back to automatic' : 'Automatic: tap to set by hand' }),
         sideEditor(ui.draft.p, kind, apply)));
     }
+    if (c.trip) actions.unshift(btn('{Reboot}', () => { if (result(F.reboot(S, r, i))) changed(); }, { class: 'primary', 'data-act': 'reboot' })); // free, paused too
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     // A line stuck behind a good nothing ahead will take, or a machine full of the wrong mix, can be emptied by hand. The goods are lost.
     if (c.q || c.lanes || F.isMachine(c.t)) actions.push(btn('Clear goods', () => {
@@ -1853,6 +1872,8 @@ function conditionsCard(p) {
   }
   if (F.mech(S, 'power')) rows.push(row('{Power}', p.volt < 0.995 ? `${pct(p.volt)} speed` : 'full speed',
     `${per(c.use)} {kW} drawn against ${per(c.mains + c.gen)} {kW} ({mains} ${per(c.mains)}, {generator/s} and {panel/s} ${per(c.gen)}).${p.volt < 0.995 ? ' Short of {power}, everything runs this much slower.' : ''}`, p.volt < 0.995));
+  const trips = F.mech(S, 'power') ? sum(S.tripped) : 0, down = trips ? S.rooms.reduce((n, cells, r) => n + F.tripsIn(S, r).length, 0) : 0;
+  if (trips) rows.push(row('{Trip/s}', `${fmt(trips)} this run`, `${fmt(Math.round(S.lost.trip / 60))} {machine}-minutes lost to them so far${down ? `; ${down} {tripped} now` : ''}.${p.volt < 0.995 ? ' At this draw, ' + tripRate(p.volt) : ''}`, down > 0));
   if (F.mech(S, 'wear') && c.machines) rows.push(row('{Wear}', `${pct(c.wear)} {worn}`,
     `{Machine/s} run at ${pct(c.keep)} of their speed on average; {depot/s} keep ${fmt(c.fixing)} of ${fmt(c.machines)} in repair.`, c.keep < 0.9));
   if (F.mech(S, 'rust') && c.rust !== null) rows.push(row('{Rust}', c.rust < 0.05 ? 'none' : `−${per(c.rust)} {purity}`,
