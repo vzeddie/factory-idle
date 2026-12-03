@@ -43,6 +43,10 @@ function lateGame() {
   put(1, 0, 8, 'buyer', 1, { ore: 'copper_ore' }); put(1, 1, 8, 'belt', 1); put(1, 2, 8, 'crucible', 1); put(1, 3, 8, 'belt', 1); put(1, 4, 8, 'seller', 3);
   put(1, 6, 8, 'bigsell', 1); put(1, 0, 10, 'biglab', 1); put(1, 4, 10, 'center', 1); put(1, 9, 10, 'lift', 1, { to: 2, at: at(2, 1, 1) });
   put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
+  // A charter in force with a clause of every kind, half boons and half demerits, and the next offer open.
+  F.charterOf(s); F.pickCharter(s, 0);
+  s.charter.now = F.CLAUSES.map(([k, , list], j) => ({ k, t: list(s)[0], m: j % 2 || k === 'cost' ? -0.2 : 0.2 })).filter(c => c.t);
+  s.charter.left = F.CHARTER.grace - 60; F.charterOf(s);
   F.createSim(s).run(120);
   s.rooms[1][0].trip = 100; s.tripped.crusher = 3; s.lost.trip = 600; // a tripped machine, for its mark, Reboot and the Ledger's line
   s.hist.pts = [[1000, 10, 1], [1300, 5000, 300], [1600, 20000, 800], [1900, 90000, 2000]];
@@ -109,6 +113,13 @@ async function walk(browser, save) {
       if (await press(await page.$('#modal button.primary'))) await grab('#modal');
       await page.evaluate(() => { document.getElementById('modal').hidden = true; });
     }
+  }
+  // The charter's other phases: the penalty, then a run's first pick, which holds the floor (and the pause button).
+  for (const phase of ['penalty', 'held']) {
+    await page.evaluate(ph => { const c = window.FoundryDebug.state.charter; c.left = 0; if (ph === 'held') c.now = null; }, phase);
+    await press(await page.$('#tabs button[data-tab="journal"]'));
+    for (const tab of ['charters', 'ledger']) { await press(await page.$(`#ptabs button[data-tab="${tab}"]`)); await wait(400); await grab('#panel'); }
+    await press(await page.$('#pause')); await grab('#toast'); await grab('#hud');
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
