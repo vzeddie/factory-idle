@@ -24,7 +24,7 @@ const SKINS = [
   { id: 'forestry', n: 'Greenwood', d: 'A tree nursery that grows seed into saplings, crosses and grafts new trees, and plants woodland. Every good comes with a true fact.', ready: true, first: true, edu: true },
   { id: 'reef', n: 'Living Reef', d: 'A coral nursery that rears spawn into larvae, crosses and grows corals, and plants them out as reefs. Every good comes with a true fact.', ready: true, first: true, edu: true },
   { id: 'encore', n: 'Encore', d: 'A band on the rise, turning hums and beats into songs and albums, and taking them on a world tour.', ready: true },
-  { id: 'stardust', n: 'Stardust', d: 'The cosmos at work: stars fuse hydrogen into heavier elements, supernovae and neutron-star mergers forge the rest, and it all comes together as rocky planets. Every good comes with a true fact.', first: true, edu: true },
+  { id: 'stardust', n: 'Stardust', d: 'The cosmos at work: stars fuse hydrogen into heavier elements, supernovae and neutron-star mergers forge the rest, and it all comes together as rocky planets. Every good comes with a true fact.', ready: true, first: true, edu: true },
 ];
 
 const DICT = {
@@ -759,7 +759,7 @@ const FACTS = {
   stardust: {
     item: {
       iron_ore: ['Hydrogen is about three-quarters of the ordinary matter in the universe by mass, and nearly all of it was made in the first minutes after the Big Bang.'],
-      copper_ore: ['Neon is the fifth most common element in the Milky Way by mass, yet rare on Earth: as a light gas that forms no compounds, most of it escaped.', 'Game licence: stars make their own neon, from carbon; none is gathered and fed in.'],
+      copper_ore: ['Neon is the fifth most abundant element in the Milky Way by mass, yet scarce on Earth: as a light gas that forms no compounds, most of it escaped.', 'Game licence: stars make their own neon, from carbon; none is gathered and fed in.'],
       coal: ['Stars are born in giant molecular clouds of cold hydrogen gas, often at 10 to 20 degrees above absolute zero.'],
       sand: ['Dust is only about one per cent of the mass of interstellar matter, yet its grains, mostly smaller than a micrometre, hide much of the Milky Way’s disk from view.'],
       gold_ore: ['The first neutron-star merger seen in gravitational waves, GW170817, was caught on 17 August 2017 and then watched in light from gamma rays to radio.'],
@@ -770,7 +770,7 @@ const FACTS = {
       slag: ['The Crab Nebula is the wreck of a star seen to explode by Chinese astronomers in 1054, and it is still expanding at over 1,000 km a second.'],
       scrap: ['No element heavier than lead has a stable isotope, though thorium and uranium decay so slowly that much of what Earth was born with remains.'],
       iron_ingot: ['Helium was found in the Sun before it was found on Earth: Lockyer named it in 1868 from a yellow line in sunlight, and Ramsay isolated it in 1895.'],
-      copper_ingot: ['Magnesium is made in massive stars late in their lives, and is one of the ten most common elements in the Milky Way.'],
+      copper_ingot: ['Magnesium is made in massive stars late in their lives, and is one of the ten most abundant elements in the Milky Way.'],
       glass: ['In 2023 the James Webb Space Telescope found water, carbon dioxide, ammonia, methane and methanol frozen onto dust grains deep in the Chamaeleon I cloud.'],
       gold_ingot: ['Much of Earth’s gold was probably forged in neutron-star mergers, though some may come from rare kinds of supernova; the debate is still open.'],
       aluminium: ['A Type Ia supernova makes typically around half a Sun’s mass of radioactive nickel-56, whose decay keeps it glowing for months.'],
