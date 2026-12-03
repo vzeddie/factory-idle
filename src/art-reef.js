@@ -386,6 +386,16 @@ function fixer(g, c, time, on) { // a dive ladder: the diver's mask hangs on it 
   if (on) { const w = step(time, 3, 2); px(g, 17, 3, 6 - w, 5, L); px(g, 18, 4, 4 - w, 3, '#e8322a'); px(g, 18 + (w ? 0 : 1), 4 + (w ? 1 : 0), 2, 1, '#ffffff'); }
   else { px(g, 2, 8, 6, 4, L); px(g, 3, 9, 4, 2, '#5ac8e8'); px(g, 3, 9, 4, 1, '#ffffff'); } // the mask on its hook
 }
+function rebooter(g, c, time, on) { // a dosing pump: a pump head on a jug of kalkwasser, dripping into the water while the diver is out
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+  px(g, 3, 8, 10, 14, L); px(g, 4, 9, 8, 12, '#e8f0f2'); px(g, 4, 9, 8, 1, '#ffffff'); px(g, 4, 15, 8, 6, '#cfe0e4'); // the jug of limewater
+  px(g, 6, 5, 4, 4, L); px(g, 7, 6, 2, 2, PVC);
+  px(g, 13, 10, 9, 8, L); px(g, 14, 11, 7, 6, '#3a5a6a'); px(g, 15, 12, 3, 3, on ? (step(time, 3, 2) ? '#8dff96' : '#2a6a3a') : '#2a6a3a'); // the pump head and its lamp
+  px(g, 9, 4, 9, 1, L); px(g, 17, 4, 1, 6, L); // the tube
+  px(g, 13, 19, 9, 3, L); px(g, 14, 20, 7, 1, WATER);
+  if (on) px(g, 19, 18 - step(time, 4, 3), 1, 1, WATER_HI); // a drip
+}
+const TRIP = ['00100', '00100', '01110', '01110', '11111', '11111', '01110']; // a drop: calcium run short
 const DIVER = ['...oooo...', '..okkkko..', '.oyyyyyyo.', '.oybbbbyo.', '.oyyyyyyo.', '..okkkko..', '.onkkkkno.',
   'okkkrrkkko', '.okkkkkko.', '.okkookko.', 'oyyo..oyyo']; // hood, mask, a yellow tank and fins
 const HELPER_INK = { figure: DIVER, n: '#ffd23f', y: '#ffd23f', s: '#e0a878', e: '#1b1210', b: '#5ac8e8', B: '#2a5a7a', k: '#1e2a3a', r: '#e8322a', m: PVC, l: '#ffffff' };
@@ -396,7 +406,7 @@ A.addSkin('reef', {
   deck: ['#e8d4a0', '#7a6a52'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: K.claw, drone: K.drone, ink: HELPER_INK }, boom: [PVC, '#2a5a7a'], // a diver, a lift bag's arm, an ROV
   person: { rows: PERSON, shirts: SHIRTS, mat: '#123a4a', visor: '#5ac8e8' },
   coin: COIN, flask: SCOPE, spark: SPARK,

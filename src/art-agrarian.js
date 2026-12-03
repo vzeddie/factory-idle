@@ -484,6 +484,16 @@ function fixer(g, c, time, on) { // a bell post: the handyman's hat hangs on its
   if (!on) { px(g, 4, 7, 5, 4, L); px(g, 5, 8, 3, 2, STRAW); px(g, 5, 9, 3, 1, BARN); px(g, 2, 11, 9, 2, L); px(g, 3, 11, 7, 1, STRAW); } // the hat on it
   for (let k = 0; k < 3; k++) px(g, 4 + k * 2, 16, 1, 3, OAK_HI); // tally marks of jobs done
 }
+function rebooter(g, c, time, on) { // a water trough: the bucket hangs on its post while the hand is home, and is gone, ripples spreading, while they are out
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+  px(g, 2, 11, 20, 10, L); px(g, 3, 12, 18, 8, OAK); px(g, 3, 12, 18, 1, OAK_HI); px(g, 3, 19, 18, 1, '#5a3a1a'); // the trough
+  px(g, 4, 13, 16, 3, '#3a7ab0'); px(g, 4, 13, 16, 1, '#8ac4e8'); // the water
+  if (on) { const k = step(time, 4, 3); px(g, 9 - k, 14, 2 + k * 2, 1, '#cfe8f8'); }
+  for (const x of [4, 18]) { px(g, x, 20, 2, 3, L); }
+  px(g, 19, 2, 3, 10, L); px(g, 20, 2, 1, 10, OAK_HI); // the post
+  if (!on) { px(g, 14, 4, 6, 1, L); px(g, 14, 5, 5, 5, L); px(g, 15, 6, 3, 3, '#9aa0aa'); px(g, 15, 6, 3, 1, '#c8ccd4'); } // the bucket on its hook
+}
+const TRIP = ['01110', '11011', '10001', '10001', '10001', '11011', '11011']; // a horseshoe: a balk
 const FARMHAND = ['...oooo...', '..oyyyyo..', 'ooyyyyyyoo', 'oyyyyyyyyo', 'oooooooooo', '..osesso..', '..osssso..', '.obbbbbbo.',
   'osbBbbBbso', '.obbbbbbo.', '..oboobo..']; // a straw hat with a wide brim, and overalls
 function pigeon(g, time, o) { // a carrier pigeon, wings beating; what it carries hangs below in its feet
@@ -504,7 +514,7 @@ A.addSkin('agrarian', {
   deck: ['#d8b07a', '#8a5e2e'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: K.claw, drone: pigeon, ink: HELPER_INK }, boom: [OAK, OAK_HI], // a farmhand, a grapple fork on a wooden boom, a carrier pigeon
   person: { rows: PERSON, shirts: SHIRTS, mat: '#3a2a18' },
   coin: COINJAR, flask: TASTE, spark: COIN,

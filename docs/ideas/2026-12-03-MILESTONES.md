@@ -1,6 +1,8 @@
 # More milestones, and keeping them across prestige
 
-The user's ideas (2026-12-03). **All agreed 2026-12-03**, with the decisions noted in each section. Nothing here is built.
+**Built** (work package 13; spec: "Flawless per room, Wall to wall, Mastery and earlier runs").
+
+The user's ideas (2026-12-03). **All agreed 2026-12-03**, with the decisions noted in each section.
 
 ## 1. "Unlock all rooms" — already exists
 
@@ -53,12 +55,12 @@ So:
 - **Nothing is carried** into a new run: no bonus, feature or upgrade. Each is earned again.
 - In the Journal, a milestone earned in an earlier run but not yet in this one shows **greyed**, with "Earned in an earlier run (prestige N)", its goal ("Keep a room of 12 machines of 4 kinds 95% busy for 5 minutes") and its reward.
 - The game already keeps the names and rewards of milestones found in any run (`legacy`); this adds the greyed state, the run it was earned in (`legacy.mile[id] = level`), and the goal text. Small.
-- Custom runs (2026-12-03-CUSTOM_RUNS.md) don't earn milestones, so they can't fill this list.
+- (2026-12-03, package 10: PRESTIGE_PRESSURES) Any run earns milestones now, including runs with fewer pressures on; this list is unchanged.
 
 ## Tasks (work package 13)
 
-- [ ] Wall to wall: milestone, progress (tiles filled / tiles).
-- [ ] Per-room Flawless: `s.flow` timers, eight milestones, kinds count, save migration from `flawless`; remove the old one.
-- [ ] Mastery: Journal section and floor mark.
-- [ ] Earlier-run milestones: `legacy.mile[id] = level`, greyed Journal entries with the goal, the reward and "Earned in an earlier run".
-- [ ] Words in every look; pacing (stretch goals or modelled); tests.
+- [x] Wall to wall: milestone, progress (tiles filled / tiles).
+- [x] Per-room Flawless: `s.flow` timers, eight milestones, kinds count, save migration from `flawless`; remove the old one.
+- [x] Mastery: Journal section and floor mark.
+- [x] Earlier-run milestones: `legacy.mile[id] = level`, greyed Journal entries with the goal, the reward and "Earned in an earlier run".
+- [x] Words in every look; pacing (modelled: each Flawless as its room is bought, Wall to wall after Estate); tests.

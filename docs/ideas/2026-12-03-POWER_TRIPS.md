@@ -1,6 +1,8 @@
 # Power: machines trip when the grid is overloaded
 
-The user's idea (2026-12-03): "when you end up taking more than supply, random machines start to malfunction. Every so often a machine might shut down for 3 minutes unless you manually reboot it (a new button in Inspect). A new building analogous to [the Tool crib] should exist in this prestige that can automatically go to a nearby unit and restart the machine (same radius and fix rate)." **Agreed 2026-12-03.** Nothing here is built.
+**Built** (work package 14). Names approved by the user 2026-12-03: see the spec's "Power trips and the rebooter".
+
+The user's idea (2026-12-03): "when you end up taking more than supply, random machines start to malfunction. Every so often a machine might shut down for 3 minutes unless you manually reboot it (a new button in Inspect). A new building analogous to [the Tool crib] should exist in this prestige that can automatically go to a nearby unit and restart the machine (same radius and fix rate)." **Agreed 2026-12-03.**
 
 ## Today (prestige 3)
 
@@ -35,15 +37,15 @@ A new building, prestige 3 only (`mech: 'power'`), the twin of the Tool crib (`f
 - **Still within the game's rules:** no permanent loss, no fail state; trips are temporary and the rate is a fact the tip states ("Over by 20%: a trip about every 50 s").
 - **Away pay and projection** measure the floor over a few minutes; trips settle within 3 minutes, so they fit.
 - **Pacing:** the model treats brownout as a uniform slowdown. Measure trips on a few layouts in the engine and give the model's brownout an extra cost to match (the model may then build plants sooner).
-- **Custom runs** turn trips on and off with power.
+- **Pressures** (2026-12-03-PRESTIGE_PRESSURES.md): trips come and go with power, whichever other pressures are on.
 - **Tutorial and demo:** the prestige 3 topic in 2026-12-03-TUTORIALS_AND_DEMOS.md shows a trip and the Reboot button.
 
 ## Tasks (work package 14)
 
-- [ ] Engine: overload check every 10 s; trip a weighted random worker; `c.trip` seconds left; tripped machines skip work and draw nothing; `reboot(s, r, i)`.
-- [ ] Rebooter building: `BUILD` entry with `mech: 'power'`, research, fixer code generalised to a job type; staff perks apply.
-- [ ] UI: Reboot button in the inspector, ⚡ mark with countdown, tripped count by the meter, Ledger line, tip text with the rate.
-- [ ] Words in every look; art for the rebooter and the tripped mark in every look.
-- [ ] Tests: no trips at or under capacity; rate follows overload; a tripped machine draws nothing and restarts after 180 s; reboot works paused; rebooter reaches and reboots within the fixer's reach.
-- [ ] Pacing: brownout cost adjusted, prestige 3–5 bands hold.
-- [ ] Spec "Power, prestige 3" section, README.
+- [x] Engine: overload check every 10 s; trip a weighted random worker; `c.trip` seconds left; tripped machines skip work and draw nothing; `reboot(s, r, i)`.
+- [x] Rebooter building: `BUILD` entry with `mech: 'power'`, research, fixer code generalised to a job type; staff perks apply.
+- [x] UI: Reboot button in the inspector, ⚡ mark with countdown, tripped count by the meter, Ledger line, tip text with the rate.
+- [x] Words in every look; art for the rebooter and the tripped mark in every look.
+- [x] Tests: no trips at or under capacity; rate follows overload; a tripped machine draws nothing and restarts after 180 s; reboot works paused; rebooter reaches and reboots within the fixer's reach.
+- [x] Pacing: brownout cost adjusted, prestige 3–5 bands hold.
+- [x] Spec "Power, prestige 3" section, README.

@@ -75,6 +75,20 @@
   --tease: #123a52; --tease-edge: #3a8aa8; --tease-ink: #e8f8fa; --tease-head: #ffd27a; --prestige-edge: #ff9a7a; --tip: #1a6a8a;
   --graph-grid: #c0d4d4; --graph-text: #24465a; --track: rgba(10, 26, 36, .18);
 }
+/* Encore: black acoustic panels, a worn stage floor, black tolex and a cream gig poster, lit stage red and amber. */
+:root[data-skin="encore"] {
+  --line: #120e14; --ink: #24202a; --cream: #f2ebdd; --paper: #f6efe0;
+  --wood: #6a4a32; --wood-hi: #8e6a4c; --wood-lo: #46301e; --gold: #ffb43a; --gold-lo: #c87a1a;
+  --dim: #5e5464; --good: #2a7a4a; --bad: #c81e34; --accent: #c81e34; --rp: #3a5ab8;
+  --brick-bg: var(--tx-brick, none) #141116; --wood-bg: var(--tx-wood, none) #6a4a32;
+  --board-bg: var(--tx-board, none) #1e1a22; --paper-bg: var(--tx-paper, none) #f6efe0;
+  --chrome: #1e1a22; --wood-top: #d8b890; --gold-top: #ffe0a8; --money: #ffc85a; --rp-ink: #a8c4ff;
+  --cream-hi: #fffaf0; --cream-lo: #c4b8a0; --label: #fff4e0; --card-edge: #d4c4a4; --cost: #4a2a3a; --field: #fffbf2;
+  --locked: #c8bcac; --locked-edge: #a49888; --locked-ink: #3a3034; --clue: #e4d8c4; --clue-edge: #bcae98; --clue-ink: #3a2a4a;
+  --well: #3a3034; --buy: #b4a490; --buy-lo: #74645a; --shade: rgba(18, 10, 20, .45); --shade-lo: rgba(18, 10, 20, .3); --scrim: rgba(14, 8, 16, .8);
+  --tease: #1e1a22; --tease-edge: #e8243c; --tease-ink: #f8f0e4; --tease-head: #ffc85a; --prestige-edge: #ff5a6a; --tip: #c81e34;
+  --graph-grid: #d8ccb8; --graph-text: #4a3a44; --track: rgba(18, 14, 20, .18);
+}
 /* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
 :root[data-skin="fantasy"] {
   --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;
@@ -238,6 +252,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .goods-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .goods-grid > span { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; font-size: 13px; line-height: 1.05; padding: 5px 2px; background: var(--paper-bg); border: 2px solid var(--line); border-radius: 3px; }
 .goods-grid > span.unknown { background: var(--locked); color: var(--clue-ink); }
+.goods-grid > span.mastered { border-color: #c99a1a; }
+.card.earlier { background: var(--locked); color: var(--clue-ink); }
 .ledger { gap: 4px; }
 .ledger .row { flex-wrap: nowrap; }
 .ledger b { font-weight: 400; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -345,5 +361,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .chip.side.in { background: #c6f2cf; box-shadow: inset 0 -3px 0 #6fbf80; }
 .chip.side.out { background: #ffe58a; box-shadow: inset 0 -3px 0 #d0a92e; }
 .chip.side.closed { opacity: .75; }
+.chip.side.waste { background: #f3d2b0; box-shadow: inset 0 -3px 0 #b97a3e; }
+.edges { display: grid; gap: 2px; grid-auto-rows: 36px; }
+.edges .foot { display: block; width: 100%; height: 100%; background: var(--line, #888); border-radius: 3px; opacity: .5; }
 .bp-preview { image-rendering: pixelated; background: var(--shade); border-radius: 2px; }
 .card .grow > input { width: 100%; box-sizing: border-box; }

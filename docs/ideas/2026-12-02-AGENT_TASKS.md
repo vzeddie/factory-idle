@@ -59,8 +59,8 @@ These are settled; don't re-ask.
 - Mechanics are predictable: no exponential losses, no debt.
 - Nothing on the floor is drawn or named as a whole building, in any look.
 - Every name exists in every look; `tools/skin-check.js` must find no leaked words.
-- Each prestige level's welcome reveals it; before that only a teaser.
-- Every new prestige mechanic comes with a short tutorial topic and a tiny demo line on the first run at its level (2026-12-03-TUTORIALS_AND_DEMOS.md). Any later mechanic adds its own.
+- Prestige mechanics are *pressures* the player picks at each start, up to their prestige level, in any mix (2026-12-03-PRESTIGE_PRESSURES.md). Each must work on its own and with any other. Its welcome card shows on the first run with it on.
+- Every new prestige mechanic comes with a short tutorial topic and a tiny demo line on the first run with it on (2026-12-03-TUTORIALS_AND_DEMOS.md). Any later mechanic adds its own.
 
 ## Package briefs
 

@@ -400,6 +400,16 @@ function fixer(g, c, time, on) { // a gnome nook: an alcove carved in a block of
   for (const [x, y] of [[5, 8], [5, 12], [5, 16], [18, 8], [18, 12], [18, 16], [9, 2], [14, 2]]) px(g, x, y, 1, 2, glow); // runes
   px(g, 6, 19, 12, 2, '#8a8090'); px(g, 6, 19, 12, 1, '#b0a8b8'); // the step
 }
+function rebooter(g, c, time, on) { // a wisp lantern on a stone post: its wisp glows inside while home, and the glass stands dark while it is out
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+  px(g, 7, 18, 10, 4, L); px(g, 8, 19, 8, 2, '#8a8090'); px(g, 8, 19, 8, 1, '#b0a8b8'); // the plinth
+  px(g, 10, 12, 4, 7, L); px(g, 11, 12, 2, 7, '#6a6070');
+  px(g, 7, 2, 10, 11, L); px(g, 8, 4, 8, 7, on ? '#1a1220' : 'rgba(159,240,208,.35)'); px(g, 9, 1, 6, 2, L); px(g, 8, 3, 8, 1, IRON); px(g, 8, 11, 8, 1, IRON);
+  for (const x of [8, 15]) px(g, x, 4, 1, 7, IRON);
+  if (!on) { const y = 6 + step(time, 3, 2); px(g, 10, y, 4, 3, GLOW); px(g, 11, y - 1, 2, 1, '#ffffff'); px(g, 11, y + 1, 1, 1, '#ffffff'); } // the wisp
+  else if (step(time, 2, 2)) px(g, 11, 7, 2, 1, '#4a8a7a'); // a last ember
+}
+const TRIP = ['01000', '00100', '01000', '00000', '01110', '01110', '01110']; // a snuffed candle: a fizzle
 function hand(g, time, o) { // a spectral hand at the end of a ribbon of light: it pinches while it works
   const shut = o.work ? step(time, 4, 2) : o.carry ? 1 : 0;
   px(g, -6, -7, 13, 14, 'rgba(200,168,255,.28)');
@@ -426,7 +436,7 @@ A.addSkin('fantasy', {
   deck: ['#c9b89a', '#7a6a50'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: hand, drone: pixie, ink: HELPER_INK }, boom: ['#6a4a9a', '#c8a8ff'], // a gnome, a spectral hand, a pixie
   person: { rows: PERSON, shirts: ROBES, mat: '#2a2234' },
   coin: POUCH, flask: OPENBOOK, spark: STAR,
