@@ -5,6 +5,8 @@ name: Pages
 on:
   push:
     branches: [main]
+    # Plans and notes under docs/ don't change the game, so a push that touches only them builds nothing.
+    paths-ignore: ['docs/**']
   workflow_dispatch:
 
 permissions:
