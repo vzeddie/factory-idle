@@ -36,6 +36,9 @@ const ui = {
   text: (() => { try { return localStorage.getItem(LOCAL + '-text') || 'normal'; } catch (e) { return 'normal'; } })(),
   plain: (() => { try { return localStorage.getItem(LOCAL + '-plain') === '1'; } catch (e) { return false; } })(),
   calm: (() => { try { return localStorage.getItem(LOCAL + '-calm') === '1'; } catch (e) { return false; } })(),
+  // The interface, for this device: Compact (the build bar and panels, the default) or Modals (five big tools; Build
+  // and Inspect open over the floor, larger).
+  modals: (() => { try { return localStorage.getItem(LOCAL + '-modals') === '1'; } catch (e) { return false; } })(),
   belt: 0, // how far the belts' chevrons have moved, in tiles: like anim, but at the belts' (capped) speed
   thin: 1, // calm animations at speed: goods on belts drawn one in this many
 };
@@ -45,6 +48,7 @@ const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
 A.showStash(ui.heldMeters); A.showPlain(ui.plain);
 document.documentElement.style.setProperty('--text', TEXT[ui.text] || 1); document.documentElement.dataset.text = ui.text;
 $('app').dataset.side = ui.menuLeft ? 'left' : 'right';
+$('app').dataset.ui = ui.modals ? 'modals' : 'compact';
 WIDE.addEventListener('change', () => { if (!S) return; renderSheet(); if (ui.panel === 'menu') renderPanel(); });
 
 /* ================= formatting and DOM ================= */
@@ -992,35 +996,45 @@ function setTool(t) {
   renderTools(); renderSheet(); renderContext(); renderInspector(); hud();
 }
 let toolSig = '';
+function openMenu(id) { ui.menu = ui.menu === id ? null : id; ui.sel = null; renderInspector(); renderTools(); renderSheet(); hud(); }
 function renderTools() {
   const menus = MENUS.filter(m => m.list().some(t => F.unlocked(S, t)));
-  const sig = [FW.skin(), ui.tool, ui.menu, S.pick.buyer, S.pick.sorter, S.pick.sort, menus.map(m => m.id)].join();
+  const sig = [FW.skin(), ui.tool, ui.menu, S.pick.buyer, S.pick.sorter, S.pick.sort, menus.map(m => m.id), ui.modals].join();
   if (sig === toolSig) return;
   toolSig = sig;
   const tool = (iconEl, name, onclick, pressed, id) => btn([iconEl, el('span', {}, name)], onclick, { class: 'tool', 'aria-pressed': String(pressed), 'data-tool': id });
-  $('tools').replaceChildren(
-    ...PINNED.map(id => tool(buildIcon(id, 28), FW.word('tool', id), () => setTool(id), ui.tool === id && !ui.menu, id)),
-    el('span', { class: 'sep' }),
+  const pinned = PINNED.map(id => tool(buildIcon(id, 28), FW.word('tool', id), () => setTool(id), ui.tool === id && !ui.menu, id));
+  // Modals: one Build button for every menu, showing the building picked, if any.
+  if (ui.modals) return $('tools').replaceChildren(...pinned,
+    tool(buildIcon(menuOf(ui.tool) ? ui.tool : 'smelter', 28), FW.word('tool', 'build'), () => openMenu('build'), ui.menu === 'build' || !!menuOf(ui.tool), 'build'));
+  $('tools').replaceChildren(...pinned, el('span', { class: 'sep' }),
     ...menus.map(m => {
       const mine = menuOf(ui.tool) === m.id;
-      return tool(buildIcon(mine ? ui.tool : m.show || m.list().find(t => F.unlocked(S, t)), 28), FW.word('menu', m.id), () => { ui.menu = ui.menu === m.id ? null : m.id; ui.sel = null; renderInspector(); renderTools(); renderSheet(); hud(); }, ui.menu ? ui.menu === m.id : mine, m.id);
+      return tool(buildIcon(mine ? ui.tool : m.show || m.list().find(t => F.unlocked(S, t)), 28), FW.word('menu', m.id), () => openMenu(m.id), ui.menu ? ui.menu === m.id : mine, m.id);
     }));
 }
 function pickCard(t, name, cost, pressed, onclick, ore, extra) {
   return btn([buildIcon(t, 40, ore), el('span', { class: 'name' }, name), el('small', {}, priceText(cost)), saleTag(t), extra], onclick, { class: 'pick', 'aria-pressed': String(pressed), 'data-cost': cost, 'data-pick': ore || t });
 }
 // On a wide screen the sheet never closes: with no menu picked it lists every menu, a palette filling the column.
+// In Modals it is the Build window instead, every menu over the floor, opened and closed by the Build button.
 function renderSheet() {
-  const box = $('sheet'), menu = MENUS.find(m => m.id === ui.menu);
-  box.hidden = !menu && !WIDE.matches;
+  const box = $('sheet'), build = ui.modals && ui.menu === 'build', menu = !build && MENUS.find(m => m.id === ui.menu);
+  box.hidden = ui.modals ? !build : !menu && !WIDE.matches;
   if (box.hidden) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
-  const card = t => pickCard(t, F.BUILD[t].n, F.price(S, t, null, ui.room), ui.tool === t, () => setTool(t), null,
+  // In the Build window a building held down shows its details large (bigInfo); the tap that ends the hold picks nothing.
+  const pick = (t, name, cost, pressed, go, ore, extra) => {
+    const b = pickCard(t, name, cost, pressed, build ? () => { if (!held) go(); held = false; } : go, ore, extra);
+    if (build) holdable(b, () => bigInfo(t, ore, name, cost, go));
+    return b;
+  };
+  const card = t => pick(t, F.BUILD[t].n, F.price(S, t, null, ui.room), ui.tool === t, () => setTool(t), null,
     F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t))] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
-  const kids = [], all = !menu;
+  const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' }))], all = !menu;
   for (const m of menu ? [menu] : MENUS) {
     const title = all && m.id !== 'make' && el('h3', {}, FW.word('menu', m.id)); // Make's groups head themselves
-    if (m.id === 'ores') kids.push(title, grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
+    if (m.id === 'ores') kids.push(title, grid(F.oreList(S).map(o => pick('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
     else if (m.id === 'make') {
       for (const [group, title] of F.GROUPS) {
         const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
@@ -1033,6 +1047,25 @@ function renderSheet() {
   }
   const top = box.scrollTop;
   box.replaceChildren(...kids.filter(Boolean)); box.scrollTop = top;
+}
+/* Modals: a building held down in the Build window opens a larger card of what its tip says, with Pick. */
+const HOLD_MS = 450;
+let held = false, holdTimer = 0;
+function holdable(b, then) {
+  b.addEventListener('pointerdown', () => { held = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = true; buzz(); then(); }, HOLD_MS); });
+  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(type, () => clearTimeout(holdTimer)); // a scroll cancels it
+  b.addEventListener('contextmenu', e => e.preventDefault()); // a long press is ours, not the browser's menu
+}
+function bigInfo(t, ore, name, cost, go) {
+  const m = $('modal'), close = () => { m.hidden = true; renderCoach(); };
+  const text = F.isMachine(t) ? machineTip(t) : (HELP[t] ? HELP[t][1].replace('the @ROOM', 'another {room}') : '') + (ore && factOf(ore) ? '\n\n' + factOf(ore) : '');
+  const note = F.isMachine(t) ? factNote(MACHINES[t].out, t) : ore ? factNote(ore) : '';
+  m.replaceChildren(el('div', { class: 'card info', role: 'dialog', 'aria-label': name },
+    el('div', { class: 'row' }, buildIcon(t, 56, ore), el('h2', { class: 'grow' }, name), el('span', { class: 'cost', 'data-cost': cost }, priceText(cost))),
+    F.isMachine(t) && el('div', { class: 'row wrap' }, recipe(t, 28)),
+    text && el('p', { class: 'text' }, text), note && el('p', { class: 'note' }, note),
+    el('div', { class: 'row' }, btn('Close', close, { class: 'grow' }), btn('Pick', () => { close(); go(); }, { class: 'primary grow' }))));
+  m.hidden = false; hud();
 }
 /* ---- undo ---- */
 // Each touch starts by noting the floor; once it has been handled, whatever tiles it changed become one undoable
@@ -1411,9 +1444,11 @@ function sideEditor(p, kind, onChange) {
     const st = SIDE_STATE(p, k), mark = st === 'in' ? ARROW_IN[k] + ' in' : st === 'out' ? ARROW_OUT[k] + ' out' : '–';
     return btn(`${SIDE_NAME[k]} ${mark}`, () => onChange(cycleSide(p, k, kind)), { class: 'chip side ' + st, 'aria-label': `${SIDE_NAME[k]} side: ${st}. Tap to change` });
   });
-  const preview = kind === 'belt' && pieceOk(p, kind) && icon(26, x => x.drawImage(A.track(p.ins, p.outs, 0), 0, 0));
-  return [preview, ...chips];
+  const preview = (kind === 'belt' || ui.modals) && pieceOk(p, kind) && icon(ui.modals ? 64 : 26, x => x.drawImage(A.track(p.ins, p.outs, 0), 0, 0));
+  return cross(preview, chips);
 }
+/* Modals: a tile's four side chips round a large picture of it, each on its own side. Compact: in a row. */
+const cross = (mid, chips) => ui.modals ? el('div', { class: 'cross' }, el('span', { class: 'mid' }, mid), chips) : [mid, ...chips];
 const PIECE_HINT = { belt: '{Belt/a} needs one way out and at least one way in', split: '{Build:split/la} needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% {purity}' };
@@ -1593,8 +1628,8 @@ function renderInspector() {
         }
         toast('That side can’t change');
       };
-      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k)}`, () => tap(k),
-        { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) }))));
+      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), cross(ui.modals && icon(64, x => A.tile(x, c)), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k)}`, () => tap(k),
+        { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) })))));
     }
     if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
       const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0, three = F.feature(S, 'retool3'), inMode = three && ui.edgeMode === 'in';
@@ -1605,7 +1640,7 @@ function renderInspector() {
           { class: 'chip side ' + p.kind, 'aria-pressed': String(inMode ? p.kind === 'in' : p.kind === 'out'), 'aria-label': p.kind === 'out' ? 'The output' : inMode ? (p.kind === 'in' ? 'Input: tap to close or to choose it alone' : 'Closed: tap to open') : 'Make this the output', 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) })));
       if (three) kids.push(line(['out', 'in'].map(m => btn(m === 'out' ? 'Move output' : 'Choose inputs', () => { ui.edgeMode = m; renderInspector(); }, { class: 'chip', 'aria-pressed': String((ui.edgeMode || 'out') === m) })),
         el('span', { class: 'dim' }, c.inAt ? `Takes goods on ${c.inAt.length} of ${F.portsOf(c.t)} edges` : 'Takes goods on every edge')));
-      kids.push(line(el('span', { class: 'dim' }, fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},36px)` }, body, edges)));
+      kids.push(line(el('span', { class: 'dim' }, fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},var(--cell))` }, body, edges)));
     }
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
     if (c.t === 'belt' || c.t === 'split') {
@@ -2296,13 +2331,14 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm' };
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', modals: 'modals' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
   if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
   if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
+  if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on === true ? '1' : on === false ? '0' : on); } catch (e) { /* kept for this session only */ }
   renderPanel(); hud();
 }
@@ -2317,7 +2353,9 @@ function accessBody() {
     ...onOff('plain', 'Plain goods: every good drawn as a plain shape in a dull colour, the same in every look. The shape is how far along the chain it is (square: {raw} and waste, then circle, then diamond, and hexagon for the last goods) and a pattern tells goods of one shape apart without colour. Buildings become plain blocks, labelled with the start of their names.'),
     ...onOff('calm', 'Calm animations: {belt/s}, {machine/s}, coins and sparks move at their first-run speed, whatever the game speed and bonuses. Goods on {belt/s} keep their real speed; while that is over three times the first-run speed, only every 2nd, 4th… good is drawn, each standing for several.'),
     ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
-    ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.')];
+    ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.'),
+    el('p', { class: 'dim' }, 'Interface: Compact is the build bar and menus as they have always been. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}): {tool:build} opens every building in a large window (hold one to read about it), and inspecting a tile opens it large too, with big side pickers.'),
+    el('div', { class: 'row' }, btn('Compact', () => setting('modals', false), { class: 'chip', 'aria-pressed': String(!ui.modals) }), btn('Modals', () => setting('modals', true), { class: 'chip', 'aria-pressed': String(ui.modals) }))];
   if (WIDE.matches) out.push(el('p', { class: 'dim' }, 'Menu side: on a wide screen, which side of the {floor} the tools, menus and screens sit.'), el('div', { class: 'row' },
     btn('Left', () => setting('menuLeft', true), { class: 'chip', 'aria-pressed': String(ui.menuLeft) }),
     btn('Right', () => setting('menuLeft', false), { class: 'chip', 'aria-pressed': String(!ui.menuLeft) })));

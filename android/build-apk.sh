@@ -2,7 +2,7 @@
 # Wraps the single-file game in a tiny Android app: one WebView showing the HTML from the APK's assets.
 # Built with the SDK's own tools (aapt2, javac, d8, zipalign, apksigner), so there's no Gradle and no dependencies.
 #
-#   bash android/build-apk.sh <game.html> <version> <out.apk>      version: vX.Y or dev
+#   bash android/build-apk.sh <game.html> <version> <out.apk>      version: vX.Y.Z or dev
 #
 # Needs ANDROID_HOME (or ANDROID_SDK_ROOT) with a platform and build-tools installed, plus a JDK.
 # ANDROID_PLATFORM / BUILD_TOOLS pick versions (e.g. 36 / 36.0.0); otherwise the newest installed are used.
@@ -17,14 +17,17 @@ version=${2:?missing version}
 out=${3:?missing output path}
 here=$(cd "$(dirname "$0")" && pwd)
 
-# vX.Y -> versionName X.Y, versionCode X*10000+Y (so v1.2 > v0.99 and a new major always upgrades).
-if [[ "$version" =~ ^v([0-9]+)\.([0-9]+)$ ]]; then
-  name="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
-  code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] ))
+# vX.Y.Z -> versionName X.Y.Z, versionCode X*1000000 + Y*1000 + Z: above every old vX.Y code (X*10000+Y), so an update
+# still installs over them. An old vX.Y counts as vX.Y.0.
+if [[ "$version" =~ ^v([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
+  x=${BASH_REMATCH[1]} y=${BASH_REMATCH[2]} z=${BASH_REMATCH[4]:-0}
+  (( 10#$y < 1000 && 10#$z < 1000 )) || { echo "Version $version: Y and Z must stay under 1000 for the versionCode" >&2; exit 1; }
+  name=${version#v}
+  code=$(( 10#$x * 1000000 + 10#$y * 1000 + 10#$z ))
 elif [ "$version" = dev ]; then
   name=dev; code=1
 else
-  echo "Bad version \"$version\": expected vX.Y or dev" >&2; exit 1
+  echo "Bad version \"$version\": expected vX.Y.Z or dev" >&2; exit 1
 fi
 [ -f "$html" ] || { echo "No such file: $html" >&2; exit 1; }
 

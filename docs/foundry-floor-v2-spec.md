@@ -320,7 +320,7 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 
 ### Dev build (added after the tutorial)
 
-- `node build.js` writes the game and `factory-idle-dev.html` (`factory-idle-vX.Y-dev.html` in a release). Both come from the same source; `@@DEV@@` switches the dev parts on.
+- `node build.js` writes the game and `factory-idle-dev.html` (`factory-idle-vX.Y.Z-dev.html` in a release). Both come from the same source; `@@DEV@@` switches the dev parts on.
 - **Speed:** the speed button cycles ½×, 1×, 2×, 5× and 10×, without spending warp. If a frame's simulation runs too long for the device, it drops to the next speed down, as warp does.
 - **Animations:** goods on belts, money and everything the simulation does run at the full speed, but machines' animations and sale coins top out at 5× the game speed, and belt chevrons at 5× a first run's belt speed counting every speed-up (game speed, Overclock, prestige, belt research, charters; `ANIM_MAX`). Faster than that they flicker at 60 frames a second instead of looking busy. (3× of game speed alone until Accessibility, below.)
 - **Skip ahead** (Menu → Dev tools): 1 hour, 8 hours or 1 day at the rate the floor earns now, measured as for the $/s figure, after wages. It also adds the goods made, sold and studied and the machine runs it measured, so clues, tuning and milestones move as they would in play (`fastForward` in the engine). Away time and warp are untouched.
@@ -616,7 +616,7 @@ From docs/ideas/2026-12-03-PRESTIGE_PRESSURES.md. On screen the five mechanics a
 
 ### The bare build (added after topic tutorials)
 
-- **What.** `node build.js` also writes `factory-idle-bare.html` and `factory-idle-bare-dev.html` (`…-vX.Y-bare…` in a release): every mechanic as in the full build, in the first look in `SKINS` only. Releases carry both pairs; the APK is built from the full file.
+- **What.** `node build.js` also writes `factory-idle-bare.html` and `factory-idle-bare-dev.html` (`…-vX.Y.Z-bare…` in a release): every mechanic as in the full build, in the first look in `SKINS` only. Releases carry both pairs; the APK is built from the full file.
 - **How.** A pair of `/*@@LOOKS@@*/` lines in `src/words.js` (around `SKINS`, `DICT` and `FACTS`) and in `src/style.css` (around the other looks' colours) marks what bare replaces: the dictionary with its first column only, as JSON (`firstLook` in `build.js`, which stops the build on any entry without one column per look), and the colours with nothing. Only `art.js` goes in. The marker lines never reach a build, so the full build is what it was.
 - **Interface.** Nothing is flagged: with one look, the Menu's Look row, the new-game picker and the first prestige's "New looks open" line are already left out.
 - **Saves.** The same keys as the full build. A save from another look plays in the first look and keeps its `skin`, so it shows in its own look again back in the full build; a build with several looks still turns an unknown look into the first. Bare never charges for or changes the look.
@@ -676,6 +676,18 @@ From docs/ideas/2026-12-03-LEDGER_HISTORY.md.
 - **Shares in the history.** A point is `[time, money, research, power, smog]`. Power is `pw.use ÷ supplied`, smog is `smog ÷ clearing` (1 = 100%, capped at `HIST.cap` = 10). Each is the average over the stretch the point closes: the sim adds a reading once a second to `hist.sum` (`[seconds, power·s, smog·s]`), `credit()` adds time away and the dev skip at the projection's shares (`p.shares`), and `record()` takes the average and clears the sums. The share is null when that pressure is off. Points from before have three numbers and draw as gaps. When the history thins, a dropped point's shares go into the next one, weighted by how long each stretch was.
 - **Graphs.** The Ledger's chips add Power and Smog, but only in runs with that pressure on. They use a straight scale from 0 with gridlines every 50% (100% once the top passes 300%), at least up to 150%, and a dashed line at 100%: past it is a brownout or the levy.
 - **All runs.** `legacy.runs[]` gains `sold` and `studied` (goods sold and studied that run). Under "This run" (the old Totals), an "All runs" card sums runs, money, research, goods sold and goods studied over `legacy.runs` and this run. It shows from the second run on. Runs from before goods were counted are left out of the goods totals. The card says so, naming the version that began counting (`legacy.goodsFrom`, written by the page the first time it loads a save with such runs).
+
+### Modals interface (added after Achievements)
+
+From docs/ideas/2026-12-03-MODAL_INTERFACE.md, where the user's answers are recorded. **Menu → Accessibility → Interface: Compact / Modals**, a per-device setting (`ui.modals`, `localStorage` `-modals`; `data-ui` on `#app`). Compact is the interface as it was and stays the default, unchanged.
+
+- **The bar**: exactly five big tools, Inspect, Move, Delete, Belt and **Build** (`tool.build` in the dictionary, in every look). Build stands for every build menu at once: it shows the building picked, if any, and is pressed while one is.
+- **The Build window**: the build sheet (`renderSheet`) with every menu and the Make groups, as on a wide screen, but over the floor between the top bar and the tab bar, like the Journal and Menu, with its own title and ✕. Bigger cards (art, name, price, recipe), greyed when you can't afford them (`data-cost`, as everywhere). A tap picks and closes; ✕ closes and keeps the tool.
+- **Hold a building** (`HOLD_MS`, 450 ms, `holdable`): a larger card (`bigInfo`, in `#modal`) with its art, price, recipe and what its (i) tip says, with Close and Pick. The tap that ends a hold picks nothing; scrolling cancels a hold.
+- **The inspector** covers the floor from the top bar down, its content at 1.2×, with Close at its top as before. Side pickers (belts, splitters and a retoolable machine's sides) are a cross: a 64-px picture of the tile (a belt piece as set, a machine as it stands) with a chip on each side. A big machine's edge map has 50-px cells.
+- **Wide screens**: the same; the Build window and the inspector cover the floor and the column, and the sheet no longer stays up in the column.
+- **Coach cards** that pulse a build menu (the first tutorial's purchaser, machine and seller cards, labs, the labs nudge) pulse Build instead.
+- `tools/skin-check.js` walks the Build window, a hold and a machine's inspector in Modals in every look, and with `--dump` saves screenshots of each.
 
 ### Plan: prestige 6 and beyond
 

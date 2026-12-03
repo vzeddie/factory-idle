@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Claims a vX.Y tag for this commit: the newest existing major, minor + 1.
-# The first release is v0.1. To start a new major, set .github/major to N in a commit: its release is vN.0.
-# (Tagging vN.0 by hand also works; the next push then becomes vN.1.)
+# Claims a vX.Y.Z tag for this commit, one bump up from the newest tag (an old vX.Y counts as vX.Y.0).
+# The bump: BUMP (major, minor or patch) if set, as the Run workflow button does; otherwise the release:* label of the
+# pull request merged as this commit; otherwise minor. The first release is v0.1.0.
 set -euo pipefail
 
-pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-version=''
-major=$( [ -f .github/major ] && tr -cd '0-9' < .github/major || true ) # the major version the code asks for, if any
+pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$'
+bump=${BUMP:-}
+if [ -z "$bump" ] || [ "$bump" = auto ]; then
+  labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.merged_at) | .labels[].name' 2>/dev/null || true)
+  bump=minor
+  for b in patch minor major; do grep -qx "release:$b" <<< "$labels" && bump=$b; done # the biggest wins
+fi
+case "$bump" in major|minor|patch) ;; *) echo "Bad bump \"$bump\": expected major, minor or patch" >&2; exit 1 ;; esac
 
+version=''
 for attempt in 1 2 3 4 5; do
   git fetch --quiet --tags --force origin
 
@@ -16,13 +22,12 @@ for attempt in 1 2 3 4 5; do
   [ -n "$version" ] && break
 
   latest=$(git tag --list 'v*' | grep -E "$pattern" | sort -V | tail -n1 || true)
-  if [ -z "$latest" ]; then
-    candidate='v0.1'
-  else
-    candidate="${latest%%.*}.$(( ${latest#*.} + 1 ))"
-  fi
-  newest=${latest:-v0.0}; newest=${newest#v}; newest=${newest%%.*}
-  if [ -n "$major" ] && [ "$major" -gt "$newest" ]; then candidate="v$major.0"; fi # a new major starts at .0
+  IFS=. read -r x y z <<< "${latest:-v0.0.0}"; x=${x#v}; z=${z:-0}
+  case "$bump" in
+    major) candidate="v$(( x + 1 )).0.0" ;;
+    minor) candidate="v$x.$(( y + 1 )).0" ;;
+    patch) candidate="v$x.$y.$(( z + 1 ))" ;;
+  esac
 
   # Creating a ref is atomic, so two quick pushes can't take the same number.
   if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$candidate" -f sha="$GITHUB_SHA" >/dev/null; then
@@ -37,4 +42,4 @@ if [ -z "$version" ]; then
   exit 1
 fi
 echo "version=$version" >> "$GITHUB_OUTPUT"
-echo "Releasing $version"
+echo "Releasing $version ($bump)"
