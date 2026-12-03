@@ -156,6 +156,7 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 #rooms button.smog.near { background: #f3d98a; box-shadow: inset 0 2px 0 #fff3c4, inset 0 -3px 0 #b08d36; }
 #rooms button.smog.over { background: #ee8d74; box-shadow: inset 0 2px 0 #ffbfae, inset 0 -3px 0 #b84a32; }
 #rooms button.smog span { font-size: 13px; }
+#rooms button.lvl { background: var(--tease); color: var(--tease-head); box-shadow: inset 0 0 0 2px var(--tease-edge); }
 
 #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #floor { position: absolute; left: 0; top: 0; display: block; box-shadow: 0 0 0 3px var(--line), 0 0 0 5px var(--wood-hi), 0 0 0 7px var(--wood-lo), 0 0 0 9px var(--line); }
@@ -212,6 +213,7 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .goods > span { display: flex; align-items: center; gap: 1px; }
 .grow { flex: 1; min-width: 0; }
 .dim { color: var(--dim); font-size: 15px; }
+.off { opacity: .55; } /* a staff perk or flaw resting: its pressure is off this run */
 .meter { height: 9px; background: var(--well); border: 2px solid var(--line); flex: none; }
 .meter i { display: block; height: 100%; background: #5fd35a; width: 0; }
 .meter.rp i { background: #48c6e8; }
@@ -292,6 +294,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #toast.show { opacity: 1; }
 #modal { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 11; }
 #modal .card { width: 100%; max-width: 320px; padding: 16px; gap: 8px; }
+#modal > .card { max-height: 100%; overflow-y: auto; } /* a welcome with two new pressures runs long */
 #modal .picker { max-height: 100%; overflow-y: auto; }
 /* Looks, in the new-game picker and the Menu's Look sub-panel: a compact two-column grid of small cards. */
 .looks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -305,8 +308,9 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .look canvas { width: 24px; height: 24px; flex: none; }
 .look button { justify-content: center; }
 #modal .big { font-size: 40px; line-height: 1.1; color: var(--accent); }
-#modal .keep { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
-#modal .keep .chip { justify-content: flex-start; min-height: 36px; }
+#modal .pressures { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow-y: auto; }
+#modal .pressures .card { padding: 6px 8px; gap: 2px; box-shadow: none; }
+#modal .pressures .chip { min-width: 44px; min-height: 36px; justify-content: center; }
 .card.prestige { box-shadow: inset 0 0 0 2px var(--prestige-edge), 3px 3px 0 var(--shade); }
 .tease { background: var(--tease); color: var(--tease-ink); border: 2px solid var(--line); border-radius: 3px; padding: 6px 10px 8px; box-shadow: inset 0 0 0 2px var(--tease-edge); }
 .tease b { color: var(--tease-head); font-size: 17px; }
