@@ -593,6 +593,7 @@ const DICT = {
     milestone: ['milestone', 'milestone', 'deed', 'ribbon', 'landmark'],
     upgrade: ['upgrade', 'upgrade', 'boon', 'improvement', 'improvement'],
     warp: ['warp|warp', 'warp|warp', 'haste|haste', 'daylight|daylight', 'growing time|growing time'],
+    seed: ['seed money', 'startup grant', 'patron’s purse', 'inheritance', 'planting grant'], // money a fresh start brings
     purity: ['purity|purity', 'calibration|calibration', 'potency|potency', 'freshness|freshness', 'vigour|vigour'],
     pure: ['pure', 'calibrated', 'potent', 'fresh', 'vigorous'],
     purer: ['purer', 'better calibrated', 'more potent', 'fresher', 'more vigorous'],

@@ -6,6 +6,9 @@
    node tools/pacing.js              a timeline of the main events
    node tools/pacing.js --all        every event, research included
    node tools/pacing.js --prestige 1 the same for a run at prestige level 1 (purity), 2 (and pollution) and so on, with a kept Legendary
+                                     and the level's seed money and RP
+
+   The player plays at 2x while it is free (until the Foundry) and at 1x after; it never spends warp.
 
    With pollution the model player recycles refuse once it can, judges every purchase by what it earns after the
    levy it adds, and covers its lines with scrubbers whenever that leaves more money (they cost floor and flux).
@@ -68,6 +71,7 @@ function pace(opts = {}) {
   const floorOf = k => area(k) + (area(k) > 1 ? P.bigBelts : P.belts);
   const s = F.newState();
   s.rooms = [F.emptyRoom(0)]; s.prestige = o.prestige; s.always = o.always || []; // `always`: mechanics on at any level (for comparisons)
+  const seed = F.seedOf(o.prestige); s.money += seed.money; s.rp += seed.rp; // a fresh start's seed, not counted as earned
   const grade = {}, bought = {};
   for (const ore of ORES) { grade[ore] = 0; bought[ore] = 0; }
   bought.iron_ore = 1;
@@ -461,20 +465,21 @@ function pace(opts = {}) {
     }
     for (const k of KINDS) if ((s.tune[k] || 0) >= TUNE.max + TUNE.fine) note('tuned', k, MACHINES[k].n + ' fully tuned');
   }
+  // While 2x is free (F.freeFast) the player plays at 2x: the floor and the waits run twice as fast, building doesn't.
   function play(seconds) {
     for (let t = 0, n = 0; t < seconds; t += o.step, n++) {
-      const dt = Math.min(o.step, seconds - t), r = rates();
-      s.money = Math.max(0, s.money + (r.money - r.wages) * dt); s.earned += r.money * dt; s.rp += r.rp * dt;
-      for (const x in r.made) add(s.made, x, r.made[x] * dt);
-      for (const x in r.sold) add(s.sales, x, r.sold[x] * dt);
-      for (const x in r.study) add(s.study, x, r.study[x] * dt);
-      for (const k in r.runs) add(s.runs, k, r.runs[k] * dt);
+      const dt = Math.min(o.step, seconds - t), r = rates(), x2 = F.freeFast(s) ? F.FAST.free : 1, gt = dt * x2;
+      s.money = Math.max(0, s.money + (r.money - r.wages) * gt); s.earned += r.money * gt; s.rp += r.rp * gt;
+      for (const x in r.made) add(s.made, x, r.made[x] * gt);
+      for (const x in r.sold) add(s.sales, x, r.sold[x] * gt);
+      for (const x in r.study) add(s.study, x, r.study[x] * gt);
+      for (const k in r.runs) add(s.runs, k, r.runs[k] * gt);
       for (const G in tiles) { const p = prod()[G]; if (p && tiles[G] && p.l.pu > s.best) s.best = Math.min(100, p.l.pu); }
-      chase(dt); sideRuns(dt, r); sideGoals(dt);
-      now += dt; active += dt; wait -= dt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
+      chase(gt); sideRuns(gt, r); sideGoals(gt);
+      now += dt; active += dt; wait -= gt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
       if (n % 5 === 0) check();
       if (o.trace) o.trace({ t: now, r, bank: s.money, free, rooms: s.rooms.length, s });
-      spend(r);
+      spend(x2 > 1 ? Object.assign({}, r, { money: r.money * x2, rp: r.rp * x2, wages: r.wages * x2 }) : r);
     }
     check();
   }

@@ -1,6 +1,6 @@
 # Seed money and RP at each fresh start
 
-The user's idea (2026-12-02), revised the same day: no ready-built factory ("each prestige adds new mechanics so giving them a factory to maintain might be too much"), just money and RP that double each level up to prestige 5. Nothing here is built.
+The user's idea (2026-12-02), revised the same day: no ready-built factory ("each prestige adds new mechanics so giving them a factory to maintain might be too much"), just money and RP that double each level up to prestige 5. **Built** (work package 3): `seedOf`, `sow` and `s.seed`, shown on the Journal card, the last start-over screen, the welcome card and the Ledger.
 
 ## What each fresh start gets
 
@@ -37,7 +37,7 @@ The user's idea (2026-12-02), revised the same day: no ready-built factory ("eac
 
 ## Tasks (work package 3, see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] `seedOf(level)` in the engine; added to money and RP in the fresh-start code, not to `earned` or studied totals; Ledger line "Seed money".
-- [ ] Last start-over screen and welcome card show the amounts; words for each look.
-- [ ] Pacing model starts prestige runs with the seed.
-- [ ] Tests from the plan.
+- [x] `seedOf(level)` in the engine; added to money and RP in the fresh-start code, not to `earned` or studied totals; Ledger line "Seed money".
+- [x] Last start-over screen and welcome card show the amounts; words for each look.
+- [x] Pacing model starts prestige runs with the seed.
+- [x] Tests from the plan.

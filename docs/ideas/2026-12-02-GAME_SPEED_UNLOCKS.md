@@ -1,6 +1,6 @@
 # Game speed: skip the beginning fast, struggle in the middle
 
-Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prestige. Nothing here is built.
+Covers the 2026-12-02 ideas on unlocking 2×/4×/8× and keeping 2× after prestige. **Built** (work package 3): `freeFast`, `FAST`, free 2× in `cycleSpeed` and `spendWarp`, toasts, and the pacing model plays at 2× while it's free (prestige 0, with package 2 merged: Mill 41 min, Foundry 25.7 h, everything 38.1 days).
 
 ## Decided (2026-12-02)
 
@@ -66,8 +66,8 @@ If you'd rather keep it purely banked time: unlocks only decide which speeds the
 
 ## Tasks (work package 3, see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Engine helper `freeFast(s)`: true while the Foundry isn't bought (rooms < 4) and either `level(s) >= 1` or `s.earned >= 250000`.
-- [ ] `cycleSpeed`: offer 2× when `freeFast` or warp is banked; 4× only with warp. In the frame loop, 2× during `freeFast` spends no warp; above 2× spends warp as today.
-- [ ] Toasts: when free 2× first unlocks, and when buying the Foundry ends it.
-- [ ] Pacing model: play at 2× while `freeFast` (production and waits at 2×, building at real time), as measured in the plan.
-- [ ] Tests: offered speeds by earnings, level and rooms; no warp spent at free 2×.
+- [x] Engine helper `freeFast(s)`: true while the Foundry isn't bought (rooms < 4) and either `level(s) >= 1` or `s.earned >= 250000`.
+- [x] `cycleSpeed`: offer 2× when `freeFast` or warp is banked; 4× only with warp. In the frame loop, 2× during `freeFast` spends no warp; above 2× spends warp as today.
+- [x] Toasts: when free 2× first unlocks, and when buying the Foundry ends it.
+- [x] Pacing model: play at 2× while `freeFast` (production and waits at 2×, building at real time), as measured in the plan.
+- [x] Tests: offered speeds by earnings, level and rooms; no warp spent at free 2×.
