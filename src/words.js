@@ -173,6 +173,7 @@ const DICT = {
     timing: ['Time and motion', 'Throughput sims', 'Hourglass study', 'Field notes', 'Growth records', 'Growth logs', 'Metronome'],
     undo2: ['Second thoughts', 'Rollback', 'Second sight', 'Rethinking', 'Second looks', 'Safety stops', 'Retakes'],
     retool: ['Retooling', 'Reconfiguring', 'Rebinding', 'Rearranging', 'Re-bedding', 'Re-rigging', 'Rewiring'],
+    retool2: ['Retooling II', 'Reconfiguring II', 'Rebinding II', 'Rearranging II', 'Re-bedding II', 'Re-rigging II', 'Rewiring II'],
     drafting: ['Drafting', 'Schematics', 'Glyph copying', 'Pattern books', 'Planting plans', 'Site maps', 'Chord charts'],
     recycling: ['Recycling', 'Reclamation', 'Mending', 'Gleaning', 'Cuttings', 'Fragment rescue', 'Pitch correction'],
     alloys: ['Alloys', 'Composites', 'Transmutation', 'Ovens', 'Mulching', 'Larval seeding', 'Solos'],
