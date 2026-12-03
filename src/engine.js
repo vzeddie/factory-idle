@@ -2999,7 +2999,9 @@ function revive(raw) {
   s.pressures = MECHS.filter(id => Array.isArray(raw.pressures) ? raw.pressures.includes(id) : MECHS.slice(0, full(s.prestige)).includes(id) || always.includes(id));
   delete s.always;
   if (!Number.isFinite(s.smog)) s.smog = 0;
-  if (!Words.SKINS.some(k => k.id === s.skin)) s.skin = 'industrial'; // a skin this version doesn't know, or none
+  // A skin this version doesn't know, or none, becomes the first; a one-look (bare) build keeps another look's id, so
+  // the save shows in it again back in the full build.
+  if (typeof s.skin !== 'string' || (Words.SKINS.length > 1 && !Words.SKINS.some(k => k.id === s.skin))) s.skin = Words.SKINS[0].id;
   s.chosen = raw.chosen !== false; // a factory from before the pick has its skin already
   s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown), trip: Number.isFinite(s.lost.trip) ? Math.max(0, s.lost.trip) : 0 } : { rust: 0, brown: 0, trip: 0 };
   if (!counts(s.tripped)) s.tripped = {}; // not in TALLIES, so a save from before trips still loads

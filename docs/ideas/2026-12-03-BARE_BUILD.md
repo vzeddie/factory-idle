@@ -1,6 +1,6 @@
 # A bare build: the whole game in the original look only
 
-The user's idea (2026-12-03): after measuring the build (≈800 KB, none of it minified), "build a 'bare' version of the html and a dev version of bare where it's just the original theme … a system to just build the simple bare versions dropping all themes except the original." **Agreed 2026-12-03.** Nothing here is built. Work package 16, after packages 10 and 11 (both rewrite code the bare build must keep working).
+The user's idea (2026-12-03): after measuring the build (≈800 KB, none of it minified), "build a 'bare' version of the html and a dev version of bare where it's just the original theme … a system to just build the simple bare versions dropping all themes except the original." **Agreed 2026-12-03. Built** (work package 16): see the spec's "The bare build", which also lists where it differs from this plan. Work package 16, after packages 10 and 11 (both rewrite code the bare build must keep working).
 
 ## What it is
 
@@ -36,12 +36,12 @@ The user's idea (2026-12-03): after measuring the build (≈800 KB, none of it m
 
 ## Tasks (work package 16, after 10 and 11; see 2026-12-03-OVERVIEW.md)
 
-- [ ] `build.js`: a bare variant of `page()`: art list, CSS, and dictionary cut to the first look; file names; the existing `dev` loop makes four files.
-- [ ] `src/words.js`: markers around `DICT` and `FACTS`; the build-time slicer with shape checks; `src/style.css`: markers around per-look rules if missing.
-- [ ] `src/ui.js` and the dictionary: hide everything about looks when only one is present; no leftover "look" wording.
-- [ ] Save round trip: a save from the full build opens in bare and back, look field kept.
-- [ ] `.github/workflows/release.yml`: upload the bare pair next to the full pair (leave the APK step alone).
-- [ ] `test/bare.test.js` (or a section of the engine test): build bare in a temp directory; assert exactly one look in `Words.SKINS`; assert no other look's name, art id or facts appear in the text (every `SKINS[i].n` and `.id` for `i ≥ 1`, plus a sample of names from each column); assert the page's script parses and the engine runs a few simulated minutes; assert the size is under the full build's by at least 30%.
-- [ ] `tools/skin-check.js`: open bare, check no console errors and no look menu.
-- [ ] README: a "Builds" note (what bare is, file names, that the APK is full); spec: a short section.
-- [ ] Report the real sizes (HTML and gzip) of all four files.
+- [x] `build.js`: a bare variant of `page()`: art list, CSS, and dictionary cut to the first look; file names; the existing `dev` loop makes four files.
+- [x] `src/words.js`: markers around `DICT` and `FACTS`; the build-time slicer with shape checks; `src/style.css`: markers around per-look rules if missing.
+- [x] `src/ui.js` and the dictionary: hide everything about looks when only one is present; no leftover "look" wording.
+- [x] Save round trip: a save from the full build opens in bare and back, look field kept.
+- [x] `.github/workflows/release.yml`: upload the bare pair next to the full pair (leave the APK step alone).
+- [x] `test/bare.test.js` (or a section of the engine test): build bare in a temp directory; assert exactly one look in `Words.SKINS`; assert no other look's name, art id or facts appear in the text (every `SKINS[i].n` and `.id` for `i ≥ 1`, plus a sample of names from each column); assert the page's script parses and the engine runs a few simulated minutes; assert the size is under the full build's by at least 30%.
+- [x] `tools/skin-check.js`: open bare, check no console errors and no look menu.
+- [x] README: a "Builds" note (what bare is, file names, that the APK is full); spec: a short section.
+- [x] Report the real sizes (HTML and gzip) of all four files.

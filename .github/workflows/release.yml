@@ -50,7 +50,7 @@ jobs:
           fetch-depth: 0 # all tags, so the next version can be worked out
 
       - name: Test
-        run: node test/engine.test.js
+        run: node test/engine.test.js && node test/bare.test.js
 
       - name: Claim the next version
         id: version
@@ -70,10 +70,12 @@ jobs:
         run: |
           file="dist/factory-idle-$VERSION.html"
           dev="dist/factory-idle-$VERSION-dev.html"
+          bare="dist/factory-idle-$VERSION-bare.html"
+          baredev="dist/factory-idle-$VERSION-bare-dev.html"
           if gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release upload "$VERSION" "$file" "$dev" --clobber
+            gh release upload "$VERSION" "$file" "$dev" "$bare" "$baredev" --clobber
           else
-            gh release create "$VERSION" "$file" "$dev" --title "$VERSION" --verify-tag --generate-notes
+            gh release create "$VERSION" "$file" "$dev" "$bare" "$baredev" --title "$VERSION" --verify-tag --generate-notes
           fi
 
       # The APK comes last, so if its steps fail the HTML release is already out.

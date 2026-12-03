@@ -4,6 +4,10 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 ## Play
 
+The easiest way: open <https://vzeddie.github.io/factory-idle/>. Every push to `main` updates it, and your save stays in that browser across updates. (Needs Settings → Pages → Source set to *GitHub Actions* once.)
+
+Or download a file:
+
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
 Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu lists every skin, unfinished ones included; switching follows the game's rules (paid, and every skin only from prestige 1), so set prestige 1 with the dev tools to try them all. It keeps its own save, separate from the game's, and never uses the account save.
@@ -49,7 +53,8 @@ Needs Node. No dependencies.
 
 ```sh
 node test/engine.test.js   # simulation tests
-node build.js              # dist/factory-idle.html and dist/factory-idle-dev.html
+node test/bare.test.js     # the bare build: one look, nothing of the others, same saves
+node build.js              # dist/factory-idle.html and -dev.html, and the bare pair (see Builds)
 node tools/pacing.js       # how long a strong player takes to reach each room and milestone (--all for research too, --prestige 1 for a prestige run, --pressures power,rust for a mix, --every for each pressure's stars and every mix)
 node tools/skin-check.js   # after node build.js: walks every screen in each skin for leftover words (needs Playwright)
 bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # needs ANDROID_HOME and a JDK
@@ -63,11 +68,21 @@ bash android/build-apk.sh dist/factory-idle.html dev dist/factory-idle.apk   # n
 | `src/art-scifi.js`, `src/art-fantasy.js`, `src/art-agrarian.js`, `src/art-forestry.js`, `src/art-reef.js`, `src/art-encore.js`, `src/art-stardust.js` | The sci-fi, fantasy, agrarian, forestry, reef, music and astrophysics skins' art, each registering with `art.js` |
 | `src/ui.js` | Canvas rendering, camera, touch gestures, build menu, panels, saving |
 | `src/index.html`, `src/style.css` | Page shell and styles |
-| `build.js` | Inlines everything, fonts included, into one file, plus the dev build |
+| `build.js` | Inlines everything, fonts included, into one file, plus the dev build, and both again bare |
 | `tools/pacing.js` | A model of a strong player, used to balance the game's length; a test keeps it at about a month |
 | `android/` | The APK wrapper: manifest, one WebView activity, icon, and `build-apk.sh`, which uses the SDK's build tools directly (no Gradle) |
 
 Balance numbers (room plans, item values, recipe times, costs, purity ranges, rarity odds) are tables at the top of `src/engine.js`, by id; their names, in every skin, are in `src/words.js`, and a new good, machine or idea needs a line there too, and a good or machine a sprite or look in each skin's art file (the tests fail without them). So are the research clues (`RESEARCH`), the milestones and what they give (`MILESTONES`), and tuning (`TUNE`).
+
+## Builds
+
+| File | What |
+| --- | --- |
+| `factory-idle.html` | The game, every look (about 880 KB) |
+| `factory-idle-dev.html` | The same, playing at up to 10x and able to skip ahead, with its own save |
+| `factory-idle-bare.html`, `factory-idle-bare-dev.html` | The same pair with only the first look, Foundry Floor (about 525 KB): for testing mechanics and a smaller file. Same saves as the full pair; a save from another look plays in Foundry Floor and shows in its own look again in the full build |
+
+Releases add the version: `factory-idle-vX.Y.html`, `-dev.html`, `-bare.html`, `-bare-dev.html`. The APK is always the full game.
 
 ## Releases
 

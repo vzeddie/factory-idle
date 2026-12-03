@@ -2,11 +2,11 @@
    things only by id and look their names up here, so a new good, machine or idea is named once, in this file, for
    every skin. A test fails if any id lacks a name in any skin, or a name here belongs to nothing.
 
-   Each entry lists the skins in order: [industrial, sci-fi, fantasy, agrarian, forestry, reef, encore, stardust]. An entry with several
+   Each entry lists the skins in SKINS order, industrial first. An entry with several
    fields (a name and a description, say) gives each skin an array of them. "Name|Names" gives a plural that adding -s would get wrong.
 
    Text elsewhere can carry tokens that are filled in from here when it is shown (see tr):
-     {term}          a word from `term`, as written: {belt} is "belt", "rail" or "ley line"
+     {term}          a word from `term`, as written: {belt} is "belt" in the industrial skin
      {Term}          the same with a capital: {Belt}
      {table:id}      a name from a table: {item:slag}, {build:seller}, {machine:crusher}
      .../s  .../l  .../a   plural, lower case first letter, with "a" or "an": {build:buyer/sla} is "ore purchasers"
@@ -14,6 +14,7 @@
 (function (root) {
 'use strict';
 
+/*@@LOOKS@@*/ // build.js cuts everything to the next marker down to the first look for the bare build
 const SKINS = [
   // `ready`: its art is drawn (art-<id>.js). Until then a skin shows only in the dev build, with the industrial art.
   // `first`: a new factory can pick it; the rest open at prestige 1. `edu`: every good comes with a true fact (FACTS).
@@ -842,6 +843,7 @@ const FACTS = {
     },
   },
 };
+/*@@LOOKS@@*/
 /* The fact for a good, or the note for a machine, in the skin in use: [fact, note], or null. */
 const fact = (table, id) => { const f = FACTS[SKINS[at].id]; return (f && f[table] && f[table][id]) || null; };
 
@@ -859,7 +861,7 @@ const raw = (table, key, field = 0, k = at) => {
   return Array.isArray(v) ? v[field] : v;
 };
 const head = s => s.split('|')[0];
-/* A name in the skin in use: word('item', 'iron_ore') is "Iron ore", "Ferrite" or "Ironstone". */
+/* A name in the skin in use: word('item', 'iron_ore') is "Iron ore" in the industrial skin. */
 const word = (table, key, field = 0, k = at) => head(raw(table, key, field, k));
 /* The industrial name: what a save keeps where it keeps a name at all (staff names and titles). */
 const canon = (table, key, field = 0) => word(table, key, field, 0);
@@ -905,7 +907,7 @@ function resolve(a, key, mods = '') {
   return cap ? upperFirst(w) : w;
 }
 /* Gives `obj` properties that read their names from the dictionary, in whatever skin is in use when read:
-   named(ITEMS.slag, 'item', 'slag', ['n']) makes ITEMS.slag.n "Slag", "Residue" or "Ash". */
+   named(ITEMS.slag, 'item', 'slag', ['n']) makes ITEMS.slag.n "Slag" in the industrial skin. */
 function named(obj, table, key, fields) {
   raw(table, key); // fail at once if the dictionary lacks it
   fields.forEach((f, i) => Object.defineProperty(obj, f, { get: () => word(table, key, i), enumerable: true, configurable: true }));
