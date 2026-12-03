@@ -772,11 +772,13 @@ function makeStaff(state, rar, rng) {
   }
   return a;
 }
-/* Makes a member of staff fit the level in play. A perk or flaw whose mechanic isn't in play is rolled again from those
-   that are, keeping how strong a roll it was; a flaw that would now work against one of their perks is rolled again
-   too; and below prestige 1 the flaw goes, and with it the strength it gave their perks. New staff always fit, and
-   prestige only goes up, so this matters when the level drops (the dev build's level switch) or a save comes from one.
-   Returns whether anything changed. */
+/* Makes a member of staff fit the run. A perk or flaw whose pressure is off isn't rolled again: it goes dormant
+   (`dormant`), doing nothing and costing no wage this run, and works again in a run with that pressure on. A perk
+   this version doesn't know, or a whole-room perk below Epic, is rolled again from those in play, keeping how strong
+   a roll it was; so is a flaw this version doesn't know, or one that would work against one of their perks; and below
+   prestige 1 the flaw goes, and with it the strength it gave their perks (the dev build's level switch, or a save
+   from one). Returns whether anything changed. */
+const dormant = (s, p) => { const e = PERKS.find(x => x[0] === p.k && x[1] === p.t) || flawOf(p); return !!(e && e[4] && !inPlay(s, e[4])); };
 function fitStaff(s, a, rng) {
   const def = RARITY[a.rar], on = e => !!e && (!e[4] || inPlay(s, e[4])), entry = p => PERKS.find(x => x[0] === p.k && x[1] === p.t);
   const round = m => Math.max(0.05, Math.round(m * 100) / 100);
@@ -787,7 +789,7 @@ function fitStaff(s, a, rng) {
   }
   a.perks.forEach((p, k) => {
     const e = entry(p);
-    if (on(e) && (p.t !== 'room' || a.rar >= ROOM_RAR)) return;
+    if (e && (p.t !== 'room' || a.rar >= ROOM_RAR)) return; // known: in play, or dormant
     const pool = PERKS.filter(x => on(x) && !a.perks.some(q => q.k === x[0] && q.t === x[1]) && (x[1] !== 'room' || a.rar >= ROOM_RAR));
     const x = weighted(pool, y => y[3], rng);
     Object.assign(p, { k: x[0], t: x[1], m: round(p.m / (e ? e[2] : 1) * x[2]) });
@@ -796,7 +798,7 @@ function fitStaff(s, a, rng) {
   });
   if (a.flaw) {
     const f = flawOf(a.flaw);
-    if (!(a.flaw.k === 'wage' ? !!f : on(f)) || a.perks.some(p => clash(p, a.flaw))) {
+    if (!f || a.perks.some(p => clash(p, a.flaw))) {
       const x = weighted(FLAWS.filter(y => on(y) && !a.perks.some(p => clash(p, { k: y[0], t: y[1] }))), y => y[3], rng);
       const size = f && f[0] !== 'wage' ? -a.flaw.m / f[2] : def.m; // the roll's strength, before its multiplier
       a.flaw = { k: x[0], t: x[1], m: x[0] === 'wage' ? x[2] : -round(size * x[2]) };
@@ -821,14 +823,14 @@ function fitRoster(s, rng = () => random(s)) {
    never put a factory in debt or stop its staff; together they take at most `cap`. */
 const WAGE = { rate: 0.002, base: 0.5, bench: 0.5, cap: 0.9, min: 0.0001 };
 const perkPay = p => { const e = PERKS.find(x => x[0] === p.k && x[1] === p.t); return p.m * (e && e[5] || 1); };
-function wageWeight(a) {
+function wageWeight(a, s = null) { // `s`: the run, whose dormant perks cost nothing
   const f = a.flaw, cut = f && f.k !== 'wage' ? FLAW.cut * RARITY[a.rar].m : 0;
-  return Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + perkPay(p), 0) - cut)
+  return Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + (s && dormant(s, p) ? 0 : perkPay(p)), 0) - cut)
     * (1 + (staffReach(a) - 1) / 4) * (f && f.k === 'wage' ? 1 + f.m : 1);
 }
 const wageRate = s => WAGE.rate * Math.pow(Math.min(1, s.rooms.length / BUYABLE), 2); // a point of weight's share
 /* The share of every sale one member of staff takes: on the floor, or benched. */
-const wageOf = (s, a, bench = false) => { const w = wageWeight(a) * wageRate(s) * (bench ? WAGE.bench : 1); return w < WAGE.min ? 0 : w; };
+const wageOf = (s, a, bench = false) => { const w = wageWeight(a, s) * wageRate(s) * (bench ? WAGE.bench : 1); return w < WAGE.min ? 0 : w; };
 function onFloor(s) {
   const on = new Set();
   for (const cells of s.rooms) for (const c of cells) if (c && c.t === 'staff') on.add(c.sid);
@@ -973,11 +975,12 @@ function computeMods(s) {
     if (!c || c.t !== 'staff') return;
     const a = s.staff.find(x => x.id === c.sid);
     if (!a) return;
-    for (const p of a.perks) if (p.t === 'room') {
+    const live = a.perks.filter(p => !dormant(s, p)); // perks and flaws of pressures that are off do nothing
+    for (const p of live) if (p.t === 'room') {
       const R = mods.room[r] || (mods.room[r] = { air: 0, mains: 0, wear: 0, rust: 0, by: [] });
       if (p.m > R[p.k]) { R[p.k] = p.m; R.by = R.by.filter(b => b.k !== p.k).concat({ name: a.name, k: p.k, m: p.m }); }
     }
-    const near = a.perks.filter(p => p.t !== 'room').concat(a.flaw && a.flaw.k !== 'wage' ? [a.flaw] : []);
+    const near = live.filter(p => p.t !== 'room').concat(a.flaw && a.flaw.k !== 'wage' && !dormant(s, a.flaw) ? [a.flaw] : []);
     const done = new Set();
     for (const k of reachCells(r, i, staffReach(a))) {
       const j = anchorOf(cells, k), t = cells[j] && cells[j].t;
@@ -1060,7 +1063,7 @@ function newState() {
     pw: { use: 0, gen: 0, ot: 0 }, // `ot`: seconds overloaded toward the next trip check (see TRIP); power drawn and made (generators and panels) a second, in kW, smoothed (power only)
     seed: { money: 0, rp: 0 }, // what this run started with besides the usual (see seedOf), for the ledger
     lost: { rust: 0, brown: 0, trip: 0 }, // what rust has cost sales ($), the floor's output lost to brownouts (seconds of full output), and machine-seconds lost to trips
-    always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
+    pressures: null, // the pressures (mechanics, see LEVELS) this run plays under, chosen at its start and locked; null: all its level allows (the dev build's level switch)
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
     chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
     skinBuys: 0, // looks switched to this run, which sets the next switch's price (see skinCost)
@@ -1271,23 +1274,34 @@ const roomShown = s => s.rooms.length < BUYABLE && s.earned >= ROOMS[s.rooms.len
 const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => cells.every(c => c && c.t !== 'partition'));
 
 /* ---------- prestige ---------- */
-// Once the Hangar is bought, a factory may start over one level up. Each level runs purchasers, machines and belts
-// 20% of a first run's speed faster, up to 3x at level 10 (ratios stay as they were, and away pay and warp follow
-// because they measure the floor; past 3x goods would start skipping belt tiles), and turns on the next mechanic in LEVELS. Mechanics stack: level 3 has the first three. Levels past the last
-// mechanic add speed (to the cap) and a staff place only. Each fresh start also brings seed money and RP (`seedOf`). Research, milestones and buildings with a `mech` exist only at levels
-// that have that mechanic, and a mechanic's rules in the simulation ask mech(s, id) before they apply.
-// gate: rooms owned (the Hangar is the fifth); speed: added per level, up to speedMax; keepMax: staff a fresh start keeps;
+// Once the Hangar is bought, a factory may start over. Each level runs purchasers, machines and belts 20% of a first
+// run's speed faster, up to 3x at level 10 (ratios stay as they were, and away pay and warp follow because they measure
+// the floor; past 3x goods would start skipping belt tiles). The five mechanics in LEVELS are "pressures" on screen:
+// prestige N lets a run switch on up to full(N) of them, any mix, chosen at the start and locked for the run. A run that
+// owns the Hangar with full(N) on counts: starting over from it goes to N+1. Any other start over (from prestige 1,
+// any time) stays at N. Each fresh start brings seed money and RP (`seedOf`) and keeps every member of staff and the
+// seats bought. Research, milestones and buildings with a `mech` exist only in runs with that pressure on, and a
+// pressure's rules in the simulation ask mech(s, id) before they apply.
+// gate: rooms owned (the Hangar is the fifth); speed: added per level, up to speedMax;
 // seed: money and RP a fresh start at level 1 brings, doubling each level up to seedMax.
-const PRESTIGE = { gate: 5, speed: 0.2, speedMax: 3, keepMax: 6, seed: { money: 10000, rp: 2000 }, seedMax: 5 };
-// `tease` is all a player sees of a mechanic before choosing to start over; `d` explains it once they have.
-const LEVELS = ['purity', 'pollution', 'power', 'wear', 'rust'].map(mech => Words.named({ mech }, 'level', mech, ['n', 'tease', 'd', 'staff']));
+const PRESTIGE = { gate: 5, speed: 0.2, speedMax: 3, seed: { money: 10000, rp: 2000 }, seedMax: 5 };
+// `tease` is the one line a prestige 0 player sees of pressures; `short` sums one up in the start-over menu and `d`
+// explains it. `stars` (1-3) is its difficulty, from `node tools/pacing.js --every`: income on day 20 of a prestige 1
+// run with only that pressure on, against none (1 star at 0.97 or more, 2 at 0.85 or more). The model plays perfectly,
+// so these measure lost income, not confusion: adjust them by hand after play-testing.
+const STARS = { purity: 1, pollution: 2, power: 2, wear: 3, rust: 1 };
+const LEVELS = ['purity', 'pollution', 'power', 'wear', 'rust'].map(mech => Words.named({ mech, stars: STARS[mech] }, 'level', mech, ['n', 'tease', 'd', 'staff', 'short']));
 const level = s => s.prestige || 0;
 const MECHS = LEVELS.map(L => L.mech); // in the order the levels bring them
-const mech = (s, id) => { const n = MECHS.indexOf(id); return (n >= 0 && n < level(s)) || (!!s.always && s.always.includes(id)); };
+const full = n => Math.min(n, MECHS.length); // pressures a run at prestige n may have on, and needs on to count
+const pressuresOf = s => s.pressures || MECHS.slice(0, full(level(s)));
+const mech = (s, id) => pressuresOf(s).includes(id);
 const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milestone or building exist in this run?
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
-const canPrestige = s => s.rooms.length >= PRESTIGE.gate;
+const canPrestige = s => s.rooms.length >= PRESTIGE.gate; // the Hangar is owned
+const counts = s => canPrestige(s) && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
+const canStartOver = s => level(s) >= 1 || canPrestige(s); // from prestige 1, giving up is allowed at any time
 /* Skins (words.js). A new factory picks one of the first skins (`first`) for free. After that, switching costs money
    at every level, more each time in a run (SKIN_COST); before the first prestige only the first skins can be switched
    to, and after it every skin opens at once, none worth more than another. Whether a skin's art is drawn (`ready`) is
@@ -1308,7 +1322,6 @@ function chooseSkin(s, id, final = false) { // `final` settles a new factory's p
   if (final) s.chosen = true;
   return { ok: true };
 }
-const keepCount = s => Math.min(PRESTIGE.keepMax, level(s) + 1); // staff the next fresh start keeps: 1, then 1 more each time
 const speedOf = n => Math.min(PRESTIGE.speedMax, 1 + PRESTIGE.speed * n);
 // Seed money and RP go into the bank, not into what was earned or studied: no milestone or staff odds count them.
 const seedOf = n => { const x = n < 1 ? 0 : Math.pow(2, Math.min(n, PRESTIGE.seedMax) - 1); return { money: PRESTIGE.seed.money * x, rp: PRESTIGE.seed.rp * x }; };
@@ -1316,55 +1329,61 @@ const sow = s => { const g = seedOf(level(s)); s.money += g.money; s.rp += g.rp;
 // Names found in any run show in later runs (as names, not as discoveries: milestones still count this run's finds).
 const known = (s, it) => seen(s, it) || s.legacy.goods.includes(it);
 const knownIdea = (s, id) => !!s.research[id] || s.legacy.ideas.includes(id);
-/* What starting over from here means: the next level, its mechanic (null past the last), and what is still to find
-   in this run, for a player weighing playing on against moving up. */
+/* What starting over from here means: the level it starts at, whether this run counts, how many pressures the next
+   run may have on (cap) and which to offer first (pick: this run's, plus the next one in LEVELS when moving up),
+   speed and seed there, and what is still to find in this run, for a player weighing playing on against starting over. */
 function prestigeInfo(s) {
-  const next = level(s) + 1;
-  return { next, mech: LEVELS[next - 1] || null, speed: speedOf(next), seed: seedOf(next), keep: keepCount(s), ready: canPrestige(s),
+  const up = counts(s), next = level(s) + (up ? 1 : 0), cap = full(next), now = pressuresOf(s);
+  const keep = now.slice(0, cap), more = MECHS.find(id => !keep.includes(id));
+  const pick = MECHS.filter(id => keep.includes(id) || (up && id === more && keep.length < cap));
+  return { next, counts: up, cap, pick, now, ready: canStartOver(s), hangar: canPrestige(s), speed: speedOf(next), seed: seedOf(next), staff: s.staff.length,
     goods: Object.keys(ITEMS).filter(it => !seen(s, it)).length,
     ideas: ideas(s).filter(t => !s.research[t.id]).length,
     goals: goals(s).filter(m => !s.mile[m.id]).length };
 }
-/* Start over one level up. Returns { ok, state } with a fresh factory that keeps: the names of goods, ideas and
-   milestones found in any run, a record of each run, the tutorial as seen, banked warp up to the new cap, and the
-   chosen staff (up to keepCount), who rejoin on the bench at a beginner's wage, so a run never starts in debt to
-   its stars. Blueprints are kept on the device, apart from the save, so they come along by themselves. */
+/* Start over with these pressures on: one level up if this run counts, at the same level otherwise. Returns
+   { ok, state } with a fresh factory that keeps: the names of goods, ideas and milestones found in any run, a record
+   of each run, the tutorial as seen, banked warp up to the new cap, the seats bought, and every member of staff, who
+   rejoin on the bench at a beginner's wage, so a run never starts in debt to its stars. Blueprints are kept on the
+   device, apart from the save, so they come along by themselves. `force` (the dev build) counts the run as if the
+   Hangar were owned. */
 /* For the dev build: put this factory at prestige level n as it stands, or (`fresh`) start a new one at that level.
    Switching keeps the floor, money and research and changes only the level, and so the mechanics and speed that come
-   with it; `always` is cleared so the level alone decides. Things a level doesn't have stay where they are but count
+   with it; the pressures become all the level allows. Things a level doesn't have stay where they are but count
    for nothing (research), sit idle (a washer with nothing to wash) or stop mattering (purity, smog). A fresh factory
    keeps what earlier runs found and nothing else. */
 function setLevel(s, n, fresh = false, now = 0) {
   if (!int(n, 999)) return no('No such level');
   if (fresh) {
     const next = newState();
-    Object.assign(next, { prestige: n, legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
+    Object.assign(next, { prestige: n, pressures: MECHS.slice(0, full(n)), legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
     sow(next);
     return { ok: true, state: next };
   }
-  s.prestige = n; s.always = [];
+  s.prestige = n; s.pressures = MECHS.slice(0, full(n));
   if (!mech(s, 'pollution')) s.smog = 0;
   return { ok: true, state: s, refit: fitRoster(s) }; // staff from a higher level lose what isn't in play
 }
-function prestige(s, keep = [], now = 0, force = false) {
-  if (!force && !canPrestige(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
-  const ids = [...new Set(keep)], kept = ids.map(id => s.staff.find(a => a.id === id));
-  if (kept.some(a => !a)) return no('Unknown {staff}');
-  if (kept.length > keepCount(s)) return no(`You can keep ${keepCount(s)} of your {staff}`);
+function prestige(s, pressures = [], now = 0, force = false) {
+  if (!force && !canStartOver(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
+  const up = force ? pressuresOf(s).length >= full(level(s)) : counts(s), lvl = level(s) + (up ? 1 : 0);
+  if (!Array.isArray(pressures) || pressures.some(id => !MECHS.includes(id))) return no('No such {pressure}');
+  const list = MECHS.filter(id => pressures.includes(id));
+  if (list.length > full(lvl)) return no(`Prestige ${lvl} allows ${full(lvl)} {pressure/s}`);
   const L = s.legacy, next = newState(), union = (a, b) => [...new Set(a.concat(b))];
-  next.prestige = level(s) + 1;
+  next.prestige = lvl; next.pressures = list; next.seats = s.seats;
   next.legacy = {
     goods: union(L.goods, Object.keys(ITEMS).filter(it => seen(s, it))),
     ideas: union(L.ideas, RESEARCH.filter(t => ['done', 'open', 'known'].includes(ideaState(s, t))).map(t => t.id)),
     miles: union(L.miles, Object.keys(s.mile)),
     mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
-    runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share }]),
+    runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share, pressures: pressuresOf(s), counted: up }]),
     skinWarned: L.skinWarned,
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
   sow(next);
-  next.staff = kept.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
+  next.staff = s.staff.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
   fitRoster(next);
   return { ok: true, state: next };
 }
@@ -2032,6 +2051,9 @@ const scrubbing = c => !!c && c.t === 'scrubber' && c.burn > 0;
 const RUST = { tiles: 3 };
 const REACHES = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']); // where goods leave the floor
 const rustTiles = s => RUST.tiles * (feature(s, 'coated') ? 2 : 1) * (feature(s, 'sealed') ? 2 : 1);
+// Without purity every good starts at par (PAR) and only rust lowers it, through every stage of a line, so rust costs
+// value directly: 2% a point at par. With purity on, saleValue prices the purity itself, so this is 1.
+const rustCut = (sim, pu) => sim.rusty && !sim.pure ? worth(pu) / worth(PAR) : 1;
 
 /* ---------- wear (prestige 4 and up: see LEVELS) ---------- */
 // A machine wears while it runs: from new to fully worn in about `rise` seconds of work (twice as fast in Overdrive),
@@ -2520,11 +2542,11 @@ function createSim(s) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT, slotsOf(s)); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT, slotsOf(s)); break;
       case 'seller': case 'bigsell': {
-        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
+        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1) * rustCut(sim, pu), cut = v * sim.share, wage = (v - cut) * sim.pay;
         s.money += v - cut - wage; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
         if (wage) { s.spent.wages = (s.spent.wages || 0) + wage; sim.wages += wage; } // staff take their share after the levy
         if (sim.pure) { sim.puSum += pu; sim.puN++; }
-        if (sim.pure && sim.rusty && g0 && g0.l) { // what this good would have fetched without the points it lost on the way
+        if (sim.rusty && g0 && g0.l) { // what this good would have fetched without the points it lost on the way
           const loss = v * (worth(Math.min(100, pu + g0.l)) / worth(pu) - 1);
           sim.rustLoss += loss; s.lost.rust += loss;
         }
@@ -2535,7 +2557,7 @@ function createSim(s) {
         break;
       }
       case 'lab': case 'center': case 'biglab': {
-        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : c.t === 'biglab' ? BULK : 1);
+        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : c.t === 'biglab' ? BULK : 1) * rustCut(sim, pu);
         s.rp += v; s.rpEarned += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it);
         if (WASTE_ITEMS.includes(it)) emit(r, j, SMOG.dump);
         break;
@@ -2663,7 +2685,7 @@ function createSim(s) {
               if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); if (!rec.out) c.outIt.push(c.curIt); }
               if (rec.by && opOf(c).by) { // Overdrive counts two cycles toward each byproduct
                 c.n += opOf(c).by;
-                while (c.n >= rec.every) { c.n -= rec.every; c.by.push(Math.round(c.cur * BYPRODUCT)); bump(s.made, rec.by); }
+                while (c.n >= rec.every) { c.n -= rec.every; c.by.push(sim.pure ? Math.round(c.cur * BYPRODUCT) : c.cur); bump(s.made, rec.by); }
               }
               c.p = null;
               if (ready()) start(carry);
@@ -2894,8 +2916,11 @@ function revive(raw) {
   const rr = raw.reroll;
   s.reroll = rr && int(rr.n, 9) && int(rr.cap, 9) && Number.isFinite(rr.wait) && rr.wait >= 0 ? { n: rr.n, wait: rr.wait, cap: rr.cap } : { n: 0, wait: 0, cap: 0 };
   if (!int(s.prestige, 999)) s.prestige = 0;
-  s.always = Array.isArray(raw.always) ? raw.always.filter(id => LEVELS.some(L => L.mech === id)) : [];
-  if (raw.prestige === undefined && !s.always.includes('purity')) s.always.push('purity'); // a factory from before purity moved keeps it
+  // A save from before pressures were chosen has what its level brings, plus `always`: purity, for a factory from
+  // before purity moved to prestige 1 (no prestige field at all).
+  const always = Array.isArray(raw.always) ? raw.always : raw.prestige === undefined ? ['purity'] : [];
+  s.pressures = MECHS.filter(id => Array.isArray(raw.pressures) ? raw.pressures.includes(id) : MECHS.slice(0, full(s.prestige)).includes(id) || always.includes(id));
+  delete s.always;
   if (!Number.isFinite(s.smog)) s.smog = 0;
   if (!Words.SKINS.some(k => k.id === s.skin)) s.skin = 'industrial'; // a skin this version doesn't know, or none
   s.chosen = raw.chosen !== false; // a factory from before the pick has its skin already
@@ -2912,7 +2937,8 @@ function revive(raw) {
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
     miles: ids(Array.isArray(L.miles) ? L.miles.map(was) : [], isMile),
     mile: Object.fromEntries(Object.entries(lm).map(([id, n]) => [was(id), n]).filter(([id, n]) => isMile(id) && int(n, 999))),
-    runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite)) : [],
+    runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite))
+      .map(x => Object.assign(x, { pressures: MECHS.filter(id => Array.isArray(x.pressures) ? x.pressures.includes(id) : MECHS.indexOf(id) < full(x.level)), counted: x.counted !== false })) : [],
     skinWarned: L.skinWarned === true };
   if (!int(s.skinBuys, 999)) s.skinBuys = 0;
   if (!int(raw.tut, 99)) s.tut = 99; // a factory from before the tutorial knows the ropes already
@@ -3022,7 +3048,7 @@ const api = {
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, keepCount, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
