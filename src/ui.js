@@ -2101,7 +2101,7 @@ function devLevels() {
       (res.refit ? `. ${res.refit === 1 ? 'One {member}' : res.refit + ' {member/s}'} retrained for this level` : ''));
   };
   return [el('h3', {}, 'Prestige level'),
-    el('p', { class: 'dim' }, `At prestige ${lvl} (${pressureList(F.pressuresOf(S))}). A level keeps this factory as it is and switches only the {pressure/s} (to all the level allows) and speed; a fresh start begins a new one at that level.`),
+    el('p', { class: 'dim' }, `At prestige ${lvl} (${pressureList(F.pressuresOf(S))}). A level keeps this {factory} as it is and switches only the {pressure/s} (to all the level allows) and speed; a fresh start begins a new one at that level.`),
     el('div', { class: 'row wrap' }, [...Array(top + 1).keys()].map(n => btn(`${n} · ${label(n)}`, () => go(n, false), { class: 'chip', 'aria-pressed': String(n === lvl && F.pressuresOf(S).length === F.full(n)) }))),
     btn(ui.arm === 'devfresh' ? 'Tap again: this factory goes to Backups' : `Fresh start at prestige ${lvl}`, () => {
       if (!armed('devfresh')) return renderPanel();
