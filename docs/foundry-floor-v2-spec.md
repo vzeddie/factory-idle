@@ -642,6 +642,10 @@ From docs/ideas/2026-12-03-CHARTERS.md, where the user's answers are recorded. C
 - **Pacing.** The model can't play random charters, so it takes an average one's cost on income: `P.charter` (0.5) × base × boons × (lean − 1), so about 5–11% from the Garage to the Foundry and nothing from the Hangar; it picks at once and never lapses. Charters alone at prestige 1: income ×0.92 on day 20 (2 stars), the Hangar at 0.78 of a first run's time. Prestige 6 reaches the Hangar at 3.0 days against prestige 5's 2.8. Prestige 0 is unchanged (everything at 37.8 days). The model never finishes everything at prestige 6 within 60 days, as at prestige 3 and up before.
 - **Save.** `charter` is checked on load (`okCharter`); a broken one is dropped and made anew.
 
+### About the game and build info (added after Charters)
+
+From docs/ideas/2026-12-03-ABOUT_AND_SAVE_INFO.md. `build.js` fills `@@COMMIT@@` (first 7 characters of `GITHUB_SHA`, else `git rev-parse`, `-dirty` added when `src/` has local changes, else `unknown`), `@@DATE@@` (the commit's date, so one commit always builds the same file) and `@@KIND@@` (`release`, `dev`, `bare` or `bare dev`) into `src/ui.js` for all four pages. `snap()` in `ui.js` stamps `S.meta = { v, commit, saved, first }` on every path that writes a save (the local save, the cloud copy, backups, the file, the save code); `first` is whoever first stamped the factory and is never overwritten (a factory from before this has the first build that saved it). `revive` keeps `meta` when it is well formed and drops it silently otherwise; play never reads it. Backups list "v · commit". Menu → the name-and-version line at its foot is a button for **About the game**, a modal with version, commit (Copy commit), release date, build kind, the save's first build, the repository link and the font licence.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
