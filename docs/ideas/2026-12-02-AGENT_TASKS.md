@@ -80,3 +80,7 @@ Spec, "Plan: prestige 6 and beyond", item 1. Start by proposing six to nine char
 
 ### 9. Megaworks
 See EXPANSION_IDEAS. Start with the user's picks and a name sheet.
+
+## More packages (2026-12-03)
+
+Packages 10–14 are in 2026-12-03-OVERVIEW.md. They follow the same "how to start" and "rules" sections above.
