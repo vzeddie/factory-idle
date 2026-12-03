@@ -1012,6 +1012,27 @@ test('every item has a well formed 10 x 10 sprite', () => {
   A.PERSON.forEach(r => assert.strictEqual(r.length, 14, r));
   A.GEM.forEach(r => assert.strictEqual(r.length, 7, r));
 });
+test('plain goods: every good has a shape, pattern and dull colour, none the same as another', () => {
+  const A = require('../src/art.js'), seen = new Set();
+  assert.deepStrictEqual(Object.keys(A.PLAIN).sort(), Object.keys(F.ITEMS).sort(), 'a good with no plain look, or one for no good');
+  for (const [k, [key, col]] of Object.entries(A.PLAIN)) {
+    assert(/^plain:(square|circle|diamond|hexagon):\d:[ld]$/.test(key), `${k}: ${key}`);
+    assert(/^#[0-9a-f]{6}$/i.test(col), `${k}: ${col}`);
+    assert(!seen.has(key + col), `${k} looks like another good`); seen.add(key + col);
+  }
+  assert.deepStrictEqual(A.PLAIN.iron_ore.slice(0, 1), ['plain:square:0:d'], 'raw goods are squares');
+  assert(A.PLAIN.rocket[0].startsWith('plain:hexagon'), 'the top products are hexagons');
+});
+test('plain buildings: every building has a short label of its own, in every look', () => {
+  const A = require('../src/art.js'), W = require('../src/words.js');
+  for (const k of W.SKINS) {
+    W.use(k.id); A.useSkin(k.id);
+    const labels = Object.keys(F.BUILD).map(t => A.labelOf(t));
+    assert.strictEqual(new Set(labels).size, labels.length, `${k.id}: two buildings share a label`);
+    for (const l of labels) { assert(l.length >= 1 && l.length <= 4, `${k.id}: "${l}"`); for (const ch of l) assert(A.FONT[ch], `${k.id}: no letter ${ch}`); }
+  }
+  W.use('industrial'); A.useSkin('industrial');
+});
 test('every building has its own look', () => {
   const A = require('../src/art.js'), looks = new Set();
   for (const k of Object.keys(F.MACHINES)) {

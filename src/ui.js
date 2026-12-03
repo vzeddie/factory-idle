@@ -30,11 +30,20 @@ const ui = {
   ports: (() => { try { return localStorage.getItem(LOCAL + '-ports') !== '0'; } catch (e) { return true; } })(),
   warn: (() => { try { return localStorage.getItem(LOCAL + '-warn') !== '0'; } catch (e) { return true; } })(),
   look: false, // the Menu's Look sub-panel is open
+  access: false, // the Menu's Accessibility sub-panel is open
   menuLeft: (() => { try { return localStorage.getItem(LOCAL + '-menuleft') === '1'; } catch (e) { return false; } })(), // wide screens: the menu column on the left
+  // Accessibility, for this device: text size, goods (and buildings) drawn plain, and calm animations.
+  text: (() => { try { return localStorage.getItem(LOCAL + '-text') || 'normal'; } catch (e) { return 'normal'; } })(),
+  plain: (() => { try { return localStorage.getItem(LOCAL + '-plain') === '1'; } catch (e) { return false; } })(),
+  calm: (() => { try { return localStorage.getItem(LOCAL + '-calm') === '1'; } catch (e) { return false; } })(),
+  belt: 0, // how far the belts' chevrons have moved, in tiles: like anim, but at the belts' (capped) speed
+  thin: 1, // calm animations at speed: goods on belts drawn one in this many
 };
+const TEXT = { small: 0.85, normal: 1, large: 1.2 };
 // The wide layout in style.css (floor on one side, menus on the other) uses this same query.
 const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
-A.showStash(ui.heldMeters);
+A.showStash(ui.heldMeters); A.showPlain(ui.plain);
+document.documentElement.style.setProperty('--text', TEXT[ui.text] || 1); document.documentElement.dataset.text = ui.text;
 $('app').dataset.side = ui.menuLeft ? 'left' : 'right';
 WIDE.addEventListener('change', () => { if (!S) return; renderSheet(); if (ui.panel === 'menu') renderPanel(); });
 
@@ -144,6 +153,10 @@ function stub(k, art) {
   sg.drawImage(art, x, y, w, tall, x, y, w, tall);
 }
 let coins = [];
+// Goods keep their object from belt to belt, so a number given at first sight picks the same goods tile after tile.
+const serials = new WeakMap();
+let serialN = 0;
+const serial = it => { if (!serials.has(it)) serials.set(it, serialN++); return serials.get(it); };
 function sold(r, i) {
   const now = ui.anim;
   if (r !== ui.room || coins.some(c => c.i === i && now - c.born < .5)) return;
@@ -157,7 +170,7 @@ const jammed = c => F.jammed(S, c);
 const jamOf = c => c.stopped ? 2 : c.clogged ? 1 : 0;
 function draw(alpha, time) {
   const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT, gap = F.gapOf(S);
-  const frame = Math.floor(time * F.beltSpeed(S) * T) % 8;
+  const frame = Math.floor(ui.belt * T) % 8;
   const px = i => (i % def.w) * T, py = i => ((i / def.w) | 0) * T;
   const at = (i, fn) => { sg.save(); sg.translate(px(i), py(i)); fn(); sg.restore(); };
   if (scene.width !== def.w * T || scene.height !== def.h * T) { scene.width = def.w * T; scene.height = def.h * T; }
@@ -195,6 +208,7 @@ function draw(alpha, time) {
       });
       const packed = q.length && q[0].p >= 1;
       for (let k = q.length - 1; k >= 0; k--) {
+        if (ui.thin > 1 && serial(q[k]) % ui.thin) continue; // calm animations: one good in `thin` stands for the rest
         const xy = A.pathPoint(q[k].f, outOf(q[k]), Math.min(drawn[k], hold && k ? hold : 1));
         // Stopped goods sit slightly crooked, so a jam reads as a pile rather than a neat row.
         const dx = packed ? (i * 2 + k) % 3 - 1 : 0, dy = packed ? (i + k * 2) % 3 - 1 : 0;
@@ -224,6 +238,7 @@ function draw(alpha, time) {
     }
     at(i, () => {
       if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (ui.ports) A.plainLabel(sg, c); // over the arrows
       if (c.op) A.mode(sg, c.op);
       if (F.isMachine(c.t) && F.mastered(S, c.t)) A.mastery(sg);
       if (ui.warn) {
@@ -705,6 +720,8 @@ function hud() {
     const n = F.jamsIn(S, +b.dataset.room).length;
     b.classList.toggle('jammed', ui.warn && n > 0); b.title = ui.warn && n ? `${n} jammed` : '';
   }
+  const fold = $('rooms').querySelector('.roompick'); // the folded bar: marked if any room has a jam
+  if (fold) fold.classList.toggle('jammed', ui.warn && S.rooms.some((_, k) => F.jamsIn(S, k).length > 0));
   $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
@@ -847,7 +864,9 @@ function goRoom(k) {
   if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
-function renderRooms() {
+/* The rooms bar: the run's chips, a button for each room and one to buy the next. If that runs past the edge of the
+   screen (many rooms, large text), the rooms and the buy button fold into one "Rooms ▾" button that opens a picker. */
+function roomBar() {
   const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k }));
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
@@ -866,7 +885,30 @@ function renderRooms() {
       }
     }
   }, { class: 'buy' }));
-  $('rooms').replaceChildren(...kids);
+  return kids;
+}
+function renderRooms() {
+  const bar = $('rooms'), kids = roomBar();
+  bar.replaceChildren(...kids);
+  if (bar.scrollWidth <= bar.clientWidth + 1) return;
+  bar.replaceChildren(btn('{Room/s} ▾', roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${ROOMS[ui.room].n}`, 'aria-haspopup': 'dialog' }),
+    ...kids.filter(b => !b.dataset.room && !b.classList.contains('buy'))); // first, so it shows even if the chips still overflow
+  bar.scrollLeft = 0;
+  hud(); // its jam mark
+}
+/* The folded rooms bar's picker: every room (with its jam mark) and the buy button, in a card over the floor. */
+function roomPicker() {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
+  const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
+  for (const b of list) {
+    // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
+    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = `${n} jammed`; }
+    else { b.classList.toggle('can', S.money >= F.roomCost(S, S.rooms.length)); b.addEventListener('click', () => { if (ui.arm === 'room') roomPicker(); else close(); }); }
+  }
+  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
+    el('h2', {}, '{Room/s}'), ...list, btn('Close', close)));
+  m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
+  m.hidden = false;
 }
 
 /* ================= icons ================= */
@@ -1700,7 +1742,7 @@ function openPanel(id) {
   hideTip();
   if (ui.panel === 'research' && id !== 'research') ui.fresh.clear(); // new ideas have been seen
   if (id === 'journal') ui.jping = false;
-  ui.panel = id === 'floor' ? null : id; ui.look = false; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
+  ui.panel = id === 'floor' ? null : id; ui.look = false; ui.access = false; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
   renderInspector(); renderSheet(); renderTools(); renderPanel(); $('pbody').scrollTop = 0; renderTabs();
 }
 function renderTabs() {
@@ -2225,28 +2267,42 @@ function devLevels() {
       go(lvl, true);
     }, { class: 'danger' })];
 }
-/* A per-device setting (ui.heldMeters, ui.ports, ui.warn), kept in localStorage, not in the save. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft' };
+/* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
+   save. On and off are stored as 1 and 0; the text size as its name. */
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
   if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
-  try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on ? '1' : '0'); } catch (e) { /* kept for this session only */ }
+  if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
+  if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
+  try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on === true ? '1' : on === false ? '0' : on); } catch (e) { /* kept for this session only */ }
   renderPanel(); hud();
 }
-function menuBody() {
-  if (ui.look) return lookBody();
-  const out = DEV ? devBody() : [];
-  const onOff = (k, text) => [el('p', { class: 'dim' }, text), el('div', { class: 'row' },
-    btn('Off', () => setting(k, false), { class: 'chip', 'aria-pressed': String(!ui[k]) }),
-    btn('On', () => setting(k, true), { class: 'chip', 'aria-pressed': String(ui[k]) }))];
-  out.push(el('h3', {}, 'Settings'),
-    ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
+const onOff = (k, text) => [el('p', { class: 'dim' }, text), el('div', { class: 'row' },
+  btn('Off', () => setting(k, false), { class: 'chip', 'aria-pressed': String(!ui[k]) }),
+  btn('On', () => setting(k, true), { class: 'chip', 'aria-pressed': String(ui[k]) }))];
+/* Menu → Accessibility: the settings about seeing and reading the game. */
+function accessBody() {
+  const out = [el('div', { class: 'row' }, btn('‹ Back', () => { ui.access = false; renderPanel(); $('pbody').scrollTop = 0; })), el('h3', {}, 'Accessibility'),
+    el('p', { class: 'dim' }, 'Text size: the menus, buttons, screens and messages. The {floor} zooms by itself.'),
+    el('div', { class: 'row' }, ...Object.keys(TEXT).map(t => btn(t[0].toUpperCase() + t.slice(1), () => setting('text', t), { class: 'chip', 'aria-pressed': String(ui.text === t) }))),
+    ...onOff('plain', 'Plain goods: every good drawn as a plain shape in a dull colour, the same in every look. The shape is how far along the chain it is (square: {raw} and waste, then circle, then diamond, and hexagon for the last goods) and a pattern tells goods of one shape apart without colour. Buildings become plain blocks, labelled with the start of their names.'),
+    ...onOff('calm', 'Calm animations: {belt/s}, {machine/s}, coins and sparks move at their first-run speed, whatever the game speed and bonuses. Goods on {belt/s} keep their real speed; while that is over three times the first-run speed, only every 2nd, 4th… good is drawn, each standing for several.'),
     ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
-    ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.'));
+    ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.')];
   if (WIDE.matches) out.push(el('p', { class: 'dim' }, 'Menu side: on a wide screen, which side of the {floor} the tools, menus and screens sit.'), el('div', { class: 'row' },
     btn('Left', () => setting('menuLeft', true), { class: 'chip', 'aria-pressed': String(ui.menuLeft) }),
     btn('Right', () => setting('menuLeft', false), { class: 'chip', 'aria-pressed': String(!ui.menuLeft) })));
+  return out;
+}
+function menuBody() {
+  if (ui.look) return lookBody();
+  if (ui.access) return accessBody();
+  const out = DEV ? devBody() : [];
+  out.push(el('h3', {}, 'Settings'),
+    ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
+    el('div', { class: 'row' }, btn('Accessibility ›', () => { ui.access = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
@@ -2717,19 +2773,23 @@ function noticed(news) {
 
 /* ================= loop and boot ================= */
 let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false, lag = 0;
-const ANIM_MAX = 3; // the fastest the floor's animations run, whatever the game speed
+const ANIM_MAX = 5; // the fastest the floor's animations run, whatever the game speed and bonuses, against the first run's
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S || syncing) { last = now; return; }
   const dt = Math.max(0, (now - last) / 1000); last = now;
-  let pace = 1; // how fast the floor's animations run this frame
+  let pace = 1, beltPace = 1; // how fast the floor's animations, and the belts' chevrons, run this frame
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
-  else if (ui.paused || F.held(S)) { S.lastSeen = Date.now(); pace = 0; } // stopped: time passing while paused, or waiting for a first charter, is not owed later
+  else if (ui.paused || F.held(S)) { S.lastSeen = Date.now(); pace = beltPace = 0; } // stopped: time passing while paused, or waiting for a first charter, is not owed later
   else {
     const want = F.topSpeed(S, ui.speed), speed = want > 1 && !DEV ? F.spendWarp(S, dt, want) : want;
     // Goods, money and everything else run at full speed, but machines' flicker and the belts' chevrons top out
-    // at ANIM_MAX: much faster and they strobe at 60 frames a second instead of looking busy.
-    pace = Math.min(speed, ANIM_MAX);
+    // at ANIM_MAX: much faster and they strobe at 60 frames a second instead of looking busy. Calm animations keep
+    // them at 1x, and draw goods on fast belts one in `thin` (see draw).
+    const belts = speed * F.beltSpeed(S) / F.BELT; // how much faster than on a first run goods move
+    pace = ui.calm ? 1 : Math.min(speed, ANIM_MAX);
+    beltPace = ui.calm ? 1 : Math.min(belts, ANIM_MAX);
+    ui.thin = ui.calm && belts > 3 ? 2 ** Math.ceil(Math.log2(belts / 3)) : 1;
     if (speed < want) { ui.speed = speed; toast('{Warp} time used up'); hud(); } // down to 1x, or to 2x while that's free
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
@@ -2743,6 +2803,7 @@ function frame(now) {
     S.lastSeen = Date.now();
   }
   ui.anim += Math.min(dt, 0.25) * pace; // a long gap between frames doesn't jump the animations
+  ui.belt += Math.min(dt, 0.25) * beltPace * F.BELT;
   draw(acc / DT, ui.anim);
   workProject();
   if (now - slow > 250) {
@@ -2777,6 +2838,7 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
 });
 $('loads').addEventListener('click', cycleOverlay);
 new ResizeObserver(() => resize()).observe(stageEl);
+window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
 const sizeBars = () => {
   document.documentElement.style.setProperty('--hud-h', $('hud').offsetHeight + 'px');
