@@ -358,7 +358,7 @@ test('lifts join rooms of different sizes', () => {
   near(F.project(s).sold.iron_ore, 1, 0.05);
   assert(F.revive(JSON.parse(JSON.stringify(s))));
   const m = s.money; assert(F.remove(s, 1, at(9, 12, 1)).ok);
-  assert.strictEqual(cell(s, 1, 0), null); assert.strictEqual(s.money, m + F.BUILD.lift.cost);
+  assert.strictEqual(cell(s, 1, 0), null); assert.strictEqual(s.money, m + 0.02 * F.ROOMS[1].cost);
 });
 test('lift ends can be moved, but not into the same room or onto a wall', () => {
   const s = rich(3);
@@ -369,11 +369,26 @@ test('lift ends can be moved, but not into the same room or onto a wall', () => 
   assert(!F.place(s, 0, 0, { t: 'lift', d: E, to: 0 }).ok);
   assert(!F.place(s, 0, 0, { t: 'lift', d: E, to: 2, at: at(11, 0, 2) }).ok, 'wall');
   assert.strictEqual(cell(s, 0, 0), null);
-  assert(F.move(s, 1, lift().at, 2, at(0, 0, 2)).ok);
-  assert.strictEqual(lift().to, 2); assert.strictEqual(lift().at, at(0, 0, 2));
+  assert(!F.move(s, 1, lift().at, 2, at(0, 0, 2)).ok, 'the Garage and the Mill are not next door');
   assert(F.move(s, 0, at(6, 8), 0, at(5, 5)).ok);
-  assert.strictEqual(cell(s, 0, 0, 2).at, at(5, 5));
+  assert.strictEqual(cell(s, 6, 8, 1).at, at(5, 5));
+  const m = s.money; assert(F.move(s, 0, at(5, 5), 2, at(0, 0, 2)).ok, 'the entry moves on to the Mill, next door to the Annex');
+  assert.strictEqual(cell(s, 6, 8, 1).from, 2); assert.strictEqual(m - s.money, 0.02 * F.ROOMS[2].cost - 0.02 * F.ROOMS[1].cost, 'and pays the dearer pair\'s price');
   assert(F.revive(JSON.parse(JSON.stringify(s))));
+});
+test('lifts cost 2% of the dearer room and join only next-door rooms; routing and power pieces double a room', () => {
+  const s = rich(3); s.pressures = ['purity', 'power', 'pollution', 'wear'];
+  assert(!F.place(s, 0, 0, { t: 'lift', d: E, to: 2 }).ok, 'Garage to Mill skips the Annex');
+  let m = s.money; put(s, 0, 0, 'lift', E, { to: 1 }); assert.strictEqual(m - s.money, 0.02 * F.ROOMS[1].cost);
+  m = s.money; put(s, 1, 1, 'lift', E, { to: 2 }, 1); assert.strictEqual(m - s.money, 0.02 * F.ROOMS[2].cost);
+  m = s.money; assert(F.remove(s, 2, cell(s, 1, 1, 1).at).ok, 'removing the exit'); assert.strictEqual(s.money - m, 0.02 * F.ROOMS[2].cost, 'refunds what the lift cost');
+  for (const [t, r] of [['split', 0], ['split', 2], ['sorter', 1], ['bridge', 2], ['fixer', 1], ['solar', 2], ['generator', 1], ['rebooter', 2], ['scrubber', 1], ['depot', 2]]) {
+    m = s.money; put(s, 5, 5, t, E, {}, r); assert.strictEqual(m - s.money, F.BUILD[t].cost * 2 ** r, t + ' in room ' + r);
+    m = s.money; assert(F.remove(s, r, at(5, 5, r)).ok); assert.strictEqual(s.money - m, F.BUILD[t].cost * 2 ** r);
+  }
+  m = s.money; put(s, 5, 5, 'smelter', E, {}, 2); assert.strictEqual(m - s.money, F.BUILD.smelter.cost, 'machines cost the same everywhere');
+  put(s, 6, 6, 'split', E); m = s.money; assert(F.move(s, 0, at(6, 6), 2, at(6, 6, 2)).ok);
+  assert.strictEqual(m - s.money, F.BUILD.split.cost * 3, 'a splitter taken to the Mill pays the difference');
 });
 test('full motor chain produces motors', () => {
   const s = rich();
@@ -931,7 +946,7 @@ test('projection is fast enough for five full rooms', () => {
 
 /* ---------- saves ---------- */
 test('save round trip, junk rejected', () => {
-  const s = rich(5); dig(s, 0, 0, E); put(s, 1, 0, 'sorter', E); put(s, 2, 0, 'cutter', E); put(s, 3, 0, 'lift', E, { to: 4 });
+  const s = rich(5); dig(s, 0, 0, E); put(s, 1, 0, 'sorter', E); put(s, 2, 0, 'cutter', E); put(s, 3, 0, 'lift', E, { to: 1 });
   F.createSim(s).run(30);
   const copy = () => JSON.parse(JSON.stringify(s));
   assert.deepStrictEqual(F.revive(copy()), s);

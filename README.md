@@ -4,6 +4,10 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 ## Play
 
+The easiest way: open <https://vzeddie.github.io/factory-idle/>. Every push to `main` updates it, and your save stays in that browser across updates. (Needs Settings → Pages → Source set to *GitHub Actions* once.)
+
+Or download a file:
+
 Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
 Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu lists every skin, unfinished ones included; switching follows the game's rules (paid, and every skin only from prestige 1), so set prestige 1 with the dev tools to try them all. It keeps its own save, separate from the game's, and never uses the account save.
@@ -22,7 +26,7 @@ On Android you can install `factory-idle-vX.Y.apk` from the same release instead
 - **Tuning:** once a kind of machine has run 50 cycles, its inspector offers tuning: +12% speed for every machine of that kind, up to ten times (fifteen with late research). Tuning one stage shifts the ratios around it.
 - **Tools you research:** Time and motion shows what each machine eats per second and how many suppliers feed it. Bookkeeping adds a ledger of money and research by product.
 
-- **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between rooms. A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
+- **Layout puzzle:** colour-coded input and output arrows, splitters, bridges, lifts between next-door rooms (2% of the dearer room's price; routing, power, scrubber and depot pieces double in price each room up). A splitter has no facing: it takes goods from whatever leads into it and shares them among the other connected sides.
 - **Retooling:** research lets you set each side of a small machine to in, out, waste or closed (tap a side in the inspector), keeping how many sides take goods in. **Retooling II** allows one to three input sides: on one, a single belt brings everything the machine needs, mixed like a converter's, so it backs up if the belt runs rich in one good. It also moves a big machine's output to any outside edge. The first change to a machine costs twice its price; after that it is free.
 - **Eight rooms:** a small first floor, a much bigger second one, then floors with a shape of their own: an L-shaped mill with a walled-off wing, a foundry built round a sealed furnace, a pillared hangar, an outdoor yard whose bands make a line snake, a works of two halls joined by a narrow neck, and an outdoor launch site with a sealed pad. Hazard-striped partitions are bonus floor you can pay to blast open. Each room costs far more than the last. Pinch to zoom, drag to pan.
 - **Ore purchasers:** each buys one ore at a steady rate. Raw goods (ore, and coal and sand wherever they come from) sell and study for a tenth of their value, so make something of them. With purity on, at a random purity within its contract's range, and contract upgrades raise the range.
