@@ -1,4 +1,4 @@
-# Retooling I and II: choose every side of a machine
+# Retooling I, II and III: choose every side of a machine
 
 **Built** (work package 12). Retooling II costs 150,000 RP rather than 60K: at 60K the pacing model bought it early and the third room came later. A machine without a byproduct gets a waste chip only when fed on one side, so it can spill.
 
@@ -45,3 +45,7 @@ Two sides sending the same product would make each machine a splitter; splitting
 - [x] Floor arrows follow the arrangement.
 - [x] Tests: every legal arrangement routes correctly; byproduct never on an input side; a single-track machine takes mixed goods and backs up when one runs rich; a big machine's moved output works.
 - [x] Spec ("Open sides and retooling") and README.
+
+## Retooling III (added 2026-12-03, user's request)
+
+"Retooling 3 very late game that can set machines with multiple inputs into just 1 input (between 1 and X inputs) so goods can flow in from anywhere, or can come from one lane (although the bottleneck is that 1 lane)." Small machines already had this from Retooling II, so III is for big machines, which took goods on every edge. X is the number of goods the recipe takes. Built as `inAt` / `setIn`; see the spec's "Open sides and retooling".
