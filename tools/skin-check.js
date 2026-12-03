@@ -19,7 +19,9 @@ const dumpAt = process.argv.indexOf('--dump'), DUMP = dumpAt > 0 ? process.argv[
 const ALLOW = [/most room/, /has room for another/, /\bnew mechanic\b/, /\bthe mechanics\b/, /In the inspector/, /give off/, /\bworks\b/i,
   /\bores\b/i, /\bmakes?\b/i, /\bshaping\b/];
 // Every skin's own name and description shows in the Look menu whatever the skin, so they never count.
-const ownLine = l => W.SKINS.some(k => l.includes(k.n) || l.includes(k.d));
+// Nor do the look achievements' names (The Foundry, The Farmer…), the same in every look.
+const LOOK_MILES = W.SKINS.map(k => W.DICT.milestone['look_' + k.id][0][0]);
+const ownLine = l => W.SKINS.some(k => l.includes(k.n) || l.includes(k.d)) || LOOK_MILES.some(n => l.includes(n));
 
 /* A factory at the top prestige level with everything researched, five rooms, staff on the floor and applicants
    waiting, and one of nearly every building, run for a while so the meters have readings. */
@@ -195,6 +197,7 @@ function bannedFor(k) {
   const first = (e, col) => [].concat(e[col])[0];
   for (const table of ['item', 'machine', 'build', 'room', 'research', 'rarity', 'tier', 'op', 'perk', 'flaw', 'term', 'milestone', 'upgrade', 'away', 'level'])
     for (const key of Object.keys(D[table])) {
+      if (table === 'milestone' && key.startsWith('look_')) continue; // see ownLine
       const e = D[table][key], ind = first(e, 0), mine = first(e, k);
       own.push(...forms(mine));
       if (ind !== mine) for (const f of forms(ind)) banned.set(f, `${table}:${key}`);

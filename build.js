@@ -53,6 +53,7 @@ function firstLook() {
   const DICT = {};
   for (const [t, v] of Object.entries(W.DICT))
     DICT[t] = Array.isArray(v) ? col(v, t) : Object.fromEntries(Object.entries(v).map(([k, e]) => [k, col(e, `${t}.${k}`)]));
+  for (const k of W.SKINS.slice(1)) delete DICT.milestone['look_' + k.id]; // each look's own achievement names its look
   const id = W.SKINS[0].id, FACTS = W.FACTS[id] ? { [id]: W.FACTS[id] } : {};
   return `const SKINS = ${JSON.stringify(W.SKINS.slice(0, 1))};\nconst DICT = ${JSON.stringify(DICT)};\nconst FACTS = ${JSON.stringify(FACTS)};\n`;
 }

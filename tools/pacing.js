@@ -22,6 +22,7 @@
    will for anyone new; after that, waiting for money dominates and the model is closer to the truth. */
 'use strict';
 const F = require('../src/engine.js');
+const Words = require('../src/words.js');
 const { ITEMS, MACHINES, BUY_COST, ROOMS, RESEARCH, MILESTONES, REPEAT, AWAY, TUNE } = F;
 
 const HOUR = 3600, DAY = 24 * HOUR;
@@ -329,6 +330,7 @@ function pace(opts = {}) {
       if (s.mile.estate && r < F.BUYABLE) cells.forEach((c, i) => { if (!c) cells[i] = { t: 'belt' }; });
       for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
       for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: kinds[k % kinds.length] || 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
+      if (r + 1 < s.rooms.length) cells.push({ t: 'lift', to: r + 1 }); // a lift to the next room (Thinking with portals, Full chain): cheap, so free here
       if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
       if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
       return cells;
@@ -478,6 +480,9 @@ function pace(opts = {}) {
   /* ---- the clock ---- */
   function check() {
     syncFloor();
+    // With the Foundry owned, a player out for everything switches through the looks open to them, one achievement each.
+    const look = s.rooms.length >= 4 && Words.SKINS.find(k => F.skinOpen(s, k.id) && !s.mile['look_' + k.id] && k.id !== s.skin);
+    if (look && s.mile['look_' + s.skin] && s.money >= F.skinCost(s)) { s.money -= F.skinCost(s); s.skinBuys++; s.skin = look.id; }
     if (smoggy()) { const a = air(); s.smog = a.smog * a.f; } // the reading the pollution milestones look at
     if (powered()) { const g = grid(); s.pw = { use: g.kw, gen: g.gen }; } // and the power ones
     for (const n of F.discover(s)) {
@@ -542,7 +547,7 @@ if (require.main === module) {
   for (const d of r.log.filter((_, k) => k < 5 || k % 5 === 4)) console.log(`  day ${String(d.day + 1).padStart(2)}: $${sci(d.money)}/s, ${sci(d.rp)} RP/s, ${Math.round(d.share * 100)}% complete`);
   const c = F.completion(r.s);
   console.log(`\nAfter ${when(r.now)} (${(r.active / HOUR).toFixed(0)} h played): ${Math.round(c.share * 100)}% complete. ` + c.parts.map(([n, h, of]) => `${n} ${Math.floor(h)}/${of}`).join(', '));
-  console.log(`Missing milestones: ${F.goals(r.s).filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
+  console.log(`Missing achievements: ${F.goals(r.s).filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
 }
 
 /* Each pressure alone at prestige 1 against none, then all 31 mixes at prestige 5: income on day 20 as a share of the
