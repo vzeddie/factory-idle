@@ -376,13 +376,13 @@ test('lift ends can be moved, but not into the same room or onto a wall', () => 
   assert.strictEqual(cell(s, 6, 8, 1).from, 2); assert.strictEqual(m - s.money, 0.02 * F.ROOMS[2].cost - 0.02 * F.ROOMS[1].cost, 'and pays the dearer pair\'s price');
   assert(F.revive(JSON.parse(JSON.stringify(s))));
 });
-test('lifts cost 2% of the dearer room and join only next-door rooms; routing pieces double a room', () => {
-  const s = rich(3);
+test('lifts cost 2% of the dearer room and join only next-door rooms; routing and power pieces double a room', () => {
+  const s = rich(3); s.pressures = ['purity', 'power'];
   assert(!F.place(s, 0, 0, { t: 'lift', d: E, to: 2 }).ok, 'Garage to Mill skips the Annex');
   let m = s.money; put(s, 0, 0, 'lift', E, { to: 1 }); assert.strictEqual(m - s.money, 0.02 * F.ROOMS[1].cost);
   m = s.money; put(s, 1, 1, 'lift', E, { to: 2 }, 1); assert.strictEqual(m - s.money, 0.02 * F.ROOMS[2].cost);
   m = s.money; assert(F.remove(s, 2, cell(s, 1, 1, 1).at).ok, 'removing the exit'); assert.strictEqual(s.money - m, 0.02 * F.ROOMS[2].cost, 'refunds what the lift cost');
-  for (const [t, r] of [['split', 0], ['split', 2], ['sorter', 1], ['bridge', 2], ['fixer', 1]]) {
+  for (const [t, r] of [['split', 0], ['split', 2], ['sorter', 1], ['bridge', 2], ['fixer', 1], ['solar', 2], ['generator', 1], ['rebooter', 2]]) {
     m = s.money; put(s, 5, 5, t, E, {}, r); assert.strictEqual(m - s.money, F.BUILD[t].cost * 2 ** r, t + ' in room ' + r);
     m = s.money; assert(F.remove(s, r, at(5, 5, r)).ok); assert.strictEqual(s.money - m, F.BUILD[t].cost * 2 ** r);
   }

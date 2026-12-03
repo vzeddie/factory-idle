@@ -1419,10 +1419,10 @@ function buyerCount(s, ore) {
   return n;
 }
 const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
-/* Lifts join next-door rooms and cost 2% of the dearer one; routing pieces double in price with every room further on. */
-const ROUTING = ['split', 'sorter', 'bridge', 'fixer'];
+/* Lifts join next-door rooms and cost 2% of the dearer one; routing and power pieces double in price with every room further on. */
+const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'solar', 'generator', 'rebooter'];
 const liftCost = (r, to) => Math.round(0.02 * Math.max(ROOMS[r].cost, ROOMS[to].cost));
-const roomPrice = (t, r) => ROUTING.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
+const roomPrice = (t, r) => BY_ROOM.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
 const price = (s, t, ore, r = 0, to = r > 0 ? r - 1 : 1) => t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : t === 'lift' ? liftCost(r, to) : roomPrice(t, r);
 function refundOf(s, c) {
   if (c.paid !== undefined) return c.paid; // bought in an earlier version, at its prices
@@ -1501,7 +1501,7 @@ function place(s, r, i, spec) {
   if (s.money < cost) return no('Need ' + Words.cash(cost));
   pay(s, cost, 'build');
   cells[i] = newCell(t, spec.d, extra);
-  if (t === 'lift' || ROUTING.includes(t)) cells[i].paid = cost; // its price depends on the room, so refunds use what was paid
+  if (t === 'lift' || BY_ROOM.includes(t)) cells[i].paid = cost; // its price depends on the room, so refunds use what was paid
   if (tiles) setFoot(cells, i, tiles);
   if (t === 'lift') s.rooms[extra.to][extra.at] = newCell('exit', spec.d, { from: r, at: i });
   return { ok: true, cost };
@@ -1704,7 +1704,7 @@ function move(s, r, i, r2, i2) {
     return { ok: true };
   }
   if (s.rooms[r2][i2]) return no('That tile is taken');
-  if (r2 !== r && (c.t === 'lift' || c.t === 'exit' || ROUTING.includes(c.t))) { // another room, another price: settle the difference
+  if (r2 !== r && (c.t === 'lift' || c.t === 'exit' || BY_ROOM.includes(c.t))) { // another room, another price: settle the difference
     const pair = c.t === 'lift' ? [r2, c.to] : c.t === 'exit' ? [c.from, r2] : null, owner = c.t === 'exit' ? s.rooms[c.from][c.at] : c;
     if (pair && Math.abs(pair[0] - pair[1]) !== 1) return no('{Build:lift/s} only join next-door {room/s}');
     const now = pair ? liftCost(...pair) : roomPrice(c.t, r2), due = now - refundOf(s, owner);
