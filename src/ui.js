@@ -5,6 +5,8 @@ const F = window.FF, A = window.FFArt, FW = window.FW, { DT, ITEMS, MACHINES, RO
 // Every word on screen goes through tr, which fills in the skin's words (see words.js): el, toast and tips call it.
 const tr = FW.tr;
 const VERSION = '@@VERSION@@';
+const BUILD = { commit: '@@COMMIT@@', date: '@@DATE@@', kind: '@@KIND@@' }; // which build this is, for About and for saves
+const REPO = 'https://github.com/vzeddie/factory-idle';
 // The dev build (factory-idle-dev.html) plays at up to 10x for free and can skip ahead, to reach and test the late
 // game quickly. It keeps its own save on the device and never touches the account's.
 const DEV = '@@DEV@@' === 'on';
@@ -2177,7 +2179,12 @@ function staffBody() {
   }
   return out;
 }
-const encode = () => 'FF1:' + btoa(unescape(encodeURIComponent(JSON.stringify(S))));
+/* Every save says which build wrote it and when, and which build first made the factory, for bug reports. Play ignores it. */
+function snap() {
+  S.meta = { v: VERSION, commit: BUILD.commit, saved: Date.now(), first: (S.meta && S.meta.first) || { v: VERSION, commit: BUILD.commit } };
+  return JSON.stringify(S);
+}
+const encode = () => 'FF1:' + btoa(unescape(encodeURIComponent(snap())));
 function decode(code) {
   const m = code.trim().match(/^FF1:([A-Za-z0-9+/=]+)$/);
   if (!m) return null;
@@ -2272,7 +2279,7 @@ function menuBody() {
   out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current {factory} first.'));
   if (!baks.length) out.push(el('p', { class: 'dim' }, 'No backups yet.'));
   baks.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
-    el('div', { class: 'grow' }, el('h3', {}, ago(b.at)), el('p', { class: 'dim' }, `${money(b.money)} · ${b.rooms} ${b.rooms > 1 ? '{room/s}' : '{room}'}`)),
+    el('div', { class: 'grow' }, el('h3', {}, ago(b.at)), el('p', { class: 'dim' }, `${money(b.money)} · ${b.rooms} ${b.rooms > 1 ? '{room/s}' : '{room}'}` + (b.meta ? ` · ${b.meta.v} · ${b.meta.commit}` : ''))),
     btn(ui.arm === 'restore' + k ? 'Tap again' : 'Restore', () => {
       if (!armed('restore' + k)) return renderPanel();
       const next = parse(b.text);
@@ -2294,8 +2301,21 @@ function menuBody() {
       if (!armed('bp' + k)) return renderPanel();
       const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
     }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
-  out.push(el('p', { class: 'dim' }, FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '')));
+  out.push(el('div', { class: 'row' }, btn(FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '') + ' · About', aboutCard)));
   return out;
+}
+/* Menu → About the game: what to put in a bug report. */
+function aboutCard() {
+  const m = $('modal'), name = FW.SKINS[FW.skinAt()].n, row = (k, v) => el('p', {}, el('span', { class: 'dim' }, k + ' '), v), meta = S.meta;
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'About the game' },
+    el('h2', {}, name), row('Version', VERSION), row('Commit', BUILD.commit), row('Released', BUILD.date), row('Build', BUILD.kind),
+    meta && meta.first && row('This save', `made in ${meta.first.v} (${meta.first.commit})`),
+    el('p', {}, el('a', { href: REPO, target: '_blank', rel: 'noopener' }, REPO.replace('https://', ''))),
+    el('p', { class: 'dim' }, 'Font: Jersey 15, SIL Open Font License 1.1.'),
+    el('div', { class: 'row' },
+      btn('Copy commit', () => (navigator.clipboard ? navigator.clipboard.writeText(BUILD.commit) : Promise.reject()).then(() => toast('Commit copied'), () => toast('Select the commit and copy it'))),
+      btn('Close', () => { m.hidden = true; }, { class: 'primary' }))));
+  m.hidden = false;
 }
 /* ---- skins ---- */
 // A new factory picks one of the first skins (`first` in words.js); the rest open together with the first prestige,
@@ -2398,13 +2418,13 @@ function backup() { // newest first: each slot moves down one and the oldest dro
       const prev = localStorage.getItem(`${LOCAL}-bak${k - 1}`);
       if (prev) localStorage.setItem(`${LOCAL}-bak${k}`, prev);
     }
-    localStorage.setItem(`${LOCAL}-bak0`, JSON.stringify({ at: Date.now(), money: S.money, rooms: S.rooms.length, text: JSON.stringify(S) }));
+    localStorage.setItem(`${LOCAL}-bak0`, JSON.stringify({ at: Date.now(), money: S.money, rooms: S.rooms.length, text: snap() }));
     backedUp = Date.now();
   } catch (e) { /* storage full or blocked: the main save still stands */ }
 }
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'Just now' : m < 60 ? m + 'm ago' : span(m * 60) + ' ago'; };
 function downloadSave() {
-  const name = `foundry-floor-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`, text = JSON.stringify(S);
+  const name = `foundry-floor-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`, text = snap();
   if (window.FFAndroid && window.FFAndroid.saveFile) { window.FFAndroid.saveFile(name, text); return; } // the app asks where to put it
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const a = el('a', { href: url, download: name });
@@ -2510,7 +2530,7 @@ function readLocal() {
 }
 function persist(force) {
   if (!S) return;
-  const text = JSON.stringify(S);
+  const text = snap();
   try { localStorage.setItem(LOCAL, text); } catch (e) { /* storage may be blocked */ }
   if (cloud.ready && !cloud.busy && Date.now() - touched < 180000 && (force || Date.now() - cloud.wrote > 60000)) {
     cloud.busy = true; cloud.wrote = Date.now();

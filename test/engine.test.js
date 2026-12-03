@@ -966,6 +966,15 @@ test('save round trip, junk rejected', () => {
   const walls = copy(); walls.rooms[2][at(11, 0, 2)] = null;
   assert(F.isFixed(F.revive(walls).rooms[2][at(11, 0, 2)]), 'walls come back from the layout');
 });
+test('build info in a save is kept, never trusted, never a reason to refuse it', () => {
+  const s = F.newState(); s.meta = { v: 'v2.3', commit: 'a1b2c3d', saved: 5, first: { v: 'v1.4', commit: '0000000' } };
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).meta, s.meta, 'first is kept');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(F.newState()))).meta, undefined, 'a save without meta loads');
+  for (const junk of [7, 'x', [], { v: 1 }, { v: 'v1', commit: {} }]) {
+    const c = JSON.parse(JSON.stringify(F.newState())); c.meta = junk;
+    assert.strictEqual(F.revive(c).meta, undefined, JSON.stringify(junk));
+  }
+});
 test('a save from before discoveries keeps its unlocks without announcing them again', () => {
   const s = F.newState(); s.earned = 5000; s.research.shaping = true; s.made.plate = 30;
   dig(s, 0, 3, E); dig(s, 1, 3, E); dig(s, 2, 3, E);
