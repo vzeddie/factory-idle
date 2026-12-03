@@ -1441,7 +1441,7 @@ function renderInspector() {
           el('span', { class: 'dim' }, opText(c.op || 'std'))));
       }
       if (F.isMixed(c)) { // what happens to a good it has no room for
-        if (F.feature(S, 'routing')) kids.push(line(
+        if (F.feature(S, 'routing') && !F.isBig(c.t)) kids.push(line( // a big one has no waste side to spill from
           btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
           btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
           el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the {belt} waits`)));
