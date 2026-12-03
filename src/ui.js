@@ -717,6 +717,8 @@ function hud() {
     const n = F.jamsIn(S, +b.dataset.room).length;
     b.classList.toggle('jammed', ui.warn && n > 0); b.title = ui.warn && n ? `${n} jammed` : '';
   }
+  const fold = $('rooms').querySelector('.roompick'); // the folded bar: marked if any room has a jam
+  if (fold) fold.classList.toggle('jammed', ui.warn && S.rooms.some((_, k) => F.jamsIn(S, k).length > 0));
   $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
   $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
   const shown = F.roomShown(S);
@@ -859,7 +861,9 @@ function goRoom(k) {
   if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
-function renderRooms() {
+/* The rooms bar: the run's chips, a button for each room and one to buy the next. If that runs past the edge of the
+   screen (many rooms, large text), the rooms and the buy button fold into one "Rooms ▾" button that opens a picker. */
+function roomBar() {
   const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k }));
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
@@ -878,7 +882,30 @@ function renderRooms() {
       }
     }
   }, { class: 'buy' }));
-  $('rooms').replaceChildren(...kids);
+  return kids;
+}
+function renderRooms() {
+  const bar = $('rooms'), kids = roomBar();
+  bar.replaceChildren(...kids);
+  if (bar.scrollWidth <= bar.clientWidth + 1) return;
+  bar.replaceChildren(btn('{Room/s} ▾', roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${ROOMS[ui.room].n}`, 'aria-haspopup': 'dialog' }),
+    ...kids.filter(b => !b.dataset.room && !b.classList.contains('buy'))); // first, so it shows even if the chips still overflow
+  bar.scrollLeft = 0;
+  hud(); // its jam mark
+}
+/* The folded rooms bar's picker: every room (with its jam mark) and the buy button, in a card over the floor. */
+function roomPicker() {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
+  const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
+  for (const b of list) {
+    // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
+    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = `${n} jammed`; }
+    else { b.classList.toggle('can', S.money >= F.roomCost(S, S.rooms.length)); b.addEventListener('click', () => { if (ui.arm === 'room') roomPicker(); else close(); }); }
+  }
+  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
+    el('h2', {}, '{Room/s}'), ...list, btn('Close', close)));
+  m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
+  m.hidden = false;
 }
 
 /* ================= icons ================= */
@@ -2239,7 +2266,7 @@ function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
   if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
-  if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; }
+  if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on === true ? '1' : on === false ? '0' : on); } catch (e) { /* kept for this session only */ }
   renderPanel(); hud();
@@ -2252,8 +2279,8 @@ function accessBody() {
   const out = [el('div', { class: 'row' }, btn('‹ Back', () => { ui.access = false; renderPanel(); $('pbody').scrollTop = 0; })), el('h3', {}, 'Accessibility'),
     el('p', { class: 'dim' }, 'Text size: the menus, buttons, screens and messages. The {floor} zooms by itself.'),
     el('div', { class: 'row' }, ...Object.keys(TEXT).map(t => btn(t[0].toUpperCase() + t.slice(1), () => setting('text', t), { class: 'chip', 'aria-pressed': String(ui.text === t) }))),
-    ...onOff('plain', 'Plain goods: every good drawn as a plain shape in a dull colour, the same in every look. The shape is its stage (square: raw goods and waste, circle: parts, diamond: assemblies, hexagon: the top products) and a pattern tells goods of a stage apart without colour. Buildings become plain blocks, labelled with the start of their names.'),
-    ...onOff('calm', 'Calm animations: belts, {machine/s}, coins and sparks move at their first-run speed, whatever the game speed and bonuses. Goods on belts keep their real speed; while that is over three times the first-run speed, only every 2nd, 4th… good is drawn, each standing for several.'),
+    ...onOff('plain', 'Plain goods: every good drawn as a plain shape in a dull colour, the same in every look. The shape is how far along the chain it is (square: {raw} and waste, then circle, then diamond, and hexagon for the last goods) and a pattern tells goods of one shape apart without colour. Buildings become plain blocks, labelled with the start of their names.'),
+    ...onOff('calm', 'Calm animations: {belt/s}, {machine/s}, coins and sparks move at their first-run speed, whatever the game speed and bonuses. Goods on {belt/s} keep their real speed; while that is over three times the first-run speed, only every 2nd, 4th… good is drawn, each standing for several.'),
     ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
     ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.')];
   if (WIDE.matches) out.push(el('p', { class: 'dim' }, 'Menu side: on a wide screen, which side of the {floor} the tools, menus and screens sit.'), el('div', { class: 'row' },
@@ -2790,6 +2817,7 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
 });
 $('loads').addEventListener('click', cycleOverlay);
 new ResizeObserver(() => resize()).observe(stageEl);
+window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
 const sizeBars = () => {
   document.documentElement.style.setProperty('--hud-h', $('hud').offsetHeight + 'px');

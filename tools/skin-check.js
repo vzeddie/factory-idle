@@ -97,8 +97,14 @@ async function walk(browser, save) {
     }
   }
   await press(await page.$('#tools button[data-tool="select"]'));
-  for (let r = 0, n = await count('#rooms button:not(.smog):not(.buy):not(.lvl)'); r < n; r++) {
-    await press(await nth('#rooms button:not(.smog):not(.buy):not(.lvl)', r));
+  // Room r, from the rooms bar or, when the bar is folded, from its picker (whose words are read too).
+  const goRoom = async r => {
+    if (!await page.$('#rooms .roompick')) return press(await nth('#rooms button[data-room]', r));
+    await press(await page.$('#rooms .roompick')); await grab('#modal');
+    return press(await nth('#modal button[data-room]', r));
+  };
+  for (let r = 0, n = await page.evaluate(() => window.FoundryDebug.state.rooms.length); r < n; r++) {
+    await goRoom(r);
     const tiles = await page.evaluate(r => window.FoundryDebug.state.rooms[r].map((c, i) => c && !['wall', 'pillar', 'partition', 'sub'].includes(c.t) ? i : -1).filter(i => i >= 0), r);
     for (const i of tiles) {
       const pt = await page.evaluate(([r, i]) => { const w = window.FF.ROOMS[r].w; return window.FoundryDebug.point(i % w, Math.floor(i / w)); }, [r, i]);
@@ -130,7 +136,7 @@ async function walk(browser, save) {
     const plainChip = async on => press(await (await page.$$('#panel .row'))[2].$(`button:has-text("${on}")`)); // rows: Back, text size, plain goods
     for (const size of ['Small', 'Large', 'Normal']) { await press(await page.$(`#panel button:has-text("${size}")`)); await wait(200); await shot('text-' + size.toLowerCase()); }
     await plainChip('On'); await press(await page.$('#pclose'));
-    await press(await nth('#rooms button:not(.smog):not(.buy):not(.lvl)', 1)); await wait(300); await shot('plain');
+    await goRoom(1); await wait(300); await shot('plain');
     await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel button:has-text("Accessibility")'));
     await plainChip('Off'); await press(await page.$('#panel button:has-text("Back")'));
   }
