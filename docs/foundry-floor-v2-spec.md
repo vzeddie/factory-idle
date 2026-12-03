@@ -622,6 +622,12 @@ From docs/ideas/2026-12-03-PRESTIGE_PRESSURES.md. On screen the five mechanics a
 - **Checks.** `test/bare.test.js` builds into a temporary folder and checks the page: one look; no other look's name, id, facts, or names of goods, machines and rooms; the save round trip; at least 30% smaller. `tools/skin-check.js` opens the bare dev build on a save from another look.
 - **Sizes** (v-dev, 2026-12-03): full 900,548 B (285,624 B gzipped), bare 536,517 B (185,079 B), 60% and 65% of full; the dev builds are within a few bytes of each.
 
+### Lift, routing and power prices (added after the bare build)
+
+- **Lifts** join next-door rooms only (Garage↔Annex, Annex↔Mill, …), for placing and for moving either end. One costs 2% of the dearer of its two rooms (`liftCost`): $2K Garage↔Annex, $40K Annex↔Mill, $30M Mill↔Foundry. Moving an end to another room pays or refunds the difference.
+- **Routing and power pieces** (splitter, sorter, bridge, fixer, solar panel, generator, rebooter, scrubber, depot; `BY_ROOM`) double in price with each room further on: a splitter is $10 in the Garage, $20 in the Annex, $40 in the Mill. Moving one to another room settles the difference; stamped blueprints pay the room's prices.
+- Both keep what was paid in `paid`, so refunds return it. Old saves were not migrated: a lift that skips rooms keeps working and refunds $500.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.

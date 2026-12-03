@@ -570,7 +570,8 @@ function tap(i) {
   }
   if (c) return select(r, i);
   if (ui.tool === 'lift') {
-    if (S.money < F.BUILD.lift.cost) return toast('Need ' + money(F.BUILD.lift.cost));
+    const cost = F.price(S, 'lift', null, r, ui.liftTo);
+    if (S.money < cost) return toast('Need ' + money(cost));
     ui.lift = { r, i, to: ui.liftTo }; ui.room = ui.liftTo; buzz();
     renderRooms(); renderContext(); return;
   }
@@ -955,7 +956,7 @@ function renderSheet() {
   box.hidden = !menu;
   if (!menu) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
-  const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
+  const card = t => pickCard(t, F.BUILD[t].n, F.price(S, t, null, ui.room), ui.tool === t, () => setTool(t), null,
     F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t))] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
   const kids = [];
   if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
@@ -1086,7 +1087,7 @@ function renderContext() {
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
   if (ui.lift) kids.push(chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => { const back = ui.lift.r; ui.lift = null; goRoom(back); }));
   else if (t === 'move' && ui.stamp) {
-    const st = ui.stamp, cost = F.stampCost(S, st.bp), placed = st.x !== undefined, skip = F.usableBp(S, st.bp).skip;
+    const st = ui.stamp, cost = F.stampCost(S, st.bp, ui.room), placed = st.x !== undefined, skip = F.usableBp(S, st.bp).skip;
     kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
       chip('⇋', () => { st.bp = F.mirrorBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Mirror blueprint' }),
       placed ? chip(`Build ${money(cost)}`, () => {
@@ -1118,11 +1119,11 @@ function renderContext() {
     const byPu = F.puritySort(S) && S.pick.sort === 'purity';
     kids.push(facing(), ...(F.puritySort(S) ? [chip(itemIcon('slag', 22), () => { S.pick.sort = 'item'; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(!byPu), 'aria-label': 'Waste aside', title: 'Waste aside' }),
       ...F.THRESHOLDS.map(m => chip(minTag(m, true), () => { S.pick.sort = 'purity'; S.pick.sorter = m; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(byPu && S.pick.sorter === m), 'aria-label': m + '% or {purer} ahead' }))]
-      : [info(el('span', {}, 'Sends {item:slag/l} and {item:scrap/l} aside; tap it to change'))]), info(el('span', {}, money(F.BUILD.sorter.cost))));
+      : [info(el('span', {}, 'Sends {item:slag/l} and {item:scrap/l} aside; tap it to change'))]), info(el('span', {}, money(F.price(S, 'sorter', null, ui.room)))));
   } else if (t === 'lift') {
-    const others = S.rooms.map((_, k) => k).filter(k => k !== ui.room);
+    const others = [ui.room - 1, ui.room + 1].filter(k => S.rooms[k]);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
-    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.BUILD.lift.cost))), tipBtn(TOOL_HINT.lift, 'chip'));
+    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.price(S, 'lift', null, ui.room, ui.liftTo)))), tipBtn(TOOL_HINT.lift, 'chip'));
   } else if (t === 'erase') {
     kids.push(...[['all', 'Everything'], ['belts', '{Belt/s} only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
       ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
@@ -1135,7 +1136,7 @@ function renderContext() {
       chip(manual ? 'Manual' : 'Auto', () => { ui.piece = manual ? null : { ins: [3], outs: [1] }; renderContext(); },
         { 'aria-pressed': String(manual), 'aria-label': manual ? 'Manual {belt/s}: tap for automatic' : 'Automatic {belt/s}: tap for manual' }),
       ...(manual ? sideEditor(ui.piece, 'belt', p => { ui.piece = p; renderContext(); }) : []));
-  } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.BUILD[t].cost)}`)));
+  } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.price(S, t, null, ui.room))}`)));
   else if (TOOL_HINT[t] && !(t === 'move' && ui.moveFrom)) kids.unshift(tipBtn(TOOL_HINT[t], 'chip'));
   const keep = $('context').scrollLeft;
   $('context').classList.toggle('tall', t === 'move' && !!(ui.stamp || ui.area));
