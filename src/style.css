@@ -266,6 +266,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .goods-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .goods-grid > span { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; font-size: 13px; line-height: 1.05; padding: 5px 2px; background: var(--paper-bg); border: 2px solid var(--line); border-radius: 3px; }
 .goods-grid > span.unknown { background: var(--locked); color: var(--clue-ink); }
+.goods-grid > span.mastered { border-color: #c99a1a; }
+.card.earlier { background: var(--locked); color: var(--clue-ink); }
 .ledger { gap: 4px; }
 .ledger .row { flex-wrap: nowrap; }
 .ledger b { font-weight: 400; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -373,5 +375,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .chip.side.in { background: #c6f2cf; box-shadow: inset 0 -3px 0 #6fbf80; }
 .chip.side.out { background: #ffe58a; box-shadow: inset 0 -3px 0 #d0a92e; }
 .chip.side.closed { opacity: .75; }
+.chip.side.waste { background: #f3d2b0; box-shadow: inset 0 -3px 0 #b97a3e; }
+.edges { display: grid; gap: 2px; grid-auto-rows: 36px; }
+.edges .foot { display: block; width: 100%; height: 100%; background: var(--line, #888); border-radius: 3px; opacity: .5; }
 .bp-preview { image-rendering: pixelated; background: var(--shade); border-radius: 2px; }
 .card .grow > input { width: 100%; box-sizing: border-box; }

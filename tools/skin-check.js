@@ -29,17 +29,21 @@ function lateGame() {
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
   s.legacy.runs.push({ level: F.LEVELS.length - 1, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5 });
-  s.legacy.miles = Object.keys(s.mile);
+  // Earlier runs reached more than this one, so the journal shows greyed milestones from them too.
+  s.legacy.miles = F.MILESTONES.slice(0, 45).map(m => m.id); s.legacy.mile = Object.fromEntries(s.legacy.miles.map(id => [id, F.LEVELS.length - 1]));
+  for (const def of F.ROOMS) delete s.mile['flawless_' + def.id]; // in sight, with how each room stands now
+  s.tune.crucible = F.TUNE.max + F.TUNE.fine; // a mastered kind, with its mark on the floor
   let n = 7; const rng = () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
   for (let k = 0; k < 10; k++) s.staff.push(Object.assign(F.makeStaff(s, k % 5, rng), { paid: 100 }));
   s.applicants = [0, 2, 4].map(r => F.makeStaff(s, r, rng));
   const at = (r, x, y) => y * F.ROOMS[r].w + x, put = (r, x, y, t, d, extra = {}) => F.place(s, r, at(r, x, y), Object.assign({ t, d }, extra));
-  ['crusher', 'recycler', 'converter', 'washer', 'fluxmill', 'press', 'kiln', 'etcher', 'scrubber', 'generator', 'depot', 'solar', 'sorter', 'split', 'bridge', 'lab', 'seller']
+  ['crusher', 'recycler', 'converter', 'washer', 'fluxmill', 'press', 'kiln', 'etcher', 'scrubber', 'generator', 'depot', 'solar', 'sorter', 'split', 'bridge', 'lab', 'seller', 'rebooter']
     .forEach((t, k) => put(1, (k % 5) * 2, Math.floor(k / 5) * 2, t, 1));
   put(1, 0, 8, 'buyer', 1, { ore: 'copper_ore' }); put(1, 1, 8, 'belt', 1); put(1, 2, 8, 'crucible', 1); put(1, 3, 8, 'belt', 1); put(1, 4, 8, 'seller', 3);
   put(1, 6, 8, 'bigsell', 1); put(1, 0, 10, 'biglab', 1); put(1, 4, 10, 'center', 1); put(1, 9, 10, 'lift', 1, { to: 2, at: at(2, 1, 1) });
   put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
   F.createSim(s).run(120);
+  s.rooms[1][0].trip = 100; s.tripped.crusher = 3; s.lost.trip = 600; // a tripped machine, for its mark, Reboot and the Ledger's line
   s.hist.pts = [[1000, 10, 1], [1300, 5000, 300], [1600, 20000, 800], [1900, 90000, 2000]];
   s.money = 1e15; s.rp = 1e12;
   return s;

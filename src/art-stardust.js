@@ -342,6 +342,17 @@ function fixer(g, c, time, on) { // a shepherd moon: parked on its ring while ho
   if (on) { const k = step(time, 4, 16); px(g, 4 + k, 12 + Math.round(Math.sin(k / 15 * Math.PI) * -4), 1, 1, '#ffffff'); }
   else { px(g, 10, 5, 5, 5, L); px(g, 11, 6, 3, 3, '#c0c0c8'); px(g, 11, 6, 1, 1, '#ffffff'); }
 }
+function rebooter(g, c, time, on) { // a density wave: a bright band through a gas cloud; while it is out the band sweeps across and relights a star
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.35)');
+  px(g, 2, 2, 20, 20, L); px(g, 3, 3, 18, 18, '#1e1636');
+  for (const [x, y] of [[5, 6], [14, 5], [8, 15], [17, 17], [11, 10]]) { px(g, x, y, 3, 2, '#3a2a5a'); px(g, x + 1, y - 1, 1, 1, '#3a2a5a'); } // the gas
+  const s = on ? step(time, 4, 14) : 7;
+  for (let y = 3; y < 21; y++) px(g, 3 + ((s + (y >> 1)) % 16), y, 2, 1, '#a87aff'); // the band, leaning
+  const lit = on && step(time, 4, 2);
+  px(g, 11, 11, 1, 1, lit ? STAR : '#6a5a8a');
+  if (lit) { px(g, 10, 11, 3, 1, '#ffe0a8'); px(g, 11, 10, 1, 3, '#ffe0a8'); px(g, 11, 11, 1, 1, '#ffffff'); }
+}
+const TRIP = ['00100', '00100', '11111', '01110', '01110', '11011', '10001']; // a star gone out
 const HELPER_INK = { y: '#ffd23f', s: '#e0a878', e: '#1b1210', b: '#5a7ad8', B: '#2a3a8a', k: '#2a2a4a', r: '#e8322a', m: '#8a8aa8', l: '#d8d8f0' };
 
 A.addSkin('stardust', {
@@ -350,7 +361,7 @@ A.addSkin('stardust', {
   deck: ['#2a3266', '#10142e'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: K.claw, drone: K.drone, ink: HELPER_INK }, boom: ['#8a8aa8', '#2a2a4a'], // an astronomer, a telescope's arm, a probe
   person: { rows: PERSON, shirts: SHIRTS, mat: '#141a3a', visor: '#1b1b22' },
   coin: COIN, flask: SCOPE, spark: SPARK,

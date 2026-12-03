@@ -589,7 +589,7 @@ function makeable(have) {
   }
   return made;
 }
-const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; };
+const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; s.tripped.smelter = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
   const s = F.newState(); s.rp = 1e12; everywhere(s); s.prestige = F.LEVELS.length; // every mechanic's research too
   let progress = true;
@@ -605,7 +605,7 @@ test('every clue can be met with what the earlier research makes available', () 
     assert(t.clue.length, t.id + ' has no clue');
     const made = makeable(closure(t.id, false));
     for (const [kind, item, n] of t.clue) {
-      assert(['study', 'make', 'sell', 'jam'].includes(kind) && n > 0 && (kind !== 'jam' || item === '*'), t.id); // any machine can jam, from the first smelter
+      assert(['study', 'make', 'sell', 'jam', 'trip'].includes(kind) && n > 0 && (!['jam', 'trip'].includes(kind) || item === '*'), t.id); // any machine can jam, from the first smelter
       assert(item === '*' || made.has(item), `${t.id}: its clue needs ${item}, which nothing before it makes`);
     }
   }
@@ -682,7 +682,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
   const ids = new Set();
   for (const m of F.MILESTONES) {
     assert(!ids.has(m.id), m.id); ids.add(m.id);
-    assert(m.n && m.goal && ['', '$', '%'].includes(m.unit), m.id);
+    assert(m.n && m.goal && ['', '$', '%', 's'].includes(m.unit), m.id);
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
@@ -699,7 +699,52 @@ test('a room kept busy earns Clockwork and its speed bonus', () => {
   assert(F.roomLoad(s, 8) >= 95, 'load ' + F.roomLoad(s, 8)); assert.strictEqual(F.roomLoad(s, 9), 0);
   assert(F.discover(s).some(n => n.id === 'clock'));
   near(F.craftRate(s, 'smelter', null) / before, 1.05, 1e-9);
-  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless')));
+  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless_garage')));
+});
+test('Flawless is one per room: enough machines of enough kinds, 95% busy for 5 minutes in a row', () => {
+  const s = rich(), garage = F.MILESTONES.find(m => m.id === 'flawless_garage');
+  for (let y = 0; y < 6; y++) { dig(s, 0, y, E, y < 3 ? 'iron_ore' : 'sand'); put(s, 1, y, y < 3 ? 'smelter' : 'kiln', E); put(s, 2, y, 'seller', 3); }
+  const sim = F.createSim(s);
+  sim.run(400);
+  const f = F.roomFlow(s, 0);
+  assert(f.n === 6 && f.kinds === 2 && f.load >= 95, JSON.stringify(f));
+  assert(!F.flowOK(s, 0) && !s.flow[0] && !s.mile.flawless_garage, 'busy, but two kinds are not a chain');
+  const need = F.FLAWLESS.need[0]; F.FLAWLESS.need[0] = [6, 2];
+  try {
+    sim.run(250); assert(Math.abs(s.flow[0] - 250) < 1.5, 'the clock counts seconds: ' + s.flow[0]);
+    assert(!F.discover(s).some(n => n.id === 'flawless_garage'), 'not before 5 minutes');
+    assert(F.remove(s, 0, at(1, 0)).ok); sim.run(2); assert.strictEqual(s.flow[0], 0, 'and starts again when the room drops out');
+    put(s, 1, 0, 'smelter', E); sim.run(330);
+    assert(F.discover(s).some(n => n.id === 'flawless_garage')); assert.deepStrictEqual(garage.progress(s), [300, 300]);
+  } finally { F.FLAWLESS.need[0] = need; }
+  assert.strictEqual(F.FLAWLESS.need.length, F.BUYABLE, 'one rule per room you can buy, the hidden room aside');
+  assert(!F.MILESTONES.some(m => m.id === 'flawless_hidden'));
+});
+test('Wall to wall counts built-on tiles of the rooms you can buy, partitions included', () => {
+  const s = rich(), w = F.MILESTONES.find(m => m.id === 'walltowall');
+  const [have0, need] = w.progress(s);
+  assert.strictEqual(need, F.FLOOR_TILES); assert.strictEqual(have0, 0, 'the Garage has no partitions');
+  put(s, 3, 3, 'belt', E); assert.strictEqual(w.progress(s)[0], 1);
+  s.rooms[0] = s.rooms[0].map(c => c || { t: 'belt', d: 1, q: [] }); // every Garage tile
+  assert.strictEqual(w.progress(s)[0], F.ROOMS[0].w * F.ROOMS[0].h);
+  const t = rich(F.BUYABLE); t.rooms = t.rooms.map(cells => cells.map(c => c || { t: 'belt', d: 1, q: [] }));
+  assert.deepStrictEqual(w.progress(t), [need, need], 'standing partitions count, walls and pillars are not floor');
+});
+test('a fully tuned kind of machine is mastered', () => {
+  const s = rich(); s.tune.smelter = F.TUNE.max; assert(!F.mastered(s, 'smelter'));
+  s.tune.smelter = F.TUNE.max + F.TUNE.fine; assert(F.mastered(s, 'smelter') && !F.mastered(s, 'kiln'));
+});
+test('the old Flawless becomes Flawless: Garage, and earlier runs remember the level a milestone was reached at', () => {
+  const s = rich(); s.mile.flawless_garage = 1; s.mile.black = 1;
+  const raw = JSON.parse(JSON.stringify(s)); delete raw.mile.flawless_garage; raw.mile.flawless = 1; delete raw.flow;
+  raw.legacy = { goods: [], ideas: [], miles: ['flawless', 'black'], mile: { flawless: 2, black: 'x' }, runs: [] };
+  const back = F.revive(raw);
+  assert(back.mile.flawless_garage && !back.mile.flawless); assert.deepStrictEqual(back.flow, []);
+  assert.deepStrictEqual(back.legacy.miles, ['flawless_garage', 'black']); assert.deepStrictEqual(back.legacy.mile, { flawless_garage: 2 });
+  s.prestige = 3;
+  const n = F.prestige(s, [], 0, true).state; assert(n.legacy.mile.black === 3 && n.legacy.mile.flawless_garage === 3);
+  n.mile.black = 1; assert.strictEqual(F.prestige(n, [], 0, true).state.legacy.mile.black, 4, 'the latest run it was reached in');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(n))).legacy.mile.black, 3, 'and it survives a save');
 });
 test('a starved room does not count as busy', () => {
   const s = rich();
@@ -925,13 +970,14 @@ test('every skin draws every good, machine and building, and the rest of its loo
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
   const parts = ['line', 'gold', 'glow', 'belt', 'deck', 'shapes', 'body', 'bigBody', 'hatch', 'looks', 'trim', 'buyer', 'seller', 'lift', 'split', 'sorter',
-    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
+    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'rebooter', 'trip', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
   for (const sk of FW.SKINS) {
     const H = A.skinArt(sk.id).helpers;
     assert(['walker', 'claw', 'drone'].every(k => typeof H[k] === 'function') && 'yesbBkrml'.split('').every(k => hex(H.ink[k])), `${sk.id}: a fixer's helpers and their colours`);
     const S = A.skinArt(sk.id);
     assert(S, `${sk.id} has art of its own`);
     for (const k of parts) assert(S[k] !== undefined && S[k] !== null, `${sk.id} gives ${k}`);
+    grid(S.trip, 5, 7, `${sk.id}: its sign for a trip`);
     if (S.items) assert.deepStrictEqual(Object.keys(S.items).sort(), Object.keys(F.ITEMS).sort(), `${sk.id} draws exactly the game's goods`);
     for (const id of Object.keys(F.ITEMS)) {
       const [shape, col] = S.items ? S.items[id] : [F.ITEMS[id].shape, F.ITEMS[id].c], rows = S.shapes[shape] || A.SHAPES[shape];
@@ -1604,7 +1650,7 @@ test('a steel converter takes a mixed belt from behind, and once set to spill, s
 test('a mixed machine stores more of each input, then backs its belt up, and jams only when what it lacks is stuck behind', () => {
   const s = rich(); line(s, [[1, 2, E]]); put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'seller', 0);
   const c = cell(s, 2, 2), rec = F.MACHINES.converter;
-  assert.strictEqual(F.holdOf(rec, 'coal'), F.MIX_HOLD); assert.strictEqual(F.holdOf(F.MACHINES.motorshop, 'gear'), 6, 'other machines still hold two cycles');
+  assert.strictEqual(F.holdOf(c, 'coal'), F.MIX_HOLD); assert.strictEqual(F.holdOf({ t: 'motorshop' }, 'gear'), 6, 'other machines still hold two cycles');
   c.inv = { coal: Array(F.MIX_HOLD - 1).fill(50) };
   assert(F.canTake(c, Wd, 'coal', 50)); c.inv.coal.push(50);
   assert(!F.canTake(c, Wd, 'coal', 50), 'full of coal, and not set to spill');
@@ -1767,36 +1813,119 @@ test('a Wholesale dock takes goods along its two long sides and pays 15% more', 
   const t = rich(); line(t, [[2, 1, S]]); put(t, 2, 2, 'biglab', E); const sim = F.createSim(t); feed(t, sim, [[2, 1, 'plate', 50, N_]], 50);
   near(sim.rp, t.study.plate * F.labValue(t, 'plate', 50, null, sim.B) * F.BULK, 1e-6);
 });
-test('retooling re-arranges which sides take goods in, paid once per machine', () => {
-  const s = rich(); delete s.research.retool; put(s, 2, 2, 'etcher', E); // two inputs, from the sides
-  assert(!F.setPorts(s, 0, at(2, 2), [1, 2]).ok, 'needs Retooling');
+test('Retooling I picks the in, out and waste sides, keeping the number of inputs, paid once per machine', () => {
+  const s = rich(); delete s.research.retool; delete s.research.retool2; put(s, 2, 2, 'etcher', E); // two inputs, from the sides
+  const c = cell(s, 2, 2), tf = () => [0, 1, 2, 3].map(d => F.takesFrom(c, d));
+  assert.deepStrictEqual(F.sidesOf(c), ['in', 'out', 'in', 'closed']);
+  assert(!F.setSides(s, 0, at(2, 2), ['in', 'out', 'closed', 'in']).ok, 'needs Retooling');
   s.research.retool = true;
   const m = s.money;
-  assert(F.setPorts(s, 0, at(2, 2), [2, 3]).ok); // back and left
+  assert(F.setSides(s, 0, at(2, 2), ['in', 'out', 'closed', 'in']).ok); // north and west: behind and left
   assert.strictEqual(m - s.money, F.RETOOL * F.BUILD.etcher.cost);
-  assert.deepStrictEqual([0, 1, 2, 3].map(d => F.takesFrom(cell(s, 2, 2), d)), [true, false, false, true]);
-  assert(F.setPorts(s, 0, at(2, 2), [1, 2]).ok); assert.strictEqual(m - s.money, F.RETOOL * F.BUILD.etcher.cost, 'free after the first time');
-  assert(!F.setPorts(s, 0, at(2, 2), [1]).ok, 'same number of inputs');
-  put(s, 4, 4, 'motorshop', E); assert(!F.setPorts(s, 0, at(4, 4), [1, 2]).ok, 'big buildings take from every edge already');
+  assert.deepStrictEqual(tf(), [true, false, false, true]); assert.deepStrictEqual(c.inRel, [2, 3]);
+  assert(F.setSides(s, 0, at(2, 2), ['in', 'closed', 'in', 'out']).ok, 'the output can move: the machine turns');
+  assert.strictEqual(c.d, Wd); assert.deepStrictEqual(tf(), [true, false, true, false]);
+  assert.strictEqual(m - s.money, F.RETOOL * F.BUILD.etcher.cost, 'free after the first time');
+  assert(F.turn(s, 0, at(2, 2)).ok); assert.deepStrictEqual(F.sidesOf(c), ['out', 'in', 'closed', 'in'], 'turning rotates the whole arrangement');
+  assert(!F.setSides(s, 0, at(2, 2), ['out', 'in', 'closed', 'closed']).ok, 'the same number of inputs');
+  assert(!F.setSides(s, 0, at(2, 2), ['out', 'in', 'out', 'in']).ok, 'one output');
+  assert(!F.setSides(s, 0, at(2, 2), ['out', 'in', 'waste', 'in']).ok, 'no waste to send');
+  put(s, 4, 4, 'fuelplant', E); assert(F.setSides(s, 0, at(4, 4), ['out', 'in', 'in', 'in']).ok, 'three inputs: the output moves, the inputs fill the rest');
+  assert.strictEqual(cell(s, 4, 4).d, N_);
+  put(s, 4, 6, 'motorshop', E); assert(!F.setSides(s, 0, at(4, 6), ['in', 'out', 'in', 'in']).ok, 'not big buildings');
 });
 test('a retooled machine keeps its byproduct on a free side', () => {
   const s = rich(); put(s, 2, 2, 'converter', E, { side: 1 }); // one input from behind, slag out of the south
-  assert(F.setPorts(s, 0, at(2, 2), [1]).ok); // take goods in from the south instead
+  assert(!F.setSides(s, 0, at(2, 2), ['closed', 'out', 'in', 'closed']).ok, 'the slag needs a side');
+  assert(F.setSides(s, 0, at(2, 2), ['waste', 'out', 'in', 'closed']).ok); // take goods in from the south instead
   const c = cell(s, 2, 2);
-  assert(F.takesFrom(c, S) && !F.takesFrom(c, Wd));
-  assert(F.byDir(c) !== S && F.byDir(c) !== E, 'slag moved off the input');
-  const before = F.byDir(c); assert(F.flip(s, 0, at(2, 2)).ok); assert(F.byDir(c) !== before && F.byDir(c) !== S);
-  put(s, 0, 6, 'chipfab', E); assert(F.setPorts(s, 0, at(0, 6), [1, 2]).ok); // two inputs and a byproduct
-  assert.strictEqual(F.byDir(cell(s, 0, 6)), N_, 'inputs south and west, so the byproduct takes the north');
-  assert(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].inRel.length === 1);
+  assert(F.takesFrom(c, S) && !F.takesFrom(c, Wd)); assert.strictEqual(F.byDir(c), N_);
+  assert(F.flip(s, 0, at(2, 2)).ok); assert.strictEqual(F.byDir(c), Wd, 'flipping moves it to the other free side');
+  put(s, 0, 6, 'chipfab', E); assert(F.setSides(s, 0, at(0, 6), ['waste', 'out', 'in', 'in']).ok); // two inputs and a byproduct
+  assert.strictEqual(F.byDir(cell(s, 0, 6)), N_);
+  const old = JSON.parse(JSON.stringify(s)); old.rooms[0][at(0, 6)].inRel = [1, 2]; delete old.rooms[0][at(0, 6)].bySide; // a save from before Retooling I
+  const back = F.revive(old).rooms[0];
+  assert.strictEqual(back[at(2, 2)].inRel.length, 1); assert.strictEqual(F.byDir(back[at(0, 6)]), N_, 'the byproduct takes the side left over, as before');
+});
+test('every legal arrangement routes as its sides say, keeps waste off the inputs, and survives a save', () => {
+  const ROLES = ['in', 'out', 'waste', 'closed'], all = [];
+  for (let n = 0; n < 256; n++) all.push([0, 1, 2, 3].map(k => ROLES[(n >> (2 * k)) & 3]));
+  const counts = {};
+  for (const two of [false, true]) for (const t of ['press', 'converter', 'etcher', 'chipfab', 'washer', 'fuelplant']) {
+    const s = rich(); if (!two) delete s.research.retool2; put(s, 2, 2, t, E);
+    let n = 0;
+    for (const roles of all) {
+      const res = F.setSides(s, 0, at(2, 2), roles), c = cell(s, 2, 2);
+      assert.strictEqual(res.ok, !F.sidesErr(s, c, roles), `${t} ${roles}`);
+      if (!res.ok) continue;
+      n++;
+      assert.deepStrictEqual(F.sidesOf(c), roles, `${t} ${roles}`);
+      assert.deepStrictEqual(F.outDirs(c)[0], roles.indexOf('out'));
+      if (F.MACHINES[t].by) assert(!F.takesFrom(c, F.byDir(c)) && F.byDir(c) === roles.indexOf('waste'), `${t} ${roles}: waste on its own side`);
+      assert.strictEqual(F.isMixed(c), !!F.MACHINES[t].mixed || (F.portsOf(t) > 1 && roles.filter(x => x === 'in').length === 1));
+      assert.deepStrictEqual(F.sidesOf(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)]), roles, `${t} ${roles} after a save`);
+    }
+    counts[(two ? 'II ' : 'I ') + t] = n;
+  }
+  // 4 outputs × the ways to place its inputs (and waste) on the other three sides.
+  assert.deepStrictEqual(counts, { 'I press': 12, 'I converter': 24, 'I etcher': 12, 'I chipfab': 12, 'I washer': 12, 'I fuelplant': 4,
+    'II press': 28, 'II converter': 36, 'II etcher': 52, 'II chipfab': 36, 'II washer': 52, 'II fuelplant': 52 }); // one input side may add a waste side, for spilling
+});
+test('Retooling II: one input side makes a machine mixed; it takes both goods, then backs up when one runs rich', () => {
+  const s = rich(); delete s.research.retool2;
+  line(s, [[1, 2, E]]); put(s, 2, 2, 'etcher', E); put(s, 3, 2, 'seller', E);
+  const single = ['closed', 'out', 'closed', 'in'];
+  assert(!F.setSides(s, 0, at(2, 2), single).ok, 'needs Retooling II');
+  s.research.retool2 = true;
+  assert(F.setSides(s, 0, at(2, 2), single).ok);
+  const c = cell(s, 2, 2), belt = cell(s, 1, 2);
+  assert(F.isMixed(c) && Array.isArray(c.pass)); assert.strictEqual(F.holdOf(c, 'glass'), F.MIX_HOLD);
+  const sim = F.createSim(s), mix = ['wire', 'wire', 'glass'];
+  for (let t = 0, n = 0; t < 600; t++) { if (!belt.q.length) belt.q.push(goods(mix[n++ % 3], 60)); sim.step(); }
+  assert(sim.sold.circuit >= 5, 'both goods arrive on one belt: ' + JSON.stringify(sim.sold));
+  for (let t = 0; t < 600; t++) { if (!belt.q.length) belt.q.push(goods('glass', 60)); sim.step(); } // only glass now
+  assert.strictEqual(c.inv.glass.length, F.MIX_HOLD); assert(belt.q.length > 0 && !F.canTake(c, Wd, 'glass', 60), 'full of glass: the belt waits');
+  // Spill needs Smart routing and a side to spill from; it has no waste, so the player gives it one.
+  assert(!F.setSpill(s, 0, at(2, 2), true).ok);
+  assert(F.setSides(s, 0, at(2, 2), ['waste', 'out', 'closed', 'in']).ok); assert(F.setSpill(s, 0, at(2, 2), true).ok);
+  assert.strictEqual(F.byDir(c), N_); put(s, 2, 1, 'seller', S);
+  for (let t = 0; t < 300; t++) { if (!belt.q.length) belt.q.push(goods('glass', 60)); sim.step(); }
+  assert(sim.sold.glass >= 5, 'spare glass spills out of the waste side: ' + JSON.stringify(sim.sold));
+  assert(F.setSides(s, 0, at(2, 2), ['in', 'out', 'closed', 'in']).ok); assert(!F.isMixed(c) && !c.spill && !c.pass, 'two input sides: an ordinary machine again');
+});
+test('Retooling II moves a big machine\'s output to any outside edge, and blueprints carry it', () => {
+  const s = rich(); delete s.research.retool2; put(s, 2, 2, 'motorshop', E); // covers (2,2) and (3,2); out east of (3,2)
+  const cells = s.rooms[0], c = cell(s, 2, 2);
+  assert(!F.setOut(s, 0, at(2, 2), at(2, 2), Wd).ok, 'needs Retooling II');
+  s.research.retool2 = true;
+  assert(!F.setOut(s, 0, at(2, 2), at(2, 2), E).ok, 'an edge inside it');
+  const m = s.money;
+  assert(F.setOut(s, 0, at(3, 2), at(2, 2), Wd).ok); assert.strictEqual(m - s.money, F.RETOOL * F.BUILD.motorshop.cost);
+  assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(2, 2), Wd), 'out'); assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(3, 2), E), 'in');
+  assert.deepStrictEqual(F.footPorts(cells, 0, at(2, 2)).filter(p => p.kind === 'out'), [{ j: at(2, 2), side: Wd, kind: 'out' }]);
+  put(s, 1, 2, 'seller', E); c.out = [60, 60];
+  const sim = F.createSim(s); sim.run(2);
+  assert.strictEqual(sim.sold.engine, 2, 'engines leave by the west edge');
+  const bp = F.capture(s, 0, { x0: 2, y0: 2, x1: 3, y1: 2 });
+  assert.strictEqual(F.stampCost(s, bp), F.BUILD.motorshop.cost * (1 + F.RETOOL));
+  assert.deepStrictEqual(F.mirrorBp(bp).cells[0].outAt, [0, 0, Wd]);
+  assert(F.stamp(s, 0, 2, 5, F.rotateBp(bp)).ok); // facing south, covering (2,5) and (2,6): the back is north
+  assert.strictEqual(F.portAt(cells, 0, at(2, 5), at(2, 5), N_), 'out');
+  const back = F.revive(JSON.parse(JSON.stringify(s))).rooms[0];
+  assert.deepStrictEqual(back[at(2, 2)].outAt, c.outAt);
 });
 test('blueprints carry open sides and retooling, and stamping pays for the retooling', () => {
-  const s = rich(); put(s, 0, 0, 'etcher', E); F.setPorts(s, 0, at(0, 0), [2, 3]);
+  const s = rich(); put(s, 0, 0, 'etcher', E); F.setSides(s, 0, at(0, 0), ['in', 'out', 'closed', 'in']);
+  put(s, 2, 0, 'chipfab', E); F.setSides(s, 0, at(2, 0), ['in', 'out', 'waste', 'closed']); // one input side, north; waste south
   const bp = F.capture(s, 0, { x0: 0, y0: 0, x1: 0, y1: 0 });
   assert.strictEqual(F.stampCost(s, bp), F.BUILD.etcher.cost * (1 + F.RETOOL));
   assert.deepStrictEqual(F.mirrorBp(bp).cells[0].inRel, [1, 2], 'left and right swap');
   assert.deepStrictEqual(F.rotateBp(bp).cells[0].inRel, [2, 3], 'turning keeps it relative');
   assert(F.stamp(s, 0, 4, 4, bp).ok); assert.deepStrictEqual(cell(s, 4, 4).inRel, [2, 3]); assert(cell(s, 4, 4).retooled);
+  const fab = F.capture(s, 0, { x0: 2, y0: 0, x1: 2, y1: 0 });
+  assert(F.stamp(s, 0, 6, 4, F.mirrorBp(fab)).ok); assert.deepStrictEqual(F.sidesOf(cell(s, 6, 4)), ['in', 'closed', 'waste', 'out'], 'mirrored left to right');
+  const t = rich(); delete t.research.retool2; assert(F.stamp(t, 0, 2, 2, fab).ok);
+  assert.strictEqual(cell(t, 2, 2).inRel, undefined, 'one input side needs Retooling II: placed as built');
 });
 
 /* ---------- smarter splitters ---------- */
@@ -2350,7 +2479,7 @@ const POWERED = F.LEVELS.findIndex(L => L.mech === 'power') + 1; // the first le
 test('power exists only from its level: below it nothing draws and nothing browns out', () => {
   const s = rich(); s.prestige = POWERED - 1; s.research.solar = s.research.coalpower = true;
   assert(!F.unlocked(s, 'generator') && !F.unlocked(s, 'solar'));
-  F.createSim(s).run(20); assert.deepStrictEqual(s.pw, { use: 0, gen: 0 }); assert.strictEqual(F.voltage(s), 1);
+  F.createSim(s).run(20); assert.deepStrictEqual(s.pw, { use: 0, gen: 0, ot: 0 }); assert.strictEqual(F.voltage(s), 1);
   s.prestige = POWERED; assert(F.unlocked(s, 'generator') && F.unlocked(s, 'solar') && F.mech(s, 'pollution'), 'power comes with every earlier mechanic');
 });
 test('working buildings draw power; past what the mains and plants give, everything slows in proportion', () => {
@@ -2381,6 +2510,71 @@ test('a coal generator burns a coal every 4 seconds for 8 kW, and makes smog; a 
   s.research.grid = true; s.research.drives = true; sim.B = F.bonuses(s);
   assert(F.bonuses(s).gen === 0.25 && F.bonuses(s).power === 0.2);
   assert(F.layoutSig(g) === F.layoutSig(Object.assign({}, g, { fx: 0, burn: 0, pk: 3 })), 'fuel and readings are not floor edits');
+});
+/* ---------- trips ---------- */
+const busySmelter = (s, x, y) => { const c = cell(s, x, y); c.inv = { iron_ore: [40, 40, 40, 40] }; c.out = []; };
+test('nothing trips at or under capacity; overloaded, trips come at the rate of the overload and shed load', () => {
+  const s = rich(); s.prestige = POWERED;
+  put(s, 1, 1, 'smelter', E); // 2 kW, well under the Garage's mains
+  const sim = F.createSim(s);
+  for (let k = 0; k < 6000; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert.strictEqual(F.voltage(s), 1); assert.deepStrictEqual(s.tripped, {}, 'no trips in 10 minutes under capacity');
+  const count = over => { // hold the reading at `over` and count what trips in 2,000 s
+    const t = rich(); t.prestige = POWERED; put(t, 1, 1, 'smelter', E);
+    const sim = F.createSim(t), c = cell(t, 1, 1);
+    for (let k = 0; k < 20000; k++) { busySmelter(t, 1, 1); delete c.trip; t.pw.use = F.supplied(t) * (1 + over); sim.step(); }
+    return t.tripped.smelter || 0;
+  };
+  const few = count(0.1), many = count(0.5), all = count(1.5);
+  assert(few >= 8 && few <= 35, `10% over: about 20 trips in 2,000 s, got ${few}`);
+  assert(many >= 75 && many <= 125, `50% over: about 100, got ${many}`);
+  assert.strictEqual(all, 200, 'double or more: one every 10 s');
+  near(F.overload(0.5), 1, 1e-9); near(F.overload(0.8), 0.25, 1e-9); assert.strictEqual(F.overload(1), 0);
+  // Left alone, trips take load off until the grid fits.
+  const g = rich(); g.prestige = POWERED;
+  for (let y = 0; y < 5; y++) put(g, 1, y * 2, 'smelter', E); for (let y = 0; y < 5; y++) put(g, 4, y * 2, 'smelter', E);
+  const gs = F.createSim(g);
+  for (let k = 0; k < 6000; k++) { for (let y = 0; y < 5; y++) { busySmelter(g, 1, y * 2); busySmelter(g, 4, y * 2); } gs.step(); }
+  assert(Object.keys(g.tripped).length > 0, 'ten smelters on the mains trip'); assert(g.lost.trip > 0);
+  const down = F.tripsIn(g, 0).length; assert(down > 0 && down < 10, `some stay up: ${down} tripped`);
+});
+test('a tripped machine stops, draws nothing and restarts after 3 minutes; Reboot restarts it at once, paused too', () => {
+  const s = rich(); s.prestige = POWERED; put(s, 1, 1, 'smelter', E);
+  const c = cell(s, 1, 1), sim = F.createSim(s);
+  for (let k = 0; k < 100; k++) { busySmelter(s, 1, 1); sim.step(); }
+  c.trip = F.TRIP.time; const runs = s.runs.smelter || 0;
+  assert.strictEqual(F.stall(s, c), 'tripped');
+  for (let k = 0; k < 300; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert.strictEqual(s.runs.smelter || 0, runs, 'no work while tripped'); near(c.pk, 0, 0.01, 'and no draw'); near(s.pw.use, 0, 0.01);
+  for (let k = 0; k < 1500; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert(c.trip === undefined, 'back by itself after 180 s');
+  for (let k = 0; k < 100; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert(s.runs.smelter > runs, 'and working');
+  near(s.lost.trip, 180, 0.2, 'three machine-minutes lost');
+  c.trip = 50; assert(F.reboot(s, 0, at(1, 1)).ok); assert.strictEqual(c.trip, undefined, 'no sim step needed');
+  assert(!F.reboot(s, 0, at(1, 1)).ok, 'nothing to reboot');
+  c.trip = 50; assert.strictEqual(F.layoutSig(c), F.layoutSig(Object.assign({}, c, { trip: undefined })), 'a trip is not a floor edit');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(1, 1)].trip, 50, 'kept in the save');
+  const odd = JSON.parse(JSON.stringify(s)); odd.rooms[0][at(1, 1)].trip = -3; assert.strictEqual(F.revive(odd).rooms[0][at(1, 1)].trip, undefined);
+  const old = JSON.parse(JSON.stringify(s)); delete old.tripped; delete old.lost.trip; delete old.pw.ot;
+  const back = F.revive(old); assert(back && back.lost.trip === 0 && !Object.keys(back.tripped).length, 'a save from before trips loads');
+});
+test('a rebooter walks out to the nearest trip in its fixer\'s reach and reboots it, for nothing; Breakers are found by trips', () => {
+  const s = rich(); s.prestige = POWERED; delete s.research.fixarm; delete s.research.fixdrone;
+  put(s, 2, 2, 'smelter', E); put(s, 2, 7, 'smelter', E); put(s, 6, 2, 'rebooter', 0);
+  const near1 = cell(s, 2, 2), far = cell(s, 2, 7), b = cell(s, 6, 2);
+  near1.trip = far.trip = F.TRIP.time; const money = s.money;
+  const sim = F.createSim(s); sim.run(5.1);
+  assert(b.job && b.job.at === at(2, 2), 'it looks every 5 seconds, like a fixer: ' + JSON.stringify(b.job));
+  sim.run(4 / 3 + 1.5 + 0.1);
+  assert.strictEqual(near1.trip, undefined, 'rebooted'); assert(far.trip > 0, 'out of reach, it waits');
+  assert.strictEqual(s.money, money, 'no fee'); assert.strictEqual(s.runs.rebooter, 1); assert(!s.runs.fixer);
+  hand(s, 'fix', 'fixer', 0.5); put(s, 6, 3, 'staff', 0, { sid: 99 });
+  assert.strictEqual(F.fixerStat(s, F.computeMods(s), 0, at(6, 2)).reach, 6, 'a Troubleshooter works on it too');
+  const t = rich(); t.prestige = POWERED; delete t.research.breakers;
+  assert.strictEqual(F.ideaState(t, F.RESEARCH.find(x => x.id === 'breakers')), 'clue');
+  t.tripped.smelter = 3; assert.strictEqual(F.ideaState(t, F.RESEARCH.find(x => x.id === 'breakers')), 'open');
+  assert(!F.unlocked(Object.assign(rich(), { prestige: POWERED - 1 }), 'rebooter'), 'power levels only');
 });
 /* ---------- wear ---------- */
 const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear

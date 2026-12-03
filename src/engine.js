@@ -321,7 +321,7 @@ const takesIn = (rec, it) => rec.in.includes(it) || (!!rec.wash && WASHABLE(it))
 const need = (rec, it) => (rec.q && rec.q[it]) || 1;
 /* How many of an input a machine stores: two cycles' worth, or for a mixed machine up to MIX_HOLD. */
 const MIX_HOLD = 10;
-const holdOf = (rec, it) => Math.max(rec.mixed ? MIX_HOLD : 0, 2 * need(rec, it));
+const holdOf = (c, it) => Math.max(isMixed(c) ? MIX_HOLD : 0, 2 * need(MACHINES[c.t], it));
 const makes = rec => rec.makes || 1;
 // [id, heading, the work as a noun, the work as a verb], all but the id from the dictionary
 const GROUPS = ['smelt', 'parts', 'combine', 'assemble'].map(id => Words.named([id], 'group', id, ['1', '2', '3']));
@@ -341,8 +341,14 @@ const defaultIns = (s, d) => { const L = intakeLevel(s); return L >= 4 ? [0, 1, 
 const defaultRel = t => [[2], [1, 3], [1, 2, 3]][portsOf(t) - 1];
 const inRelOf = c => c.inRel || defaultRel(c.t);
 const RETOOL = 2; // the first re-arrangement of a machine costs this many times its price
-const byDir = c => !isMachine(c.t) || !MACHINES[c.t].by ? -1 : portsOf(c.t) === 1 ? sideDir(c)
-  : c.inRel ? (c.d + [1, 2, 3].find(k => !c.inRel.includes(k))) & 3 : opp(c.d); // a two-input machine's byproduct takes the side left over
+/* The side waste leaves by, counted from the output: a one-input machine's flippable side; else one chosen with
+   Retooling (`bySide`); else the side its inputs leave over (behind, before retooling). */
+const byRel = c => portsOf(c.t) === 1 ? c.side : c.bySide !== undefined ? c.bySide : c.inRel ? [1, 2, 3].find(k => !c.inRel.includes(k)) : 2;
+// A machine without a byproduct has a waste side only when fed on one side (Retooling II), for spilling spares.
+const wasteDir = c => !isMachine(c.t) || !(MACHINES[c.t].by || c.bySide !== undefined) ? -1 : (c.d + byRel(c)) & 3;
+const byDir = c => isMachine(c.t) && !MACHINES[c.t].by && !c.spill ? -1 : wasteDir(c);
+/* A machine fed on one side though its recipe takes several goods (Retooling II) is mixed, like a converter. */
+const isMixed = c => !!MACHINES[c.t].mixed || (portsOf(c.t) > 1 && !!c.inRel && c.inRel.length === 1);
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && portsOf(t) === 1);
 /* A sorter sends goods that match ahead and the rest out of its side. In purity mode a good matches at or above
    the mark; in item mode (with Smart routing) it matches by kind, or by being waste. */
@@ -368,7 +374,7 @@ function takesFrom(c, from) {
 }
 function outDirs(c) {
   if (c.t === 'belt' || c.t === 'exit' || c.t === 'buyer') return [c.d];
-  if (isMachine(c.t)) return MACHINES[c.t].by ? [c.d, byDir(c)] : [c.d];
+  if (isMachine(c.t)) return byDir(c) >= 0 ? [c.d, byDir(c)] : [c.d];
   if (c.t === 'sorter') return [c.d, sideDir(c)];
   return []; // a splitter's outputs depend on its neighbours: see splitLinks
 }
@@ -456,9 +462,13 @@ function footTiles(r, i, t, d) {
   for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) out.push(i + dy * W + dx);
   return out;
 }
+/* A big machine's output edge as [x, y, side] as if it faced East: the front-right corner unless moved with Retooling II. */
+const outEdge = c => c.outAt || [FOOT[c.t][0] - 1, FOOT[c.t][1] - 1, 1];
+const edgeOk = (t, e) => { const [w, h] = FOOT[t]; return Array.isArray(e) && e.length === 3 && int(e[0], w - 1) && int(e[1], h - 1) && int(e[2], 3) && [e[1] === 0, e[0] === w - 1, e[1] === h - 1, e[0] === 0][e[2]]; };
+const outSide = c => isBig(c.t) ? (outEdge(c)[2] + c.d + 3) & 3 : c.d;
 function outTile(r, i, c) {
   const [w, h] = FOOT[c.t];
-  let x = w - 1, y = h - 1, bh = h, bw = w;
+  let [x, y] = outEdge(c), bh = h, bw = w;
   for (let k = (c.d + 3) & 3; k > 0; k--) { [x, y] = [bh - 1 - y, x]; [bw, bh] = [bh, bw]; } // a quarter turn clockwise
   return i + y * ROOMS[r].w + x;
 }
@@ -469,7 +479,7 @@ function portAt(cells, r, a, j, side) {
   const c = cells[a];
   if (partOf(cells, nb(r, j, side), a)) return null;
   if ((c.t === 'bigsell' || c.t === 'biglab') && (side & 1) === (c.d & 1)) return null; // only its two long sides are open
-  return isMachine(c.t) && side === c.d && j === outTile(r, a, c) ? 'out' : 'in';
+  return isMachine(c.t) && side === outSide(c) && j === outTile(r, a, c) ? 'out' : 'in';
 }
 /* Every outside edge of the big building at a, for drawing its arrows. */
 function footPorts(cells, r, a) {
@@ -498,7 +508,7 @@ function outsAt(cells, r, j) {
   if (!c) return [];
   if (c.t === 'sub' || isBig(c.t)) {
     const a = anchorOf(cells, j), m = cells[a];
-    return m && isMachine(m.t) && outTile(r, a, m) === j ? [m.d] : [];
+    return m && isMachine(m.t) && outTile(r, a, m) === j ? [outSide(m)] : [];
   }
   return outDirs(c);
 }
@@ -528,6 +538,7 @@ const BUILD = {
   depot: { cost: 2500, mech: 'wear' },
   solar: { cost: 300, mech: 'power' },
   fixer: { cost: 2500 }, // clears jams in its reach (see FIXER)
+  rebooter: { cost: 2500, mech: 'power' }, // restarts tripped machines in its reach (see FIXER and TRIP)
 };
 for (const k in BUILD) Words.named(BUILD[k], 'build', k, ['n']);
 for (const k in MACHINES) BUILD[k] = Words.named(Object.assign({ cost: MACHINES[k].cost }, MACHINES[k].mech ? { mech: MACHINES[k].mech } : {}), 'machine', k, ['n']);
@@ -556,6 +567,7 @@ const RESEARCH = [
   T('timing', 960, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
   T('undo2', 200000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
   T('retool', 6400, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
+  T('retool2', 150000, ['retool', 'routing'], [['make', '*', 20000]], { feature: 'retool2' }), // 60K RP slowed the third room in the pacing model
   T('drafting', 64000, ['timing'], [['make', '*', 8000]], { feature: 'bp10' }), // blueprint slots: 5, then 10, then 20 (bpCap)
   T('recycling', 720, ['gears', 'copper'], [['make', 'scrap', 20], ['make', 'slag', 20]], { machines: ['recycler', 'crusher'] }),
   T('alloys', 800, ['shaping'], [['study', 'iron_ingot', 60]], { ores: ['coal'], machines: ['converter'] }),
@@ -608,6 +620,7 @@ const RESEARCH = [
   // Power.
   T('solar', 60, ['logistics'], [['make', 'iron_ingot', 150]], { machines: ['solar'], mech: 'power' }),
   T('coalpower', 900, ['alloys'], [['study', 'coal', 20]], { machines: ['generator'], mech: 'power' }),
+  T('breakers', 2000, ['coalpower'], [['trip', '*', 3]], { machines: ['rebooter'], mech: 'power' }), // found by having machines trip
   T('drives', 150000, ['coalpower', 'motors'], [['make', 'motor', 300]], { bonus: { power: 0.2 }, mech: 'power' }),
   T('grid', 6000000, ['drives', 'circuits'], [['study', 'circuit', 300]], { bonus: { gen: 0.25 }, mech: 'power' }),
   // Wear.
@@ -724,6 +737,7 @@ function hits(t, type) {
     case 'machine': return isMachine(type);
     case 'all': return isMaker(type) || family(type) === 'seller' || family(type) === 'lab' || own(BURNERS, type);
     case 'belt': return BELTS.has(type);
+    case 'fixer': return type === 'fixer' || type === 'rebooter'; // Troubleshooters work on rebooters too
     default: return t === family(type);
   }
 }
@@ -1026,7 +1040,7 @@ function newState() {
     v: 5, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, depth: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0, scouts: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
-    made: {}, sales: {}, study: {}, runs: {}, jammed: {}, tune: {}, mile: {}, best: 0,
+    made: {}, sales: {}, study: {}, runs: {}, jammed: {}, tripped: {}, tune: {}, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
     pick: { buyer: 'iron_ore', sorter: 40, sort: 'item' },
     lastSeen: 0,
@@ -1040,11 +1054,12 @@ function newState() {
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
-    legacy: { goods: [], ideas: [], miles: [], runs: [], skinWarned: false }, // what earlier runs found, how each went, and whether a paid look switch was ever confirmed
+    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false }, // what earlier runs found, the level each milestone was last reached at, how each run went, and whether a paid look switch was ever confirmed
+    flow: [], // per room, seconds it has held Flawless's busy rule in a row (see flowOK)
     smog: 0, // smog made a second, smoothed (pollution only)
-    pw: { use: 0, gen: 0 }, // power drawn and made (generators and panels) a second, in kW, smoothed (power only)
+    pw: { use: 0, gen: 0, ot: 0 }, // `ot`: seconds overloaded toward the next trip check (see TRIP); power drawn and made (generators and panels) a second, in kW, smoothed (power only)
     seed: { money: 0, rp: 0 }, // what this run started with besides the usual (see seedOf), for the ledger
-    lost: { rust: 0, brown: 0 }, // what rust has cost sales ($), and the floor's output lost to brownouts (seconds of full output)
+    lost: { rust: 0, brown: 0, trip: 0 }, // what rust has cost sales ($), the floor's output lost to brownouts (seconds of full output), and machine-seconds lost to trips
     always: [], // mechanics on whatever the level: saves from before purity moved to prestige 1 keep it
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
     chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
@@ -1076,7 +1091,7 @@ function newCell(t, d, extra) {
 
 /* ---------- discovery ---------- */
 const total = o => { let n = 0; for (const k in o) n += o[k]; return n; };
-const BOOKS = { study: 'study', make: 'made', sell: 'sales', jam: 'jammed' }; // jam: seconds machines spent jammed
+const BOOKS = { study: 'study', make: 'made', sell: 'sales', jam: 'jammed', trip: 'tripped' }; // jam: seconds machines spent jammed; trip: trips
 const tally = (s, kind, item) => item === '*' ? total(s[BOOKS[kind]]) : s[BOOKS[kind]][item] || 0;
 const clueMet = (s, t) => t.clue.every(([kind, item, n]) => tally(s, kind, item) >= n);
 /* 'done', 'open' (researchable), 'known' (clue met, earlier research missing), 'clue' (prerequisites done,
@@ -1126,6 +1141,24 @@ function bestGrade(s) {
   return g + 1;
 }
 const legends = s => s.staff.filter(a => a.rar === RARITY.length - 1).length;
+/* Flawless, one per room you can buy: at least `need[r]` machines of that many kinds, averaging `load`% busy for `hold`
+   seconds in a row. Kinds rule out one long line of the same machine; `s.flow[r]` is how long the room has held it. */
+const FLAWLESS = { hold: 300, load: 95, need: [[6, 3], [12, 4], [18, 6], [24, 8], [30, 10], [36, 12], [40, 14], [45, 16]] };
+function roomFlow(s, r) {
+  let sum = 0, n = 0;
+  const kinds = new Set();
+  for (const c of s.rooms[r] || []) if (c && isMachine(c.t)) { sum += load(c); n++; kinds.add(c.t); }
+  return { n, kinds: kinds.size, load: n ? Math.floor(sum / n * 100 + 1e-6) : 0 };
+}
+const flowOK = (s, r) => { const f = roomFlow(s, r), [n, k] = FLAWLESS.need[r] || [Infinity, 0]; return f.n >= n && f.kinds >= k && f.load >= FLAWLESS.load; };
+const flawlessAny = s => ROOMS.some(def => s.mile['flawless_' + def.id]);
+/* Wall to wall: every floor tile of the rooms you can buy with something on it. Partitions count as built on, and
+   blasted open they are floor to fill; walls and pillars are not floor. */
+const floorTiles = r => ROOMS[r].plan.join('').replace(/[#o]/g, '').length;
+const FLOOR_TILES = ROOMS.slice(0, BUYABLE).reduce((n, _, r) => n + floorTiles(r), 0);
+const filled = s => s.rooms.slice(0, BUYABLE).reduce((n, cells, r) => n + cells.slice(0, ROOMS[r].w * ROOMS[r].h).filter(c => c && c.t !== 'wall' && c.t !== 'pillar').length, 0);
+// Mastery: a kind of machine tuned all the way, fine tuning included. A collection in the journal, not a milestone.
+const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine;
 
 /* Milestones. Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
    shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
@@ -1146,7 +1179,8 @@ const MILESTONES = [
   Object.assign(Mi('pristine', '%', s => [s.best, 85], after('fine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
   Mi('star', '', s => [s.staff.some(a => a.rar === RARITY.length - 1) ? 1 : 0, 1], after('payroll'), { bonus: { rp: 0.1 } }),
   Mi('waste', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], s => !!s.research.recycling, { bonus: { speed: 0.05 } }),
-  Mi('flawless', '%', s => [roomLoad(s, 20), 95], after('clock'), { bonus: { speed: 0.1 } }),
+  ...ROOMS.slice(0, BUYABLE).map((def, r) => Mi('flawless_' + def.id, 's', s => [Math.min(FLAWLESS.hold, Math.floor(s.flow[r] || 0)), FLAWLESS.hold],
+    s => s.rooms.length > r && !!s.mile.clock, { bonus: { speed: 0.02 } })),
   Mi('professor', '', s => [researched(s), 15], after('scholar'), { bonus: { rp: 0.15 } }),
   Mi('tycoon', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
   Mi('automaton', '', s => [s.made.robot || 0, 1], s => !!s.research.robotics, { bonus: { speed: 0.05 } }),
@@ -1158,7 +1192,7 @@ const MILESTONES = [
   Mi('mass', '', s => [goodsMade(s), 1e7], after('line'), { bonus: { speed: 0.05 } }),
   Object.assign(Mi('topgrade', '', s => [bestGrade(s), MAX_GRADE + 1], after('pristine'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Object.assign(Mi('perfect', '%', s => [s.best, 100], after('pristine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
-  Mi('symphony', '%', s => [roomLoad(s, 40), 97], after('flawless'), { bonus: { speed: 0.1 } }),
+  Mi('symphony', '%', s => [roomLoad(s, 40), 97], flawlessAny, { bonus: { speed: 0.1 } }),
   Mi('perfectionist', '', s => [maxTune(s), TUNE.max], after('tinker'), { bonus: { speed: 0.05 } }),
   Mi('clockmaker', '', s => [tunedTo(s, 5), kindsOf(s).length], after('perfectionist'), { bonus: { speed: 0.1 } }),
   Mi('virtuoso', '', s => [tunedTo(s, TUNE.max), kindsOf(s).length], after('clockmaker'), { bonus: { value: 0.2 } }),
@@ -1166,6 +1200,7 @@ const MILESTONES = [
   Mi('dreamteam', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
   Mi('estate', '', s => [Math.min(s.rooms.length, BUYABLE), BUYABLE], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
   Mi('openplan', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
+  Mi('walltowall', '', s => [filled(s), FLOOR_TILES], after('estate'), { bonus: { value: 0.05 } }),
   Mi('nightowl', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
   Mi('collector', '', s => [goodsSeen(s), Object.keys(ITEMS).length], s => goodsSeen(s) >= 20, { bonus: { value: 0.05 } }),
   Mi('polymath', '', s => [researched(s), ideas(s).length], after('professor'), { bonus: { rp: 0.2 } }),
@@ -1322,6 +1357,7 @@ function prestige(s, keep = [], now = 0, force = false) {
     goods: union(L.goods, Object.keys(ITEMS).filter(it => seen(s, it))),
     ideas: union(L.ideas, RESEARCH.filter(t => ['done', 'open', 'known'].includes(ideaState(s, t))).map(t => t.id)),
     miles: union(L.miles, Object.keys(s.mile)),
+    mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share }]),
     skinWarned: L.skinWarned,
   };
@@ -1527,21 +1563,61 @@ function refreshIntakes(s) {
   }
 }
 const retoolCost = t => RETOOL * MACHINES[t].cost;
-/* Re-arrange which sides of a machine take goods in (as many as before), paid for once per machine. */
-function setPorts(s, r, i, rels) {
+/* Retooling: each side of a small machine is in, out, waste or closed. Retooling I keeps the number of inputs;
+   Retooling II allows one to three, and one makes it mixed. Paid for once per machine. */
+const ROLES = ['in', 'out', 'waste', 'closed'];
+const sidesOf = c => SIDES.map(k => k === c.d ? 'out' : takesFrom(c, k) ? 'in' : k === wasteDir(c) ? 'waste' : 'closed');
+function sidesErr(s, c, roles) {
+  if (!Array.isArray(roles) || roles.length !== 4 || !roles.every(x => ROLES.includes(x))) return 'Not an arrangement';
+  const n = x => roles.filter(y => y === x).length, ins = n('in'), want = portsOf(c.t);
+  if (n('out') !== 1) return 'One side sends goods out';
+  if (feature(s, 'retool2') ? ins < 1 : ins !== want) return feature(s, 'retool2') ? 'At least one side takes goods in' : `It takes goods in on ${want} side${want > 1 ? 's' : ''}`;
+  if (MACHINES[c.t].by ? n('waste') !== 1 : n('waste') > (want > 1 && ins === 1 ? 1 : 0)) return MACHINES[c.t].by ? 'Its waste needs a side' : 'It makes no waste';
+  return null;
+}
+function applySides(c, roles) {
+  const d = roles.indexOf('out'), w = roles.indexOf('waste'), rel = k => (k - d + 4) & 3;
+  c.d = d;
+  c.inRel = SIDES.filter(k => roles[k] === 'in').map(rel).sort();
+  delete c.bySide;
+  if (w >= 0) { if (portsOf(c.t) === 1) c.side = rel(w); else c.bySide = rel(w); }
+  if (isMixed(c)) { if (!c.pass) c.pass = []; }
+  else delete c.pass; // the few spares passing through are lost
+  if (c.spill && !(isMixed(c) && wasteDir(c) >= 0)) delete c.spill;
+}
+function setSides(s, r, i, roles) {
   const c = s.rooms[r][i];
   if (!c || !isMachine(c.t) || isBig(c.t)) return no('Only small {machine/s} can be retooled');
   if (!feature(s, 'retool')) return no('Needs {research:retool}');
-  const n = portsOf(c.t);
-  if (n >= 3) return no('Every side but the output already takes goods in');
-  if (!Array.isArray(rels) || rels.length !== n || !rels.every(k => k >= 1 && k <= 3 && Number.isInteger(k)) || new Set(rels).size !== n) return no('Not an arrangement');
+  const err = sidesErr(s, c, roles);
+  if (err) return no(err);
   if (!c.retooled) {
     const cost = retoolCost(c.t);
     if (s.money < cost) return no('Retooling costs ' + Words.cash(cost));
     pay(s, cost, 'build'); c.retooled = true;
   }
-  c.inRel = rels.slice().sort();
-  if (hasSide(c.t) && c.inRel.includes(c.side)) c.side = [1, 2, 3].find(k => !c.inRel.includes(k)); // the byproduct moves out of the way
+  applySides(c, roles);
+  return { ok: true };
+}
+/* Retooling II: a big machine's output moves to the outside edge (tile j, side) the player taps. */
+function setOut(s, r, i, j, side) {
+  i = anchorOf(s.rooms[r], i);
+  const c = s.rooms[r][i];
+  if (!c || !isMachine(c.t) || !isBig(c.t)) return no('Only big {machine/s} have an output tile to move');
+  if (!feature(s, 'retool2')) return no('Needs {research:retool2}');
+  const [w, h] = FOOT[c.t];
+  let e = null;
+  for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) for (let k = 0; k < 4; k++) {
+    const t = { t: c.t, d: c.d, outAt: [x, y, k] };
+    if (edgeOk(c.t, t.outAt) && outTile(r, i, t) === j && outSide(t) === side) e = t.outAt;
+  }
+  if (!e) return no('Not an outside edge');
+  if (!c.retooled) {
+    const cost = retoolCost(c.t);
+    if (s.money < cost) return no('Retooling costs ' + Words.cash(cost));
+    pay(s, cost, 'build'); c.retooled = true;
+  }
+  c.outAt = e;
   return { ok: true };
 }
 function setSort(s, r, i, mode, item) {
@@ -1575,8 +1651,9 @@ function setOp(s, r, i, op) {
    so an unbalanced belt wastes a little instead of backing up. Off, the belt backs up. */
 function setSpill(s, r, i, on) {
   const c = s.rooms[r][i];
-  if (!c || !isMachine(c.t) || !MACHINES[c.t].mixed) return no('Only {machine/s} fed by one mixed {belt} can spill');
+  if (!c || !isMachine(c.t) || !isMixed(c)) return no('Only {machine/s} fed by one mixed {belt} can spill');
   if (on && !feature(s, 'routing')) return no('Needs {research:routing}');
+  if (on && wasteDir(c) < 0) return no('Give it a waste side first');
   if (on) c.spill = true; else delete c.spill;
   return { ok: true };
 }
@@ -1650,7 +1727,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'ins', 'outs', 'inRel', 'spill']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'spill']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -1697,6 +1774,8 @@ function mirrorBp(bp) {
     if (e.ins) n.ins = e.ins.map(flipX).sort();
     if (e.outs) n.outs = e.outs.map(flipX).sort();
     if (e.inRel) n.inRel = e.inRel.map(k => 4 - k).sort(); // left and right swap places
+    if (e.bySide !== undefined) n.bySide = 4 - e.bySide;
+    if (e.outAt && own(FOOT, e.t)) n.outAt = [e.outAt[0], FOOT[e.t][1] - 1 - e.outAt[1], e.outAt[2] & 1 ? e.outAt[2] : 2 - e.outAt[2]]; // its right is +y facing East
     return n;
   });
   return { w: bp.w, h: bp.h, cells };
@@ -1715,7 +1794,7 @@ function stampCost(s, bp) {
   for (const e of usableBp(s, bp).cells) {
     if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
     else total += BUILD[e.t].cost;
-    if (e.inRel && isMachine(e.t)) total += retoolCost(e.t);
+    if ((e.inRel || e.outAt) && isMachine(e.t)) total += retoolCost(e.t);
   }
   return total;
 }
@@ -1745,12 +1824,13 @@ function stamp(s, r, x, y, bp) {
     if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
     if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
     if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
-    if (isMachine(e.t) && !isBig(e.t) && Array.isArray(e.inRel) && e.inRel.length === portsOf(e.t) && e.inRel.every(k => k >= 1 && k <= 3)) {
-      c.inRel = e.inRel.slice(); c.retooled = true;
-      if (hasSide(e.t) && c.inRel.includes(c.side)) c.side = [1, 2, 3].find(k => !c.inRel.includes(k));
+    if (isMachine(e.t) && !isBig(e.t) && okSides(e.inRel) && !e.inRel.includes(0)) { // as retooled, if this run allows it
+      const t = Object.assign({}, c, { inRel: e.inRel, bySide: int(e.bySide, 3) && e.bySide > 0 && !e.inRel.includes(e.bySide) ? e.bySide : undefined }), roles = sidesOf(t);
+      if (!sidesErr(s, t, roles)) { applySides(c, roles); c.retooled = true; }
     }
+    if (isMachine(e.t) && isBig(e.t) && edgeOk(e.t, e.outAt)) { c.outAt = e.outAt.slice(); c.retooled = true; }
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
-    if (isMachine(e.t) && MACHINES[e.t].mixed && e.spill === true && feature(s, 'routing')) c.spill = true;
+    if (isMachine(e.t) && isMixed(c) && wasteDir(c) >= 0 && e.spill === true && feature(s, 'routing')) c.spill = true;
   }
   return { ok: true, cost, n: use.cells.length, skip: use.skip };
 }
@@ -1793,7 +1873,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
+  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'trip', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* How many blueprints can be saved. Blueprints live on the device, so after a fresh start there can be more than
@@ -1988,6 +2068,40 @@ const supplied = (s, R) => mains(s, R) + s.pw.gen;
 /* The share of full speed everything that draws power runs at: 1 unless demand passes supply. */
 const voltage = (s, R) => mech(s, 'power') && s.pw.use > 0 ? Math.min(1, supplied(s, R) / s.pw.use) : 1;
 const powerOK = s => mech(s, 'power') && voltage(s) >= 1;
+/* Trips, on top of the brownout: every `every` seconds the grid is overloaded, a working purchaser or machine trips
+   with a chance equal to the overload (demand ÷ supply − 1, at most 1), picked at random weighted by what it draws.
+   A tripped one stops and draws nothing for `time` seconds, then restarts by itself; Reboot restarts it now. Each
+   trip sheds load, so the grid settles where it fits. */
+const TRIP = { every: 10, time: 180 };
+const overload = v => v < 1 ? Math.min(1, 1 / Math.max(v, 1e-9) - 1) : 0; // from the voltage
+const tripped = c => !!c && c.trip > 0;
+function tripOne(s) {
+  const pick = []; let sum = 0;
+  s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
+    if (!c || tripped(c)) return;
+    const kw = c.t === 'buyer' ? (c.out.length < 2 ? POWER.buy : 0) : isMachine(c.t) && c.p !== null ? drawOf(c.t) : 0;
+    if (kw > 0) { sum += kw; pick.push([sum, c]); }
+  }));
+  if (!sum) return null;
+  const x = random(s) * sum, c = pick.find(([n]) => x < n)[1];
+  c.trip = TRIP.time; bump(s.tripped, c.t);
+  return c;
+}
+/* Restart a tripped purchaser or machine by hand: free, whenever (paused too). */
+function reboot(s, r, i) {
+  const cells = s.rooms[r];
+  i = cells[i] ? anchorOf(cells, i) : i;
+  const c = cells[i];
+  if (!tripped(c)) return no('Not tripped');
+  delete c.trip;
+  return { ok: true };
+}
+/* The tripped purchasers and machines in a room, by anchor tile. */
+function tripsIn(s, r) {
+  const out = [];
+  s.rooms[r].forEach((c, i) => { if (tripped(c)) out.push(i); });
+  return out;
+}
 
 /* ---------- simulation ---------- */
 const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)); // Overclock and prestige: the whole floor runs faster
@@ -2116,7 +2230,8 @@ function clearJams(s, r) {
    out at `speed` tiles a second, works `work` seconds, throws away what blocked the machine and comes back, taking
    a `fee` of what those goods would have sold for. It handles one jam at a time. Research brings better ones:
    a handyman, then a claw on an overhead arm, then drones. Troubleshooters on staff make them quicker and reach
-   further; a Butterfingers does the opposite. */
+   further; a Butterfingers does the opposite. A rebooter (power only) is the same with another job: it restarts
+   tripped purchasers and machines, for no fee, as nothing is thrown away. */
 const FIXER = { fee: 0.1, tiers: [
   { reach: 4, every: 5, speed: 3, work: 1.5 },
   { reach: 6, every: 3, speed: 5, work: 1 },
@@ -2139,6 +2254,7 @@ function fixReach(cells, r, i, j) {
    when its byproduct can't leave. */
 function stall(s, c) {
   if (!c || !isMaker(c.t)) return null;
+  if (tripped(c)) return 'tripped';
   if (refusing(s, c)) return 'wrong';
   if (jammed(s, c)) return 'jammed';
   if (isMachine(c.t) && lately(s, c.rej)) return 'impure';
@@ -2153,15 +2269,15 @@ function efficiency(cells) {
 }
 
 /* Would this machine take the item here, purity aside? */
-const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= holdOf(MACHINES[c.t], it));
+const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= holdOf(c, it));
 /* Would a mixed machine set to spill take this good only to pass it straight on? */
-const spills = (c, from, it) => isMachine(c.t) && !!MACHINES[c.t].mixed && !!c.spill && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
+const spills = (c, from, it) => isMachine(c.t) && isMixed(c) && byDir(c) >= 0 && !!c.spill && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
 /* Would turning this good away leave a mixed machine stuck for good? It has a full store of it and can't start
    for want of another input, which can only be behind it on the same belt. */
 function jamsOn(c, from, it) {
-  if (!isMachine(c.t) || !MACHINES[c.t].mixed || c.spill || c.p !== null || !(from < 0 || takesFrom(c, from))) return false;
+  if (!isMachine(c.t) || !isMixed(c) || c.spill || c.p !== null || !(from < 0 || takesFrom(c, from))) return false;
   const rec = MACHINES[c.t];
-  return takesIn(rec, it) && !!c.inv[it] && c.inv[it].length >= holdOf(rec, it) && rec.in.some(x => !(c.inv[x] && c.inv[x].length >= need(rec, x)));
+  return takesIn(rec, it) && !!c.inv[it] && c.inv[it].length >= holdOf(c, it) && rec.in.some(x => !(c.inv[x] && c.inv[x].length >= need(rec, x)));
 }
 // With `soon`, a queue that is only waiting for its last good to move up counts as having room. `slack` is the points
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
@@ -2196,7 +2312,7 @@ function offering(c, d, tick) {
   if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
   if (!isMachine(c.t)) return false;
   if (byDir(c) === d) return (c.by.length > 0 && c.m2 !== tick) || (!!c.pass && c.pass.length > 0 && c.m3 !== tick);
-  return c.d === d && c.out.length > 0 && c.m !== tick;
+  return outSide(c) === d && c.out.length > 0 && c.m !== tick;
 }
 
 /* What lies down side d of the splitter at i, up to ROUTE_LOOK tiles along the belts: whether the line is
@@ -2220,7 +2336,7 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
     } else if (c.q) { room += slots - c.q.length; clogged = clogged || !!c.clogged; } // a sorter or lift: the end of the look
     else if (isMachine(c.t)) { // the free places left in its input buffers
       const rec = MACHINES[c.t];
-      room += rec.in.reduce((t, x) => t + Math.max(0, holdOf(rec, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
+      room += rec.in.reduce((t, x) => t + Math.max(0, holdOf(c, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
       clogged = clogged || !!c.clogged;
     } else if (!isMaker(c.t)) room = cap; // sellers and labs never fill up
     break;
@@ -2349,11 +2465,11 @@ function createSim(s) {
   sim.pay = payroll(s); sim.payN = s.staff.length;
   const modAt = (r, i) => sim.mods[r][i];
   sim.fees = 0;
-  /* A fixer's round (see FIXER): it looks now and then; seeing jams in reach that no other fixer is on its way to,
+  /* A fixer's round (see FIXER), and a rebooter's: it looks now and then; seeing jams (trips) in reach that no other is on its way to,
      it goes to the nearest, frees it, and comes back. `job.ph` is 0 going, 1 working, 2 coming back; `job.t` the
      seconds left of it. */
   function fixerStep(r, i, c) {
-    const st = fixerStat(s, sim.mods, r, i), cells = s.rooms[r];
+    const st = fixerStat(s, sim.mods, r, i), cells = s.rooms[r], boots = c.t === 'rebooter';
     c.look = (c.look === undefined ? st.every : c.look) - DT;
     const job = c.job;
     if (job) {
@@ -2361,8 +2477,9 @@ function createSim(s) {
       if (job.t > 0) return;
       if (job.ph === 0) { job.ph = 1; job.t += st.work; return; }
       if (job.ph === 1) {
-        const res = fixJam(s, r, job.at);
-        if (res.ok) {
+        const res = boots ? reboot(s, r, job.at) : fixJam(s, r, job.at);
+        if (boots) { if (res.ok) bump(s.runs, c.t); }
+        else if (res.ok) {
           const fee = Math.min(res.value * FIXER.fee, Math.max(0, s.money));
           s.money -= fee; s.spent.fixes = (s.spent.fixes || 0) + fee; sim.fees += fee; bump(s.runs, 'fixer');
           if (res.gone.length) job.it = res.gone[0][0]; // what it carries back, for the floor
@@ -2375,9 +2492,9 @@ function createSim(s) {
     if (c.look > 0) return;
     c.look = st.every;
     const busy = new Set();
-    for (const f of cells) if (f && f.t === 'fixer' && f.job && f.job.ph < 2) busy.add(f.job.at);
+    for (const f of cells) if (f && f.t === c.t && f.job && f.job.ph < 2) busy.add(f.job.at);
     let best = null;
-    for (const j of jamsIn(s, r)) {
+    for (const j of boots ? tripsIn(s, r) : jamsIn(s, r)) {
       if (busy.has(j)) continue;
       const k = fixReach(cells, r, i, j);
       if (k.steps <= st.reach && (!best || k.dist < best.dist)) best = { j, dist: k.dist };
@@ -2425,7 +2542,7 @@ function createSim(s) {
       }
       case 'scrubber': case 'generator': case 'depot': c.fx++; break;
       default:
-        if (MACHINES[c.t].mixed && c.inv[it] && c.inv[it].length >= holdOf(MACHINES[c.t], it)) c.pass.push([it, pu]); // no room: on it goes
+        if (isMixed(c) && c.inv[it] && c.inv[it].length >= holdOf(c, it)) c.pass.push([it, pu]); // no room: on it goes
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
   }
@@ -2484,10 +2601,15 @@ function createSim(s) {
     sim.rusty = mech(s, 'rust'); sim.rustEvery = rustTiles(s);
     sim.voltSum += sim.volt; sim.ticks++;
     if (sim.volt < 1) s.lost.brown += (1 - sim.volt) * DT;
+    if (sim.powered && sim.volt < 1 && (s.pw.ot = (s.pw.ot || 0) + DT) >= TRIP.every - EPS) { // see TRIP
+      s.pw.ot = Math.max(0, s.pw.ot - TRIP.every);
+      if (random(s) < overload(sim.volt)) tripOne(s);
+    }
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
+    if (s.tick % 10 === 0) for (let r = 0; r < Math.min(BUYABLE, s.rooms.length); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
     const tick = s.tick, step = beltSpeed(s) * DT, slots = slotsOf(s), src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
@@ -2495,8 +2617,12 @@ function createSim(s) {
         const c = cells[i];
         if (!c) continue;
         const m = modAt(r, i);
+        if (c.trip !== undefined) { // tripped: no work, no draw, until the countdown runs out
+          c.trip -= DT; s.lost.trip += DT;
+          if (c.trip <= EPS) delete c.trip;
+        }
         if (c.t === 'buyer') {
-          const busy = c.out.length < 2;
+          const busy = c.out.length < 2 && !c.trip;
           if (busy) {
             c.p += DT * buyRate(s, m) * sim.volt; emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
             if (c.p >= 1 - EPS) { c.p = Math.max(0, c.p - 1); buy(c, m); }
@@ -2518,8 +2644,8 @@ function createSim(s) {
             for (const x of rec.in) for (let k = need(rec, x); k > 0; k--) { sum += c.inv[x].shift(); n++; }
             c.cur = Math.min(100, Math.max(0, Math.round(sum / n) + (sim.pure ? opOf(c).pure + refine : 0))); c.p = p;
           };
-          if (c.p === null && ready()) start(0);
-          const busy = c.p !== null;
+          if (c.p === null && ready() && !c.trip) start(0);
+          const busy = c.p !== null && !c.trip;
           if (sim.worn) { // wear while running; a depot at work in reach repairs instead, running or not
             const fix = repaired(r, i);
             if (fix) c.wr = Math.max(0, (c.wr || 0) - DT / WEAR.fix);
@@ -2553,7 +2679,7 @@ function createSim(s) {
           if (c.burn > 0 && c.t === 'generator') { supply(r, i, POWER.gen); emit(r, i, POWER.smog * DT); }
           else if (c.burn > 0) draw(r, i, POWER.burner);
         } else if (c.t === 'solar') { supply(r, i, POWER.solar);
-        } else if (c.t === 'fixer') { fixerStep(r, i, c);
+        } else if (c.t === 'fixer' || c.t === 'rebooter') { fixerStep(r, i, c);
         } else if (c.t === 'bridge') {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
@@ -2585,7 +2711,7 @@ function createSim(s) {
           if (c.by.length && c.m2 !== tick && push(r, i, byDir(c), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
         } else if (isMachine(c.t)) {
           const it = MACHINES[c.t].out || c.outIt[0];
-          if (c.out.length && c.m !== tick && push(r, isBig(c.t) ? outTile(r, i, c) : i, c.d, it, c.out[0], 0)) { c.out.shift(); if (c.outIt) c.outIt.shift(); c.m = tick; ok = true; }
+          if (c.out.length && c.m !== tick && push(r, isBig(c.t) ? outTile(r, i, c) : i, outSide(c), it, c.out[0], 0)) { c.out.shift(); if (c.outIt) c.outIt.shift(); c.m = tick; ok = true; }
         } else {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
@@ -2773,12 +2899,19 @@ function revive(raw) {
   if (!Number.isFinite(s.smog)) s.smog = 0;
   if (!Words.SKINS.some(k => k.id === s.skin)) s.skin = 'industrial'; // a skin this version doesn't know, or none
   s.chosen = raw.chosen !== false; // a factory from before the pick has its skin already
-  s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown) } : { rust: 0, brown: 0 };
+  s.lost = s.lost && Number.isFinite(s.lost.rust) && Number.isFinite(s.lost.brown) ? { rust: Math.max(0, s.lost.rust), brown: Math.max(0, s.lost.brown), trip: Number.isFinite(s.lost.trip) ? Math.max(0, s.lost.trip) : 0 } : { rust: 0, brown: 0, trip: 0 };
+  if (!counts(s.tripped)) s.tripped = {}; // not in TALLIES, so a save from before trips still loads
   s.seed = s.seed && [s.seed.money, s.seed.rp].every(n => Number.isFinite(n) && n >= 0) ? { money: s.seed.money, rp: s.seed.rp } : { money: 0, rp: 0 };
-  s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen) } : { use: 0, gen: 0 };
+  s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen), ot: Number.isFinite(s.pw.ot) ? Math.min(TRIP.every, Math.max(0, s.pw.ot)) : 0 } : { use: 0, gen: 0, ot: 0 };
+  // One Flawless became one per room: a factory that had it has the Garage's.
+  const was = id => id === 'flawless' ? 'flawless_garage' : id, isMile = id => MILESTONES.some(m => m.id === id);
+  if (s.mile.flawless) { delete s.mile.flawless; s.mile.flawless_garage = 1; }
+  s.flow = Array.isArray(raw.flow) ? raw.flow.slice(0, BUYABLE).map(n => Number.isFinite(n) && n >= 0 ? n : 0) : [];
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
+  const lm = L.mile && typeof L.mile === 'object' ? L.mile : {};
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
-    miles: ids(L.miles, id => MILESTONES.some(m => m.id === id)),
+    miles: ids(Array.isArray(L.miles) ? L.miles.map(was) : [], isMile),
+    mile: Object.fromEntries(Object.entries(lm).map(([id, n]) => [was(id), n]).filter(([id, n]) => isMile(id) && int(n, 999))),
     runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite)) : [],
     skinWarned: L.skinWarned === true };
   if (!int(s.skinBuys, 999)) s.skinBuys = 0;
@@ -2821,10 +2954,9 @@ function revive(raw) {
       if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
       if (c.t === 'belt' && c.ins !== undefined && !(okSides(c.ins) && !c.ins.includes(c.d))) delete c.ins;
       if (c.t === 'split' && (c.ins !== undefined || c.outs !== undefined) && !(okSides(c.ins) && okSides(c.outs) && !c.ins.some(k => c.outs.includes(k)))) { delete c.ins; delete c.outs; }
-      if (c.t === 'fixer' && c.job !== undefined && !(c.job && int(c.job.ph, 2) && int(c.job.at, ROOMS[r].w * ROOMS[r].h - 1) && [c.job.t, c.job.d].every(Number.isFinite))) delete c.job;
-      if (c.t === 'fixer' && c.look !== undefined && !Number.isFinite(c.look)) delete c.look;
-      if (isMachine(c.t) && c.spill !== undefined && !(c.spill === true && MACHINES[c.t].mixed)) delete c.spill;
-      if (isMachine(c.t) && MACHINES[c.t].mixed && !(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) c.pass = [];
+      if (c.trip !== undefined && !(Number.isFinite(c.trip) && c.trip > 0 && c.trip <= TRIP.time)) delete c.trip;
+      if ((c.t === 'fixer' || c.t === 'rebooter') && c.job !== undefined && !(c.job && int(c.job.ph, 2) && int(c.job.at, ROOMS[r].w * ROOMS[r].h - 1) && [c.job.t, c.job.d].every(Number.isFinite))) delete c.job;
+      if ((c.t === 'fixer' || c.t === 'rebooter') && c.look !== undefined && !Number.isFinite(c.look)) delete c.look;
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
       if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
@@ -2836,9 +2968,14 @@ function revive(raw) {
       if (c.rl !== undefined && !(Number.isFinite(c.rl) && c.rl >= 0)) delete c.rl;
       delete c.pa;
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(a => okPure(a, MIX_HOLD)) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
-      if (isMachine(c.t) && c.inRel !== undefined && !(Array.isArray(c.inRel) && c.inRel.length === portsOf(c.t) && !isBig(c.t)
-        && c.inRel.every(k => k >= 1 && k <= 3) && new Set(c.inRel).size === c.inRel.length && !(hasSide(c.t) && c.inRel.includes(c.side)))) delete c.inRel;
+      if (isMachine(c.t) && c.inRel !== undefined && !(okSides(c.inRel) && !c.inRel.includes(0) && !isBig(c.t)
+        && !(hasSide(c.t) && c.inRel.includes(c.side)) && !(MACHINES[c.t].by && c.inRel.length === 3))) delete c.inRel;
       if (isMachine(c.t) && !c.inRel && c.side === 2) c.side = 1;
+      if (isMachine(c.t) && c.bySide !== undefined && !(c.inRel && portsOf(c.t) > 1 && [1, 2, 3].includes(c.bySide) && !c.inRel.includes(c.bySide) && (MACHINES[c.t].by || isMixed(c)))) delete c.bySide;
+      if (isMachine(c.t) && c.outAt !== undefined && !(isBig(c.t) && edgeOk(c.t, c.outAt))) delete c.outAt;
+      if (isMachine(c.t) && c.spill !== undefined && !(c.spill === true && isMixed(c) && wasteDir(c) >= 0)) delete c.spill;
+      if (isMachine(c.t) && isMixed(c) && !(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) c.pass = [];
+      if (isMachine(c.t) && !isMixed(c)) delete c.pass;
       if (isDoor(c.t) && c.ins === undefined) c.ins = [0, 1, 2, 3]; // from before sellers had sides: leave its belts working
       if (isDoor(c.t) && !(Array.isArray(c.ins) && c.ins.length >= 1 && c.ins.length <= 4 && c.ins.every(k => int(k, 3)) && new Set(c.ins).size === c.ins.length)) c.ins = [c.d];
       if (c.t === 'lift' || c.t === 'exit') {
@@ -2875,11 +3012,11 @@ function revive(raw) {
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
-  MILESTONES, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
+  MILESTONES, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setPorts, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setSides, sidesOf, sidesErr, setOut, isMixed, wasteDir, outSide, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
