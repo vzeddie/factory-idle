@@ -1,15 +1,37 @@
 # Expansion: complicated, powerful machines
 
-> **Parked on 2026-12-03**, together with Charters: "I want to focus on more core mechanics before I make expansions." Kept for later; don't build until the user says so.
+> **Reopened on 2026-12-03** (parked earlier the same day, "core mechanics first"). The user: "Since now we have togglable pressures, lets open Charters and Megastructures back up. I know there are a few decisions to make so in their work packages, ensure the agent asks me clarifying questions about those pressures and how they work." **The agent asks the questions in "Questions to ask first" below before writing any code.**
 
 Ideas for a later prestige level, kept for later. Nothing here is built.
 
-## Where it sits (agreed 2026-12-02: prestige 7, after Charters)
+## Where it sits (agreed 2026-12-02: prestige 7, after Charters; reopened 2026-12-03: with pressures the order only matters if the answers to question 1 below make it so)
 
 - Levels 1–5 are built: purity, pollution, power, wear, rust.
 - **Prestige 6 is Charters**, already planned in the spec ("Plan: prestige 6 and beyond"): at each fresh start from prestige 6 on, the last confirmation screen offers three charters and the player picks one for the run. A charter is a trade-off that makes the run play differently, e.g. "Electronics sell for 50% more, but smelting runs 20% slower", or "Belts run 25% faster, but every machine draws 20% more power". It lives in the save and works through the existing bonus code (`bonuses()`, `saleValue`, `craftRate`). Cheap to build: no new buildings or art beyond names.
 - **The expansion is prestige 7.** The order lives only in `LEVELS`, so it can still move.
 - Working name for the level: **Megaworks**. Teaser: "Bigger than anything you've built."
+
+## Questions to ask first (work package 9)
+
+**Do not write engine code until the user has answered these.** Ask with the question tool, at most four questions a batch, the options below as choices with the recommended one first; write the answers under "Decided" at the end of this file. Pressures (package 10) changed what "a new prestige level" means: see 2026-12-03-PRESTIGE_PRESSURES.md and the "What exists now" list in 2026-12-03-CHARTERS.md.
+
+**1. Is Megaworks a pressure?** Pressures are switches that make a run harder, and a run counts toward the next prestige only with the full set on. Megaworks adds powerful machines, which is a reward more than a difficulty.
+- (a) **A pressure like the rest.** On: the big machines exist in the run (research-gated). The cap rises, so the last prestiges need it on. The "pressure" is that they strain power, smog, wear and rust. *(Recommended: it is what the user asked for, and the strain is real when the other pressures are on.)*
+- (b) **Not a pressure:** the machines are simply available from some prestige in every run, and never count toward advancing.
+- (c) A pressure, but advancing does not require it.
+
+**2. What does it do with the other pressures off?** With power off, a heat core draws nothing; with pollution off, no smog. (a) The machines still work and just skip the strain, so Megaworks alone is easy. (b) The machines are only offered when at least one pressure that strains them is on. *(Recommended: (a), simplest and honest; the stars come out low for Megaworks alone.)*
+
+**3. Which machines?** The user's earlier note: big machines "have enough space for multiple outputs. I guess that's the expansion idea." Ask which of the six below to build now: Arc foundry (3 outputs), Catalytic reactor (a catalyst loop), Heat core (a booster), Programmable assembler, Scrap digester, Megaproject (a staged goal). *(Recommended first set: Arc foundry, Catalytic reactor, Heat core: three different kinds of hard.)*
+
+**4. How do big machines relate to Retooling II?** Package 12 lets the player choose input and output sides of big machines (`outTile`, `portAt`). (a) Megaworks machines have *fixed* sides, as in the plan: part of the puzzle. *(Recommended.)* (b) They can be retooled like any big machine.
+
+Second batch:
+
+**5. Where do they go?** The late rooms are already full. (a) No new room: they compete for floor. (b) A new room sized for big machines. Ask which.
+**6. Power and smog numbers.** Offer "heavy" defaults (e.g. 5× a smelter's draw for 6× its output) and ask whether to go lighter or heavier before pacing is tuned.
+**7. Staff perks** for Megaworks (like Assayer, Electrician)? *(Recommended: none for the first release.)*
+**8. Names.** Offer the name sheet for every look (see the tables below) and have the user approve it first.
 
 ## Rules it has to keep
 
@@ -112,9 +134,13 @@ Big: roughly the size of the pollution or power levels each, plus art for 9 look
 
 ## Tasks (work package 9, after Charters; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] With the user: pick which machines (suggested: Arc foundry, Catalytic reactor, Heat core) and confirm prestige 7.
+- [ ] Ask the user the questions above, record the answers under "Decided"; pick which machines (suggested: Arc foundry, Catalytic reactor, Heat core).
 - [ ] Name sheet for those machines and any new goods (the catalyst) in every look; user review.
 - [ ] Engine: `LEVELS` entry (`mech: 'mega'`), machines using `isBig`/`footSize`, `mixed`, `makes`, `BURNERS`; new code for the catalyst loop (and programmable recipe if chosen); research and milestones with `mech`.
 - [ ] Pacing model taught to build them; `node tools/pacing.js --prestige 7`.
 - [ ] Art for every look (big, animated, through `double()`).
 - [ ] Spec section, README, tests.
+
+## Decided
+
+(Filled in by the agent after asking.)

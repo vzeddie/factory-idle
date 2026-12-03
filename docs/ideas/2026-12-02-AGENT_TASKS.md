@@ -13,8 +13,8 @@ The 2026-12-02 plans are split into **work packages**, one agent each. A package
 | 5 | Encore look | NEW_THEMES | `src/words.js`, new art file | after 4 is merged | large |
 | 6 | Stardust look | NEW_THEMES | `src/words.js`, new art file | after 5 is merged | large |
 | 7 | Lullaby Works look | NEW_THEMES | `src/words.js`, new art file | after 6 is merged | large |
-| 8 | Charters (prestige 6) | spec: "Plan: prestige 6 and beyond" | `LEVELS`, `bonuses()`, the start-over screens | **parked** (2026-12-03) — was: after 3 is merged | medium |
-| 9 | Megaworks expansion (prestige 7) | EXPANSION_IDEAS | engine machines, pacing, art in every look | **parked** (2026-12-03) — was: after 8 is merged | very large |
+| 8 | Charters (prestige 6) | spec: "Plan: prestige 6 and beyond" | `LEVELS`, `bonuses()`, the start-over screens | **reopened** (2026-12-03): ask the user first; see 2026-12-03-CHARTERS.md | medium |
+| 9 | Megaworks expansion (prestige 7) | EXPANSION_IDEAS | engine machines, pacing, art in every look | **reopened** (2026-12-03): ask the user first | very large |
 
 Skipped, no package: SPLITTER_THROUGHPUT.
 
@@ -23,7 +23,7 @@ Skipped, no package: SPLITTER_THROUGHPUT.
 ```
 1 ──► 4 ──► 5 ──► 6 ──► 7
 2 ─┐
-3 ─┘   (8 and 9 parked)
+3 ─┘   (8 and 9: reopened, ask first)
 ```
 
 - **1, 2 and 3 run in parallel** from `main`. They touch different parts of `src/engine.js` and `src/ui.js`; a merge of `main` before the PR should resolve cleanly or with small hand fixes.
@@ -76,11 +76,15 @@ Prestige speed 1 + 0.2n capped at 3×; every speed-up together capped at 15×; f
 ### 4–7. One look each
 Name sheet first, **stop for the user's approval**, then facts (educational looks), dictionary column, art, colours, tests, screenshots. Living Reef and Stardust are starting looks with facts; Encore and Lullaby Works open at prestige 1.
 
-### 8. Charters (parked 2026-12-03; don't start until the user says so)
-Spec, "Plan: prestige 6 and beyond", item 1. Start by proposing six to nine charters to the user (each a trade-off through `bonuses()`, `saleValue` or `craftRate`) and how the three on offer are picked. Build after they agree.
+### 8. Charters (reopened 2026-12-03)
+Plan: 2026-12-03-CHARTERS.md. **Start by asking the user** the questions in it (is it a pressure, how is the charter picked, what is traded), then propose the charter list. Build after they answer.
 
-### 9. Megaworks (parked 2026-12-03; don't start until the user says so)
-See EXPANSION_IDEAS. Start with the user's picks and a name sheet.
+### 9. Megaworks (reopened 2026-12-03)
+See EXPANSION_IDEAS, "Questions to ask first". **Start by asking the user** (is it a pressure, which machines, fixed sides, strain with other pressures off), then a name sheet. Build after they answer.
+
+## Asking the user first (packages 8 and 9)
+
+Both packages begin with questions, not code. Use the question tool, at most four a batch, recommended option first; write the answers into the plan under "Decided" before building. Don't guess an answer because a recommendation exists: the recommendations are starting points.
 
 ## More packages (2026-12-03)
 
