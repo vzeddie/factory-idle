@@ -1419,7 +1419,11 @@ function buyerCount(s, ore) {
   return n;
 }
 const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
-const price = (s, t, ore) => t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : BUILD[t].cost;
+/* Lifts join next-door rooms and cost 2% of the dearer one; routing pieces double in price with every room further on. */
+const ROUTING = ['split', 'sorter', 'bridge', 'fixer'];
+const liftCost = (r, to) => Math.round(0.02 * Math.max(ROOMS[r].cost, ROOMS[to].cost));
+const roomPrice = (t, r) => ROUTING.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
+const price = (s, t, ore, r = 0, to = r > 0 ? r - 1 : 1) => t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : t === 'lift' ? liftCost(r, to) : roomPrice(t, r);
 function refundOf(s, c) {
   if (c.paid !== undefined) return c.paid; // bought in an earlier version, at its prices
   if (c.t === 'buyer') {
@@ -1427,7 +1431,7 @@ function refundOf(s, c) {
     for (let g = 0; g < c.g; g++) total += upgradeCost(c.ore, g);
     return total;
   }
-  if (c.t === 'exit') return BUILD.lift.cost;
+  if (c.t === 'exit') return refundOf(s, s.rooms[c.from][c.at]); // a lift's price sits on its entry
   return own(BUILD, c.t) ? BUILD[c.t].cost : 0;
 }
 
@@ -1483,7 +1487,7 @@ function place(s, r, i, spec) {
   if (t === 'sorter' && !((spec.mode || s.pick.sort) === 'purity' && puritySort(s))) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // by good, unless Assaying and asked for purity
   if (t === 'lift') {
     const to = spec.to;
-    if (to === r || !s.rooms[to]) return no('Choose another {room} for the {build:lift/l}');
+    if (Math.abs(to - r) !== 1 || !s.rooms[to]) return no('{Build:lift/s} only join next-door {room/s}');
     const at = spec.at === undefined ? nearestFree(s, to, r, i) : spec.at;
     if (at < 0 || at >= s.rooms[to].length || s.rooms[to][at]) return no('No free tile there');
     Object.assign(extra, { to, at });
@@ -1493,10 +1497,11 @@ function place(s, r, i, spec) {
     tiles = fits(cells, r, i, t, spec.d || 0);
     if (!tiles) { const [w, h] = footSize(t, spec.d || 0); return no(`Needs a clear ${w}×${h} space from here`); }
   }
-  const cost = price(s, t, extra.ore);
+  const cost = price(s, t, extra.ore, r, extra.to);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
   pay(s, cost, 'build');
   cells[i] = newCell(t, spec.d, extra);
+  if (t === 'lift' || ROUTING.includes(t)) cells[i].paid = cost; // its price depends on the room, so refunds use what was paid
   if (tiles) setFoot(cells, i, tiles);
   if (t === 'lift') s.rooms[extra.to][extra.at] = newCell('exit', spec.d, { from: r, at: i });
   return { ok: true, cost };
@@ -1699,7 +1704,13 @@ function move(s, r, i, r2, i2) {
     return { ok: true };
   }
   if (s.rooms[r2][i2]) return no('That tile is taken');
-  if ((c.t === 'lift' && r2 === c.to) || (c.t === 'exit' && r2 === c.from)) return no('Both ends can’t share {room/a}');
+  if (r2 !== r && (c.t === 'lift' || c.t === 'exit' || ROUTING.includes(c.t))) { // another room, another price: settle the difference
+    const pair = c.t === 'lift' ? [r2, c.to] : c.t === 'exit' ? [c.from, r2] : null, owner = c.t === 'exit' ? s.rooms[c.from][c.at] : c;
+    if (pair && Math.abs(pair[0] - pair[1]) !== 1) return no('{Build:lift/s} only join next-door {room/s}');
+    const now = pair ? liftCost(...pair) : roomPrice(c.t, r2), due = now - refundOf(s, owner);
+    if (s.money < due) return no('Need ' + Words.cash(due));
+    pay(s, due, 'build'); owner.paid = now;
+  }
   const mate = c.t === 'lift' ? s.rooms[c.to][c.at] : c.t === 'exit' ? s.rooms[c.from][c.at] : null;
   s.rooms[r2][i2] = c; s.rooms[r][i] = null;
   if (mate) { mate[c.t === 'lift' ? 'from' : 'to'] = r2; mate.at = i2; }
@@ -1810,12 +1821,12 @@ function usableBp(s, bp) {
   return { w: bp.w, h: bp.h, cells, skip: bp.cells.length - cells.length };
 }
 /* What stamping a blueprint costs: purchasers get dearer one by one, as when they are built singly. */
-function stampCost(s, bp) {
+function stampCost(s, bp, r = 0) {
   const extra = {};
   let total = 0;
   for (const e of usableBp(s, bp).cells) {
     if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
-    else total += BUILD[e.t].cost;
+    else total += roomPrice(e.t, r);
     if ((e.inRel || e.outAt) && isMachine(e.t)) total += retoolCost(e.t);
   }
   return total;
@@ -1835,7 +1846,7 @@ function stamp(s, r, x, y, bp) {
   const use = usableBp(s, bp);
   if (!use.cells.length) return no('Nothing in it is unlocked yet');
   if (stampClash(s, r, x, y, bp).length) return no('Something is in the way');
-  const cost = stampCost(s, bp);
+  const cost = stampCost(s, bp, r);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
   const W = ROOMS[r].w;
   for (const e of use.cells) {
