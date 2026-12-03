@@ -28,8 +28,13 @@ const ui = {
   ports: (() => { try { return localStorage.getItem(LOCAL + '-ports') !== '0'; } catch (e) { return true; } })(),
   warn: (() => { try { return localStorage.getItem(LOCAL + '-warn') !== '0'; } catch (e) { return true; } })(),
   look: false, // the Menu's Look sub-panel is open
+  menuLeft: (() => { try { return localStorage.getItem(LOCAL + '-menuleft') === '1'; } catch (e) { return false; } })(), // wide screens: the menu column on the left
 };
+// The wide layout in style.css (floor on one side, menus on the other) uses this same query.
+const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
 A.showStash(ui.heldMeters);
+$('app').dataset.side = ui.menuLeft ? 'left' : 'right';
+WIDE.addEventListener('change', () => { if (ui.panel === 'menu') renderPanel(); });
 
 /* ================= formatting and DOM ================= */
 const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
@@ -2109,10 +2114,11 @@ function devLevels() {
     }, { class: 'danger' })];
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn), kept in localStorage, not in the save. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn' };
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
+  if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on ? '1' : '0'); } catch (e) { /* kept for this session only */ }
   renderPanel(); hud();
 }
@@ -2126,6 +2132,9 @@ function menuBody() {
     ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
     ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
     ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.'));
+  if (WIDE.matches) out.push(el('p', { class: 'dim' }, 'Menu side: on a wide screen, which side of the {floor} the tools, menus and screens sit.'), el('div', { class: 'row' },
+    btn('Left', () => setting('menuLeft', true), { class: 'chip', 'aria-pressed': String(ui.menuLeft) }),
+    btn('Right', () => setting('menuLeft', false), { class: 'chip', 'aria-pressed': String(!ui.menuLeft) })));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
