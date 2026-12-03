@@ -340,7 +340,6 @@ const defaultIns = (s, d) => { const L = intakeLevel(s); return L >= 4 ? [0, 1, 
 /* Retooling: which sides of a machine take goods in, counted from its output (1 right, 2 back, 3 left). */
 const defaultRel = t => [[2], [1, 3], [1, 2, 3]][portsOf(t) - 1];
 const inRelOf = c => c.inRel || defaultRel(c.t);
-const RETOOL = 2; // the first re-arrangement of a machine costs this many times its price
 /* The side waste leaves by, counted from the output: a one-input machine's flippable side; else one chosen with
    Retooling (`bySide`); else the side its inputs leave over (behind, before retooling). */
 const byRel = c => portsOf(c.t) === 1 ? c.side : c.bySide !== undefined ? c.bySide : c.inRel ? [1, 2, 3].find(k => !c.inRel.includes(k)) : 2;
@@ -1604,10 +1603,13 @@ function refreshIntakes(s) {
     else if (L >= 1 && c.ins.length === 1) c.ins = [c.ins[0], opp(c.ins[0])].sort();
   }
 }
-const retoolCost = t => RETOOL * MACHINES[t].cost;
-function payRetool(s, c) { // the first re-arrangement of a machine is paid for once
+/* Retooling a machine costs its price times one more than the machines of its kind already retooled, factory-wide,
+   so the nth retooled smelter costs n smelters. Each machine pays once; later changes to it are free. */
+const retooledCount = (s, t) => s.rooms.reduce((n, cells) => n + cells.filter(c => c && c.t === t && c.retooled).length, 0);
+const retoolCost = (s, t, extra = 0) => (retooledCount(s, t) + 1 + extra) * MACHINES[t].cost;
+function payRetool(s, c) {
   if (c.retooled) return null;
-  const cost = retoolCost(c.t);
+  const cost = retoolCost(s, c.t);
   if (s.money < cost) return no('Retooling costs ' + Words.cash(cost));
   pay(s, cost, 'build'); c.retooled = true;
   return null;
@@ -1855,12 +1857,12 @@ function usableBp(s, bp) {
 }
 /* What stamping a blueprint costs: purchasers get dearer one by one, as when they are built singly. */
 function stampCost(s, bp, r = 0) {
-  const extra = {};
+  const extra = {}, retools = {};
   let total = 0;
   for (const e of usableBp(s, bp).cells) {
     if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
     else total += roomPrice(e.t, r);
-    if ((e.inRel || e.outAt || e.inAt) && isMachine(e.t)) total += retoolCost(e.t);
+    if ((e.inRel || e.outAt || e.inAt) && isMachine(e.t)) { total += retoolCost(s, e.t, retools[e.t] || 0); retools[e.t] = (retools[e.t] || 0) + 1; }
   }
   return total;
 }
@@ -3167,7 +3169,7 @@ const api = {
   tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, inRelOf, BULK, RETOOL, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, inRelOf, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
