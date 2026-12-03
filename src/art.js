@@ -72,6 +72,16 @@ const FONT = {
   9: ['111', '101', '111', '001', '111'], '%': ['101', '001', '010', '100', '101'],
   '.': ['0', '0', '0', '0', '1'], ':': ['0', '1', '0', '1', '0'], '-': ['000', '000', '111', '000', '000'], '+': ['000', '010', '111', '010', '000'],
   '^': ['00100', '01110', '10101', '00100', '00100'], v: ['00100', '00100', '10101', '01110', '00100'],
+  // Capitals, for the labels on plain buildings (see plainBlock).
+  A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'], C: ['011', '100', '100', '100', '011'],
+  D: ['110', '101', '101', '101', '110'], E: ['111', '100', '110', '100', '111'], F: ['111', '100', '110', '100', '100'],
+  G: ['011', '100', '101', '101', '011'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
+  J: ['001', '001', '001', '101', '010'], K: ['101', '101', '110', '101', '101'], L: ['100', '100', '100', '100', '111'],
+  M: ['101', '111', '111', '101', '101'], N: ['110', '101', '101', '101', '101'], O: ['010', '101', '101', '101', '010'],
+  P: ['110', '101', '110', '100', '100'], Q: ['010', '101', '101', '110', '011'], R: ['110', '101', '110', '101', '101'],
+  S: ['011', '100', '010', '001', '110'], T: ['111', '010', '010', '010', '010'], U: ['101', '101', '101', '101', '111'],
+  V: ['101', '101', '101', '101', '010'], W: ['101', '101', '111', '111', '101'], X: ['101', '101', '010', '101', '101'],
+  Y: ['101', '101', '010', '010', '010'], Z: ['111', '001', '010', '100', '111'],
 };
 const SKIN = ['#f3c9a5', '#d9a278', '#b07850', '#845636', '#e8b48c', '#6a432b'];
 const SHIRT = ['#5b86b5', '#b5645b', '#6f9d6a', '#8b73b0', '#c09348', '#5e9aa0'];
@@ -99,10 +109,43 @@ function rows(g, art, pal, x, y, k) {
 // b blue, r red, g the skin's glow, and any letters the skin adds (`ink`).
 const palette = () => Object.assign({ o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: S.glow }, S.ink);
 let basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GOLD };
+/* ---------- plain goods and buildings: an accessibility setting ---------- */
+// With it on, every good is a plain shape in a dull colour, the same in every look. The shape gives its stage (square:
+// raw goods and waste, circle: parts, diamond: assemblies, hexagon: top products) and a pattern, its place in that list,
+// tells goods of one stage apart without colour.
+const PLAIN_STAGES = {
+  square: 'iron_ore copper_ore coal sand gold_ore bauxite lithium titanium_ore rare_earth slag scrap',
+  circle: 'iron_ingot copper_ingot glass gold_ingot aluminium plate wire steel magnet titanium foil flux fuel',
+  diamond: 'gear lens beam motor circuit cell chip assay_report stress_report frame',
+  hexagon: 'engine sensor computer drone robot satellite dossier servo thruster avionics rocket',
+};
+const OUTLINE = {
+  square: (x, y) => x >= 1 && x <= 8 && y >= 1 && y <= 8,
+  circle: (x, y) => (x - 4.5) ** 2 + (y - 4.5) ** 2 <= 4.1 ** 2,
+  diamond: (x, y) => Math.abs(x - 4.5) + Math.abs(y - 4.5) <= 5,
+  hexagon: (x, y) => Math.abs(y - 4.5) <= 5 - Math.abs(x - 4.5) / 2, // pointed top and bottom, straight sides
+};
+const PATTERNS = [() => false, (x, y) => (x + y) % 3 === 0, (x, y) => x % 3 === 2 && y % 3 === 2, (x, y) => ((x >> 1) + (y >> 1)) % 2 === 0,
+  (x, y) => x === 4 || x === 5 || y === 4 || y === 5, (x, y) => y % 2 === 0, x => x % 2 === 0]; // plain, stripes, dots, checks, cross, rows, columns
+const lum = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).reduce((a, v, i) => a + v * [.299, .587, .114][i], 0);
+const dull = c => { const l = Math.round(lum(c)).toString(16).padStart(2, '0'); return mix(c, '#' + l + l + l, .5); };
+const PLAIN = {}; // good → [its shape key, dull colour]; a dark good's pattern is lighter, not darker
+for (const shape in PLAIN_STAGES) PLAIN_STAGES[shape].split(' ').forEach((id, k) => {
+  if (ITEMS[id]) PLAIN[id] = [`plain:${shape}:${k % PATTERNS.length}:${lum(ITEMS[id].c) < 90 ? 'l' : 'd'}`, dull(ITEMS[id].c)];
+});
+const plainArt = (key, n = 10) => { // n x n pixels; 6 for the small one on a plain building
+  const [, shape, p, ink] = key.split(':'), at = v => (v + .5) * 10 / n - .5;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < n && y < n && OUTLINE[shape](at(x), at(y));
+  return [...Array(n).keys()].map(y => [...Array(n).keys()].map(x => !inside(x, y) ? '.'
+    : [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !inside(x + a, y + b)) ? 'o' : PATTERNS[p](x, y) ? ink : 'm').join(''));
+};
+let plainShown = false;
+let labels = null; // each building's label in the look in use, made when first needed
+const showPlain = on => { plainShown = !!on; cache.clear(); };
 /* A good's [shape, colour] in the skin in use: the industrial skin uses the engine's own. */
-const lookOf = id => S.items ? S.items[id] : [ITEMS[id].shape, ITEMS[id].c];
+const lookOf = id => plainShown ? PLAIN[id] : S.items ? S.items[id] : [ITEMS[id].shape, ITEMS[id].c];
 const sprite = (id, k = 1) => {
-  const [shape, col] = lookOf(id), art = S.shapes[shape] || SHAPES[shape];
+  const [shape, col] = lookOf(id), art = S.shapes[shape] || SHAPES[shape] || plainArt(shape);
   return cached(`item:${id}:${k}`, 10 * k, 10 * k, c => rows(c, k === 2 ? double(art) : art, Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) })));
 };
 /* Sprite letter rows at twice the size, for the big buildings, where a stretched sprite looks coarse beside the
@@ -776,6 +819,7 @@ function tile(g, c, o) {
   if (c.t === 'pillar') return S.crate(g);
   if (c.t === 'partition') return S.partition(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
+  if (plainShown && plainBlock(g, c, o)) return;
   if (F.isBig(c.t)) { const [fw, fh] = F.footSize(c.t, c.d); return bigTile(g, c, o, fw, fh); } // its arrows are drawn by the floor
   if (c.t === 'split') {
     S.split(g, c);
@@ -809,6 +853,55 @@ function tile(g, c, o) {
     }
   }
   if (o.ports !== false) ports(g, c, o);
+}
+
+/* A building as a plain block in a dull colour, labelled, with the good it makes or buys in the middle: the plain goods
+   setting. Belts, splitters, sorters and lifts keep their art. Returns false for those. */
+const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrubber: '#4f8a72', generator: '#4d4f5c', depot: '#c08a3e', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
+function plainBlock(g, c, o) {
+  const look = LOOK[c.t], base = look ? look[0] : PLAIN_BODY[c.t];
+  if (!base) return false;
+  const big = F.isBig(c.t), [fw, fh] = big ? F.footSize(c.t, c.d) : [1, 1], W = fw * T, H = fh * T, k = fw > 1 && fh > 1 ? 2 : 1;
+  if (big) bigBody(g, dull(base), W, H); else body(g, dull(base));
+  // The label sits in the middle; the good goes above it, full size where there is room, else 6 px; progress below.
+  const ly = plainLabel(g, c), lh = 5 * k + 2;
+  const rec = MACHINES[c.t], good = rec ? rec.out : c.t === 'buyer' ? c.ore : null;
+  if (good && ly - 3 >= 11) item(g, good, W / 2, Math.round((3 + ly) / 2));
+  else if (good) {
+    const [key, col] = PLAIN[good];
+    g.drawImage(cached(`mini:${good}`, 6, 6, m => rows(m, plainArt(key, 6), Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) }))), Math.round(W / 2 - 3), ly - 6);
+  }
+  const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = ly + lh + 1;
+  if (rec && c.p !== null && c.p !== undefined) {
+    px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
+  } else if (rec && stashShown) stash(g, c, rec, bx + 1, by + 1, bw);
+  if (rec && rec.min && pureShown) gem(g, W - 7, H - 7, F.tierOf(rec.min));
+  if (!big && !['solar', 'fixer', 'rebooter'].includes(c.t) && o.ports !== false) ports(g, c, o);
+  return true;
+}
+/* A plain building's label, in the middle of it. The floor draws it again over the arrows, which would hide its ends.
+   Returns its top, or undefined for a building that isn't drawn plain. */
+function plainLabel(g, c) {
+  if (!plainShown || !(LOOK[c.t] || PLAIN_BODY[c.t])) return;
+  const [fw, fh] = F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1], k = fw > 1 && fh > 1 ? 2 : 1, W = fw * T, H = fh * T;
+  const label = labelOf(c.t), w = textWidth(label, k), x = Math.round(W / 2 - w / 2), lh = 5 * k + 2, ly = Math.round(H / 2 - lh / 2) - 1;
+  px(g, x - 1, ly, w + 2, lh, LINE); text(g, label, x, ly + 1, '#f4efe4', k);
+  return ly;
+}
+/* Up to four capitals from a building's name in the look in use, each word's first letter and its consonants ("Smelter":
+   SMLT, "Blast furnace": BLFR), a digit where two would match. */
+function labelOf(t) {
+  if (!labels) {
+    labels = {};
+    const used = new Set();
+    for (const id in F.BUILD) {
+      const w = F.BUILD[id].n.normalize('NFD').toUpperCase().replace(/[^A-Z0-9 ]/g, '').split(' ').filter(Boolean).map(x => x[0] + x.slice(1).replace(/[AEIOU]/g, ''));
+      let l = (w.length > 1 ? w[0].slice(0, 2) + w[1].slice(0, 2) : w[0] || 'X').slice(0, 4);
+      for (let n = 2; used.has(l); n++) l = l.slice(0, 3) + n;
+      used.add(l); labels[id] = l;
+    }
+  }
+  return labels[t] || '';
 }
 
 /* ---------- overlays ---------- */
@@ -1055,7 +1148,7 @@ function useSkin(id) {
   LINE = S.line; GOLD = S.gold;
   ({ surface: SURFACE, chevron: CHEVRON, rail: RAIL, railHi: RAIL_HI } = S.belt);
   PORT = portColours(); basePalette = palette();
-  cache.clear();
+  cache.clear(); labels = null;
   return S === SKINS[id];
 }
 const skinArt = id => SKINS[id];
@@ -1064,7 +1157,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;

@@ -1,6 +1,8 @@
 # Accessibility: text size, plain goods, calm animations (work package 21)
 
-The user's ideas (2026-12-03): "Accessibility options as a sub menu"; "Font size changer: small, normal, large"; "Minimal Nodes - default off but if switched on, simply sets up all nodes to be basic colors or patterns. Like a dull brown square instead of Iron Ore. Dull orange instead of Copper Ore"; "In the menu, allow a player to use the original 1x speed animations … Keep the same rates at the end but animation speed should be 1x"; "In any case, animation speed ups should cap at a certain point even if stats continue to rise." **Agreed 2026-12-03**; open points under "Ask the user first". Nothing here is built. The compact/modals interface is its own package (22), which adds its switch to this sub-menu.
+**Built** (2026-12-03): see the spec's "Accessibility" section.
+
+The user's ideas (2026-12-03): "Accessibility options as a sub menu"; "Font size changer: small, normal, large"; "Minimal Nodes - default off but if switched on, simply sets up all nodes to be basic colors or patterns. Like a dull brown square instead of Iron Ore. Dull orange instead of Copper Ore"; "In the menu, allow a player to use the original 1x speed animations … Keep the same rates at the end but animation speed should be 1x"; "In any case, animation speed ups should cap at a certain point even if stats continue to rise." **Agreed 2026-12-03**; the open points were answered ("Decided", below). The compact/modals interface is its own package (22), which adds its switch to this sub-menu.
 
 All settings here are **per device** (`localStorage`, like the arrows and warnings settings), not in the save.
 
@@ -37,14 +39,19 @@ How it works today: goods move at their real speed. The belts' moving chevrons a
 
 ## Tasks (work package 21; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Ask the questions above; record under "Decided".
-- [ ] Menu → Accessibility sub-menu; move the existing seeing settings into it.
-- [ ] Text size: CSS scale, canvas text, phone check at large.
-- [ ] Plain goods: the shape/colour/pattern table, used by `A.item` and icons when on; every good covered (a test).
-- [ ] Animation: cap the whole decoration speed; calm mode; goods as decided.
-- [ ] Dictionary words for the new settings in every look; `tools/skin-check.js` screenshots at each text size and with plain goods.
-- [ ] Spec, README.
+- [x] Ask the questions above; record under "Decided".
+- [x] Menu → Accessibility sub-menu; move the existing seeing settings into it.
+- [x] Text size: CSS scale, canvas text, phone check at large.
+- [x] Plain goods: the shape/colour/pattern table, used by `A.item` and icons when on; every good covered (a test).
+- [x] Animation: cap the whole decoration speed; calm mode; goods as decided.
+- [x] Dictionary words for the new settings in every look; `tools/skin-check.js` screenshots at each text size and with plain goods.
+- [x] Spec, README.
 
 ## Decided
 
-(Filled in by the agent after asking.)
+Asked 2026-12-03; the user's answers:
+
+1. **Text sizes**: 0.85 / 1 / 1.2.
+2. **Plain goods for buildings too**: (b) yes. With the setting on, buildings are drawn as plain labelled blocks as well (a dull block in their footprint with a short label), goods as plain shapes.
+3. **Goods in calm mode**: (b) when the goods on belts move faster than 3× their first-run speed, draw only every 2nd, 4th… good, each standing for several; positions stay true.
+4. **The always-on cap**: 5× the base belt speed (`ANIM_MAX` becomes 5, and covers every speed-up, not only game speed).

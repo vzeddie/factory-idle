@@ -132,6 +132,8 @@ button:disabled { filter: grayscale(.85); opacity: .6; cursor: default; }
 h2, h3 { letter-spacing: .01em; line-height: 1.15; }
 h2 { font-size: 22px; } h3 { font-size: 18px; }
 #app { height: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; position: relative; }
+/* The Accessibility text size (--text, set by ui.js: 0.85, 1 or 1.2) scales everything but the floor, which fits itself. */
+#hud, #rooms, #pausebar, #lower, #tabs, #panel, #news, #toast, #modal, #tip, #coach { zoom: var(--text, 1); }
 
 #hud { display: flex; align-items: center; gap: 10px; padding: 2px 10px 5px; height: 48px; flex: none; background: var(--board-bg); border-bottom: 2px solid var(--line); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .3); }
 .stat { display: flex; flex-direction: column; min-width: 0; font-variant-numeric: tabular-nums; text-shadow: 2px 2px 0 var(--line); }
@@ -179,6 +181,9 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .purity b { position: absolute; top: -2px; bottom: -2px; border: 2px solid var(--line); outline: 1px solid #fff; background: rgba(255, 255, 255, .35); }
 
 #tools { display: flex; gap: 3px; padding: 1px 6px 6px; }
+/* Large text: the tools keep room for their names, and the bar scrolls sideways if they don't all fit. */
+html[data-text="large"] #tools { overflow-x: auto; scrollbar-width: none; }
+html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 3px; }
 .tool { flex: 1 1 0; min-width: 0; height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 0 3px; font-size: 13px; line-height: 1; background: var(--cream); box-shadow: inset 0 2px 0 var(--cream-hi), inset 0 -3px 0 var(--cream-lo); }
 .tool:active:not(:disabled) { padding: 2px 0 1px; }
 .tool canvas { width: 28px; height: 28px; flex: none; }
@@ -382,7 +387,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
    finger tapping undo again and again. */
 #pausebar { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; padding: 4px 10px 2px; }
 #pausebar .label { color: var(--cream); font-size: 17px; text-shadow: 2px 2px 0 var(--line); padding: 0 6px 2px; }
-#pausebar button { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; width: 96px; min-height: 40px; font-size: 17px; line-height: 1; }
+#pausebar button { flex: 0 1 96px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; font-size: 17px; line-height: 1; }
 #pausebar button b { font-size: 19px; }
 #unjam:not(:disabled) b { color: #ff4f3d; text-shadow: 1px 1px 0 var(--line); }
 /* A room with a jammed machine: a red flag with "!" on its button, like the one on the machine. */
@@ -415,11 +420,12 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
    stack in a column on the other. The Menu's "Menu side" setting puts that column left or right (data-side on #app).
    ui.js checks this same query (WIDE) to show the setting. */
 @media (min-width: 900px) and (orientation: landscape) {
-  /* --z scales everything but the floor (which fits itself to its space) on bigger screens: see the steps below. */
-  #app { --z: 1; --side-w: calc(420px * var(--z)); max-width: none; display: grid; grid-template-columns: 1fr var(--side-w);
+  /* --z scales everything but the floor (which fits itself to its space) on bigger screens: see the steps below. It
+     multiplies the text size. */
+  #app { --z: 1; --side-w: calc(420px * var(--z) * var(--text, 1)); max-width: none; display: grid; grid-template-columns: 1fr var(--side-w);
     grid-template-rows: auto auto 1fr auto; grid-template-areas: "rooms hud" "pause lower" "stage lower" "stage tabs"; }
   #app[data-side="left"] { grid-template-columns: var(--side-w) 1fr; grid-template-areas: "hud rooms" "lower pause" "lower stage" "tabs stage"; }
-  #hud, #rooms, #pausebar, #lower, #tabs, #panel, #news, #toast, #modal, #tip, #coach { zoom: var(--z); }
+  #hud, #rooms, #pausebar, #lower, #tabs, #panel, #news, #toast, #modal, #tip, #coach { zoom: calc(var(--z) * var(--text, 1)); }
   #hud { grid-area: hud; } #rooms { grid-area: rooms; align-self: center; } #pausebar { grid-area: pause; }
   #stage { grid-area: stage; min-width: 0; } #tabs { grid-area: tabs; }
   /* The tools sit at the foot of the column; a build menu or the inspector fills it up to the bar. */
