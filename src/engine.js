@@ -1051,13 +1051,16 @@ function newState() {
     open: [], // per room, the partition tiles blasted away
     seats: 0, // bench seats bought beyond the first three
     tut: 0, // tutorial steps seen; a new run starts at the first
+    tips: {}, // the card each topic tutorial has reached (see TOPICS); a topic not started has none
+    nudge: {}, // the tick labs or staff opened, until the reminder (see nudges)
+    demoAt: {}, // where this run's demo lines were laid in the Garage, by pressure: [x, y] (see demo)
     wait: 0, // seconds until the next recruit
     reroll: { n: 0, wait: 0, cap: 0 }, // rerolls banked, seconds until the next is, and the bank's size when last looked
     // Totals for the ledger: money spent by kind (refunds taken off), research points earned and spent, time away,
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
-    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false }, // what earlier runs found, the level each milestone was last reached at, how each run went, and whether a paid look switch was ever confirmed
+    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {} }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a paid look switch was ever confirmed, and the pressures whose demo line has been laid (see DEMOS)
     flow: [], // per room, seconds it has held Flawless's busy rule in a row (see flowOK)
     smog: 0, // smog made a second, smoothed (pollution only)
     pw: { use: 0, gen: 0, ot: 0 }, // `ot`: seconds overloaded toward the next trip check (see TRIP); power drawn and made (generators and panels) a second, in kW, smoothed (power only)
@@ -1356,8 +1359,8 @@ function setLevel(s, n, fresh = false, now = 0) {
   if (!int(n, 999)) return no('No such level');
   if (fresh) {
     const next = newState();
-    Object.assign(next, { prestige: n, pressures: MECHS.slice(0, full(n)), legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
-    sow(next);
+    Object.assign(next, { prestige: n, pressures: MECHS.slice(0, full(n)), legacy: s.legacy, rng: s.rng, nextId: s.nextId, tut: s.tut, tips: doneTips(s), born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
+    sow(next); demo(next);
     return { ok: true, state: next };
   }
   s.prestige = n; s.pressures = MECHS.slice(0, full(n));
@@ -1378,11 +1381,11 @@ function prestige(s, pressures = [], now = 0, force = false) {
     miles: union(L.miles, Object.keys(s.mile)),
     mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share, pressures: pressuresOf(s), counted: up }]),
-    skinWarned: L.skinWarned,
+    skinWarned: L.skinWarned, demos: L.demos,
   };
-  Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
+  Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, tips: doneTips(s), born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
-  sow(next);
+  sow(next); demo(next);
   next.staff = s.staff.map(a => Object.assign(JSON.parse(JSON.stringify(a)), { paid: recruitCost(next) }));
   fitRoster(next);
   return { ok: true, state: next };
@@ -2125,6 +2128,69 @@ function tripsIn(s, r) {
   return out;
 }
 
+/* ---------- topic tutorials and demo lines ---------- */
+/* Short tutorials beyond the first one (the page holds their cards): labs and staff when they first open, and each
+   pressure (prestige mechanic) on the first run with it on (see demo). `s.tips[k]` is the card topic k has reached; a topic
+   not started has none. */
+const TOPICS = ['labs', 'staff', ...MECHS];
+const TIP_DONE = 99; // a topic read to the end, or skipped
+const doneTips = s => Object.fromEntries(Object.entries(s.tips).filter(([, n]) => n === TIP_DONE)); // what a new run keeps: a topic left half-read starts again when its thing next opens
+const NUDGE = 600; // seconds labs or staff can stay unused before a reminder
+/* Start the labs and staff topics as their features open, and return the reminders now due: 'labs' when labs have
+   been open NUDGE seconds with none built, 'staff' when staff have with nobody hired. Each reminder comes once. */
+function nudges(s) {
+  const out = [], idle = { labs: () => !owned(s, t => t === 'lab' || t === 'biglab'), staff: () => !s.hires };
+  for (const k of ['labs', 'staff']) {
+    if (s.tips[k] === undefined && feature(s, k)) { s.tips[k] = 0; s.nudge[k] = s.tick; }
+    if (s.nudge[k] === undefined) continue;
+    if (!idle[k]()) delete s.nudge[k];
+    else if ((s.tick - s.nudge[k]) * DT >= NUDGE) { delete s.nudge[k]; out.push(k); }
+  }
+  return out;
+}
+/* Show every topic whose thing is open again from its first card (Menu → Show the tutorial again). */
+function replayTips(s) {
+  s.tips = {};
+  for (const k of TOPICS) if (MECHS.includes(k) ? mech(s, k) : feature(s, k)) s.tips[k] = 0;
+}
+/* A tiny line per pressure (prestige mechanic), laid free in the Garage below the starter line on the first run with
+   that pressure on, for its topic to point at. Each is a blueprint whose cells may carry what they start with: a
+   better contract, wear, a forced trip, gears in stock. One may hold a building not researched yet: it works, but
+   building more still needs the research. Built with `paid: 0`, so removing it refunds nothing. Every line keeps its
+   goods inside its own rectangle, so lines laid side by side never feed each other. */
+const demoLine = (ore, mid) => [{ dx: 0, dy: 0, t: 'buyer', d: 1, ore }, { dx: 1, dy: 0, t: 'belt', d: 1 }, Object.assign({ dx: 2, dy: 0, t: 'smelter', d: 1 }, mid), { dx: 3, dy: 0, t: 'belt', d: 1 }, { dx: 4, dy: 0, t: 'seller', d: 3 }];
+const demoBp = cells => ({ w: Math.max(...cells.map(e => e.dx)) + 1, h: Math.max(...cells.map(e => e.dy)) + 1, cells });
+const DEMOS = {
+  purity: demoBp([{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'iron_ore', g: 1 }, ...demoLine('iron_ore').slice(1)]),
+  pollution: demoBp([{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'copper_ore' }, { dx: 1, dy: 0, t: 'crucible', d: 1, side: 1 }, { dx: 2, dy: 0, t: 'seller', d: 3 },
+    { dx: 1, dy: 1, t: 'belt', d: 1 }, { dx: 2, dy: 1, t: 'crusher', d: 1 }, { dx: 3, dy: 1, t: 'seller', d: 3 }]), // the crucible's slag goes down and on to the crusher
+  power: demoBp([...demoLine('iron_ore', { trip: TRIP.time }), { dx: 5, dy: 0, t: 'solar', d: 0 }]), // its smelter starts tripped
+  wear: demoBp([...demoLine('iron_ore', { wr: 0.6 }), { dx: 2, dy: 1, t: 'depot', d: 0, fx: BURNERS.depot.hold, burn: BURNERS.depot.every }]),
+  rust: demoBp([{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'iron_ore' }, { dx: 1, dy: 0, t: 'smelter', d: 1 }, // a U of six belt tiles
+    ...[[2, 0, 1], [3, 0, 1], [4, 0, 2], [4, 1, 3], [3, 1, 3], [2, 1, 3]].map(([dx, dy, d]) => ({ dx, dy, t: 'belt', d })), { dx: 1, dy: 1, t: 'seller', d: 1 }]),
+};
+const DEMO_X = 1, DEMO_Y = 3; // the first demo's corner in the Garage; more stack below it
+/* Lay the demo of every pressure on in this run that no run has had before, and start its topic. Returns where each
+   went: { id: [x, y] }. Lines stack down the Garage, a row apart when there is room; one that no longer fits waits
+   for a later run with that pressure on. */
+function demo(s) {
+  const L = s.legacy, fresh = MECHS.filter(m => mech(s, m) && !L.demos[m]), W = ROOMS[0].w, H = ROOMS[0].h, cells = s.rooms[0], out = {};
+  const room = H - DEMO_Y, need = fresh.reduce((n, m) => n + DEMOS[m].h, 0), gap = need + fresh.length - 1 <= room ? 1 : 0;
+  let y = DEMO_Y;
+  for (const m of fresh) {
+    const b = DEMOS[m];
+    if (y + b.h > H) break;
+    for (const e of b.cells) {
+      const { dx, dy, t, d, ...extra } = e, i = (y + dy) * W + DEMO_X + dx;
+      cells[i] = newCell(t, d, Object.assign(extra, { paid: 0 }));
+    }
+    L.demos = Object.assign({}, L.demos, { [m]: 1 });
+    s.tips[m] = 0; out[m] = [DEMO_X, y];
+    y += b.h + gap;
+  }
+  s.demoAt = out;
+  return out;
+}
 /* ---------- simulation ---------- */
 const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)); // Overclock and prestige: the whole floor runs faster
 const beltSpeed = s => 0.8 * (1 + 0.25 * s.rep.belt) * clock(s); // tiles per second
@@ -2939,9 +3005,20 @@ function revive(raw) {
     mile: Object.fromEntries(Object.entries(lm).map(([id, n]) => [was(id), n]).filter(([id, n]) => isMile(id) && int(n, 999))),
     runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite))
       .map(x => Object.assign(x, { pressures: MECHS.filter(id => Array.isArray(x.pressures) ? x.pressures.includes(id) : MECHS.indexOf(id) < full(x.level)), counted: x.counted !== false })) : [],
-    skinWarned: L.skinWarned === true };
+    skinWarned: L.skinWarned === true,
+    // A factory from before demos has had the pressures it plays under now, and every one below its level.
+    demos: L.demos && typeof L.demos === 'object' && !Array.isArray(L.demos) ? Object.fromEntries(MECHS.filter(m => L.demos[m] === 1).map(m => [m, 1]))
+      : Object.fromEntries(MECHS.filter((m, n) => mech(s, m) || n < level(s)).map(m => [m, 1])) };
   if (!int(s.skinBuys, 999)) s.skinBuys = 0;
   if (!int(raw.tut, 99)) s.tut = 99; // a factory from before the tutorial knows the ropes already
+  const tip = raw.tips && typeof raw.tips === 'object' ? raw.tips : null;
+  s.tips = tip ? Object.fromEntries(TOPICS.filter(k => int(tip[k], TIP_DONE)).map(k => [k, tip[k]])) : {};
+  // A factory from before topics has seen what is open already.
+  if (!tip) for (const k of TOPICS) if (MECHS.includes(k) ? mech(s, k) : feature(s, k)) s.tips[k] = TIP_DONE;
+  const da = raw.demoAt && typeof raw.demoAt === 'object' ? raw.demoAt : {};
+  s.demoAt = Object.fromEntries(MECHS.filter(m => Array.isArray(da[m]) && int(da[m][0], ROOMS[0].w - 1) && int(da[m][1], ROOMS[0].h - 1)).map(m => [m, da[m].slice(0, 2)]));
+  const nu = raw.nudge && typeof raw.nudge === 'object' ? raw.nudge : {};
+  s.nudge = Object.fromEntries(['labs', 'staff'].filter(k => Number.isInteger(nu[k]) && nu[k] >= 0).map(k => [k, nu[k]]));
   for (const k of ['wait', 'rpEarned', 'rpSpent', 'awayTime', 'born', 'skew']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (raw.rpEarned === undefined) { s.rpEarned = s.rp; s.partial = 1; } // totals from before they were kept start from what there is
   if (!(s.spent && typeof s.spent === 'object' && !Array.isArray(s.spent) && Object.values(s.spent).every(Number.isFinite))) s.spent = {};
@@ -3048,7 +3125,7 @@ const api = {
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
-  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel,
+  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

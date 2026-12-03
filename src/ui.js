@@ -262,8 +262,8 @@ function draw(alpha, time) {
   if (haze > 0) { sg.fillStyle = `rgba(${A.haze().join(',')},${Math.min(0.38, 0.14 + haze * 0.35).toFixed(3)})`; sg.fillRect(0, 0, scene.width, scene.height); }
   const frameOf = (i, color) => { const c = cells[i], [w, h] = c && F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1]; at(i, () => A.brackets(sg, color, w * T, h * T)); };
   if (sel !== null) frameOf(sel, '#ffffff');
-  const coached = r === 0 && coaching() && TUTORIAL[S.tut].tile;
-  if (coached) { const i = cells.findIndex(c => c && c.t === coached); if (i >= 0) frameOf(i, Math.floor(time * 2) % 2 ? '#ffd23f' : '#ffffff'); }
+  const coached = r === 0 ? coachTile(cells) : -1;
+  if (coached >= 0) frameOf(coached, Math.floor(time * 2) % 2 ? '#ffd23f' : '#ffffff');
   for (const mark of [ui.moveFrom, ui.lift]) if (mark && mark.r === r) frameOf(mark.i, '#ffd23f');
   if (ui.area && ui.area.r === r && ui.tool === 'move') { // the selected area: a tint and a dashed gold edge
     const a = ui.area, X = a.x0 * T, Y = a.y0 * T, Wd = (a.x1 - a.x0 + 1) * T, Ht = (a.y1 - a.y0 + 1) * T;
@@ -2153,7 +2153,7 @@ function menuBody() {
   out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
   out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
-    btn('Show the tutorial again', () => { S.tut = 0; persist(true); openPanel('floor'); goRoom(0); renderCoach(); })));
+    btn('Show the tutorial again', () => { S.tut = 0; F.replayTips(S); persist(true); openPanel('floor'); goRoom(0); renderCoach(); })));
   const baks = backups();
   out.push(el('h3', {}, 'Backups'), el('p', { class: 'dim' }, 'Kept on this device every 10 minutes. Restoring backs up the current {factory} first.'));
   if (!baks.length) out.push(el('p', { class: 'dim' }, 'No backups yet.'));
@@ -2460,26 +2460,83 @@ function awayCard() {
 // the starter line (`tile`, framed on the floor) and the buttons named in `coach` in the stylesheet, which pulse.
 // The cards' titles and text are in the dictionary's `tutorial`, in order.
 const TUTORIAL = [{ tile: 'buyer' }, { tile: 'smelter' }, { tile: 'seller' }, {}, {}].map((card, k) => FW.named(card, 'tutorial', k, ['n', 'text']));
-const coaching = () => !!S && S.tut < TUTORIAL.length && $('modal').hidden;
+/* Topics: a few more cards each, shown once when their thing first opens (F.TOPICS; S.tips holds the card reached).
+   A pressure's cards point at its demo line (`at`, from the corner S.demoAt gives); buttons pulse by the `coach`
+   styles, keyed by topic and card. Words come from the dictionary through tokens; facts, never "build N". */
+const TOPIC = {
+  labs: [
+    { n: '{Build:lab/s}', text: '{Build:lab/s} turn goods into {rp}. They are in the {menu:sell} menu, beside {build:seller/sl}.' },
+    { n: 'Feeding {build:lab/la}', text: 'Feed {build:lab/la} as you would {build:seller/la}: what reaches it is studied, not sold. Goods further along the chain teach more.' },
+    { n: 'Spending {rp}', text: 'Spend {rp} in the {tab:research} tab. Ideas show as ??? clues at first: making, selling or studying what a clue names opens one.' }],
+  staff: [
+    { n: 'Hiring', text: 'Recruit {staff} in the {tab:staff} tab. Each has perks, shown on their card.' },
+    { n: 'On the {floor}', text: 'Tap Place on {floor} on a card, then a tile. {Staff} boost what is in their reach, shaded when you select them.' },
+    { n: 'Wages', text: 'Wages are a share of what you sell, tiny while the {factory} is small.' }],
+  purity: [
+    { at: [0, 0], n: '{Purity}', text: 'This {purchaser} is on a better {contract}, so its ore is {purer}. The pip in the corner of each good shows its {purity}.' },
+    { at: [4, 0], n: 'Worth more', text: '{Purer} goods sell for more: compare this {build:seller/l} with the starter line\'s. Some {machine/s} later take only goods {pure} enough, shown by a gem.' },
+    { at: [0, 0], n: '{Purer} supplies', text: 'Tap any {purchaser} and press ▲ for a better {contract}. Each step costs more and brings {purer} goods.' }],
+  pollution: [
+    { at: [1, 0], n: '{Smog}', text: '{Purchaser/s} and {machine/s} make {smog} while they work, and each sale makes a little. The {smog} meter is first in the {room/s} bar.' },
+    { n: 'Over the limit', text: 'When the {factory} makes more {smog} than its {room/s} clear, every sale loses a share to the {levy}: 5% for each 10% over, at most 90%.' },
+    { at: [2, 1], n: '{Machine:crusher}', text: 'This {machine:crusher/l} turns {item:slag/l} into {item:sand/l} and takes {smog} out while it runs. Building more needs {research:recycling}; {build:scrubber/sl} come later.' }],
+  power: [
+    { n: '{Power}', text: '{Purchaser/s} and {machine/s} draw {power} while they work. The ⚡ meter, first in the {room/s} bar, shows what you have against what you draw.' },
+    { at: [5, 0], n: 'Making {power}', text: 'The {mains} {mainsgive} each {room} a little {power} for its size. {Build:solar/s} and {build:generator/sl} add more, wherever they stand. Building more {build:solar/sl} needs {research:solar}.' },
+    { n: '{Brownout}', text: () => `Draw more than you have and everything that draws {power} slows to fit: {brownout/a}. Over that, {trip/a} can stop {machine/a} for ${F.TRIP.time / 60} minutes.` },
+    { at: [2, 0], n: '{Tripped}', text: 'This {smelter} has {tripped} and stands idle. Tap it and {reboot} it to start it now, or it restarts by itself. {Build:rebooter/s} do it for you.' }],
+  wear: [
+    { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} get {worn} as they work, and run up to ${pct(F.WEAR.loss)} slower for it. This one starts 60% {worn}.` },
+    { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {item:gear/sl} keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Building more needs {research:upkeep}.' },
+    { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}.' }],
+  rust: [
+    { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
+    { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
+};
+/* What the coach shows: the first tutorial until it is done, then the first topic started and not finished. */
+function coachNow() {
+  if (!S || !$('modal').hidden) return null;
+  if (S.tut < TUTORIAL.length) return { id: '', cards: TUTORIAL, k: S.tut, go: n => { S.tut = n; } };
+  const id = F.TOPICS.find(t => S.tips[t] < TOPIC[t].length);
+  return id ? { id, cards: TOPIC[id], k: S.tips[id], go: n => { S.tips[id] = n < TOPIC[id].length ? n : F.TIP_DONE; } } : null;
+}
+const coachSig = c => c ? c.id + c.k : ''; // also the styles' key: "3" for the first tutorial's 4th card, "power3" for a topic's
+/* The Garage tile the card on show points at, or -1. */
+function coachTile(cells) {
+  const c = coachNow(), card = c && c.cards[c.k];
+  if (!card) return -1;
+  if (card.tile) return cells.findIndex(x => x && x.t === card.tile);
+  const at = card.at && S.demoAt[c.id], i = at ? (at[1] + card.at[1]) * ROOMS[0].w + at[0] + card.at[0] : -1;
+  return i >= 0 && cells[i] ? i : -1;
+}
 function renderCoach() {
   let box = $('coach');
-  const on = coaching();
-  $('app').dataset.coach = on ? String(S.tut) : '';
-  if (!on) { if (box) box.hidden = true; return; }
+  const c = coachNow();
+  $('app').dataset.coach = coachSig(c);
+  if (!c) { if (box) box.hidden = true; return; }
   if (!box) {
     box = el('div', { id: 'coach', class: 'card', role: 'dialog', 'aria-label': 'How to play' });
     // It sits on the floor, but a tap on it is for its buttons, not for the floor's gestures.
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchend', 'wheel']) box.addEventListener(type, e => e.stopPropagation());
     stageEl.append(box);
   }
-  const k = S.tut, last = k === TUTORIAL.length - 1, step = TUTORIAL[k];
-  const go = n => { S.tut = n; persist(true); renderCoach(); };
+  const k = c.k, n = c.cards.length, last = k === n - 1, step = c.cards[k];
+  const go = to => { c.go(to); persist(true); renderCoach(); };
   box.hidden = false;
+  box.classList.toggle('up', coachTile(S.rooms[0]) >= ROOMS[0].w * 5); // a tile low in the Garage: the card moves out of its way
   box.replaceChildren(
-    el('div', { class: 'row' }, el('h3', { class: 'grow' }, step.n), el('span', { class: 'tag dim' }, `${k + 1} of ${TUTORIAL.length}`)),
-    el('p', {}, step.text),
-    el('div', { class: 'row' }, !last && btn('Skip', () => go(TUTORIAL.length)), el('span', { class: 'grow' }),
-      k > 0 && btn('Back', () => go(k - 1)), btn(last ? 'Start playing' : 'Next', () => go(k + 1), { class: 'primary' })));
+    el('div', { class: 'row' }, el('h3', { class: 'grow' }, step.n), el('span', { class: 'tag dim' }, `${k + 1} of ${n}`)),
+    el('p', {}, typeof step.text === 'function' ? step.text() : step.text),
+    el('div', { class: 'row' }, !last && btn('Skip', () => go(n)), el('span', { class: 'grow' }),
+      k > 0 && btn('Back', () => go(k - 1)), btn(last ? (c.id ? 'Got it' : 'Start playing') : 'Next', () => go(k + 1), { class: 'primary' })));
+}
+/* Topics that have just started, and the once-only reminder for labs or staff left unused (see F.nudges). */
+function topics() {
+  for (const k of F.nudges(S)) {
+    toast(k === 'labs' ? '{Build:lab/s} turn goods into {rp}: find them in the {menu:sell} menu' : 'Nobody hired yet: recruit {staff} in the {tab:staff} tab');
+    const app = $('app'); app.dataset.nudge = k; setTimeout(() => { if (app.dataset.nudge === k) delete app.dataset.nudge; }, 8000);
+  }
+  if (coachSig(coachNow()) !== $('app').dataset.coach) renderCoach();
 }
 
 /* ================= discoveries ================= */
@@ -2546,7 +2603,7 @@ function frame(now) {
   draw(acc / DT, ui.anim);
   workProject();
   if (now - slow > 250) {
-    slow = now; noticed(F.discover(S)); hud(); liveInspector();
+    slow = now; noticed(F.discover(S)); topics(); hud(); liveInspector();
     if (S.owed <= 0) F.record(S, Date.now() / 1000); // not while time away waits to be collected: it would read as a lull
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
     if (ui.panel) liveMeters();

@@ -112,7 +112,7 @@ async function walk(browser, save) {
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
-    for (let k = 0; k < 6; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
+    for (let k = 0; k < 40; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   await press(await page.$('#panel button.danger:has-text("Prestige now")')); // the start-over menu, then the new run's welcome
   await grab('#modal'); await press(await page.$('#modal button.primary')); await grab('#modal');

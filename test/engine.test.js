@@ -2918,7 +2918,7 @@ test('perks and flaws of pressures that are off go dormant: no effect, no wage, 
   hangar(s); s.rooms[0][at(3, 2)] = null;
   const n = F.prestige(s, ['pollution']).state, back = n.staff.find(a => a.id === 500);
   assert.deepStrictEqual(back.perks, smoky.perks); assert(!F.dormant(n, back.perks[0]));
-  put(n, 3, 3, 'smelter', E); n.rooms[0][at(3, 2)] = { t: 'staff', sid: 500, d: 0 };
+  n.rooms = [F.emptyRoom(0)]; put(n, 3, 3, 'smelter', E); n.rooms[0][at(3, 2)] = { t: 'staff', sid: 500, d: 0 }; // clear the pollution demo line
   m = F.computeMods(n)[0][at(3, 3)]; assert(m.smog > 0 && m.power === 0, 'smog perk back; power flaw still dormant');
   // Below prestige 1 the flaw goes, with the strength it gave (the dev build's level switch).
   F.setLevel(s, 0);
@@ -3152,5 +3152,65 @@ test('a strong player takes about a month to get everything, each room longer th
   for (let k = 2; k < rooms.length; k++) assert(rooms[k] - rooms[k - 1] > rooms[k - 1] - rooms[k - 2], `waiting for the ${F.ROOMS[k + 1].n} should take longer than for the ${F.ROOMS[k].n}`);
   assert(at('rocketry') > 14 * DAY, 'rockets are a late-game good');
   assert(at('all') > 24 * DAY && at('all') < 40 * DAY, 'everything in about a month, not ' + (at('all') / DAY).toFixed(1) + ' days');
+});
+test('each pressure\'s demo line runs and earns, alone and with every pressure on', () => {
+  const ALL = F.LEVELS.map(L => L.mech);
+  for (const m of ALL) for (const on of [[m], ALL]) {
+    const s = F.newState(); s.pressures = on; s.legacy.demos = Object.fromEntries(ALL.filter(k => k !== m).map(k => [k, 1])); // only this one is new
+    const placed = F.demo(s);
+    assert.deepStrictEqual(Object.keys(placed), [m]);
+    for (let x = 1; x <= 5; x++) s.rooms[0][at(x, 1)] = null; // without the starter line, every sale is the demo's
+    const sim = F.createSim(s); sim.run(300);
+    assert(sim.earned > 150, `${m} (${on.length} on) earns: ${sim.earned}`);
+    assert.strictEqual(s.tips[m], 0, 'its topic starts');
+    for (const e of F.DEMOS[m].cells) { const c = s.rooms[0][at(placed[m][0] + e.dx, placed[m][1] + e.dy)]; assert(c && c.t === e.t && c.paid === 0, `${m}: ${e.t} laid free`); }
+  }
+  // What each one starts with: a better contract, a forced trip, wear and gears in the depot, scrap value nothing.
+  const s = F.newState(); s.pressures = ALL; s.legacy.demos = {};
+  const p = F.demo(s), c = (m, dx, dy) => s.rooms[0][at(p[m][0] + dx, p[m][1] + dy)];
+  assert.strictEqual(c('purity', 0, 0).g, 1);
+  assert(F.tripped(c('power', 2, 0)), 'the power demo\'s smelter starts tripped');
+  assert(F.reboot(s, 0, at(p.power[0] + 2, p.power[1])).ok, 'and Reboot starts it');
+  assert.strictEqual(c('wear', 2, 0).wr, 0.6); assert(c('wear', 2, 1).fx > 0);
+  const before = s.money; assert(F.remove(s, 0, at(p.purity[0], p.purity[1])).ok); assert.strictEqual(s.money, before, 'removing a demo building refunds nothing');
+});
+test('demos come once per pressure, several new ones stack in the Garage, and the rest wait', () => {
+  const s = F.newState(); s.legacy.demos = {}; s.pressures = ['pollution', 'wear', 'rust'];
+  const p = F.demo(s);
+  assert.deepStrictEqual(Object.keys(p).sort(), ['pollution', 'rust', 'wear'], 'three new at once all fit');
+  const tiles = new Set();
+  for (const m in p) for (const e of F.DEMOS[m].cells) { const i = at(p[m][0] + e.dx, p[m][1] + e.dy); assert(!tiles.has(i), 'no overlap'); tiles.add(i); assert(p[m][1] + e.dy >= 3, 'clear of the starter line'); }
+  const two = F.newState(); two.legacy.demos = {}; two.pressures = ['purity', 'power'];
+  const q = F.demo(two); assert.deepStrictEqual(Object.keys(q), ['purity', 'power']); assert(q.power[1] - q.purity[1] >= 2, 'a row apart when there is room');
+  const all = F.newState(); all.legacy.demos = {}; all.pressures = F.LEVELS.map(L => L.mech);
+  const r = F.demo(all); assert(!r.rust && !all.legacy.demos.rust, 'one that doesn\'t fit waits for a later run');
+  // Through real fresh starts: prestige 1 lays purity, prestige 2 only pollution, and the next run at 2 nothing.
+  let t = F.newState();
+  t = F.prestige(t, ['purity'], 0, true).state; assert.deepStrictEqual(Object.keys(t.demoAt), ['purity']);
+  t = F.prestige(t, ['purity', 'pollution'], 0, true).state; assert.deepStrictEqual(Object.keys(t.demoAt), ['pollution']);
+  t = F.setLevel(t, 2, true, 0).state; assert.deepStrictEqual(t.demoAt, {}, 'never again'); assert.strictEqual(t.rooms[0].filter(Boolean).length, 5);
+  const back = F.revive(JSON.parse(JSON.stringify(t))); assert.deepStrictEqual(back.legacy.demos, { purity: 1, pollution: 1 });
+  // A factory from before demos has had the pressures below its level and those it plays under.
+  const old = JSON.parse(JSON.stringify(F.newState())); old.prestige = 3; delete old.legacy.demos;
+  assert.deepStrictEqual(Object.keys(F.revive(old).legacy.demos), ['purity', 'pollution', 'power']);
+});
+test('labs and staff topics start once as they open, with one reminder each if left unused', () => {
+  const s = F.newState();
+  assert.deepStrictEqual(F.nudges(s), []); assert.strictEqual(s.tips.labs, undefined);
+  s.mile.black = 1; F.nudges(s); assert.strictEqual(s.tips.labs, 0, 'labs open: the topic starts');
+  s.tick += F.NUDGE / F.DT - 1; assert.deepStrictEqual(F.nudges(s), []);
+  s.tick += 1; assert.deepStrictEqual(F.nudges(s), ['labs']); s.tick += 1e5; assert.deepStrictEqual(F.nudges(s), [], 'once');
+  s.mile.payroll = 1; F.nudges(s); s.hires = 1; s.tick += 1e5; assert.deepStrictEqual(F.nudges(s), [], 'no reminder after a hire');
+  // Read to the end, a topic stays read in later runs; half-read, it starts again when its thing next opens.
+  s.tips.labs = F.TIP_DONE; s.tips.staff = 1;
+  const next = F.prestige(s, ['purity'], 0, true).state;
+  assert.strictEqual(next.tips.labs, F.TIP_DONE); assert.strictEqual(next.tips.staff, undefined); assert.strictEqual(next.tips.purity, 0);
+  next.mile.black = 1; F.nudges(next); assert.strictEqual(next.tips.labs, F.TIP_DONE, 'not shown twice');
+  // Show the tutorial again: every topic whose thing is open now starts over.
+  F.replayTips(next); assert.deepStrictEqual(next.tips, { labs: 0, purity: 0 });
+  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(next))).tips, { labs: 0, purity: 0 });
+  // A factory from before topics has seen what is open.
+  const old = JSON.parse(JSON.stringify(next)); delete old.tips;
+  assert.deepStrictEqual(F.revive(old).tips, { labs: F.TIP_DONE, purity: F.TIP_DONE });
 });
 console.log(passed, 'tests passed');
