@@ -45,6 +45,7 @@ const PLAYER = {
   weight: 0.8, legendWeight: 2.5, // the wage weight (see F.wageWeight) of a typical hire and of a Legendary
   assayer: 6, // purity points staff add to purchases once there are any
   ride: 3, // belt tiles a good rides from one machine to the next (rust takes a point every so many)
+  charter: 0.5, // of a charter's lean (demerits past the boons), the share of income it costs, after picking the best of the offer
 };
 
 /* The building that makes each good. Blast furnaces and recyclers are second ways to make iron ingots. */
@@ -127,6 +128,11 @@ function pace(opts = {}) {
     return (memo[G] = out);
   }
   const staffBoost = () => 1 + P.staff * regulars() + P.legendBoost * legends;
+  /* Charters: the model can't play every random charter, so it takes an average one's cost: its demerits past its boons,
+     times P.charter (a narrow clause reaches part of the floor, and the player picks the best of three). It picks at
+     once, so never lapses. shortcut: an average, not real clauses; play a sample of rolled charters if play-testing
+     finds some much better or worse. */
+  const charterKeep = () => { if (!F.mech(s, 'charters')) return 1; const c = F.charterShape(s.rooms.length); return 1 - P.charter * c.base * Math.round(c.n / 2) * (c.lean - 1); };
   function measure() {
     B = F.bonuses(s);
     const memo = {}, list = {}, bulk = F.unlocked(s, 'bigsell') ? F.BULK : 1, recycle = F.unlocked(s, 'crusher');
@@ -144,7 +150,8 @@ function pace(opts = {}) {
       // Refuse is dumped, the dirtiest thing of all, until slag crushers and recyclers can take it (and take smog out).
       let pos = l.pos, neg = l.neg;
       for (const x in l.by) if (recycle) { const k = x === 'slag' ? 'crusher' : 'recycler'; neg += l.by[x] * (F.SMOG.green[k] / F.craftRate(s, k, null, B) + F.SMOG.sale); } else pos += l.by[x] * F.SMOG.dump;
-      list[G] = { l, per, ipt: value * bulk * per, rpt: F.labValue(s, G, sold, null, B) * cut * study * per, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
+      const keep = charterKeep();
+      list[G] = { l, per, ipt: value * bulk * per * keep, rpt: F.labValue(s, G, sold, null, B) * cut * study * per * keep, cpt: price / l.floor, pos: pos * per, neg: neg * per, kwt: l.kw * per };
     }
     return list;
   }
@@ -351,7 +358,7 @@ function pace(opts = {}) {
     const next = ROOMS[s.rooms.length];
     if (next && F.roomShown(s)) {
       const n = OPEN[s.rooms.length], f = fill(n);
-      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(s.rooms.length), dM: F.AIR[s.rooms.length] * F.POWER.mains, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); } });
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(s.rooms.length), dM: F.AIR[s.rooms.length] * F.POWER.mains, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
     }
     for (let r = 0; r < s.rooms.length; r++) for (const p of PARTS[r]) {
       if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;

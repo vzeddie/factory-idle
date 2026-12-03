@@ -2333,9 +2333,9 @@ test('from prestige 1 a run can be given up at any time; only the Hangar with a 
   assert.deepStrictEqual(info.pick, ['purity', 'power', 'rust'], 'moving up adds the first pressure not yet on');
   const up = F.prestige(h, ['wear', 'rust'], 9).state;
   assert.strictEqual(up.prestige, 3); assert.deepStrictEqual(up.pressures, ['wear', 'rust']); assert(up.legacy.runs[2].counted);
-  // From prestige 5 on, all five are needed.
+  // From the last pressure's level on, all of them are needed.
   const top = F.newState(); top.prestige = 7; top.pressures = F.LEVELS.map(L => L.mech).slice(1); top.rooms = s.rooms;
-  assert.strictEqual(F.full(7), 5); assert(!F.counts(top)); top.pressures.push('purity'); assert(F.counts(top));
+  assert.strictEqual(F.full(7), F.LEVELS.length); assert(!F.counts(top)); top.pressures.push('purity'); assert(F.counts(top));
 });
 test('a save from before pressures keeps exactly the mechanics it had', () => {
   const from = (prestige, always) => { const o = JSON.parse(JSON.stringify(F.newState())); delete o.pressures; o.prestige = prestige; if (always) o.always = always; if (prestige === undefined) delete o.prestige; return F.revive(o); };
@@ -3170,7 +3170,7 @@ test('a strong player takes about a month to get everything, each room longer th
 });
 test('each pressure\'s demo line runs and earns, alone and with every pressure on', () => {
   const ALL = F.LEVELS.map(L => L.mech);
-  for (const m of ALL) for (const on of [[m], ALL]) {
+  for (const m of ALL.filter(k => F.DEMOS[k])) for (const on of [[m], ALL]) {
     const s = F.newState(); s.pressures = on; s.legacy.demos = Object.fromEntries(ALL.filter(k => k !== m).map(k => [k, 1])); // only this one is new
     const placed = F.demo(s);
     assert.deepStrictEqual(Object.keys(placed), [m]);
@@ -3180,6 +3180,9 @@ test('each pressure\'s demo line runs and earns, alone and with every pressure o
     assert.strictEqual(s.tips[m], 0, 'its topic starts');
     for (const e of F.DEMOS[m].cells) { const c = s.rooms[0][at(placed[m][0] + e.dx, placed[m][1] + e.dy)]; assert(c && c.t === e.t && c.paid === 0, `${m}: ${e.t} laid free`); }
   }
+  // Charters has nothing to lay on the floor (it lives in the Journal): its topic starts, and no line is laid.
+  const ch = F.newState(); ch.pressures = ['charters']; ch.legacy.demos = {};
+  assert.deepStrictEqual(F.demo(ch), {}); assert.strictEqual(ch.tips.charters, 0); assert(ch.legacy.demos.charters);
   // What each one starts with: a better contract, a forced trip, wear and gears in the depot, scrap value nothing.
   const s = F.newState(); s.pressures = ALL; s.legacy.demos = {};
   const p = F.demo(s), c = (m, dx, dy) => s.rooms[0][at(p[m][0] + dx, p[m][1] + dy)];
@@ -3227,5 +3230,100 @@ test('labs and staff topics start once as they open, with one reminder each if l
   // A factory from before topics has seen what is open.
   const old = JSON.parse(JSON.stringify(next)); delete old.tips;
   assert.deepStrictEqual(F.revive(old).tips, { labs: F.TIP_DONE, purity: F.TIP_DONE });
+});
+
+/* ---------- charters ---------- */
+const chartered = (rooms = 1) => { const s = rich(rooms); s.prestige = 6; s.pressures = ['charters']; return s; };
+test('a run with Charters on starts with no charter, three on offer and 3 hours to pick; without it there is none', () => {
+  const off = F.newState(); assert.strictEqual(F.charterOf(off), null); assert.strictEqual(F.charterNow(off).length, 0);
+  const s = chartered(), c = F.charterOf(s);
+  assert.strictEqual(c.now, null); assert.strictEqual(c.left, F.CHARTER.grace); assert.strictEqual(c.offer.length, 3);
+  for (const list of c.offer) {
+    assert.strictEqual(list.length, 2, 'two clauses in the Garage');
+    assert.strictEqual(list.filter(x => x.m > 0).length, 1); assert.strictEqual(list.filter(x => x.m < 0).length, 1);
+  }
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(back.charter, s.charter, 'saves keep the offer: reloading never rerolls');
+  const bad = JSON.parse(JSON.stringify(s)); bad.charter = { now: 'x', left: -1 };
+  assert.strictEqual(F.revive(bad).charter, null, 'a broken one is dropped and made anew');
+});
+test('charters grow with the rooms: 2 more clauses a room up to 10, at least one demerit, no repeats, only what is open', () => {
+  const rng = seeded(11);
+  for (let rooms = 1; rooms <= 8; rooms++) {
+    const s = chartered(rooms); s.pressures = F.LEVELS.map(L => L.mech); s.made.gear = 1; s.made.iron_ingot = 1;
+    for (let k = 0; k < 3; k++) s.staff.push(F.makeStaff(s, k, rng));
+    for (let n = 0; n < 40; n++) {
+      const list = F.rollCharter(s, rng), keys = list.map(c => c.k + '|' + c.t);
+      assert.strictEqual(list.length, Math.min(10, 2 * rooms), `${rooms} rooms`);
+      assert(list.some(c => c.m < 0) && list.some(c => c.m > 0), 'boons and at least one demerit');
+      assert.strictEqual(new Set(keys).size, keys.length, 'no two clauses on the same thing');
+      for (const c of list) {
+        if (c.t.startsWith('room:')) assert(+c.t.slice(5) < s.rooms.length && s.rooms.length > 1, 'only rooms owned');
+        if (c.t.startsWith('ore:')) assert(F.oreList(s).includes(c.t.slice(4)), 'only ores open');
+        if (c.k === 'cost' && c.t === 'build') assert(c.m < 0, 'building prices only ever rise');
+        if (c.m < 0 && ['speed', 'value', 'rp'].includes(c.k)) assert(c.m >= -F.CHARTER.cap);
+        assert(typeof F.clauseText(c) === 'string' && !/\{|undefined|NaN/.test(F.clauseText(c)), F.clauseText(c));
+      }
+    }
+  }
+  const plain = chartered(5); plain.pressures = ['charters'];
+  for (let n = 0; n < 200; n++) for (const c of F.rollCharter(plain, rng)) assert(!['purity', 'smog', 'air', 'power', 'gen', 'wear', 'rust'].includes(c.k), 'no clause on a pressure that is off');
+  // Early charters lean to demerits; by the Hangar they even out.
+  const lean = rooms => { const s = chartered(rooms); let good = 0, bad = 0; for (let n = 0; n < 300; n++) for (const c of F.rollCharter(s, rng)) if (c.m > 0) good += c.m; else bad -= c.m; return bad / good; };
+  const early = lean(1), late = lean(5);
+  assert(early > 1.5, `the Garage's demerits weigh more: ${early.toFixed(2)}`); assert(late > 0.8 && late < 1.25, `even at the Hangar: ${late.toFixed(2)}`);
+});
+test('picking, renewal, the grace and the lapse', () => {
+  const s = chartered(); let c = F.charterOf(s);
+  const pick = [{ k: 'speed', t: 'smelter', m: 0.5 }, { k: 'value', t: 'seller', m: -0.2 }];
+  c.offer[0] = pick; assert(F.pickCharter(s, 0).ok);
+  assert.strictEqual(c.left, F.CHARTER.term + F.CHARTER.grace); assert.strictEqual(c.offer, null); assert.strictEqual(F.charterNow(s), pick);
+  assert(!F.pickCharter(s, 1).ok, 'nothing on offer during the term');
+  F.fastForward(s, F.CHARTER.term + 1, { money: 0, wages: 0, rp: 0, tallies: Object.fromEntries(['made', 'sales', 'study', 'jammed'].map(k => [k, {}])), best: 0 });
+  c = F.charterOf(s);
+  assert(c.offer && c.offer.length === 3, 'a new offer opens when the term is up'); assert.strictEqual(F.charterNow(s), pick, 'the old charter holds while the pick is due');
+  assert(!F.lapsed(s));
+  const v = F.saleValue(s, 'gear', 50, null), k = F.clock(s);
+  F.charterPass(s, F.CHARTER.grace);
+  assert(F.lapsed(s)); assert.strictEqual(F.charterNow(s).length, 0, 'at the lapse the old charter ends');
+  near(F.clock(s) / k, 0.5, 1e-9, 'half speed'); near(F.saleValue(s, 'gear', 50, null) / v, 0.5, 1e-9, 'half worth'); // the sellers' clause works on their tiles, not here
+  assert(F.pickCharter(s, 2).ok); assert(!F.lapsed(s)); near(F.clock(s), k, 1e-9, 'picking ends it');
+});
+test('one reroll of each offer, more with research', () => {
+  const s = chartered(); F.charterOf(s); delete s.research.negotiation; delete s.research.lobbying;
+  const first = JSON.stringify(s.charter.offer);
+  assert(F.rerollCharter(s).ok); assert.notStrictEqual(JSON.stringify(s.charter.offer), first);
+  assert(!F.rerollCharter(s).ok, 'one only');
+  s.research.negotiation = true; assert.strictEqual(F.rerollsOf(s), 2); assert(F.rerollCharter(s).ok);
+  s.research.lobbying = true; assert.strictEqual(F.rerollsOf(s), 3);
+  const plain = rich(); plain.research.negotiation = true; assert.strictEqual(F.rerollsOf(plain), 1, 'the techs exist only with Charters on');
+});
+test('clauses reach buildings, goods, prices, wages and staff, and show in Inspect', () => {
+  const s = chartered(3), c = F.charterOf(s); s.made.gear = 1;
+  dig(s, 0, 0, E); put(s, 1, 0, 'smelter', E); put(s, 2, 0, 'seller', 0); put(s, 3, 0, 'press', E);
+  const base = { craft: F.craftRate(s, 'smelter', null), gear: F.saleValue(s, 'gear', 50, null), plate: F.saleValue(s, 'plate', 50, null), price: F.price(s, 'press'),
+    room: F.roomCost(s, 3), idea: F.ideaCost(s, F.RESEARCH[0]) };
+  c.offer[0] = [{ k: 'speed', t: 'smelter', m: 0.5 }, { k: 'speed', t: 'room:0', m: -0.2 }, { k: 'value', t: 'good:gear', m: 0.3 }, { k: 'cost', t: 'build', m: -0.25 },
+    { k: 'cost', t: 'room', m: 0.1 }, { k: 'cost', t: 'research', m: -0.5 }, { k: 'belt', t: 'belt', m: 0.2 }];
+  assert(F.pickCharter(s, 0).ok);
+  const mods = F.computeMods(s), sm = mods[0][at(1, 0)], pr = mods[0][at(3, 0)], buyer = mods[0][at(0, 0)];
+  near(sm.speed, 0.3, 1e-9, 'smelters +50%, everything in the Garage −20%'); near(pr.speed, -0.2, 1e-9); near(buyer.speed, -0.2, 1e-9);
+  assert(sm.by.every(b => b.charter), 'Inspect lists them as the charter\'s');
+  near(F.saleValue(s, 'gear', 50, null) / base.gear, 1.3, 1e-9); near(F.saleValue(s, 'plate', 50, null), base.plate, 1e-9, 'other goods as they were');
+  near(F.price(s, 'press') / base.price, 1.25, 0.01); near(F.roomCost(s, 3) / base.room, 0.9, 0.01); near(F.ideaCost(s, F.RESEARCH[0]) / base.idea, 1.5, 0.05);
+  const p = F.project(s); assert(p.money > 0, 'the floor runs under it');
+  // Staff: a job's perks stronger, flaws as they were.
+  const a = F.makeStaff(s, 2, seeded(3)); s.staff.push(a); s.charter.now = [{ k: 'staff', t: 'job:' + a.perks[0].k + ':' + a.perks[0].t, m: 2 }];
+  near(F.staffBoost(s, a), 3, 1e-9);
+  s.charter.now = [{ k: 'staff', t: 'rar:' + ((a.rar + 1) % 5), m: 2 }]; near(F.staffBoost(s, a), 1, 1e-9, 'another rarity: no change');
+  s.charter.now = [{ k: 'wage', t: 'staff', m: -0.5 }]; const w = F.wageWeight(a, s) * F.wageRate(s) * 1.5; if (w >= F.WAGE.min) near(F.wageOf(s, a), w, 1e-12);
+});
+test('time away counts toward the charter, and pays less after a lapse', () => {
+  const s = chartered(); F.charterOf(s); assert(F.pickCharter(s, 0).ok);
+  s.charter.left = 3600;
+  near(F.charterAway(s, 3 * 3600), (1 + 2 * 0.25) / 3, 1e-9, 'an hour at full rate, two at a quarter');
+  near(F.charterAway(s, 1800), 1, 1e-9);
+  s.owed = 3 * 3600; F.collectOwed(s, false, { money: 1, wages: 0, rp: 0, fees: 0, tallies: {} });
+  assert(F.lapsed(s), 'the clock ran while away');
 });
 console.log(passed, 'tests passed');
