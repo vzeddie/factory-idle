@@ -2060,7 +2060,7 @@ function completionCard() {
 }
 /* Where the money and research come from, measured on the same copy of the factory as the $/s figure. */
 function ledgerBody() {
-  const p = ui.proj, past = [el('h3', {}, 'Over time'), historyCard(), el('h3', {}, 'Totals'), totalsCard()];
+  const p = ui.proj, runs = S.legacy.runs.length, past = [el('h3', {}, 'Over time'), historyCard(), el('h3', {}, runs ? 'This run' : 'Totals'), totalsCard(), runs ? el('h3', {}, 'All runs') : null, runs ? allRunsCard() : null];
   if (!p) return [...past, el('p', { class: 'dim' }, 'Measuring…')];
   const table = (title, values, counts, show) => {
     const rows = Object.entries(values).filter(([, v]) => v > 1e-6).sort((a, b) => b[1] - a[1]), sum = rows.reduce((t, [, v]) => t + v, 0);
@@ -2120,46 +2120,70 @@ function totalsCard() {
     row('Time on the {floor}', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
     S.partial && el('p', { class: 'dim' }, 'This {factory} began before spending was counted, so it is counted from then.'));
 }
-/* What the factory has earned a second, over its whole life, on a log scale: each step is the average over one
-   stretch of the history. The history keeps at most 120 points, thinning out as it grows. */
+/* This run and every run before it, added up: money, research and goods. Runs from before goods were counted have
+   no counts, so goods are summed from the version that began counting them. */
+function allRunsCard() {
+  const runs = S.legacy.runs, add = k => runs.reduce((t, r) => t + (r[k] || 0), 0), row = (name, value) => el('div', { class: 'row' }, el('span', { class: 'grow' }, name), el('b', {}, value));
+  const n = runs.filter(r => r.sold === undefined).length;
+  return el('div', { class: 'card ledger totals' },
+    row('Runs', fmt(runs.length + 1)), row('Money earned', money(add('earned') + S.earned)), row('{Research} earned', rp(fmt(add('rp') + S.rpEarned))),
+    row('Goods sold', fmt(add('sold') + sum(S.sales))), row('Goods studied', fmt(add('studied') + sum(S.study))),
+    n > 0 && el('p', { class: 'dim' }, `Goods are counted since ${S.legacy.goodsFrom || 'this version'}: ${n === 1 ? 'one earlier run is' : n + ' earlier runs are'} left out of them.`));
+}
+/* The run's history as a graph: what the factory earned a second on a log scale (money, research), or the share of
+   {power} drawn and of {smog} against what the {air} clears, on a straight scale with a line at 100% (with those
+   {pressure/s} on). Each step is the average over one stretch of the history, which keeps at most 120 points,
+   thinning out as it grows. It starts afresh with every run. */
+const GRAPHS = [['money', 'Money', 1], ['rp', '{Research}', 2], ['power', '{Power}', 3], ['smog', '{Smog}', 4]];
 function historyCard() {
-  const key = ui.graph === 'rp' ? 2 : 1, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
-  if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned]);
-  const chips = el('div', { class: 'row' }, ...[['money', 'Money'], ['rp', '{Research}']].map(([id, n]) =>
-    btn(n, () => { ui.graph = id; renderPanel(); }, { class: 'chip', 'aria-pressed': String((ui.graph || 'money') === id) })));
+  const kinds = GRAPHS.filter(([id]) => id === 'power' ? F.mech(S, 'power') : id === 'smog' ? F.mech(S, 'pollution') : true);
+  const [id, , key] = kinds.find(([k]) => k === ui.graph) || kinds[0], share = key > 2, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
+  const a = S.hist.sum, live = k => a[0] > 0 ? a[k] / a[0] : null; // the stretch so far
+  if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned, live(1), live(2)]);
+  const chips = el('div', { class: 'row' }, ...kinds.map(([k, n]) =>
+    btn(n, () => { ui.graph = k; renderPanel(); }, { class: 'chip', 'aria-pressed': String(id === k) })));
   if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the {factory} runs: a point every few minutes.'));
   const steps = [];
-  for (let k = 1; k < pts.length; k++) steps.push([pts[k - 1][0], pts[k][0], Math.max(0, (pts[k][key] - pts[k - 1][key]) / Math.max(1, pts[k][0] - pts[k - 1][0]))]);
+  for (let k = 1; k < pts.length; k++) {
+    const v = share ? pts[k][key] : Math.max(0, (pts[k][key] - pts[k - 1][key]) / Math.max(1, pts[k][0] - pts[k - 1][0]));
+    if (v !== null && v !== undefined) steps.push([pts[k - 1][0], pts[k][0], v]); // a stretch from before shares were kept is a gap
+  }
   const W = 300, H = 140, L = 44, R = 6, Tp = 8, B = 18, cv = el('canvas', { width: W, height: H, class: 'graph', role: 'img' }), g = cv.getContext('2d');
-  const pos = steps.map(x => x[2]).filter(x => x > 0), lo = pos.length ? Math.floor(Math.log10(Math.min(...pos))) : 0, hi = Math.max(lo + 1, Math.ceil(Math.log10(Math.max(1e-9, ...pos))));
+  const pos = steps.map(x => x[2]).filter(x => x > 0), lo = share ? 0 : pos.length ? Math.floor(Math.log10(Math.min(...pos))) : 0;
+  const hi = share ? Math.max(1.5, Math.ceil(Math.max(0, ...pos) * 2) / 2) : Math.max(lo + 1, Math.ceil(Math.log10(Math.max(1e-9, ...pos))));
   const t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
-  const Y = v => v <= 0 ? H - B : H - B - (Math.log10(v) - lo) / (hi - lo) * (H - B - Tp);
+  const Y = share ? v => H - B - v / hi * (H - B - Tp) : v => v <= 0 ? H - B : H - B - (Math.log10(v) - lo) / (hi - lo) * (H - B - Tp);
   const label = d => { const v = d < 0 ? String(Number(Math.pow(10, d).toFixed(-d))) : fmt(Math.pow(10, d)).replace(/\.0+(?=\D|$)/, ''); return (key === 2 ? rp(v) : cash(v)) + '/s'; };
   const css = getComputedStyle(document.documentElement), inks = { grid: css.getPropertyValue('--graph-grid').trim(), text: css.getPropertyValue('--graph-text').trim(), line: css.getPropertyValue('--line').trim() };
   g.font = '11px "Jersey 15", monospace'; g.textBaseline = 'middle';
-  const every = Math.max(1, Math.ceil((hi - lo) / 5)); // at most six labelled lines
-  for (let d = lo; d <= hi; d += every) {
-    const y = Math.round(Y(Math.pow(10, d)));
+  const lines = share ? Array.from({ length: Math.floor(hi / (hi > 3 ? 1 : 0.5)) + 1 }, (_, k) => [k * (hi > 3 ? 1 : 0.5), pct(k * (hi > 3 ? 1 : 0.5))])
+    : Array.from({ length: Math.floor((hi - lo) / Math.max(1, Math.ceil((hi - lo) / 5))) + 1 }, (_, k) => { const d = lo + k * Math.max(1, Math.ceil((hi - lo) / 5)); return [Math.pow(10, d), label(d)]; }); // at most six labelled lines
+  for (const [v, text] of lines) {
+    const y = Math.round(Y(v));
     g.fillStyle = inks.grid; g.fillRect(L, y, W - L - R, 1);
-    g.fillStyle = inks.text; g.textAlign = 'right'; g.fillText(label(d), L - 4, y);
+    g.fillStyle = inks.text; g.textAlign = 'right'; g.fillText(text, L - 4, y);
   }
   g.fillStyle = inks.line; g.fillRect(L, H - B, W - L - R, 2); g.fillRect(L - 1, Tp, 2, H - B - Tp + 2);
-  const ink = key === 2 ? '#2f8fc4' : '#3d8f3a';
-  g.fillStyle = key === 2 ? 'rgba(47,143,196,.22)' : 'rgba(61,143,58,.22)';
+  const ink = { 1: '#3d8f3a', 2: '#2f8fc4', 3: '#c9a227', 4: '#8a6f9e' }[key];
+  g.fillStyle = { 1: 'rgba(61,143,58,.22)', 2: 'rgba(47,143,196,.22)', 3: 'rgba(201,162,39,.22)', 4: 'rgba(138,111,158,.22)' }[key];
   for (const [a, b, v] of steps) { const x = Math.round(X(a)), w = Math.max(1, Math.round(X(b)) - x), y = Math.round(Y(v)); g.fillRect(x, y, w, H - B - y); }
   g.fillStyle = ink;
-  let prev = null;
+  let prev = null, end = null;
   for (const [a, b, v] of steps) {
     const x = Math.round(X(a)), x2 = Math.round(X(b)), y = Math.round(Y(v));
-    if (prev !== null) g.fillRect(x - 1, Math.min(prev, y), 2, Math.abs(prev - y) + 2);
-    g.fillRect(x, y - 1, Math.max(1, x2 - x), 2); prev = y;
+    if (prev !== null && end === a) g.fillRect(x - 1, Math.min(prev, y), 2, Math.abs(prev - y) + 2);
+    g.fillRect(x, y - 1, Math.max(1, x2 - x), 2); prev = y; end = b;
   }
+  if (share) { const y = Math.round(Y(1)); g.fillStyle = css.getPropertyValue('--bad').trim() || '#c0392b'; for (let x = L; x < W - R; x += 6) g.fillRect(x, y - 1, 3, 2); } // where the {brownout} or the {levy} starts
   g.fillStyle = inks.text; g.textBaseline = 'alphabetic';
   g.textAlign = 'left'; g.fillText(dur(now - t0) + ' ago', L, H - 4);
   g.textAlign = 'right'; g.fillText('now', W - R, H - 4);
-  cv.setAttribute('aria-label', tr(`${key === 2 ? '{Research}' : 'Money'} a second over ${dur(now - t0)}, on a log scale`));
+  const what = { 1: 'Money a second', 2: '{Research} a second', 3: '{Power} drawn as a share of what is supplied', 4: '{Smog} as a share of what the {air} clears' }[key];
+  cv.setAttribute('aria-label', tr(`${what} over ${dur(now - t0)}, ${share ? 'with a line at 100%' : 'on a log scale'}`));
+  const note = { 1: 'Average earnings a second over each stretch, time away included.', 2: 'Average {research} a second over each stretch, time away included.',
+    3: 'Average {power} drawn over each stretch, as a share of what is supplied: past 100% is a {brownout}.', 4: 'Average {smog} over each stretch, as a share of what the {air} clears: past 100%, the {levy} takes a share of sales.' }[key];
   return el('div', { class: 'card' }, chips, cv,
-    el('p', { class: 'dim' }, `Average ${key === 2 ? '{research}' : 'earnings'} a second over each stretch, time away included. ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills.`));
+    el('p', { class: 'dim' }, `${note} ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills. Every run starts a new graph.`));
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
@@ -2620,7 +2644,8 @@ async function connectCloud() {
   return remote;
 }
 function adopt(next, withAway) {
-  S = next; sim = F.createSim(S); sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
+  S = next; sim = F.createSim(S);
+  if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
   FW.use(S.skin);
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });

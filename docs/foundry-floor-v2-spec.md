@@ -668,6 +668,15 @@ From docs/ideas/2026-12-03-ACHIEVEMENTS.md, where the user's answers are recorde
 - **Red Lining** (`redline`, power only): `s.red` counts seconds while the smoothed draw is 95–100% of `supplied` (`REDLINE`), checked once a second; under 95%, overload or a trip (`tripOne`) sets it to 0. 10 minutes gives +10% to the mains (`mains()` reads it directly; `bonuses().mains` shows it).
 - **Pacing.** The model puts a lift between each pair of owned rooms (free: it is cheap) and, with the Foundry owned, switches through the open looks at `skinCost`. Everything comes at 38.6 days (was 38.1). The +2% room speed brought the model's Hangar a session early (3.1 days, breaking "each room waits longer than the last"), so the Hangar is $8.2B instead of $8B, which puts it back at 3.6 days.
 
+### Ledger history: power and smog, per run, all runs (added after Achievements)
+
+From docs/ideas/2026-12-03-LEDGER_HISTORY.md.
+
+- **Per run.** Checked before building: `prestige()` (and the dev build's fresh level switch) starts from `newState()`, so the history (`hist`), `skew` and `born` start afresh, and the page reads only `S.hist`. The graphs already restarted; a test now holds it.
+- **Shares in the history.** A point is `[time, money, research, power, smog]`. Power is `pw.use ÷ supplied`, smog is `smog ÷ clearing` (1 = 100%, capped at `HIST.cap` = 10). Each is the average over the stretch the point closes: the sim adds a reading once a second to `hist.sum` (`[seconds, power·s, smog·s]`), `credit()` adds time away and the dev skip at the projection's shares (`p.shares`), and `record()` takes the average and clears the sums. The share is null when that pressure is off. Points from before have three numbers and draw as gaps. When the history thins, a dropped point's shares go into the next one, weighted by how long each stretch was.
+- **Graphs.** The Ledger's chips add Power and Smog, but only in runs with that pressure on. They use a straight scale from 0 with gridlines every 50% (100% once the top passes 300%), at least up to 150%, and a dashed line at 100%: past it is a brownout or the levy.
+- **All runs.** `legacy.runs[]` gains `sold` and `studied` (goods sold and studied that run). Under "This run" (the old Totals), an "All runs" card sums runs, money, research, goods sold and goods studied over `legacy.runs` and this run. It shows from the second run on. Runs from before goods were counted are left out of the goods totals. The card says so, naming the version that began counting (`legacy.goodsFrom`, written by the page the first time it loads a save with such runs).
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.

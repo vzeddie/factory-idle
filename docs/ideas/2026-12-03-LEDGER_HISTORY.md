@@ -1,6 +1,6 @@
 # The Ledger: power and smog over time, graphs per run, totals across runs (work package 25)
 
-The user's ideas (2026-12-03, fourth batch): "For Power and Smog, add in the Journal Ledger graphs for them (percentages over time)"; "All Journal Ledgers graphs should restart at every prestige"; "Ledger should keep a tally of total money, research, goods sold, goods researched across all prestiges but the main metrics are specifically for the current run." **Agreed 2026-12-03.** Nothing here is built. Can start now.
+The user's ideas (2026-12-03, fourth batch): "For Power and Smog, add in the Journal Ledger graphs for them (percentages over time)"; "All Journal Ledgers graphs should restart at every prestige"; "Ledger should keep a tally of total money, research, goods sold, goods researched across all prestiges but the main metrics are specifically for the current run." **Agreed 2026-12-03. Built** (work package 25): see the spec, "Ledger history: power and smog, per run, all runs".
 
 ## Today (read the code to confirm)
 
@@ -19,10 +19,10 @@ The user's ideas (2026-12-03, fourth batch): "For Power and Smog, add in the Jou
 
 ## Tasks (work package 25; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Power and smog shares averaged per history point; old saves' points load.
-- [ ] Ledger: power and smog graphs (only with their pressures on), 100% line.
-- [ ] Graph restarts at every fresh start (test; fix if not).
-- [ ] "All runs" totals card; `sold` and `studied` recorded per run.
-- [ ] Words in every look; `tools/skin-check.js` clean.
-- [ ] Tests: averages, restart after prestige, totals with and without counts.
-- [ ] Spec, README. Release: **minor** (see 2026-12-03-VERSIONING.md).
+- [x] Power and smog shares averaged per history point; old saves' points load.
+- [x] Ledger: power and smog graphs (only with their pressures on), 100% line.
+- [x] Graph restarts at every fresh start (test; fix if not). Checked first: it already did (`prestige()` starts from `newState()`; the page reads only `S.hist`), so only the test was added.
+- [x] "All runs" totals card; `sold` and `studied` recorded per run. The "since" version is not fixed in the code: the page stamps `legacy.goodsFrom` with its own version the first time it loads a save that has runs without counts.
+- [x] Words in every look; `tools/skin-check.js` clean.
+- [x] Tests: averages, restart after prestige, totals with and without counts.
+- [x] Spec, README. Release: **minor** (see 2026-12-03-VERSIONING.md).
