@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     branches: [main]
+    # Plans and notes under docs/ don't change the game, so a push that touches only them builds nothing.
+    paths-ignore: ['docs/**']
   # A "Run workflow" button on the Actions tab, for a push to main that started no run: it releases main as it
   # stands. Run on a commit that already has a version, it rebuilds and re-uploads that release.
   workflow_dispatch:
