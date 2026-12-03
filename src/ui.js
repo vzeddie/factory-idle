@@ -28,8 +28,13 @@ const ui = {
   ports: (() => { try { return localStorage.getItem(LOCAL + '-ports') !== '0'; } catch (e) { return true; } })(),
   warn: (() => { try { return localStorage.getItem(LOCAL + '-warn') !== '0'; } catch (e) { return true; } })(),
   look: false, // the Menu's Look sub-panel is open
+  menuLeft: (() => { try { return localStorage.getItem(LOCAL + '-menuleft') === '1'; } catch (e) { return false; } })(), // wide screens: the menu column on the left
 };
+// The wide layout in style.css (floor on one side, menus on the other) uses this same query.
+const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
 A.showStash(ui.heldMeters);
+$('app').dataset.side = ui.menuLeft ? 'left' : 'right';
+WIDE.addEventListener('change', () => { if (!S) return; renderSheet(); if (ui.panel === 'menu') renderPanel(); });
 
 /* ================= formatting and DOM ================= */
 const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
@@ -951,23 +956,30 @@ function renderTools() {
 function pickCard(t, name, cost, pressed, onclick, ore, extra) {
   return btn([buildIcon(t, 40, ore), el('span', { class: 'name' }, name), el('small', {}, money(cost)), extra], onclick, { class: 'pick', 'aria-pressed': String(pressed), 'data-cost': cost, 'data-pick': ore || t });
 }
+// On a wide screen the sheet never closes: with no menu picked it lists every menu, a palette filling the column.
 function renderSheet() {
   const box = $('sheet'), menu = MENUS.find(m => m.id === ui.menu);
-  box.hidden = !menu;
-  if (!menu) return;
+  box.hidden = !menu && !WIDE.matches;
+  if (box.hidden) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
   const card = t => pickCard(t, F.BUILD[t].n, F.price(S, t, null, ui.room), ui.tool === t, () => setTool(t), null,
     F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t))] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
-  const kids = [];
-  if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
-  else if (menu.id === 'make') {
-    for (const [group, title] of F.GROUPS) {
-      const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
-      if (list.length) kids.push(el('h3', {}, title), grid(list.map(card)));
+  const kids = [], all = !menu;
+  for (const m of menu ? [menu] : MENUS) {
+    const title = all && m.id !== 'make' && el('h3', {}, FW.word('menu', m.id)); // Make's groups head themselves
+    if (m.id === 'ores') kids.push(title, grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
+    else if (m.id === 'make') {
+      for (const [group, title] of F.GROUPS) {
+        const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
+        if (list.length) kids.push(el('h3', {}, title), grid(list.map(card)));
+      }
+    } else {
+      const list = m.list().filter(t => F.unlocked(S, t));
+      if (list.length) kids.push(title, grid(list.map(card)));
     }
-  } else kids.push(grid(menu.list().filter(t => F.unlocked(S, t)).map(card)));
+  }
   const top = box.scrollTop;
-  box.replaceChildren(...kids); box.scrollTop = top;
+  box.replaceChildren(...kids.filter(Boolean)); box.scrollTop = top;
 }
 /* ---- undo ---- */
 // Each touch starts by noting the floor; once it has been handled, whatever tiles it changed become one undoable
@@ -1305,11 +1317,13 @@ function toggleTip(anchor, text, note) {
   const tip = $('tip');
   if (!tip.hidden && tip.dataset.text === text) return hideTip();
   tip.replaceChildren(tr(text), note ? el('span', { class: 'note' }, note) : ''); tip.dataset.text = text; tip.hidden = false;
-  const app = $('app').getBoundingClientRect(), a = anchor.getBoundingClientRect(), w = Math.min(290, app.width - 24);
-  tip.style.width = w + 'px';
-  const h = tip.offsetHeight, left = Math.max(12, Math.min(app.width - w - 12, a.left + a.width / 2 - w / 2 - app.left));
+  // Worked out in screen pixels, then set in the tip's own, which a big screen's zoom (--z in style.css) scales.
+  const z = parseFloat(getComputedStyle(tip).zoom) || 1;
+  const app = $('app').getBoundingClientRect(), a = anchor.getBoundingClientRect(), w = Math.min(290 * z, app.width - 24);
+  tip.style.width = w / z + 'px';
+  const h = tip.getBoundingClientRect().height, left = Math.max(12, Math.min(app.width - w - 12, a.left + a.width / 2 - w / 2 - app.left));
   const below = a.bottom + 8 + h < app.bottom - 8;
-  tip.style.left = left + 'px'; tip.style.top = (below ? a.bottom - app.top + 8 : a.top - app.top - h - 8) + 'px';
+  tip.style.left = left / z + 'px'; tip.style.top = (below ? a.bottom - app.top + 8 : a.top - app.top - h - 8) / z + 'px';
 }
 function hideTip() { const tip = $('tip'); tip.hidden = true; tip.dataset.text = ''; }
 // Any tap outside the tip closes it.
@@ -2110,10 +2124,11 @@ function devLevels() {
     }, { class: 'danger' })];
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn), kept in localStorage, not in the save. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn' };
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
+  if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on ? '1' : '0'); } catch (e) { /* kept for this session only */ }
   renderPanel(); hud();
 }
@@ -2127,6 +2142,9 @@ function menuBody() {
     ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
     ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
     ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.'));
+  if (WIDE.matches) out.push(el('p', { class: 'dim' }, 'Menu side: on a wide screen, which side of the {floor} the tools, menus and screens sit.'), el('div', { class: 'row' },
+    btn('Left', () => setting('menuLeft', true), { class: 'chip', 'aria-pressed': String(ui.menuLeft) }),
+    btn('Right', () => setting('menuLeft', false), { class: 'chip', 'aria-pressed': String(!ui.menuLeft) })));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
