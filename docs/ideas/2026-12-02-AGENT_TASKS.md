@@ -77,10 +77,10 @@ Prestige speed 1 + 0.2n capped at 3×; every speed-up together capped at 15×; f
 Name sheet first, **stop for the user's approval**, then facts (educational looks), dictionary column, art, colours, tests, screenshots. Living Reef and Stardust are starting looks with facts; Encore and Lullaby Works open at prestige 1.
 
 ### 8. Charters (reopened 2026-12-03)
-Plan: 2026-12-03-CHARTERS.md. **Start by asking the user** the questions in it (is it a pressure, how is the charter picked, what is traded), then propose the charter list. Build after they answer.
+Plan: 2026-12-03-CHARTERS.md. **Start by asking the user** the questions in it (Charters is a true prestige, already decided; ask how the charter is picked and what is traded), then propose the charter list. Build after they answer.
 
 ### 9. Megaworks (reopened 2026-12-03)
-See EXPANSION_IDEAS, "Questions to ask first". **Start by asking the user** (is it a pressure, which machines, fixed sides, strain with other pressures off), then a name sheet. Build after they answer.
+See EXPANSION_IDEAS, "Questions to ask first". The user has decided it is an expansion of the whole game, outside prestige (no pressure, no `LEVELS` entry). **Start by asking the user** the rest (where it opens, how long the game becomes, which machines, fixed sides), then a name sheet. Build after they answer.
 
 ## Asking the user first (packages 8 and 9)
 
