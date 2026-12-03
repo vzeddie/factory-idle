@@ -355,6 +355,16 @@ function fixer(g, c, time, on) { // a service hub: a lit docking bay that stands
   px(g, 3, 1, 4, 3, L); px(g, 4, 2, 2, 1, on ? (step(time, 3, 2) ? '#ffb327' : '#5a3a1a') : GLOW);
   px(g, 5, 19, 14, 2, '#5b6c8f'); for (let x = 6; x < 18; x += 3) px(g, x, 19, 1, 2, '#ffd23f');
 }
+function rebooter(g, c, time, on) { // a reset relay: a ring of lights round a relay coil, chasing while its unit is out
+  body(g, '#2c3446');
+  px(g, 5, 4, 14, 14, L); px(g, 6, 5, 12, 12, NIGHT);
+  const ring = [[11, 5], [15, 7], [16, 11], [15, 15], [11, 16], [7, 15], [6, 11], [7, 7]];
+  ring.forEach(([x, y], k) => px(g, x, y, 2, 1, on ? (step(time, 8, 8) === k ? '#ffffff' : DIM) : GLOW));
+  px(g, 9, 9, 6, 5, L); for (let y = 10; y < 13; y++) px(g, 10, y, 4, 1, y % 2 ? '#c87a3a' : '#e8a060'); // the coil
+  px(g, 3, 1, 4, 3, L); px(g, 4, 2, 2, 1, on ? (step(time, 3, 2) ? '#ffb327' : '#5a3a1a') : GLOW);
+  px(g, 5, 19, 14, 2, '#5b6c8f'); for (let x = 6; x < 18; x += 3) px(g, x, 19, 1, 2, GLOW);
+}
+const TRIP = ['00011', '00110', '01100', '11111', '00110', '01100', '11000']; // a bolt: a fault
 const HELPER_INK = { y: '#e8eef6', s: '#e8eef6', e: GLOW, b: '#b8c4d6', B: '#7d8fa6', k: '#2a3448', r: GLOW, m: '#4a5670', l: GLOW };
 
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GLOW });
@@ -364,7 +374,7 @@ A.addSkin('scifi', {
   deck: ['#a6c4ea', '#3a6aa0'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: K.claw, drone: K.drone, ink: HELPER_INK }, boom: ['#4a5670', GLOW], // a suited tech, a manipulator arm, a drone
   person: { rows: PERSON, shirts: SHIRTS, mat: '#1a2438', visor: '#0b1020' },
   coin: CREDIT, flask: ATOM, spark: SPARK,

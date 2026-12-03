@@ -925,13 +925,14 @@ test('every skin draws every good, machine and building, and the rest of its loo
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
   const parts = ['line', 'gold', 'glow', 'belt', 'deck', 'shapes', 'body', 'bigBody', 'hatch', 'looks', 'trim', 'buyer', 'seller', 'lift', 'split', 'sorter',
-    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
+    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'rebooter', 'trip', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
   for (const sk of FW.SKINS) {
     const H = A.skinArt(sk.id).helpers;
     assert(['walker', 'claw', 'drone'].every(k => typeof H[k] === 'function') && 'yesbBkrml'.split('').every(k => hex(H.ink[k])), `${sk.id}: a fixer's helpers and their colours`);
     const S = A.skinArt(sk.id);
     assert(S, `${sk.id} has art of its own`);
     for (const k of parts) assert(S[k] !== undefined && S[k] !== null, `${sk.id} gives ${k}`);
+    grid(S.trip, 5, 7, `${sk.id}: its sign for a trip`);
     if (S.items) assert.deepStrictEqual(Object.keys(S.items).sort(), Object.keys(F.ITEMS).sort(), `${sk.id} draws exactly the game's goods`);
     for (const id of Object.keys(F.ITEMS)) {
       const [shape, col] = S.items ? S.items[id] : [F.ITEMS[id].shape, F.ITEMS[id].c], rows = S.shapes[shape] || A.SHAPES[shape];

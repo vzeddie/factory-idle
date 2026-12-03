@@ -442,6 +442,16 @@ function fixer(g, c, time, on) { // a ranger post: the ranger's hat hangs on its
   if (!on) { px(g, 4, 8, 5, 4, L); px(g, 5, 9, 3, 2, '#6a5a3a'); px(g, 5, 10, 3, 1, LEAF); px(g, 2, 12, 9, 2, L); px(g, 3, 12, 7, 1, '#6a5a3a'); }
   for (let k = 0; k < 3; k++) px(g, 4 + k * 2, 16, 1, 3, TIMBER_HI);
 }
+function rebooter(g, c, time, on) { // a smudge pot: an orchard heater, its flame low while the ranger is home and roaring while they are out
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+  px(g, 5, 14, 14, 8, L); px(g, 6, 15, 12, 6, '#3a3a3a'); px(g, 6, 15, 12, 1, '#6a6a6a'); // the pot
+  px(g, 9, 5, 6, 10, L); px(g, 10, 5, 4, 10, '#4a4a4a'); px(g, 10, 5, 1, 10, '#7a7a7a'); // the stack
+  px(g, 8, 13, 8, 2, L);
+  const f = step(time, 6, 2), h = on ? 4 : 2;
+  px(g, 10, 5 - h, 4, h, on ? '#ff8a2a' : '#c0683a'); px(g, 11 + f, 5 - h - 1, 2, h, on ? '#ffd23f' : '#ff8a2a'); // the flame
+  if (on) for (let k = 0; k < 2; k++) px(g, 7 + k * 9, 9 + step(time, 4, 2), 1, 1, '#ffd23f'); // heat shimmer
+}
+const TRIP = ['00100', '10101', '01110', '11111', '01110', '10101', '00100']; // a snowflake: a frost
 const RANGER = ['...oooo...', '..onnnno..', '.onnnnnno.', 'oooooooooo', '..osesso..', '..osssso..', '.obbbbbbo.',
   'osbBbbBbso', '.obbbbbbo.', '.obbbbbbo.', '..oboobo..']; // a campaign hat and a green jacket
 const HELPER_INK = { figure: RANGER, n: '#8a6a3a', y: '#d8b860', s: '#e0a878', e: '#1b1210', b: '#3a6a3a', B: '#2a4e2a', k: '#4a3a2a', r: '#c8323a', m: TIMBER, l: TIMBER_HI };
@@ -452,7 +462,7 @@ A.addSkin('forestry', {
   deck: ['#c8b080', '#6a5232'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: K.claw, drone: K.drone, ink: HELPER_INK }, boom: [TIMBER_HI, BARK], // a ranger, a timber crane's grab, a survey drone
   person: { rows: PERSON, shirts: SHIRTS, mat: '#2a3a22' },
   coin: COIN, flask: PRESS, spark: SPARK,
