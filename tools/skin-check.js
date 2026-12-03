@@ -2,7 +2,7 @@
 /* Opens the dev build in each skin with a late-game factory and walks every screen it can reach: the build menus and
    their tips, every building's inspector, each panel and sub-tab, the prestige dialog, the tutorial and the card for a
    new level. It reports any industrial word that shows in another skin, any token left unfilled, and any page error.
-   Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
+   With --dump DIR it also saves screenshots at each text size and of a room with plain goods. Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
 
      node build.js && node tools/skin-check.js [--dump DIR]
 
@@ -123,6 +123,17 @@ async function walk(browser, save) {
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
+  // Accessibility: its words, and with --dump a screenshot at each text size and of a room with plain goods.
+  if (await press(await page.$('#panel button:has-text("Accessibility")'))) {
+    await grab('#panel');
+    const shot = async name => { if (DUMP) { fs.mkdirSync(DUMP, { recursive: true }); await page.screenshot({ path: path.join(DUMP, `${save.skin}-${name}.png`) }); } };
+    const plainChip = async on => press(await (await page.$$('#panel .row'))[2].$(`button:has-text("${on}")`)); // rows: Back, text size, plain goods
+    for (const size of ['Small', 'Large', 'Normal']) { await press(await page.$(`#panel button:has-text("${size}")`)); await wait(200); await shot('text-' + size.toLowerCase()); }
+    await plainChip('On'); await press(await page.$('#pclose'));
+    await press(await nth('#rooms button:not(.smog):not(.buy):not(.lvl)', 1)); await wait(300); await shot('plain');
+    await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel button:has-text("Accessibility")'));
+    await plainChip('Off'); await press(await page.$('#panel button:has-text("Back")'));
+  }
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
     for (let k = 0; k < 40; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
   await press(await page.$('#tabs button[data-tab="menu"]'));
