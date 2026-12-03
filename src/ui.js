@@ -236,6 +236,7 @@ function draw(alpha, time) {
     }
     at(i, () => {
       if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (ui.ports) A.plainLabel(sg, c); // over the arrows
       if (c.op) A.mode(sg, c.op);
       if (F.isMachine(c.t) && F.mastered(S, c.t)) A.mastery(sg);
       if (ui.warn) {

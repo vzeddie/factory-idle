@@ -133,9 +133,10 @@ const PLAIN = {}; // good → [its shape key, dull colour]; a dark good's patter
 for (const shape in PLAIN_STAGES) PLAIN_STAGES[shape].split(' ').forEach((id, k) => {
   if (ITEMS[id]) PLAIN[id] = [`plain:${shape}:${k % PATTERNS.length}:${lum(ITEMS[id].c) < 90 ? 'l' : 'd'}`, dull(ITEMS[id].c)];
 });
-const plainArt = key => {
-  const [, shape, p, ink] = key.split(':'), inside = (x, y) => x >= 0 && y >= 0 && x < 10 && y < 10 && OUTLINE[shape](x, y);
-  return [...Array(10).keys()].map(y => [...Array(10).keys()].map(x => !inside(x, y) ? '.'
+const plainArt = (key, n = 10) => { // n x n pixels; 6 for the small one on a plain building
+  const [, shape, p, ink] = key.split(':'), at = v => (v + .5) * 10 / n - .5;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < n && y < n && OUTLINE[shape](at(x), at(y));
+  return [...Array(n).keys()].map(y => [...Array(n).keys()].map(x => !inside(x, y) ? '.'
     : [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !inside(x + a, y + b)) ? 'o' : PATTERNS[p](x, y) ? ink : 'm').join(''));
 };
 let plainShown = false;
@@ -862,17 +863,30 @@ function plainBlock(g, c, o) {
   if (!base) return false;
   const big = F.isBig(c.t), [fw, fh] = big ? F.footSize(c.t, c.d) : [1, 1], W = fw * T, H = fh * T, k = fw > 1 && fh > 1 ? 2 : 1;
   if (big) bigBody(g, dull(base), W, H); else body(g, dull(base));
-  const label = labelOf(c.t), w = textWidth(label, k), x = Math.round(W / 2 - w / 2);
-  px(g, x - 1, 3 * k, w + 2, 5 * k + 2, LINE); text(g, label, x, 3 * k + 1, '#f4efe4', k);
-  const rec = MACHINES[c.t], good = rec ? rec.out : c.t === 'buyer' ? c.ore : null, cy = Math.round(H / 2) + 3 * k;
-  if (good) item(g, good, W / 2, cy, undefined, k);
+  // The label sits in the middle; the good goes above it, full size where there is room, else 6 px; progress below.
+  const ly = plainLabel(g, c), lh = 5 * k + 2;
+  const rec = MACHINES[c.t], good = rec ? rec.out : c.t === 'buyer' ? c.ore : null;
+  if (good && ly - 3 >= 11) item(g, good, W / 2, Math.round((3 + ly) / 2));
+  else if (good) {
+    const [key, col] = PLAIN[good];
+    g.drawImage(cached(`mini:${good}`, 6, 6, m => rows(m, plainArt(key, 6), Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) }))), Math.round(W / 2 - 3), ly - 6);
+  }
+  const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = ly + lh + 1;
   if (rec && c.p !== null && c.p !== undefined) {
-    const bw = 10 * k, bx = Math.round(W / 2 - bw / 2 - 1), by = cy + 5 * k + 1;
     px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
-  } else if (rec && stashShown) stash(g, c, rec, Math.round(W / 2 - 5 * k), cy + 5 * k + 2, 10 * k);
+  } else if (rec && stashShown) stash(g, c, rec, bx + 1, by + 1, bw);
   if (rec && rec.min && pureShown) gem(g, W - 7, H - 7, F.tierOf(rec.min));
   if (!big && !['solar', 'fixer', 'rebooter'].includes(c.t) && o.ports !== false) ports(g, c, o);
   return true;
+}
+/* A plain building's label, in the middle of it. The floor draws it again over the arrows, which would hide its ends.
+   Returns its top, or undefined for a building that isn't drawn plain. */
+function plainLabel(g, c) {
+  if (!plainShown || !(LOOK[c.t] || PLAIN_BODY[c.t])) return;
+  const [fw, fh] = F.isBig(c.t) ? F.footSize(c.t, c.d) : [1, 1], k = fw > 1 && fh > 1 ? 2 : 1, W = fw * T, H = fh * T;
+  const label = labelOf(c.t), w = textWidth(label, k), x = Math.round(W / 2 - w / 2), lh = 5 * k + 2, ly = Math.round(H / 2 - lh / 2) - 1;
+  px(g, x - 1, ly, w + 2, lh, LINE); text(g, label, x, ly + 1, '#f4efe4', k);
+  return ly;
 }
 /* Up to four capitals from a building's name in the look in use, each word's first letter and its consonants ("Smelter":
    SMLT, "Blast furnace": BLFR), a digit where two would match. */
@@ -1143,7 +1157,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
