@@ -1,6 +1,6 @@
 # Modals: a roomier way to build and inspect (work package 22)
 
-The user's idea (2026-12-03): "Compact or Modals - currently compact. Modals are if you click on build you open up a whole modal like Journal and Menu does which lists out the items. And when you hold down the button for a build item, it opens up another pop-up on top of that which shows the info tooltips information but larger. Replaces the bottom bar with Inspect, Move, Delete, Belt, and Build. And inspecting a node opens up a modal. Especially useful for things like belts or large machines where you want to mess with inputs and output routing." **Agreed 2026-12-03**; open points under "Ask the user first". Nothing here is built. **After package 21**, whose Accessibility sub-menu holds the switch.
+The user's idea (2026-12-03): "Compact or Modals - currently compact. Modals are if you click on build you open up a whole modal like Journal and Menu does which lists out the items. And when you hold down the button for a build item, it opens up another pop-up on top of that which shows the info tooltips information but larger. Replaces the bottom bar with Inspect, Move, Delete, Belt, and Build. And inspecting a node opens up a modal. Especially useful for things like belts or large machines where you want to mess with inputs and output routing." **Agreed 2026-12-03**; the user's answers are under "Decided". **Built** (2026-12-03): see the spec's "Modals interface" section. **After package 21**, whose Accessibility sub-menu holds the switch.
 
 ## The switch
 
@@ -23,14 +23,18 @@ Menu → Accessibility → **Interface: Compact / Modals**. Compact is today's i
 
 ## Tasks (work package 22; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Ask the questions above; record under "Decided".
-- [ ] The setting in Accessibility (package 21's sub-menu).
-- [ ] Bottom bar of five; Build modal with groups, prices, greying; hold for the large info pop-up.
-- [ ] Inspect modal reusing the inspector's content; large side pickers for belts, machines and big machines.
-- [ ] Coach cards (tutorials, package 11) point at the right buttons in both modes.
-- [ ] Playwright screenshots of both modes on a phone and a wide screen; `tools/skin-check.js` clean.
-- [ ] Spec, README.
+- [x] Ask the questions above; record under "Decided".
+- [x] The setting in Accessibility (package 21's sub-menu).
+- [x] Bottom bar of five; Build modal with groups, prices, greying; hold for the large info pop-up.
+- [x] Inspect modal reusing the inspector's content; large side pickers for belts, machines and big machines.
+- [x] Coach cards (tutorials, package 11) point at the right buttons in both modes.
+- [x] Playwright screenshots of both modes on a phone and a wide screen; `tools/skin-check.js` clean.
+- [x] Spec, README.
 
 ## Decided
 
-(Filled in by the agent after asking.)
+Asked 2026-12-03; the user's answers:
+
+1. **Bottom bar**: exactly the five, Inspect, Move, Delete, Belt, Build. Nothing else in the bar in Modals mode.
+2. **Wide screens**: modals in Modals mode everywhere; one behaviour per setting.
+3. **Inspect modal**: covers the floor, like the Journal and Menu.

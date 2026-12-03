@@ -577,6 +577,7 @@ const DICT = {
     move: ['Move', 'Move', 'Move', 'Move', 'Move', 'Move', 'Move', 'Move'],
     erase: ['Delete', 'Delete', 'Banish', 'Clear', 'Clear', 'Clear', 'Cut', 'Clear'],
     belt: ['Belt', 'Rail', 'Ley', 'Track', 'Path', 'Flume', 'Cable', 'Stream'],
+    build: ['Build', 'Build', 'Conjure', 'Build', 'Plant', 'Grow', 'Set up', 'Form'], // the Modals interface's one button for every build menu
   },
   clue: { // what a research clue asks
     study: ['lab study', 'analysis', 'study', 'taste', 'press', 'study', 'listen', 'observe'],
