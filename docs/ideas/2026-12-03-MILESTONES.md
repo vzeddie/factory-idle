@@ -1,6 +1,8 @@
 # More milestones, and keeping them across prestige
 
-The user's ideas (2026-12-03). **All agreed 2026-12-03**, with the decisions noted in each section. Nothing here is built.
+**Built** (work package 13; spec: "Flawless per room, Wall to wall, Mastery and earlier runs").
+
+The user's ideas (2026-12-03). **All agreed 2026-12-03**, with the decisions noted in each section.
 
 ## 1. "Unlock all rooms" — already exists
 
@@ -57,8 +59,8 @@ So:
 
 ## Tasks (work package 13)
 
-- [ ] Wall to wall: milestone, progress (tiles filled / tiles).
-- [ ] Per-room Flawless: `s.flow` timers, eight milestones, kinds count, save migration from `flawless`; remove the old one.
-- [ ] Mastery: Journal section and floor mark.
-- [ ] Earlier-run milestones: `legacy.mile[id] = level`, greyed Journal entries with the goal, the reward and "Earned in an earlier run".
-- [ ] Words in every look; pacing (stretch goals or modelled); tests.
+- [x] Wall to wall: milestone, progress (tiles filled / tiles).
+- [x] Per-room Flawless: `s.flow` timers, eight milestones, kinds count, save migration from `flawless`; remove the old one.
+- [x] Mastery: Journal section and floor mark.
+- [x] Earlier-run milestones: `legacy.mile[id] = level`, greyed Journal entries with the goal, the reward and "Earned in an earlier run".
+- [x] Words in every look; pacing (modelled: each Flawless as its room is bought, Wall to wall after Estate); tests.

@@ -1043,7 +1043,8 @@ function newState() {
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
-    legacy: { goods: [], ideas: [], miles: [], runs: [], skinWarned: false }, // what earlier runs found, how each went, and whether a paid look switch was ever confirmed
+    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false }, // what earlier runs found, the level each milestone was last reached at, how each run went, and whether a paid look switch was ever confirmed
+    flow: [], // per room, seconds it has held Flawless's busy rule in a row (see flowOK)
     smog: 0, // smog made a second, smoothed (pollution only)
     pw: { use: 0, gen: 0, ot: 0 }, // `ot`: seconds overloaded toward the next trip check (see TRIP); power drawn and made (generators and panels) a second, in kW, smoothed (power only)
     seed: { money: 0, rp: 0 }, // what this run started with besides the usual (see seedOf), for the ledger
@@ -1129,6 +1130,24 @@ function bestGrade(s) {
   return g + 1;
 }
 const legends = s => s.staff.filter(a => a.rar === RARITY.length - 1).length;
+/* Flawless, one per room you can buy: at least `need[r]` machines of that many kinds, averaging `load`% busy for `hold`
+   seconds in a row. Kinds rule out one long line of the same machine; `s.flow[r]` is how long the room has held it. */
+const FLAWLESS = { hold: 300, load: 95, need: [[6, 3], [12, 4], [18, 6], [24, 8], [30, 10], [36, 12], [40, 14], [45, 16]] };
+function roomFlow(s, r) {
+  let sum = 0, n = 0;
+  const kinds = new Set();
+  for (const c of s.rooms[r] || []) if (c && isMachine(c.t)) { sum += load(c); n++; kinds.add(c.t); }
+  return { n, kinds: kinds.size, load: n ? Math.floor(sum / n * 100 + 1e-6) : 0 };
+}
+const flowOK = (s, r) => { const f = roomFlow(s, r), [n, k] = FLAWLESS.need[r] || [Infinity, 0]; return f.n >= n && f.kinds >= k && f.load >= FLAWLESS.load; };
+const flawlessAny = s => ROOMS.some(def => s.mile['flawless_' + def.id]);
+/* Wall to wall: every floor tile of the rooms you can buy with something on it. Partitions count as built on, and
+   blasted open they are floor to fill; walls and pillars are not floor. */
+const floorTiles = r => ROOMS[r].plan.join('').replace(/[#o]/g, '').length;
+const FLOOR_TILES = ROOMS.slice(0, BUYABLE).reduce((n, _, r) => n + floorTiles(r), 0);
+const filled = s => s.rooms.slice(0, BUYABLE).reduce((n, cells, r) => n + cells.slice(0, ROOMS[r].w * ROOMS[r].h).filter(c => c && c.t !== 'wall' && c.t !== 'pillar').length, 0);
+// Mastery: a kind of machine tuned all the way, fine tuning included. A collection in the journal, not a milestone.
+const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine;
 
 /* Milestones. Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
    shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
@@ -1149,7 +1168,8 @@ const MILESTONES = [
   Object.assign(Mi('pristine', '%', s => [s.best, 85], after('fine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
   Mi('star', '', s => [s.staff.some(a => a.rar === RARITY.length - 1) ? 1 : 0, 1], after('payroll'), { bonus: { rp: 0.1 } }),
   Mi('waste', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], s => !!s.research.recycling, { bonus: { speed: 0.05 } }),
-  Mi('flawless', '%', s => [roomLoad(s, 20), 95], after('clock'), { bonus: { speed: 0.1 } }),
+  ...ROOMS.slice(0, BUYABLE).map((def, r) => Mi('flawless_' + def.id, 's', s => [Math.min(FLAWLESS.hold, Math.floor(s.flow[r] || 0)), FLAWLESS.hold],
+    s => s.rooms.length > r && !!s.mile.clock, { bonus: { speed: 0.02 } })),
   Mi('professor', '', s => [researched(s), 15], after('scholar'), { bonus: { rp: 0.15 } }),
   Mi('tycoon', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
   Mi('automaton', '', s => [s.made.robot || 0, 1], s => !!s.research.robotics, { bonus: { speed: 0.05 } }),
@@ -1161,7 +1181,7 @@ const MILESTONES = [
   Mi('mass', '', s => [goodsMade(s), 1e7], after('line'), { bonus: { speed: 0.05 } }),
   Object.assign(Mi('topgrade', '', s => [bestGrade(s), MAX_GRADE + 1], after('pristine'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Object.assign(Mi('perfect', '%', s => [s.best, 100], after('pristine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
-  Mi('symphony', '%', s => [roomLoad(s, 40), 97], after('flawless'), { bonus: { speed: 0.1 } }),
+  Mi('symphony', '%', s => [roomLoad(s, 40), 97], flawlessAny, { bonus: { speed: 0.1 } }),
   Mi('perfectionist', '', s => [maxTune(s), TUNE.max], after('tinker'), { bonus: { speed: 0.05 } }),
   Mi('clockmaker', '', s => [tunedTo(s, 5), kindsOf(s).length], after('perfectionist'), { bonus: { speed: 0.1 } }),
   Mi('virtuoso', '', s => [tunedTo(s, TUNE.max), kindsOf(s).length], after('clockmaker'), { bonus: { value: 0.2 } }),
@@ -1169,6 +1189,7 @@ const MILESTONES = [
   Mi('dreamteam', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
   Mi('estate', '', s => [Math.min(s.rooms.length, BUYABLE), BUYABLE], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
   Mi('openplan', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
+  Mi('walltowall', '', s => [filled(s), FLOOR_TILES], after('estate'), { bonus: { value: 0.05 } }),
   Mi('nightowl', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
   Mi('collector', '', s => [goodsSeen(s), Object.keys(ITEMS).length], s => goodsSeen(s) >= 20, { bonus: { value: 0.05 } }),
   Mi('polymath', '', s => [researched(s), ideas(s).length], after('professor'), { bonus: { rp: 0.2 } }),
@@ -1325,6 +1346,7 @@ function prestige(s, keep = [], now = 0, force = false) {
     goods: union(L.goods, Object.keys(ITEMS).filter(it => seen(s, it))),
     ideas: union(L.ideas, RESEARCH.filter(t => ['done', 'open', 'known'].includes(ideaState(s, t))).map(t => t.id)),
     miles: union(L.miles, Object.keys(s.mile)),
+    mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share }]),
     skinWarned: L.skinWarned,
   };
@@ -2532,6 +2554,7 @@ function createSim(s) {
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
+    if (s.tick % 10 === 0) for (let r = 0; r < Math.min(BUYABLE, s.rooms.length); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
     const tick = s.tick, step = beltSpeed(s) * DT, slots = slotsOf(s), src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
@@ -2825,9 +2848,15 @@ function revive(raw) {
   if (!counts(s.tripped)) s.tripped = {}; // not in TALLIES, so a save from before trips still loads
   s.seed = s.seed && [s.seed.money, s.seed.rp].every(n => Number.isFinite(n) && n >= 0) ? { money: s.seed.money, rp: s.seed.rp } : { money: 0, rp: 0 };
   s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen), ot: Number.isFinite(s.pw.ot) ? Math.min(TRIP.every, Math.max(0, s.pw.ot)) : 0 } : { use: 0, gen: 0, ot: 0 };
+  // One Flawless became one per room: a factory that had it has the Garage's.
+  const was = id => id === 'flawless' ? 'flawless_garage' : id, isMile = id => MILESTONES.some(m => m.id === id);
+  if (s.mile.flawless) { delete s.mile.flawless; s.mile.flawless_garage = 1; }
+  s.flow = Array.isArray(raw.flow) ? raw.flow.slice(0, BUYABLE).map(n => Number.isFinite(n) && n >= 0 ? n : 0) : [];
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
+  const lm = L.mile && typeof L.mile === 'object' ? L.mile : {};
   s.legacy = { goods: ids(L.goods, it => own(ITEMS, it)), ideas: ids(L.ideas, id => RESEARCH.some(t => t.id === id)),
-    miles: ids(L.miles, id => MILESTONES.some(m => m.id === id)),
+    miles: ids(Array.isArray(L.miles) ? L.miles.map(was) : [], isMile),
+    mile: Object.fromEntries(Object.entries(lm).map(([id, n]) => [was(id), n]).filter(([id, n]) => isMile(id) && int(n, 999))),
     runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite)) : [],
     skinWarned: L.skinWarned === true };
   if (!int(s.skinBuys, 999)) s.skinBuys = 0;
@@ -2925,7 +2954,7 @@ function revive(raw) {
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
-  MILESTONES, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
+  MILESTONES, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,

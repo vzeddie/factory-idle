@@ -308,16 +308,20 @@ function pace(opts = {}) {
   }
   /* Milestones that look at the floor see stand-ins: the purchasers on their contracts, and machines kept busy. */
   function syncFloor() {
-    const total = s.rooms.reduce((t, _, r) => t + OPEN[r], 0);
+    const total = s.rooms.reduce((t, _, r) => t + OPEN[r], 0), kinds = KINDS.filter(k => F.unlocked(s, k)); // a real chain mixes every kind it has
     s.rooms = s.rooms.map((_, r) => {
       const cells = F.emptyRoom(r, s.open[r]), share = OPEN[r] / total;
+      // Once every room is bought, a strong player paints the floor left over with belts (Wall to wall; the cost is
+      // nothing by then). Stand-ins go past the room's own tiles, where Wall to wall doesn't look.
+      if (s.mile.estate && r < F.BUYABLE) cells.forEach((c, i) => { if (!c) cells[i] = { t: 'belt' }; });
       for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
-      for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
+      for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: kinds[k % kinds.length] || 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
       if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
       if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
       return cells;
     });
     s.staff = [...Array(legends)].map((_, k) => ({ id: k, rar: F.RARITY.length - 1, perks: [] }));
+    s.flow = s.rooms.map((_, r) => F.flowOK(s, r) ? F.FLAWLESS.hold : 0); // stand-ins hold steady, so a room that passes has passed for long enough
   }
 
   /* ---- what money can buy, and how fast each pays back ---- */

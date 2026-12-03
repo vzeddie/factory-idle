@@ -29,7 +29,10 @@ function lateGame() {
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
   s.legacy.runs.push({ level: F.LEVELS.length - 1, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5 });
-  s.legacy.miles = Object.keys(s.mile);
+  // Earlier runs reached more than this one, so the journal shows greyed milestones from them too.
+  s.legacy.miles = F.MILESTONES.slice(0, 45).map(m => m.id); s.legacy.mile = Object.fromEntries(s.legacy.miles.map(id => [id, F.LEVELS.length - 1]));
+  for (const def of F.ROOMS) delete s.mile['flawless_' + def.id]; // in sight, with how each room stands now
+  s.tune.crucible = F.TUNE.max + F.TUNE.fine; // a mastered kind, with its mark on the floor
   let n = 7; const rng = () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
   for (let k = 0; k < 10; k++) s.staff.push(Object.assign(F.makeStaff(s, k % 5, rng), { paid: 100 }));
   s.applicants = [0, 2, 4].map(r => F.makeStaff(s, r, rng));
