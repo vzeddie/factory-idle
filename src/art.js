@@ -845,6 +845,10 @@ function mode(g, op) {
     for (const x of [9, 13]) for (let k = 0; k < 3; k++) { px(g, x + k, 1 + k, 1, 1, '#ff7a1a'); px(g, x + k, 5 - k, 1, 1, '#ff7a1a'); }
   }
 }
+/* A machine of a fully tuned kind (Mastery): a small gold bar, bottom centre. */
+function mastery(g) {
+  px(g, 8, T - 5, 9, 5, LINE); px(g, 9, T - 4, 7, 3, '#ffd23f'); px(g, 10, T - 4, 2, 1, '#fff6c4');
+}
 /* A tiny padlock in the top-left corner: this belt or splitter was set by hand. */
 function lock(g) {
   px(g, 0, 2, 6, 6, LINE); px(g, 1, 0, 4, 3, LINE); px(g, 2, 1, 2, 2, '#c9c6d6');
@@ -1037,7 +1041,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;

@@ -682,7 +682,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
   const ids = new Set();
   for (const m of F.MILESTONES) {
     assert(!ids.has(m.id), m.id); ids.add(m.id);
-    assert(m.n && m.goal && ['', '$', '%'].includes(m.unit), m.id);
+    assert(m.n && m.goal && ['', '$', '%', 's'].includes(m.unit), m.id);
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
@@ -699,7 +699,52 @@ test('a room kept busy earns Clockwork and its speed bonus', () => {
   assert(F.roomLoad(s, 8) >= 95, 'load ' + F.roomLoad(s, 8)); assert.strictEqual(F.roomLoad(s, 9), 0);
   assert(F.discover(s).some(n => n.id === 'clock'));
   near(F.craftRate(s, 'smelter', null) / before, 1.05, 1e-9);
-  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless')));
+  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless_garage')));
+});
+test('Flawless is one per room: enough machines of enough kinds, 95% busy for 5 minutes in a row', () => {
+  const s = rich(), garage = F.MILESTONES.find(m => m.id === 'flawless_garage');
+  for (let y = 0; y < 6; y++) { dig(s, 0, y, E, y < 3 ? 'iron_ore' : 'sand'); put(s, 1, y, y < 3 ? 'smelter' : 'kiln', E); put(s, 2, y, 'seller', 3); }
+  const sim = F.createSim(s);
+  sim.run(400);
+  const f = F.roomFlow(s, 0);
+  assert(f.n === 6 && f.kinds === 2 && f.load >= 95, JSON.stringify(f));
+  assert(!F.flowOK(s, 0) && !s.flow[0] && !s.mile.flawless_garage, 'busy, but two kinds are not a chain');
+  const need = F.FLAWLESS.need[0]; F.FLAWLESS.need[0] = [6, 2];
+  try {
+    sim.run(250); assert(Math.abs(s.flow[0] - 250) < 1.5, 'the clock counts seconds: ' + s.flow[0]);
+    assert(!F.discover(s).some(n => n.id === 'flawless_garage'), 'not before 5 minutes');
+    assert(F.remove(s, 0, at(1, 0)).ok); sim.run(2); assert.strictEqual(s.flow[0], 0, 'and starts again when the room drops out');
+    put(s, 1, 0, 'smelter', E); sim.run(330);
+    assert(F.discover(s).some(n => n.id === 'flawless_garage')); assert.deepStrictEqual(garage.progress(s), [300, 300]);
+  } finally { F.FLAWLESS.need[0] = need; }
+  assert.strictEqual(F.FLAWLESS.need.length, F.BUYABLE, 'one rule per room you can buy, the hidden room aside');
+  assert(!F.MILESTONES.some(m => m.id === 'flawless_hidden'));
+});
+test('Wall to wall counts built-on tiles of the rooms you can buy, partitions included', () => {
+  const s = rich(), w = F.MILESTONES.find(m => m.id === 'walltowall');
+  const [have0, need] = w.progress(s);
+  assert.strictEqual(need, F.FLOOR_TILES); assert.strictEqual(have0, 0, 'the Garage has no partitions');
+  put(s, 3, 3, 'belt', E); assert.strictEqual(w.progress(s)[0], 1);
+  s.rooms[0] = s.rooms[0].map(c => c || { t: 'belt', d: 1, q: [] }); // every Garage tile
+  assert.strictEqual(w.progress(s)[0], F.ROOMS[0].w * F.ROOMS[0].h);
+  const t = rich(F.BUYABLE); t.rooms = t.rooms.map(cells => cells.map(c => c || { t: 'belt', d: 1, q: [] }));
+  assert.deepStrictEqual(w.progress(t), [need, need], 'standing partitions count, walls and pillars are not floor');
+});
+test('a fully tuned kind of machine is mastered', () => {
+  const s = rich(); s.tune.smelter = F.TUNE.max; assert(!F.mastered(s, 'smelter'));
+  s.tune.smelter = F.TUNE.max + F.TUNE.fine; assert(F.mastered(s, 'smelter') && !F.mastered(s, 'kiln'));
+});
+test('the old Flawless becomes Flawless: Garage, and earlier runs remember the level a milestone was reached at', () => {
+  const s = rich(); s.mile.flawless_garage = 1; s.mile.black = 1;
+  const raw = JSON.parse(JSON.stringify(s)); delete raw.mile.flawless_garage; raw.mile.flawless = 1; delete raw.flow;
+  raw.legacy = { goods: [], ideas: [], miles: ['flawless', 'black'], mile: { flawless: 2, black: 'x' }, runs: [] };
+  const back = F.revive(raw);
+  assert(back.mile.flawless_garage && !back.mile.flawless); assert.deepStrictEqual(back.flow, []);
+  assert.deepStrictEqual(back.legacy.miles, ['flawless_garage', 'black']); assert.deepStrictEqual(back.legacy.mile, { flawless_garage: 2 });
+  s.prestige = 3;
+  const n = F.prestige(s, [], 0, true).state; assert(n.legacy.mile.black === 3 && n.legacy.mile.flawless_garage === 3);
+  n.mile.black = 1; assert.strictEqual(F.prestige(n, [], 0, true).state.legacy.mile.black, 4, 'the latest run it was reached in');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(n))).legacy.mile.black, 3, 'and it survives a save');
 });
 test('a starved room does not count as busy', () => {
   const s = rich();

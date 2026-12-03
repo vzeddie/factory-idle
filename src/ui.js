@@ -217,6 +217,7 @@ function draw(alpha, time) {
     at(i, () => {
       if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (c.op) A.mode(sg, c.op);
+      if (F.isMachine(c.t) && F.mastered(S, c.t)) A.mastery(sg);
       if (ui.warn) {
         if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
         if (mods[i]) { if (mods[i].by.some(b => !b.flaw)) A.boost(sg); if (mods[i].by.some(b => b.flaw)) A.flawMark(sg); }
@@ -1697,23 +1698,36 @@ function bookBody() {
       F.seen(S, k) && factOf(k) && tipBtn(factOf(k), null, factNote(k))))));
   return out;
 }
-const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : fmt(n);
+/* Mastery: each kind of machine tuned all the way, as a collection. Locked kinds stay out of the grid but count. */
+function mastery() {
+  const kinds = Object.keys(MACHINES).filter(k => F.live(S, MACHINES[k])), top = F.TUNE.max + F.TUNE.fine;
+  return [el('h3', {}, 'Mastery'), el('p', { class: 'dim' }, `${kinds.filter(k => F.mastered(S, k)).length} of ${kinds.length} {machine/s} tuned to level ${top}. A mastered {machine} shows a gold mark on the {floor}.`),
+    el('div', { class: 'goods-grid' }, kinds.filter(k => F.unlocked(S, k)).map(k => el('span', { class: F.mastered(S, k) ? 'mastered' : 'unknown' }, buildIcon(k, 28), MACHINES[k].n, el('span', { class: 'dim' }, `${S.tune[k] || 0}/${top}`))))];
+}
+const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : unit === 's' ? clock(n) : fmt(n);
+// For a Flawless milestone, how its room stands now, so a timer stuck at 0:00 says why.
+const flowNow = m => { const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= S.rooms.length) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
 const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
 function goalsBody() {
-  const list = F.goals(S), done = list.filter(m => S.mile[m.id]), sight = list.filter(m => !S.mile[m.id] && F.mileShown(S, m));
+  // Milestones reached in an earlier run but not yet in this one show greyed, with how to reach them again.
+  const list = F.goals(S), done = list.filter(m => S.mile[m.id]), before = m => !S.mile[m.id] && S.legacy.miles.includes(m.id);
+  const sight = list.filter(m => !before(m) && !S.mile[m.id] && F.mileShown(S, m)), earlier = list.filter(before);
   const goal = m => {
-    const [have, need] = m.progress(S);
-    return el('div', { class: 'card' },
+    const [have, need] = m.progress(S), lvl = S.legacy.mile[m.id], now = flowNow(m);
+    return el('div', { class: before(m) ? 'card earlier' : 'card' },
       el('div', { class: 'row' }, el('h3', { class: 'grow' }, m.n), el('span', { class: 'tag', 'data-mile': m.id }, mileText(m))),
+      before(m) && el('p', { class: 'dim' }, `Earned in an earlier run${lvl !== undefined ? ` (prestige ${lvl})` : ''}`),
       el('p', {}, m.goal), el('div', { class: 'meter' }, el('i', { 'data-mile': m.id, style: `width:${pct(Math.min(1, have / need))}` })),
+      now && el('p', { class: 'dim', 'data-now': m.id }, now),
       el('p', { class: 'dim' }, 'Reward: ' + (S.legacy.miles.includes(m.id) ? gifts(m.gives).join(', ') : '???')));
   };
   const reached = m => el('div', { class: 'card done' }, el('h3', {}, '★ ' + m.n), el('p', { class: 'dim' }, m.goal), el('p', { class: 'gift' }, gifts(m.gives).join(', ')));
-  const hidden = list.length - done.length - sight.length;
+  const hidden = list.length - done.length - sight.length - earlier.length;
   return [prestigeCard(), completionCard(), el('p', { class: 'dim' }, `{Milestone/s} reached: ${done.length} of ${list.length}`),
     sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
+    earlier.length && el('h3', {}, 'From earlier runs'), ...earlier.map(goal),
     done.length && el('h3', {}, 'Reached'), ...done.slice().reverse().map(reached),
-    hidden > 0 && el('p', { class: 'dim' }, `${hidden} more not yet in sight.`)];
+    hidden > 0 && el('p', { class: 'dim' }, `${hidden} more not yet in sight.`), ...mastery()];
 }
 /* ---- prestige ---- */
 const many = (n, word) => `${fmt(n)} ${n === 1 ? word : FW.pluralOf(word)}`; // word may be a token: '{room}' makes '{room}s'
@@ -2275,6 +2289,7 @@ function liveMeters() {
     const m = F.MILESTONES.find(x => x.id === e.dataset.mile), [have, need] = m.progress(S);
     if (e.tagName === 'I') e.style.width = pct(Math.min(1, have / need)); else e.textContent = mileText(m);
   }
+  for (const e of box.querySelectorAll('[data-now]')) e.textContent = tr(flowNow(F.MILESTONES.find(x => x.id === e.dataset.now)));
   for (const e of box.querySelectorAll('[data-wait]')) e.textContent = clock(S.wait);
   for (const e of box.querySelectorAll('[data-rewait]')) e.textContent = clock(S.reroll.wait);
   const done = box.querySelectorAll('[data-done]');
