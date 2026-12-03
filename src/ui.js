@@ -34,7 +34,7 @@ const ui = {
 const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
 A.showStash(ui.heldMeters);
 $('app').dataset.side = ui.menuLeft ? 'left' : 'right';
-WIDE.addEventListener('change', () => { if (ui.panel === 'menu') renderPanel(); });
+WIDE.addEventListener('change', () => { if (!S) return; renderSheet(); if (ui.panel === 'menu') renderPanel(); });
 
 /* ================= formatting and DOM ================= */
 const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
@@ -955,23 +955,30 @@ function renderTools() {
 function pickCard(t, name, cost, pressed, onclick, ore, extra) {
   return btn([buildIcon(t, 40, ore), el('span', { class: 'name' }, name), el('small', {}, money(cost)), extra], onclick, { class: 'pick', 'aria-pressed': String(pressed), 'data-cost': cost, 'data-pick': ore || t });
 }
+// On a wide screen the sheet never closes: with no menu picked it lists every menu, a palette filling the column.
 function renderSheet() {
   const box = $('sheet'), menu = MENUS.find(m => m.id === ui.menu);
-  box.hidden = !menu;
-  if (!menu) return;
+  box.hidden = !menu && !WIDE.matches;
+  if (box.hidden) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
   const card = t => pickCard(t, F.BUILD[t].n, F.BUILD[t].cost, ui.tool === t, () => setTool(t), null,
     F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t))] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
-  const kids = [];
-  if (menu.id === 'ores') kids.push(grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
-  else if (menu.id === 'make') {
-    for (const [group, title] of F.GROUPS) {
-      const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
-      if (list.length) kids.push(el('h3', {}, title), grid(list.map(card)));
+  const kids = [], all = !menu;
+  for (const m of menu ? [menu] : MENUS) {
+    const title = all && m.id !== 'make' && el('h3', {}, FW.word('menu', m.id)); // Make's groups head themselves
+    if (m.id === 'ores') kids.push(title, grid(F.oreList(S).map(o => pickCard('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
+    else if (m.id === 'make') {
+      for (const [group, title] of F.GROUPS) {
+        const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
+        if (list.length) kids.push(el('h3', {}, title), grid(list.map(card)));
+      }
+    } else {
+      const list = m.list().filter(t => F.unlocked(S, t));
+      if (list.length) kids.push(title, grid(list.map(card)));
     }
-  } else kids.push(grid(menu.list().filter(t => F.unlocked(S, t)).map(card)));
+  }
   const top = box.scrollTop;
-  box.replaceChildren(...kids); box.scrollTop = top;
+  box.replaceChildren(...kids.filter(Boolean)); box.scrollTop = top;
 }
 /* ---- undo ---- */
 // Each touch starts by noting the floor; once it has been handled, whatever tiles it changed become one undoable

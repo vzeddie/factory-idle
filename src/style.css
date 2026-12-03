@@ -405,7 +405,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
   #lower { grid-area: lower; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; border-top: 0; }
   #app:not([data-side="left"]) #lower { border-left: 2px solid var(--line); }
   #app[data-side="left"] #lower { border-right: 2px solid var(--line); }
-  #sheet { max-height: calc(100% - 57px); }
+  /* The sheet is always up here (see renderSheet): it fills the column above the hints and tools, covering neither. */
+  #sheet { position: static; flex: 1; min-height: 0; max-height: none; border-top: 0; box-shadow: none; }
   #panel { width: var(--side-w); }
   #app:not([data-side="left"]) #panel { left: auto; }
   #app[data-side="left"] #panel { right: auto; }
