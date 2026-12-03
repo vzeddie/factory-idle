@@ -55,6 +55,8 @@ function fmt(n) {
   return (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2)) + SUFFIX[k];
 }
 const money = n => FW.cash(fmt(n));
+const priceText = n => n % 1 ? FW.cash(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : money(n); // the lift sale's cent shows
+const saleTag = t => t === 'lift' && F.onSale(S) && el('span', { class: 'sale' }, 'On Sale!');
 const cash = text => FW.cash(text); // a figure already formatted, as the skin shows money
 const rp = text => text + ' ' + FW.rpUnit(); // research points, as the skin calls them
 const who = a => FW.staffName(a.name); // a save keeps the industrial name: show the skin's
@@ -594,7 +596,7 @@ function tap(i) {
   if (c) return select(r, i);
   if (ui.tool === 'lift') {
     const cost = F.price(S, 'lift', null, r, ui.liftTo);
-    if (S.money < cost) return toast('Need ' + money(cost));
+    if (S.money < cost) return toast('Need ' + priceText(cost));
     ui.lift = { r, i, to: ui.liftTo }; ui.room = ui.liftTo; buzz();
     renderRooms(); renderContext(); return;
   }
@@ -1005,7 +1007,7 @@ function renderTools() {
     }));
 }
 function pickCard(t, name, cost, pressed, onclick, ore, extra) {
-  return btn([buildIcon(t, 40, ore), el('span', { class: 'name' }, name), el('small', {}, money(cost)), extra], onclick, { class: 'pick', 'aria-pressed': String(pressed), 'data-cost': cost, 'data-pick': ore || t });
+  return btn([buildIcon(t, 40, ore), el('span', { class: 'name' }, name), el('small', {}, priceText(cost)), saleTag(t), extra], onclick, { class: 'pick', 'aria-pressed': String(pressed), 'data-cost': cost, 'data-pick': ore || t });
 }
 // On a wide screen the sheet never closes: with no menu picked it lists every menu, a palette filling the column.
 function renderSheet() {
@@ -1186,7 +1188,7 @@ function renderContext() {
   } else if (t === 'lift') {
     const others = [ui.room - 1, ui.room + 1].filter(k => S.rooms[k]);
     if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
-    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, money(F.price(S, 'lift', null, ui.room, ui.liftTo)))), tipBtn(TOOL_HINT.lift, 'chip'));
+    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, priceText(F.price(S, 'lift', null, ui.room, ui.liftTo)), saleTag('lift'))), tipBtn(TOOL_HINT.lift, 'chip'));
   } else if (t === 'erase') {
     kids.push(...[['all', 'Everything'], ['belts', '{Belt/s} only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
       ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
@@ -1752,9 +1754,9 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
-const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
+const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
   const out = [];
@@ -1762,6 +1764,7 @@ function gifts(g) {
   for (const id of [].concat(g.up || [], g.ups || [])) out.push('New {upgrade}: ' + F.REPEAT.find(u => u.id === id).n);
   if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} {smog}` : k === 'power' ? `−${pct(g.bonus[k])} {power} drawn`
     : k === 'wear' ? `−${pct(g.bonus[k])} speed lost to {wear}` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
+  if (!out.length) out.push('Bragging rights'); // the look achievements
   return out;
 }
 const unlocks = t => el('div', { class: 'unlocks' },
@@ -1837,7 +1840,7 @@ function mastery() {
 }
 const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : unit === 's' ? clock(n) : fmt(n);
 // For a Flawless milestone, how its room stands now, so a timer stuck at 0:00 says why.
-const flowNow = m => { const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= S.rooms.length) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
+const flowNow = m => { if (m.id === 'redline') { const sup = F.supplied(S); return S.pw.use > 0 && sup > 0 ? `Now: ${Math.floor(S.pw.use / sup * 100)}% of your {power} in use` : ''; } const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= S.rooms.length) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
 const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
 function goalsBody() {
   // Milestones reached in an earlier run but not yet in this one show greyed, with how to reach them again.
@@ -2303,6 +2306,11 @@ function menuBody() {
   out.push(el('h3', {}, 'Settings'),
     ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
     el('div', { class: 'row' }, btn('Accessibility ›', () => { ui.access = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
+  // The lift sale lives in the save, as prices do; greyed until this run has earned it.
+  const earned = F.feature(S, 'liftsale'), portals = F.MILESTONES.find(m => m.id === 'portals');
+  out.push(el('p', { class: 'dim' }, earned ? '{Build:lift} sale: every {build:lift/l} costs a cent less.' : `{Build:lift} sale: earn ${portals.n} first.`), el('div', { class: 'row' },
+    btn('Off', () => { S.sale = false; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(earned && !F.onSale(S)) }),
+    btn('On', () => { S.sale = true; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(F.onSale(S)) })));
   out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
   if (F.feature(S, 'away')) for (const u of F.AWAY) {
     const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);

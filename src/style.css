@@ -200,6 +200,7 @@ html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 
 .pick > canvas { width: 40px; height: 40px; flex: none; }
 .pick .name { line-height: 1.05; }
 .pick small { font-size: 13px; color: var(--cost); font-variant-numeric: tabular-nums; }
+.sale { font-size: 11px; line-height: 1.2; padding: 0 4px; background: var(--bad); color: #fff; transform: rotate(-4deg); } /* the lift sale's badge */
 .pick.poor small { color: var(--bad); }
 .pick .recipe { font-size: 13px; flex-wrap: wrap; justify-content: center; }
 .pick .recipe canvas { width: 16px !important; height: 16px !important; }

@@ -77,7 +77,7 @@ const ROOMS = [
     '#...........#',
     '##.........##',
   ]),
-  room('hangar', 8000000000, [
+  room('hangar', 8200000000, [
     '##............##',
     '##............##',
     '==............##',
@@ -1089,6 +1089,8 @@ function newState() {
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
     legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {} }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a paid look switch was ever confirmed, and the pressures whose demo line has been laid (see DEMOS)
+    red: 0, // seconds Red Lining has held (see REDLINE)
+    sale: true, // the lift sale, once earned: a setting (see onSale)
     flow: [], // per room, seconds it has held Flawless's busy rule in a row (see flowOK)
     smog: 0, // smog made a second, smoothed (pollution only)
     pw: { use: 0, gen: 0, ot: 0 }, // `ot`: seconds overloaded toward the next trip check (see TRIP); power drawn and made (generators and panels) a second, in kW, smoothed (power only)
@@ -1195,10 +1197,16 @@ const filled = s => s.rooms.slice(0, BUYABLE).reduce((n, cells, r) => n + cells.
 // Mastery: a kind of machine tuned all the way, fine tuning included. A collection in the journal, not a milestone.
 const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine;
 
-/* Milestones. Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
+/* Milestones (the screen calls them achievements; ids and saves keep the old name). Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
    shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
 const Mi = (id, unit, progress, show, gives) => Words.named({ id, unit, progress, show, gives }, 'milestone', id, ['n', 'goal']);
 const after = id => s => !!s.mile[id];
+// Next-door pairs of rooms you can buy joined by at least one lift, for Full chain.
+const chained = s => new Set(s.rooms.flatMap((cells, r) => cells.filter(c => c && c.t === 'lift').map(c => Math.min(r, c.to))).filter(r => r < BUYABLE - 1)).size;
+// The look a save shows: a one-look (bare) build shows its first look whatever the save says.
+const shownSkin = s => Words.SKINS.some(k => k.id === s.skin) ? s.skin : Words.SKINS[0].id;
+// Red Lining: seconds in a row the floor has drawn 95-100% of the power supplied, with no trip (see the tick and tripOne).
+const REDLINE = { hold: 600, low: 0.95, mains: 0.1 }; // mains: what it adds to the mains
 const MILESTONES = [
   Mi('black', '$', s => [s.earned, 250], null, { feature: 'labs' }),
   Mi('supply', '', s => [owned(s, 'buyer'), 4], null, { up: 'buy' }),
@@ -1206,6 +1214,9 @@ const MILESTONES = [
   Mi('payroll', '$', s => [s.earned, 2000], after('black'), { feature: 'staff' }),
   Mi('line', '', s => [goodsMade(s), 1000], after('black'), { up: 'mach' }),
   Mi('elbow', '', s => [s.rooms.length, 2], s => roomShown(s) || s.rooms.length > 1, { feature: 'away' }),
+  Mi('portals', '', s => [Math.min(1, owned(s, 'lift')), 1], s => s.rooms.length > 1, { feature: 'liftsale' }),
+  // One for each room bought after the Annex (Elbow room is the Annex's), shown once the room before it is owned.
+  ...ROOMS.slice(2, BUYABLE).map((def, k) => Mi('room_' + def.id, '', s => [s.rooms.length > k + 2 ? 1 : 0, 1], s => s.rooms.length >= k + 2, { bonus: { speed: 0.02 } })),
   Object.assign(Mi('fine', '%', s => [s.best, 55], after('black'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Mi('clock', '%', s => [roomLoad(s, 8), 90], after('line'), { bonus: { speed: 0.05 } }),
   Mi('scholar', '', s => [researched(s), 6], after('curious'), { bonus: { rp: 0.1 } }),
@@ -1234,6 +1245,9 @@ const MILESTONES = [
   Mi('grandmaster', '', s => [tunedTo(s, TUNE.max + TUNE.fine), kindsOf(s).length], s => feature(s, 'finetune'), { bonus: { speed: 0.15 } }),
   Mi('dreamteam', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
   Mi('estate', '', s => [Math.min(s.rooms.length, BUYABLE), BUYABLE], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
+  Mi('fullchain', '', s => [chained(s), BUYABLE - 1], after('estate'), { bonus: { value: 0.02 } }),
+  // One for each look in this build: own the Foundry (the fourth room) while using it. Nothing but the honour.
+  ...Words.SKINS.map(k => Mi('look_' + k.id, '', s => [s.rooms.length >= 4 && shownSkin(s) === k.id ? 1 : 0, 1], s => s.rooms.length >= 4 && skinOpen(s, k.id), {})),
   Mi('openplan', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
   Mi('walltowall', '', s => [filled(s), FLOOR_TILES], after('estate'), { bonus: { value: 0.05 } }),
   Mi('nightowl', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
@@ -1259,6 +1273,7 @@ const MILESTONES = [
   // Power.
   Object.assign(Mi('lightson', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'power' }),
   Object.assign(Mi('sunny', '', s => [owned(s, 'solar'), 40], s => !!s.research.solar, { bonus: { speed: 0.03 } }), { mech: 'power' }),
+  Object.assign(Mi('redline', 's', s => [Math.min(REDLINE.hold, Math.floor(s.red || 0)), REDLINE.hold], s => s.rooms.length >= 3, { bonus: { mains: REDLINE.mains } }), { mech: 'power' }),
   Object.assign(Mi('surplus', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.05 } }), { mech: 'power' }),
   // Rust.
   Object.assign(Mi('spotless', '', s => [s.runs.fresh || 0, 1e4], after('black'), { bonus: { value: 0.05 } }), { mech: 'rust' }),
@@ -1273,7 +1288,7 @@ const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s
 const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= need; };
 /* What research and milestones add on top of everything else, as fractions. */
 function bonuses(s) {
-  const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0, power: 0, gen: 0, wear: 0 }; // smog: less made; air: more cleared; power: less drawn; gen: more made; wear: less speed lost
+  const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0, power: 0, gen: 0, wear: 0, mains: 0 }; // smog: less made; air: more cleared; power: less drawn; gen: more made; wear: less speed lost; mains: more from the mains
   const add = x => { if (x) for (const k in x) b[k] += x[k]; };
   for (const t of RESEARCH) if (t.bonus && s.research[t.id] && live(s, t)) add(t.bonus);
   for (const m of MILESTONES) if (m.gives.bonus && s.mile[m.id]) add(m.gives.bonus);
@@ -1284,9 +1299,10 @@ const feature = (s, f) => RESEARCH.some(t => t.feature === f && s.research[t.id]
 /* Everything there is to get, as [name, have, of]: finishing the game is having all of it. */
 function completion(s) {
   const kinds = kindsOf(s).length, cap = TUNE.max + TUNE.fine;
+  const counted = goals(s).filter(m => !m.id.startsWith('look_') || skinOpen(s, m.id.slice(5))); // a locked look's achievement can't be had yet
   const parts = [
     [Words.word('part', 'research'), researched(s), ideas(s).length],
-    [Words.word('part', 'miles'), goals(s).filter(m => s.mile[m.id]).length, goals(s).length],
+    [Words.word('part', 'miles'), counted.filter(m => s.mile[m.id]).length, counted.length],
     [Words.word('part', 'goods'), goodsSeen(s), Object.keys(ITEMS).length],
     [Words.word('part', 'rooms'), Math.min(s.rooms.length, BUYABLE), BUYABLE], // the hidden room is a secret: it never counts
     [Words.word('part', 'walls'), blasted(s), PARTITIONS],
@@ -1453,7 +1469,10 @@ const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
 const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'solar', 'generator', 'rebooter', 'scrubber', 'depot'];
 const liftCost = (r, to) => Math.round(0.02 * Math.max(ROOMS[r].cost, ROOMS[to].cost));
 const roomPrice = (t, r) => BY_ROOM.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
-const price = (s, t, ore, r = 0, to = r > 0 ? r - 1 : 1) => Math.round((t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : t === 'lift' ? liftCost(r, to) : roomPrice(t, r)) * (1 - charterSum(s, 'cost', 'build')));
+// The lift sale (Now you're thinking with portals!): a cent off every lift, while the setting is on.
+const onSale = s => feature(s, 'liftsale') && s.sale !== false;
+const sale = (s, t) => t === 'lift' && onSale(s) ? 0.01 : 0;
+const price = (s, t, ore, r = 0, to = r > 0 ? r - 1 : 1) => Math.round((t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : t === 'lift' ? liftCost(r, to) : roomPrice(t, r)) * (1 - charterSum(s, 'cost', 'build'))) - sale(s, t);
 // A room's price, and a research's in RP, under the charter.
 const roomCost = (s, k) => Math.round(ROOMS[k].cost * (1 - charterSum(s, 'cost', 'room')));
 const ideaCost = (s, t) => Math.round(t.cost * (1 - charterSum(s, 'cost', 'research')));
@@ -1759,7 +1778,7 @@ function move(s, r, i, r2, i2) {
   if (r2 !== r && (c.t === 'lift' || c.t === 'exit' || BY_ROOM.includes(c.t))) { // another room, another price: settle the difference
     const pair = c.t === 'lift' ? [r2, c.to] : c.t === 'exit' ? [c.from, r2] : null, owner = c.t === 'exit' ? s.rooms[c.from][c.at] : c;
     if (pair && Math.abs(pair[0] - pair[1]) !== 1) return no('{Build:lift/s} only join next-door {room/s}');
-    const now = pair ? liftCost(...pair) : roomPrice(c.t, r2), due = now - refundOf(s, owner);
+    const now = pair ? liftCost(...pair) - sale(s, 'lift') : roomPrice(c.t, r2), due = now - refundOf(s, owner);
     if (s.money < due) return no('Need ' + Words.cash(due));
     pay(s, due, 'build'); owner.paid = now;
   }
@@ -2153,7 +2172,7 @@ const POWER = {
 function mains(s, R = roomsOf(s)) { // a Grid boss on staff raises their room's
   let n = 0;
   for (let r = 0; r < s.rooms.length; r++) n += (AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (1 + (R && R[r] ? R[r].mains : 0));
-  return n * POWER.mains;
+  return n * POWER.mains * (1 + (s.mile.redline ? REDLINE.mains : 0)); // Red Lining's bonus, read here rather than through bonuses(), which is slow for every tick
 }
 /* What a building draws (kW) while it works, before research. */
 const drawOf = t => isMachine(t) ? POWER.run[MACHINES[t].group] : t === 'buyer' ? POWER.buy : own(BURNERS, t) && t !== 'generator' ? POWER.burner : 0;
@@ -2177,7 +2196,7 @@ function tripOne(s) {
   }));
   if (!sum) return null;
   const x = random(s) * sum, c = pick.find(([n]) => x < n)[1];
-  c.trip = TRIP.time; bump(s.tripped, c.t);
+  c.trip = TRIP.time; bump(s.tripped, c.t); s.red = 0;
   return c;
 }
 /* Restart a tripped purchaser or machine by hand: free, whenever (paused too). */
@@ -2968,6 +2987,7 @@ function createSim(s) {
     if (s.charter || s.tick % 10 === 0) charterPass(s, s.charter ? DT : 10 * DT); // the charter's clock; a run without one checks now and then whether it has Charters on
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
     if (s.tick % 10 === 0) for (let r = 0; r < Math.min(BUYABLE, s.rooms.length); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
+    if (s.tick % 10 === 0) { const sup = supplied(s, R); s.red = sim.powered && s.pw.use >= REDLINE.low * sup && s.pw.use <= sup && s.pw.use > 0 ? (s.red || 0) + 10 * DT : 0; } // Red Lining's
     const tick = s.tick, step = beltSpeed(s) * DT, slots = slotsOf(s), src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
@@ -3280,6 +3300,8 @@ function revive(raw) {
   // One Flawless became one per room: a factory that had it has the Garage's.
   const was = id => id === 'flawless' ? 'flawless_garage' : id, isMile = id => MILESTONES.some(m => m.id === id);
   if (s.mile.flawless) { delete s.mile.flawless; s.mile.flawless_garage = 1; }
+  if (!(Number.isFinite(s.red) && s.red >= 0)) s.red = 0;
+  s.sale = raw.sale !== false;
   s.flow = Array.isArray(raw.flow) ? raw.flow.slice(0, BUYABLE).map(n => Number.isFinite(n) && n >= 0 ? n : 0) : [];
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
   const lm = L.mile && typeof L.mile === 'object' ? L.mile : {};
@@ -3399,7 +3421,7 @@ function revive(raw) {
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
-  MILESTONES, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
+  MILESTONES, REDLINE, onSale, chained, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
