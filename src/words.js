@@ -177,6 +177,7 @@ const DICT = {
     undo2: ['Second thoughts', 'Rollback', 'Second sight', 'Rethinking', 'Second looks', 'Safety stops', 'Retakes', 'Second looks'],
     retool: ['Retooling', 'Reconfiguring', 'Rebinding', 'Rearranging', 'Re-bedding', 'Re-rigging', 'Rewiring', 'Re-pointing'],
     retool2: ['Retooling II', 'Reconfiguring II', 'Rebinding II', 'Rearranging II', 'Re-bedding II', 'Re-rigging II', 'Rewiring II', 'Re-pointing II'],
+    retool3: ['Retooling III', 'Reconfiguring III', 'Rebinding III', 'Rearranging III', 'Re-bedding III', 'Re-rigging III', 'Rewiring III', 'Re-pointing III'],
     drafting: ['Drafting', 'Schematics', 'Glyph copying', 'Pattern books', 'Planting plans', 'Site maps', 'Chord charts', 'Sky charts'],
     recycling: ['Recycling', 'Reclamation', 'Mending', 'Gleaning', 'Cuttings', 'Fragment rescue', 'Pitch correction', 'Alpha emitters'],
     alloys: ['Alloys', 'Composites', 'Transmutation', 'Ovens', 'Mulching', 'Larval seeding', 'Solos', 'Slow capture'],
