@@ -61,6 +61,20 @@
   --tease: #1e3a22; --tease-edge: #5a8a3a; --tease-ink: #eef8e0; --tease-head: #d8f070; --prestige-edge: #9ad070; --tip: #3a7a3a;
   --graph-grid: #ccd0a8; --graph-text: #3e4a2a; --track: rgba(20, 32, 15, .18);
 }
+/* Living Reef: reef rock, a bleached teak deck and deep-sea blue boards, lit coral and aqua. */
+:root[data-skin="reef"] {
+  --line: #0a1a24; --ink: #12303e; --cream: #e6f2f0; --paper: #f2f4ee;
+  --wood: #a89a7e; --wood-hi: #c8bc9e; --wood-lo: #6e624a; --gold: #ff9a7a; --gold-lo: #c85a46;
+  --dim: #4a6470; --good: #1e7a5a; --bad: #b8283a; --accent: #1a6a8a; --rp: #1a6a8a;
+  --brick-bg: var(--tx-brick, none) #2a3a44; --wood-bg: var(--tx-wood, none) #a89a7e;
+  --board-bg: var(--tx-board, none) #123a52; --paper-bg: var(--tx-paper, none) #f2f4ee;
+  --chrome: #123a52; --wood-top: #e8dcc0; --gold-top: #ffd0c0; --money: #ffd27a; --rp-ink: #9ae8f4;
+  --cream-hi: #fafdfc; --cream-lo: #a8c0c0; --label: #e8f8fa; --card-edge: #b4ccd0; --cost: #24465a; --field: #f8fcfc;
+  --locked: #b8c8c8; --locked-edge: #94a8aa; --locked-ink: #24363e; --clue: #d4e4e4; --clue-edge: #a8bcbe; --clue-ink: #1a4a6a;
+  --well: #2a4450; --buy: #8ab0b4; --buy-lo: #4e7076; --shade: rgba(4, 16, 24, .45); --shade-lo: rgba(4, 16, 24, .3); --scrim: rgba(4, 18, 28, .78);
+  --tease: #123a52; --tease-edge: #3a8aa8; --tease-ink: #e8f8fa; --tease-head: #ffd27a; --prestige-edge: #ff9a7a; --tip: #1a6a8a;
+  --graph-grid: #c0d4d4; --graph-text: #24465a; --track: rgba(10, 26, 36, .18);
+}
 /* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
 :root[data-skin="fantasy"] {
   --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;
