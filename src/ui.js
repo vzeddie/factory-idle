@@ -1515,8 +1515,10 @@ function renderInspector() {
     if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool')) {
       const roles = F.sidesOf(c);
       const tap = k => { // the next role for side k that makes a working machine: alone, or swapped with the side that had it
+        // 'out' comes last: moving the output onto a side always works, so offering it first would hide 'closed'
+        const order = ['in', 'waste', 'closed', 'out'];
         for (let n = 1; n < 4; n++) {
-          const x = ROLES[(ROLES.indexOf(roles[k]) + n) % 4], plain = roles.slice(), o = roles.findIndex((y, j) => j !== k && y === x);
+          const x = order[(order.indexOf(roles[k]) + n) % 4], plain = roles.slice(), o = roles.findIndex((y, j) => j !== k && y === x);
           plain[k] = x;
           const swap = plain.slice(); if (o >= 0) swap[o] = roles[k];
           const p = [plain, swap].find(q => !F.sidesErr(S, c, q));
