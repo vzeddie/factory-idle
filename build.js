@@ -8,7 +8,7 @@ const path = require('path');
 const args = process.argv.slice(2), outAt = args.indexOf('--out');
 const outDir = outAt >= 0 ? path.resolve(args.splice(outAt, 2)[1]) : path.join(__dirname, 'dist');
 const version = args[0] || process.env.VERSION || 'dev';
-if (!/^(dev|v\d+\.\d+)$/.test(version)) throw new Error(`Bad version "${version}": expected vX.Y`);
+if (!/^(dev|v\d+\.\d+(\.\d+)?)$/.test(version)) throw new Error(`Bad version "${version}": expected vX.Y.Z`); // vX.Y: an old tag rebuilt
 // Which commit and day this is, for the About screen and the saves. Rebuilding one commit gives the same file.
 const git = (...a) => { try { return require('child_process').execFileSync('git', a, { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; } };
 const commit = (process.env.GITHUB_SHA || '').slice(0, 7) || git('rev-parse', '--short=7', 'HEAD') || 'unknown';

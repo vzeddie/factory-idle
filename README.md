@@ -8,13 +8,13 @@ The easiest way: open <https://vzeddie.github.io/factory-idle/>. Every push to `
 
 Or download a file:
 
-Download `factory-idle-vX.Y.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
+Download `factory-idle-vX.Y.Z.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
 
-Each release also has `factory-idle-vX.Y-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu lists every skin, unfinished ones included; switching follows the game's rules (paid, and every skin only from prestige 1), so set prestige 1 with the dev tools to try them all. It keeps its own save, separate from the game's, and never uses the account save.
+Each release also has `factory-idle-vX.Y.Z-dev.html`, a dev build for testing the late game: its speed button goes up to 10× without warp, and **Menu → Dev tools** skips ahead an hour, 8 hours or a day at the rate the floor earns, counting goods made, sold and studied as play would. It can also prestige at once without waiting for the Hangar, switch the factory to any prestige level as it stands (to try a mechanic on a layout you already have), or start a fresh factory at any level. Its Menu lists every skin, unfinished ones included; switching follows the game's rules (paid, and every skin only from prestige 1), so set prestige 1 with the dev tools to try them all. It keeps its own save, separate from the game's, and never uses the account save.
 
 Saves from before the rooms were redesigned no longer load if they had bought the Mill or any later room, because those rooms changed shape; an unreadable save is kept in the browser under its own key rather than overwritten. Saves that stayed within the first two rooms still load, and are converted if they come from an older version.
 
-On Android you can install `factory-idle-vX.Y.apk` from the same release instead (allow installs from your browser or file manager when asked). It’s the same game in a bare WebView, with no permissions. Unless the repository has a signing key set up (see below), each release is signed with a different key, so uninstall the old version before installing a new one, and copy your save code first.
+On Android you can install `factory-idle-vX.Y.Z.apk` from the same release instead (allow installs from your browser or file manager when asked). It’s the same game in a bare WebView, with no permissions. Unless the repository has a signing key set up (see below), each release is signed with a different key, so uninstall the old version before installing a new one, and copy your save code first.
 
 ## What's in it
 
@@ -57,6 +57,7 @@ Needs Node. No dependencies.
 ```sh
 node test/engine.test.js   # simulation tests
 node test/bare.test.js     # the bare build: one look, nothing of the others, same saves
+bash test/next-version.test.sh   # the release numbering, against fake tags (offline)
 node build.js              # dist/factory-idle.html and -dev.html, and the bare pair (see Builds)
 node tools/pacing.js       # how long a strong player takes to reach each room and achievement (--all for research too, --prestige 1 for a prestige run, --pressures power,rust for a mix, --every for each pressure's stars and every mix)
 node tools/skin-check.js   # after node build.js: walks every screen in each skin for leftover words (needs Playwright)
@@ -85,17 +86,25 @@ Balance numbers (room plans, item values, recipe times, costs, purity ranges, ra
 | `factory-idle-dev.html` | The same, playing at up to 10x and able to skip ahead, with its own save |
 | `factory-idle-bare.html`, `factory-idle-bare-dev.html` | The same pair with only the first look, Foundry Floor (about 525 KB): for testing mechanics and a smaller file. Same saves as the full pair; a save from another look plays in Foundry Floor and shows in its own look again in the full build |
 
-Releases add the version: `factory-idle-vX.Y.html`, `-dev.html`, `-bare.html`, `-bare-dev.html`. The APK is always the full game.
+Releases add the version: `factory-idle-vX.Y.Z.html`, `-dev.html`, `-bare.html`, `-bare-dev.html`. The APK is always the full game.
 
 ## Releases
 
-Every push to `main` runs the tests, builds the single file and publishes a release. The first is `v0.1`; each later one raises the minor number of the newest major. To start a new major, set the number in `.github/major` (for example to `2`) in the commit that should begin it: its release is `v2.0`, and later pushes count up from there. Tagging `vN.0` by hand also works; the next push to `main` then releases `vN.1`. GitHub sometimes starts a push's run late or not at all: then **Actions → Release → Run workflow** releases `main` as it stands. A run that comes late for a commit already released, or older than the newest release, does nothing.
+Every push to `main` runs the tests, builds the single file and publishes a release, numbered `vX.Y.Z`. Which number goes up comes from the merged pull request's label:
+
+| Label | Bump | For |
+| --- | --- | --- |
+| `release:major` | X: v2.32.1 → v3.0.0 | large changes: expansions, big balance passes, reworked mechanics such as Retooling |
+| `release:minor` | Y: v2.32.1 → v2.33.0 | smaller balances (tuning numbers), cosmetics such as looks, accessibility options |
+| `release:patch` | Z: v2.32.1 → v2.32.2 | small bug fixes and small UI changes |
+
+Claude picks the label when it opens a pull request (the rule is in `CLAUDE.md`); change the label on GitHub, or tell Claude, to override it. A pull request without one, or a push without a pull request, is a minor release. Tags from before this scheme (`vX.Y`, the last `v2.32`) count as `vX.Y.0`. GitHub sometimes starts a push's run late or not at all: then **Actions → Release → Run workflow** releases `main` as it stands, with the bump taken from the label (auto) or picked by hand. A run that comes late for a commit already released, or older than the newest release, does nothing.
 
 ## Credits
 
 All pixel art is drawn in code. Font: Jersey 15, SIL Open Font License 1.1 (see `src/fonts/`).
 
-Each release also gets `factory-idle-vX.Y.apk`, built after the HTML is published. To sign every APK with the same key, so a new version installs over the old one and keeps its save, add two repository secrets: `ANDROID_KEYSTORE_BASE64` (a keystore, base64-encoded) and `ANDROID_KEYSTORE_PASSWORD` (its password, also used for the key). For example:
+Each release also gets `factory-idle-vX.Y.Z.apk`, built after the HTML is published. To sign every APK with the same key, so a new version installs over the old one and keeps its save, add two repository secrets: `ANDROID_KEYSTORE_BASE64` (a keystore, base64-encoded) and `ANDROID_KEYSTORE_PASSWORD` (its password, also used for the key). For example:
 
 ```sh
 keytool -genkeypair -keystore release.jks -alias game -keyalg RSA -keysize 2048 -validity 10000 -dname CN=FactoryIdle

@@ -320,7 +320,7 @@ Research: Titanium, Magnetics, Propellants, Airframes, Servos, Thrusters, Avioni
 
 ### Dev build (added after the tutorial)
 
-- `node build.js` writes the game and `factory-idle-dev.html` (`factory-idle-vX.Y-dev.html` in a release). Both come from the same source; `@@DEV@@` switches the dev parts on.
+- `node build.js` writes the game and `factory-idle-dev.html` (`factory-idle-vX.Y.Z-dev.html` in a release). Both come from the same source; `@@DEV@@` switches the dev parts on.
 - **Speed:** the speed button cycles ½×, 1×, 2×, 5× and 10×, without spending warp. If a frame's simulation runs too long for the device, it drops to the next speed down, as warp does.
 - **Animations:** goods on belts, money and everything the simulation does run at the full speed, but machines' animations and sale coins top out at 5× the game speed, and belt chevrons at 5× a first run's belt speed counting every speed-up (game speed, Overclock, prestige, belt research, charters; `ANIM_MAX`). Faster than that they flicker at 60 frames a second instead of looking busy. (3× of game speed alone until Accessibility, below.)
 - **Skip ahead** (Menu → Dev tools): 1 hour, 8 hours or 1 day at the rate the floor earns now, measured as for the $/s figure, after wages. It also adds the goods made, sold and studied and the machine runs it measured, so clues, tuning and milestones move as they would in play (`fastForward` in the engine). Away time and warp are untouched.
@@ -616,7 +616,7 @@ From docs/ideas/2026-12-03-PRESTIGE_PRESSURES.md. On screen the five mechanics a
 
 ### The bare build (added after topic tutorials)
 
-- **What.** `node build.js` also writes `factory-idle-bare.html` and `factory-idle-bare-dev.html` (`…-vX.Y-bare…` in a release): every mechanic as in the full build, in the first look in `SKINS` only. Releases carry both pairs; the APK is built from the full file.
+- **What.** `node build.js` also writes `factory-idle-bare.html` and `factory-idle-bare-dev.html` (`…-vX.Y.Z-bare…` in a release): every mechanic as in the full build, in the first look in `SKINS` only. Releases carry both pairs; the APK is built from the full file.
 - **How.** A pair of `/*@@LOOKS@@*/` lines in `src/words.js` (around `SKINS`, `DICT` and `FACTS`) and in `src/style.css` (around the other looks' colours) marks what bare replaces: the dictionary with its first column only, as JSON (`firstLook` in `build.js`, which stops the build on any entry without one column per look), and the colours with nothing. Only `art.js` goes in. The marker lines never reach a build, so the full build is what it was.
 - **Interface.** Nothing is flagged: with one look, the Menu's Look row, the new-game picker and the first prestige's "New looks open" line are already left out.
 - **Saves.** The same keys as the full build. A save from another look plays in the first look and keeps its `skin`, so it shows in its own look again back in the full build; a build with several looks still turns an unknown look into the first. Bare never charges for or changes the look.
