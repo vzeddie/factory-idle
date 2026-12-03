@@ -98,7 +98,7 @@ Every push to `main` runs the tests, builds the single file and publishes a rele
 | `release:minor` | Y: v2.32.1 → v2.33.0 | smaller balances (tuning numbers), cosmetics such as looks, accessibility options |
 | `release:patch` | Z: v2.32.1 → v2.32.2 | small bug fixes and small UI changes |
 
-A pull request without one, or a push without a pull request, is a minor release. Tags from before this scheme (`vX.Y`, the last `v2.32`) count as `vX.Y.0`. GitHub sometimes starts a push's run late or not at all: then **Actions → Release → Run workflow** releases `main` as it stands, with the bump taken from the label (auto) or picked by hand. A run that comes late for a commit already released, or older than the newest release, does nothing.
+Claude picks the label when it opens a pull request (the rule is in `CLAUDE.md`); change the label on GitHub, or tell Claude, to override it. A pull request without one, or a push without a pull request, is a minor release. Tags from before this scheme (`vX.Y`, the last `v2.32`) count as `vX.Y.0`. GitHub sometimes starts a push's run late or not at all: then **Actions → Release → Run workflow** releases `main` as it stands, with the bump taken from the label (auto) or picked by hand. A run that comes late for a commit already released, or older than the newest release, does nothing.
 
 ## Credits
 
