@@ -70,7 +70,7 @@ const FONT = {
   3: ['111', '001', '111', '001', '111'], 4: ['101', '101', '111', '001', '001'], 5: ['111', '100', '111', '001', '111'],
   6: ['111', '100', '111', '101', '111'], 7: ['111', '001', '001', '010', '010'], 8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'], '%': ['101', '001', '010', '100', '101'],
-  '.': ['0', '0', '0', '0', '1'], '-': ['000', '000', '111', '000', '000'], '+': ['000', '010', '111', '010', '000'],
+  '.': ['0', '0', '0', '0', '1'], ':': ['0', '1', '0', '1', '0'], '-': ['000', '000', '111', '000', '000'], '+': ['000', '010', '111', '010', '000'],
   '^': ['00100', '01110', '10101', '00100', '00100'], v: ['00100', '00100', '10101', '01110', '00100'],
 };
 const SKIN = ['#f3c9a5', '#d9a278', '#b07850', '#845636', '#e8b48c', '#6a432b'];
@@ -238,7 +238,7 @@ function ports(g, c, o) {
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
   if (c.t === 'lift' || F.BURNERS[c.t]) { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
-  if (c.t === 'solar' || c.t === 'fixer') return; // takes nothing in
+  if (c.t === 'solar' || c.t === 'fixer' || c.t === 'rebooter') return; // takes nothing in
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -633,6 +633,28 @@ function fixer(g, c, time, on) {
   for (let x = 3; x < 21; x++) for (let y = 18; y < 21; y++) px(g, x, y, 1, 1, (x + y) % 4 < 2 ? GOLD : LINE); // hazard stripes
   px(g, 10, 0, 4, 3, LINE); px(g, 11, 1, 2, 1, on ? (step(time, 4, 2) ? '#ff4f3d' : '#7a2a20') : '#5a5f6e'); // the beacon
 }
+/* A breaker cabinet: a steel cabinet with a row of breakers behind its door. The door is shut while the handyman is
+   home, and open, one breaker thrown back up, while they are out; a beacon turns while they are. */
+function rebooter(g, c, time, on) {
+  body(g, '#6e7684');
+  px(g, 4, 4, 16, 13, LINE); px(g, 5, 5, 14, 11, on ? '#2a2e38' : '#a8b0bc'); px(g, 5, 5, 14, 1, '#d8dee6');
+  if (on) {
+    for (let k = 0; k < 4; k++) { const x = 6 + k * 3; px(g, x, 7, 2, 7, '#4a5060'); px(g, x, k === step(time, 2, 4) ? 7 : 11, 2, 3, k === 1 ? '#8dff96' : '#e0e4ea'); } // breakers
+  } else { px(g, 17, 9, 1, 4, LINE); for (let y = 7; y < 15; y += 3) px(g, 7, y, 8, 1, '#7a8290'); } // the door: a handle and vents
+  rows(g, ['00011', '00110', '01111', '00110', '01100'], { 1: GOLD }, 9, on ? 17 : 17); // a lightning sign
+  px(g, 10, 0, 4, 3, LINE); px(g, 11, 1, 2, 1, on ? (step(time, 4, 2) ? '#ff4f3d' : '#7a2a20') : '#5a5f6e'); // the beacon
+}
+/* A purchaser or machine tripped by an overloaded grid: a flashing red tag with the skin's sign for a trip (`trip`,
+   5 by 7), and the time until it restarts by itself. */
+const TRIP = ['00011', '00110', '01100', '11111', '00110', '01100', '11000'];
+function tripped(g, secs, time) {
+  const lit = Math.floor(time * 3) % 2 === 0;
+  px(g, 0, 0, 9, 11, LINE); px(g, 1, 1, 7, 9, lit ? '#ff4f3d' : '#b3261a');
+  rows(g, S.trip, { 1: '#ffffff' }, 2, 2);
+  secs = Math.ceil(secs);
+  const str = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'), w = textWidth(str, 1);
+  px(g, 0, T - 7, w + 2, 7, LINE); text(g, str, 1, T - 6, '#ff8a7a', 1);
+}
 /* Who goes out: a person walking, a claw on an arm, or a drone. Each is drawn round (0, 0), the spot it stands on;
    `o` says whether it is moving, working or carrying, and which way it faces. */
 const HANDY = ['...oooo...', '..oyyyyo..', '.oyyyyyyo.', '.oooooooo.', '..osesso..', '..osssso..', '.obbbbbbo.',
@@ -766,6 +788,7 @@ function tile(g, c, o) {
   else if (c.t === 'depot') S.depot(g, c, time, on);
   else if (c.t === 'solar') { S.solar(g, time); return; }
   else if (c.t === 'fixer') { S.fixer(g, c, time, on); return; }
+  else if (c.t === 'rebooter') { S.rebooter(g, c, time, on); return; }
   else if (c.t === 'buyer') S.buyer(g, c, time, on);
   else if (c.t === 'lift' || c.t === 'exit') S.lift(g, c, time);
   else if (c.t === 'seller') S.seller(g, c, time);
@@ -1017,7 +1040,7 @@ const INDUSTRIAL = {
   deck: ['#ffe58a', '#d99b16'],
   items: null, shapes: SHAPES, // the engine's own shapes and colours
   body, bigBody, hatch, looks: LOOK, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker, claw, drone, ink: HELPER_INK }, boom: ['#f2c14e', '#4a3a34'], // a hazard-striped girder
   person: { rows: PERSON, shirts: SHIRT, mat: '#4a342a' },
   coin: COIN, flask: FLASK, spark: SPARK,
@@ -1041,7 +1064,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;

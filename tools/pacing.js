@@ -154,9 +154,9 @@ function pace(opts = {}) {
   /* ---- power: what the lines draw, what the mains give, and what makes up the difference ---- */
   // Past the mains the player builds coal generators once it can (a generator, its belts and its share of a coal
   // purchaser for every 12 kW, making smog where pollution is in play), else solar panels (a tile and a bit for every
-  // 2 kW), else lets the floor brown out: whichever leaves the most output. `pf` is the share of the floor left
+  // 2 kW), else lets the floor brown out (and trip): whichever leaves the most output. `pf` is the share of the floor left
   // making goods, `volt` the speed it runs at; dK and dM are more kW drawn and more mains, to judge a purchase.
-  const powered = () => F.mech(s, 'power'), GEN_FLOOR = 2.5, SOLAR_FLOOR = 1.2;
+  const powered = () => F.mech(s, 'power'), GEN_FLOOR = 2.5, SOLAR_FLOOR = 1.2, TRIP_KEEP = 0.93;
   function grid(dK = 0, dM = 0) {
     if (!powered()) return { pf: 1, volt: 1, smog: 0, kw: 0, gen: 0 };
     const list = prod();
@@ -164,7 +164,9 @@ function pace(opts = {}) {
     for (const G in tiles) if (list[G] && tiles[G]) { kw += tiles[G] * list[G].kwt; used += tiles[G]; }
     kw = Math.max(0, kw) * Math.max(0, 1 - B.power);
     const supply = F.mains(s) + dM, gap = Math.max(0, kw - supply), out = 1 + B.gen;
-    const brown = { pf: 1, volt: gap ? supply / kw : 1, smog: 0, kw, gen: 0 };
+    // Short of power, machines also trip (F.TRIP): a stopped machine can hold up its whole line, which on test lines
+    // cost another 3 to 11% of output on top of the brownout. TRIP_KEEP is what is left.
+    const brown = { pf: 1, volt: gap ? supply / kw * TRIP_KEEP : 1, smog: 0, kw, gen: 0 };
     if (!gap) return brown;
     const plants = [brown];
     if (F.unlocked(s, 'generator')) { const n = gap / (F.POWER.gen * out); plants.push({ pf: used / (used + n * GEN_FLOOR), volt: 1, smog: smoggy() ? n * F.POWER.smog : 0, kw, gen: gap }); }
@@ -272,6 +274,8 @@ function pace(opts = {}) {
       for (const [kind, item, n] of t.clue) {
         // Even a strong player jams a converter now and then: a few seconds of it, soon after Alloys.
         if (kind === 'jam') { if (F.unlocked(s, 'converter')) s.jammed.converter = Math.min(n, (s.jammed.converter || 0) + P.trickle * dt); continue; }
+        // And runs past the mains for a moment, tripping something: Breakers come after Coal power.
+        if (kind === 'trip') { s.tripped.smelter = Math.min(n, (s.tripped.smelter || 0) + P.trickle * dt); continue; }
         if (item === '*' || !have.has(item)) continue;
         const book = s[{ study: 'study', make: 'made', sell: 'sales' }[kind]];
         if ((book[item] || 0) < n) book[item] = Math.min(n, (book[item] || 0) + P.trickle * dt);
