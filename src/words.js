@@ -137,6 +137,7 @@ const DICT = {
     depot: ['Maintenance depot', 'Repair bay', 'Tinkery|Tinkeries', 'Tool rack', 'Shelter screen', 'Spares rack', 'Tech table'],
     solar: ['Solar panel', 'Solar array', 'Sun altar', 'Treadwheel', 'Cold frame', 'Aragonite bed', 'Bike dynamo'],
     fixer: ['Tool crib', 'Service hub', 'Gnome nook', 'Bell post', 'Ranger post', 'Dive ladder', 'Flight case'],
+    rebooter: ['Breaker cabinet', 'Reset relay', 'Wisp lantern', 'Water trough', 'Smudge pot', 'Dosing pump', 'Power distro'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
@@ -218,6 +219,7 @@ const DICT = {
     catalysts: ['Catalysts', 'Rad sinks', 'Incense', 'Herb borders', 'Pest-resistant stock', 'Low-waste feeds', 'Soft pedals'],
     stacks: ['Tall stacks', 'Exhaust vents', 'Wind charms', 'Hedgerows', 'Hedge margins', 'Seagrass planting', 'Double glazing'],
     solar: ['Solar power', 'Solar arrays', 'Sun altars', 'Treadwheels', 'Cold frames', 'Aragonite beds', 'Bike dynamos'],
+    breakers: ['Breakers', 'Surge breakers', 'Rekindling', 'Watering', 'Frost watch', 'Kalkwasser', 'Spare fuses'],
     coalpower: ['Coal power', 'Carbon reactors', 'Ember wells', 'Traction engines', 'Chip boilers', 'Calcium reactors', 'Feedback loops'],
     drives: ['Efficient drives', 'Low-draw cores', 'Thrift charms', 'Lighter loads', 'Insulation', 'Lean dosing', 'Low-draw pedals'],
     grid: ['Smart grid', 'Power AI', 'Ley weaving', 'Bigger stables', 'Heat sharing', 'Dosing pumps', 'Power conditioning'],
@@ -344,19 +346,19 @@ const DICT = {
       ['Nutrients', 'Something in the water. The next nursery’s work will feed the algae, and someone will want paying for the damage.', 'Collection bags, rigs and adoption desks release nutrients as they work. Nutrients beyond what the seagrass of your bays can take up feed algae, which take a share of every sale. Rescuing fragments, Low-waste mode and protein skimmers cut them.', 'New crew apply: Clean-up divers cut the nutrients of the buildings around them, and a Divemaster or Instructor Seagrass warden helps the seagrass of a whole bay take up more.'], ['Noise', 'Turn it up. The next band will be loud, and the neighbours will want paying for it.', 'Voice memos, kit and merch stands make noise as they work. Noise beyond what the soundproofing of your venues can soak up brings complaints, which take a share of every sale. Pitch-correcting waste, Unplugged mode and foam panels cut it.', 'New musicians apply: Sound engineers cut the noise of the buildings around them, and a Headliner or Legend Acoustician helps the soundproofing of a whole venue soak up more.']],
     power: [
       ['Power', 'The lights flicker. The next factory will want more than the mains can give it.',
-        'Purchasers and machines draw power while they work. Every room brings a little from the mains; solar panels and coal generators make more, though coal makes smog. When the floor wants more than it has, everything runs slower in proportion: a brownout, never a stop.',
+        'Purchasers and machines draw power while they work. Every room brings a little from the mains; solar panels and coal generators make more, though coal makes smog. When the floor wants more than it has, everything runs slower in proportion: a brownout. The further over, the more often a purchaser or machine trips and stops for three minutes, unless you reboot it.',
         'New staff apply: Electricians cut what the buildings around them draw, and an Epic or Legendary Grid boss raises the mains of a whole room.'],
       ['Energy', 'The lights flicker. The next station will want more than the grid can give it.',
-        'Cargo drops and fabricators draw energy while they work. Every module brings a little from the grid; solar arrays and carbon reactors make more, though carbon makes radiation. When the deck wants more than it has, everything runs slower in proportion: a brownout, never a stop.',
+        'Cargo drops and fabricators draw energy while they work. Every module brings a little from the grid; solar arrays and carbon reactors make more, though carbon makes radiation. When the deck wants more than it has, everything runs slower in proportion: a brownout. The further over, the more often a cargo drop or fabricator faults and stops for three minutes, unless you restart it.',
         'New crew apply: Sparks cut what the buildings around them draw, and a Class A or Class S Reactor chief raises the grid of a whole module.'],
       ['Mana', 'The candles gutter. The next workshop will want more than the wellspring can give it.',
-        'Traders\' carts and contraptions draw mana while they work. Every chamber brings a little from the wellspring; sun altars and ember wells make more, though embers make miasma. When the floor wants more than it has, everything runs slower in proportion: a drought, never a stop.',
+        'Traders\' carts and contraptions draw mana while they work. Every chamber brings a little from the wellspring; sun altars and ember wells make more, though embers make miasma. When the floor wants more than it has, everything runs slower in proportion: a drought. The further over, the more often a cart or contraption fizzles out for three minutes, unless you rekindle it.',
         'New hirelings apply: Channelers cut what the buildings around them draw, and a Master or Archmage Wellwarden raises the wellspring of a whole chamber.'],
       ['Horsepower', 'The horses are tiring. The next farm will want more than its stables can give.',
-        'Produce crates and workbenches draw horsepower while they work. Every plot brings a little from its stables; treadwheels and traction engines make more, though engines draw vermin. When the ground wants more than it has, everything runs slower in proportion: a slog, never a stop.',
+        'Produce crates and workbenches draw horsepower while they work. Every plot brings a little from its stables; treadwheels and traction engines make more, though engines draw vermin. When the ground wants more than it has, everything runs slower in proportion: a slog. The further over, the more often a crate or workbench balks and stops for three minutes, unless you water its horses.',
         'New hands apply: Grooms cut what the buildings around them draw, and a Reeve or Squire Horsemaster raises the stables of a whole plot.'],
-      ['Heat', 'A frost is coming. The next nursery will want more warmth than the sunlight can give it.', 'Supply crates and benches draw heat while they work. Every site gets a little from the sunlight; cold frames and chip boilers make more, though boilers draw pests. When the beds want more than they have, everything grows slower in proportion: a chill, never a stop.', 'New crew apply: Stokers cut what the buildings around them draw, and a Head ranger or Veteran Heat warden raises the sunlight of a whole site.'],
-      ['Calcium', 'The corals are building. The next nursery will want more calcium than the seawater can give it.', 'Collection bags and rigs draw calcium while they work, as corals draw it to build their skeletons. Every bay gets a little from the seawater; aragonite beds and calcium reactors add more, though reactors leach nutrients. When the reef wants more than it has, everything grows slower in proportion: a shortfall, never a stop.', 'New crew apply: Water chemists cut what the buildings around them draw, and a Divemaster or Instructor Dosing chief raises the seawater of a whole bay.'], ['Juice', 'The lights flicker. The next band will want more juice than the house power can give it.', 'Voice memos and kit draw juice while they work. Every venue brings a little house power; bike dynamos and feedback loops make more, though feedback makes noise. When the stage wants more than it has, everything plays slower in proportion: a sag, never a stop.', 'New musicians apply: Lighting techs cut what the buildings around them draw, and a Headliner or Legend Power tech raises the house power of a whole venue.']],
+      ['Heat', 'A frost is coming. The next nursery will want more warmth than the sunlight can give it.', 'Supply crates and benches draw heat while they work. Every site gets a little from the sunlight; cold frames and chip boilers make more, though boilers draw pests. When the beds want more than they have, everything grows slower in proportion: a chill. The further short, the more often a crate or bench frosts and stops for three minutes, unless you thaw it.', 'New crew apply: Stokers cut what the buildings around them draw, and a Head ranger or Veteran Heat warden raises the sunlight of a whole site.'],
+      ['Calcium', 'The corals are building. The next nursery will want more calcium than the seawater can give it.', 'Collection bags and rigs draw calcium while they work, as corals draw it to build their skeletons. Every bay gets a little from the seawater; aragonite beds and calcium reactors add more, though reactors leach nutrients. When the reef wants more than it has, everything grows slower in proportion: a shortfall. The further short, the more often a bag or rig stalls for three minutes, unless you dose it.', 'New crew apply: Water chemists cut what the buildings around them draw, and a Divemaster or Instructor Dosing chief raises the seawater of a whole bay.'], ['Juice', 'The lights flicker. The next band will want more juice than the house power can give it.', 'Voice memos and kit draw juice while they work. Every venue brings a little house power; bike dynamos and feedback loops make more, though feedback makes noise. When the stage wants more than it has, everything plays slower in proportion: a sag. The further over, the more often a memo or kit blows a fuse and stops for three minutes, unless you reset it.', 'New musicians apply: Lighting techs cut what the buildings around them draw, and a Headliner or Legend Power tech raises the house power of a whole venue.']],
     wear: [
       ['Wear', 'Things will start to rattle. The next factory\'s machines won\'t stay new for long.',
         'Machines wear as they run, and a worn machine runs a quarter slower; it takes a few minutes of work. Maintenance depots, fed with gears, keep the machines around them in repair and bring worn ones back to new.',
@@ -534,6 +536,7 @@ const DICT = {
     make: ['make', 'make', 'craft', 'make', 'grow', 'grow', 'make'],
     sell: ['sell', 'sell', 'sell', 'sell', 'sell', 'sell', 'sell'],
     jam: ['seconds jammed', 'seconds jammed', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stuck'],
+    trip: ['trips', 'faults', 'fizzles', 'balks', 'frosts', 'stalls', 'blown fuses'],
   },
   // The tutorial: [title, text] for each card, in order.
   tutorial: {
@@ -616,6 +619,9 @@ const DICT = {
     mains: ['mains|mains', 'grid', 'wellspring', 'stables|stables', 'sunlight|sunlight', 'seawater', 'house power'],
     mainsgive: ['give', 'gives', 'gives', 'give', 'gives', 'gives', 'gives'], // "the mains give", "the grid gives"
     brownout: ['brownout', 'brownout', 'drought', 'slog', 'chill', 'shortfall', 'sag'],
+    trip: ['trip', 'fault', 'fizzle', 'balk', 'frost', 'stall', 'blown fuse'], // a machine stopped by an overloaded grid
+    tripped: ['tripped', 'faulted', 'fizzled', 'balked', 'frosted', 'stalled', 'blown'],
+    reboot: ['reboot', 'restart', 'rekindle', 'water', 'thaw', 'dose', 'reset'], // the verb: restart a tripped one
     wear: ['wear|wear', 'fatigue|fatigue', 'strain|strain', 'weathering|weathering', 'exposure|exposure', 'fouling|fouling', 'string wear|string wear'],
     worn: ['worn', 'fatigued', 'strained', 'weathered', 'exposed', 'fouled', 'worn'],
     rust: ['rust|rust', 'drift|drift', 'fading|fading', 'spoilage|spoilage', 'wilting|wilting', 'bleaching|bleaching', 'detuning|detuning'],

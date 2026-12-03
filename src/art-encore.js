@@ -421,6 +421,15 @@ function fixer(g, c, time, on) { // a flight case: the roadie's lanyard hangs on
     px(g, 11, 11, 2, 4, '#5ab8f0'); px(g, 9, 15, 6, 4, L); px(g, 10, 16, 4, 2, CREAM); px(g, 10, 16, 4, 1, RED); // the lanyard and pass
   }
 }
+function rebooter(g, c, time, on) { // a power distro: a road case of sockets and breakers, its lamp blinking while the roadie is out
+  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.35)');
+  px(g, 2, 4, 20, 18, L); px(g, 3, 5, 18, 16, TOLEX); px(g, 3, 5, 18, 1, ALU); px(g, 3, 20, 18, 1, ALU_LO);
+  for (const x of [3, 19]) { px(g, x, 5, 2, 2, ALU); px(g, x, 18, 2, 2, ALU); }
+  for (let k = 0; k < 3; k++) { px(g, 5 + k * 5, 8, 4, 4, ALU_LO); px(g, 6 + k * 5, 9, 2, 2, L); } // sockets
+  for (let k = 0; k < 5; k++) px(g, 5 + k * 3, 14, 2, 3, on && k === step(time, 2, 5) ? RED : ALU); // breakers
+  px(g, 17, 1, 4, 4, L); px(g, 18, 2, 2, 2, on ? (step(time, 3, 2) ? AMBER : '#5a3a1a') : '#3a8a3a'); // the lamp
+}
+const TRIP = ['00011', '00110', '01100', '11111', '00110', '01100', '11000']; // a bolt: a blown fuse
 const ROADIE = ['...oooo...', '..okkkko..', '.okkkkkko.', '.oooooooo.', '..osesso..', '..osssso..', '.okkkkkko.',
   'okkrkkrkko', '.okkkkkko.', '.okkookko.', 'oyyo..oyyo']; // a black cap, a crew T-shirt and boots
 const HELPER_INK = { figure: ROADIE, n: AMBER, y: '#5a4a3a', s: '#e0a878', e: '#1b1210', b: '#5ab8f0', B: '#2a5a7a', k: '#1e1a22', r: RED, m: ALU_LO, l: ALU };
@@ -431,7 +440,7 @@ A.addSkin('encore', {
   deck: ['#4a4654', '#1e1a22'],
   items: ITEMS, shapes: SHAPES,
   body, bigBody, hatch, looks: LOOKS, trim: TRIM,
-  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer,
+  buyer, seller, lift, split, sorter, scrubber, generator, depot, solar, partition, crate, fixer, rebooter, trip: TRIP,
   helpers: { walker: K.walker, claw: K.claw, drone: K.drone, ink: HELPER_INK }, boom: [ALU, '#2a2630'], // a roadie, a mic boom's arm, a camera drone
   person: { rows: PERSON, shirts: SHIRTS, mat: '#1e1a22', visor: '#1b1b22' },
   coin: COIN, flask: PHONES, spark: SPARK,
