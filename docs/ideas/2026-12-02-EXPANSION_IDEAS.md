@@ -1,5 +1,7 @@
 # Expansion: complicated, powerful machines
 
+> **Parked on 2026-12-03**, together with Charters: "I want to focus on more core mechanics before I make expansions." Kept for later; don't build until the user says so.
+
 Ideas for a later prestige level, kept for later. Nothing here is built.
 
 ## Where it sits (agreed 2026-12-02: prestige 7, after Charters)
@@ -34,6 +36,8 @@ Each machine is worth **3–6× its footprint** in ordinary machines, so a playe
 ## The machines
 
 ### 1. Arc foundry (3×3) — the mega-smelter
+
+(The user, 2026-12-03: big machines "have enough space for multiple outputs. I guess that's the expansion idea." This is where several outputs live; ordinary machines keep one.)
 
 Takes iron ore, copper ore and coal on **one mixed belt** in a 5 : 3 : 2 ratio. Makes iron ingots, copper ingots and steel, each out of its own side, at about 6× a smelter's rate for its 9 tiles. Slag out of the fourth side.
 **Hard because:** feeding an exact three-ore mix, and three outputs that all must flow. **Powerful because:** replaces ~20 tiles of smelters, converters and belts.

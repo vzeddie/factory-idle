@@ -589,7 +589,7 @@ function makeable(have) {
   }
   return made;
 }
-const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; };
+const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; s.tripped.smelter = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
   const s = F.newState(); s.rp = 1e12; everywhere(s); s.prestige = F.LEVELS.length; // every mechanic's research too
   let progress = true;
@@ -605,7 +605,7 @@ test('every clue can be met with what the earlier research makes available', () 
     assert(t.clue.length, t.id + ' has no clue');
     const made = makeable(closure(t.id, false));
     for (const [kind, item, n] of t.clue) {
-      assert(['study', 'make', 'sell', 'jam'].includes(kind) && n > 0 && (kind !== 'jam' || item === '*'), t.id); // any machine can jam, from the first smelter
+      assert(['study', 'make', 'sell', 'jam', 'trip'].includes(kind) && n > 0 && (!['jam', 'trip'].includes(kind) || item === '*'), t.id); // any machine can jam, from the first smelter
       assert(item === '*' || made.has(item), `${t.id}: its clue needs ${item}, which nothing before it makes`);
     }
   }
@@ -682,7 +682,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
   const ids = new Set();
   for (const m of F.MILESTONES) {
     assert(!ids.has(m.id), m.id); ids.add(m.id);
-    assert(m.n && m.goal && ['', '$', '%'].includes(m.unit), m.id);
+    assert(m.n && m.goal && ['', '$', '%', 's'].includes(m.unit), m.id);
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, 1, m.id + ' gives one thing');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
@@ -699,7 +699,52 @@ test('a room kept busy earns Clockwork and its speed bonus', () => {
   assert(F.roomLoad(s, 8) >= 95, 'load ' + F.roomLoad(s, 8)); assert.strictEqual(F.roomLoad(s, 9), 0);
   assert(F.discover(s).some(n => n.id === 'clock'));
   near(F.craftRate(s, 'smelter', null) / before, 1.05, 1e-9);
-  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless')));
+  assert(F.mileShown(s, F.MILESTONES.find(m => m.id === 'flawless_garage')));
+});
+test('Flawless is one per room: enough machines of enough kinds, 95% busy for 5 minutes in a row', () => {
+  const s = rich(), garage = F.MILESTONES.find(m => m.id === 'flawless_garage');
+  for (let y = 0; y < 6; y++) { dig(s, 0, y, E, y < 3 ? 'iron_ore' : 'sand'); put(s, 1, y, y < 3 ? 'smelter' : 'kiln', E); put(s, 2, y, 'seller', 3); }
+  const sim = F.createSim(s);
+  sim.run(400);
+  const f = F.roomFlow(s, 0);
+  assert(f.n === 6 && f.kinds === 2 && f.load >= 95, JSON.stringify(f));
+  assert(!F.flowOK(s, 0) && !s.flow[0] && !s.mile.flawless_garage, 'busy, but two kinds are not a chain');
+  const need = F.FLAWLESS.need[0]; F.FLAWLESS.need[0] = [6, 2];
+  try {
+    sim.run(250); assert(Math.abs(s.flow[0] - 250) < 1.5, 'the clock counts seconds: ' + s.flow[0]);
+    assert(!F.discover(s).some(n => n.id === 'flawless_garage'), 'not before 5 minutes');
+    assert(F.remove(s, 0, at(1, 0)).ok); sim.run(2); assert.strictEqual(s.flow[0], 0, 'and starts again when the room drops out');
+    put(s, 1, 0, 'smelter', E); sim.run(330);
+    assert(F.discover(s).some(n => n.id === 'flawless_garage')); assert.deepStrictEqual(garage.progress(s), [300, 300]);
+  } finally { F.FLAWLESS.need[0] = need; }
+  assert.strictEqual(F.FLAWLESS.need.length, F.BUYABLE, 'one rule per room you can buy, the hidden room aside');
+  assert(!F.MILESTONES.some(m => m.id === 'flawless_hidden'));
+});
+test('Wall to wall counts built-on tiles of the rooms you can buy, partitions included', () => {
+  const s = rich(), w = F.MILESTONES.find(m => m.id === 'walltowall');
+  const [have0, need] = w.progress(s);
+  assert.strictEqual(need, F.FLOOR_TILES); assert.strictEqual(have0, 0, 'the Garage has no partitions');
+  put(s, 3, 3, 'belt', E); assert.strictEqual(w.progress(s)[0], 1);
+  s.rooms[0] = s.rooms[0].map(c => c || { t: 'belt', d: 1, q: [] }); // every Garage tile
+  assert.strictEqual(w.progress(s)[0], F.ROOMS[0].w * F.ROOMS[0].h);
+  const t = rich(F.BUYABLE); t.rooms = t.rooms.map(cells => cells.map(c => c || { t: 'belt', d: 1, q: [] }));
+  assert.deepStrictEqual(w.progress(t), [need, need], 'standing partitions count, walls and pillars are not floor');
+});
+test('a fully tuned kind of machine is mastered', () => {
+  const s = rich(); s.tune.smelter = F.TUNE.max; assert(!F.mastered(s, 'smelter'));
+  s.tune.smelter = F.TUNE.max + F.TUNE.fine; assert(F.mastered(s, 'smelter') && !F.mastered(s, 'kiln'));
+});
+test('the old Flawless becomes Flawless: Garage, and earlier runs remember the level a milestone was reached at', () => {
+  const s = rich(); s.mile.flawless_garage = 1; s.mile.black = 1;
+  const raw = JSON.parse(JSON.stringify(s)); delete raw.mile.flawless_garage; raw.mile.flawless = 1; delete raw.flow;
+  raw.legacy = { goods: [], ideas: [], miles: ['flawless', 'black'], mile: { flawless: 2, black: 'x' }, runs: [] };
+  const back = F.revive(raw);
+  assert(back.mile.flawless_garage && !back.mile.flawless); assert.deepStrictEqual(back.flow, []);
+  assert.deepStrictEqual(back.legacy.miles, ['flawless_garage', 'black']); assert.deepStrictEqual(back.legacy.mile, { flawless_garage: 2 });
+  s.prestige = 3;
+  const n = F.prestige(s, [], 0, true).state; assert(n.legacy.mile.black === 3 && n.legacy.mile.flawless_garage === 3);
+  n.mile.black = 1; assert.strictEqual(F.prestige(n, [], 0, true).state.legacy.mile.black, 4, 'the latest run it was reached in');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(n))).legacy.mile.black, 3, 'and it survives a save');
 });
 test('a starved room does not count as busy', () => {
   const s = rich();
@@ -925,13 +970,14 @@ test('every skin draws every good, machine and building, and the rest of its loo
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
   const parts = ['line', 'gold', 'glow', 'belt', 'deck', 'shapes', 'body', 'bigBody', 'hatch', 'looks', 'trim', 'buyer', 'seller', 'lift', 'split', 'sorter',
-    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
+    'scrubber', 'generator', 'depot', 'solar', 'fixer', 'rebooter', 'trip', 'helpers', 'boom', 'partition', 'crate', 'person', 'coin', 'flask', 'spark', 'floors', 'wall', 'textures', 'haze'];
   for (const sk of FW.SKINS) {
     const H = A.skinArt(sk.id).helpers;
     assert(['walker', 'claw', 'drone'].every(k => typeof H[k] === 'function') && 'yesbBkrml'.split('').every(k => hex(H.ink[k])), `${sk.id}: a fixer's helpers and their colours`);
     const S = A.skinArt(sk.id);
     assert(S, `${sk.id} has art of its own`);
     for (const k of parts) assert(S[k] !== undefined && S[k] !== null, `${sk.id} gives ${k}`);
+    grid(S.trip, 5, 7, `${sk.id}: its sign for a trip`);
     if (S.items) assert.deepStrictEqual(Object.keys(S.items).sort(), Object.keys(F.ITEMS).sort(), `${sk.id} draws exactly the game's goods`);
     for (const id of Object.keys(F.ITEMS)) {
       const [shape, col] = S.items ? S.items[id] : [F.ITEMS[id].shape, F.ITEMS[id].c], rows = S.shapes[shape] || A.SHAPES[shape];
@@ -2433,7 +2479,7 @@ const POWERED = F.LEVELS.findIndex(L => L.mech === 'power') + 1; // the first le
 test('power exists only from its level: below it nothing draws and nothing browns out', () => {
   const s = rich(); s.prestige = POWERED - 1; s.research.solar = s.research.coalpower = true;
   assert(!F.unlocked(s, 'generator') && !F.unlocked(s, 'solar'));
-  F.createSim(s).run(20); assert.deepStrictEqual(s.pw, { use: 0, gen: 0 }); assert.strictEqual(F.voltage(s), 1);
+  F.createSim(s).run(20); assert.deepStrictEqual(s.pw, { use: 0, gen: 0, ot: 0 }); assert.strictEqual(F.voltage(s), 1);
   s.prestige = POWERED; assert(F.unlocked(s, 'generator') && F.unlocked(s, 'solar') && F.mech(s, 'pollution'), 'power comes with every earlier mechanic');
 });
 test('working buildings draw power; past what the mains and plants give, everything slows in proportion', () => {
@@ -2464,6 +2510,71 @@ test('a coal generator burns a coal every 4 seconds for 8 kW, and makes smog; a 
   s.research.grid = true; s.research.drives = true; sim.B = F.bonuses(s);
   assert(F.bonuses(s).gen === 0.25 && F.bonuses(s).power === 0.2);
   assert(F.layoutSig(g) === F.layoutSig(Object.assign({}, g, { fx: 0, burn: 0, pk: 3 })), 'fuel and readings are not floor edits');
+});
+/* ---------- trips ---------- */
+const busySmelter = (s, x, y) => { const c = cell(s, x, y); c.inv = { iron_ore: [40, 40, 40, 40] }; c.out = []; };
+test('nothing trips at or under capacity; overloaded, trips come at the rate of the overload and shed load', () => {
+  const s = rich(); s.prestige = POWERED;
+  put(s, 1, 1, 'smelter', E); // 2 kW, well under the Garage's mains
+  const sim = F.createSim(s);
+  for (let k = 0; k < 6000; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert.strictEqual(F.voltage(s), 1); assert.deepStrictEqual(s.tripped, {}, 'no trips in 10 minutes under capacity');
+  const count = over => { // hold the reading at `over` and count what trips in 2,000 s
+    const t = rich(); t.prestige = POWERED; put(t, 1, 1, 'smelter', E);
+    const sim = F.createSim(t), c = cell(t, 1, 1);
+    for (let k = 0; k < 20000; k++) { busySmelter(t, 1, 1); delete c.trip; t.pw.use = F.supplied(t) * (1 + over); sim.step(); }
+    return t.tripped.smelter || 0;
+  };
+  const few = count(0.1), many = count(0.5), all = count(1.5);
+  assert(few >= 8 && few <= 35, `10% over: about 20 trips in 2,000 s, got ${few}`);
+  assert(many >= 75 && many <= 125, `50% over: about 100, got ${many}`);
+  assert.strictEqual(all, 200, 'double or more: one every 10 s');
+  near(F.overload(0.5), 1, 1e-9); near(F.overload(0.8), 0.25, 1e-9); assert.strictEqual(F.overload(1), 0);
+  // Left alone, trips take load off until the grid fits.
+  const g = rich(); g.prestige = POWERED;
+  for (let y = 0; y < 5; y++) put(g, 1, y * 2, 'smelter', E); for (let y = 0; y < 5; y++) put(g, 4, y * 2, 'smelter', E);
+  const gs = F.createSim(g);
+  for (let k = 0; k < 6000; k++) { for (let y = 0; y < 5; y++) { busySmelter(g, 1, y * 2); busySmelter(g, 4, y * 2); } gs.step(); }
+  assert(Object.keys(g.tripped).length > 0, 'ten smelters on the mains trip'); assert(g.lost.trip > 0);
+  const down = F.tripsIn(g, 0).length; assert(down > 0 && down < 10, `some stay up: ${down} tripped`);
+});
+test('a tripped machine stops, draws nothing and restarts after 3 minutes; Reboot restarts it at once, paused too', () => {
+  const s = rich(); s.prestige = POWERED; put(s, 1, 1, 'smelter', E);
+  const c = cell(s, 1, 1), sim = F.createSim(s);
+  for (let k = 0; k < 100; k++) { busySmelter(s, 1, 1); sim.step(); }
+  c.trip = F.TRIP.time; const runs = s.runs.smelter || 0;
+  assert.strictEqual(F.stall(s, c), 'tripped');
+  for (let k = 0; k < 300; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert.strictEqual(s.runs.smelter || 0, runs, 'no work while tripped'); near(c.pk, 0, 0.01, 'and no draw'); near(s.pw.use, 0, 0.01);
+  for (let k = 0; k < 1500; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert(c.trip === undefined, 'back by itself after 180 s');
+  for (let k = 0; k < 100; k++) { busySmelter(s, 1, 1); sim.step(); }
+  assert(s.runs.smelter > runs, 'and working');
+  near(s.lost.trip, 180, 0.2, 'three machine-minutes lost');
+  c.trip = 50; assert(F.reboot(s, 0, at(1, 1)).ok); assert.strictEqual(c.trip, undefined, 'no sim step needed');
+  assert(!F.reboot(s, 0, at(1, 1)).ok, 'nothing to reboot');
+  c.trip = 50; assert.strictEqual(F.layoutSig(c), F.layoutSig(Object.assign({}, c, { trip: undefined })), 'a trip is not a floor edit');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(1, 1)].trip, 50, 'kept in the save');
+  const odd = JSON.parse(JSON.stringify(s)); odd.rooms[0][at(1, 1)].trip = -3; assert.strictEqual(F.revive(odd).rooms[0][at(1, 1)].trip, undefined);
+  const old = JSON.parse(JSON.stringify(s)); delete old.tripped; delete old.lost.trip; delete old.pw.ot;
+  const back = F.revive(old); assert(back && back.lost.trip === 0 && !Object.keys(back.tripped).length, 'a save from before trips loads');
+});
+test('a rebooter walks out to the nearest trip in its fixer\'s reach and reboots it, for nothing; Breakers are found by trips', () => {
+  const s = rich(); s.prestige = POWERED; delete s.research.fixarm; delete s.research.fixdrone;
+  put(s, 2, 2, 'smelter', E); put(s, 2, 7, 'smelter', E); put(s, 6, 2, 'rebooter', 0);
+  const near1 = cell(s, 2, 2), far = cell(s, 2, 7), b = cell(s, 6, 2);
+  near1.trip = far.trip = F.TRIP.time; const money = s.money;
+  const sim = F.createSim(s); sim.run(5.1);
+  assert(b.job && b.job.at === at(2, 2), 'it looks every 5 seconds, like a fixer: ' + JSON.stringify(b.job));
+  sim.run(4 / 3 + 1.5 + 0.1);
+  assert.strictEqual(near1.trip, undefined, 'rebooted'); assert(far.trip > 0, 'out of reach, it waits');
+  assert.strictEqual(s.money, money, 'no fee'); assert.strictEqual(s.runs.rebooter, 1); assert(!s.runs.fixer);
+  hand(s, 'fix', 'fixer', 0.5); put(s, 6, 3, 'staff', 0, { sid: 99 });
+  assert.strictEqual(F.fixerStat(s, F.computeMods(s), 0, at(6, 2)).reach, 6, 'a Troubleshooter works on it too');
+  const t = rich(); t.prestige = POWERED; delete t.research.breakers;
+  assert.strictEqual(F.ideaState(t, F.RESEARCH.find(x => x.id === 'breakers')), 'clue');
+  t.tripped.smelter = 3; assert.strictEqual(F.ideaState(t, F.RESEARCH.find(x => x.id === 'breakers')), 'open');
+  assert(!F.unlocked(Object.assign(rich(), { prestige: POWERED - 1 }), 'rebooter'), 'power levels only');
 });
 /* ---------- wear ---------- */
 const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear
