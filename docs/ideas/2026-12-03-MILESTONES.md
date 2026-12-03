@@ -1,6 +1,6 @@
 # More milestones, and keeping them across prestige
 
-The user's ideas (2026-12-03). Nothing here is built.
+The user's ideas (2026-12-03). **All agreed 2026-12-03**, with the decisions noted in each section. Nothing here is built.
 
 ## 1. "Unlock all rooms" — already exists
 
@@ -37,30 +37,28 @@ Plan: replace it with one Flawless per room (Flawless Garage, Flawless Annex, �
 
 ## 4. Mastery: one per machine at full tuning
 
-"One for each machine: max tuning." That's ~40 machines (tuning goes to level 15: 10 plus 5 fine). As 40 separate milestones they'd swamp the Journal (61 milestones today). Plan:
+"One for each machine: max tuning." That's ~40 machines (tuning goes to level 15: 10 plus 5 fine). Decided: a collection, not 40 milestones.
 
 - A **Mastery** section in the Journal: a grid of every machine, lit when fully tuned, "Mastery 12/40".
 - A fully tuned machine gets a small gold mark on the floor.
-- No extra bonus: tuning already pays for itself, and Perfectionist, Clockmaker and Virtuoso already reward tuning broadly. If you want a reward, +1% value per mastered machine (40% at most) is simple.
+- No extra bonus: tuning pays for itself, and Perfectionist, Clockmaker and Virtuoso already reward tuning.
 
-## 5. Keep milestones across prestige?
+## 5. Milestones from earlier runs
 
-"Milestones and their rewards should be kept past prestige I think."
+The user first wanted milestones and rewards kept across prestige; once they saw the totals (**+220% value, +132% speed, +105% RP**, plus three features and four upgrades), they chose instead:
 
-**Pushback on the rewards.** Milestones give, in total, **+220% sale value, +132% speed and +105% RP** (54 bonuses), plus three features and four upgrades. Kept from minute one of every run, they would:
-- make each new run start about 2.3× faster and 3.2× richer, more than the whole prestige speed (capped at 3×), and on top of it;
-- empty prestige of its re-climb, and break the pacing bands at every level;
-- make custom runs with mechanics off a milestone farm.
+> "keep the milestone sort of unlocked. You basically keep it in a visible but grayed out list noting (you got this in another prestige) and detailing how to get them again."
 
-**My recommendation:**
-- **Kept:** the milestone itself (shown as earned in the Journal, with the run it was first earned in), and its **feature and upgrade unlocks** (labs, staff, Night shift and the like are open from the start of later runs). That's what makes a veteran's start smoother.
-- **Earned again each run:** the **bonuses**. The Journal shows "Earned before · bonus returns when you reach it again".
-- Alternative if you want some carry-over: a **legacy share**, e.g. 20% of every milestone bonus ever earned stays permanently (+44% value, +26% speed, +21% RP at most), and re-earning a milestone in the run tops it to 100%. Needs a pacing pass at each prestige level.
+So:
+- **Nothing is carried** into a new run: no bonus, feature or upgrade. Each is earned again.
+- In the Journal, a milestone earned in an earlier run but not yet in this one shows **greyed**, with "Earned in an earlier run (prestige N)", its goal ("Keep a room of 12 machines of 4 kinds 95% busy for 5 minutes") and its reward.
+- The game already keeps the names and rewards of milestones found in any run (`legacy`); this adds the greyed state, the run it was earned in (`legacy.mile[id] = level`), and the goal text. Small.
+- Custom runs (2026-12-03-CUSTOM_RUNS.md) don't earn milestones, so they can't fill this list.
 
 ## Tasks (work package 13)
 
 - [ ] Wall to wall: milestone, progress (tiles filled / tiles).
 - [ ] Per-room Flawless: `s.flow` timers, eight milestones, kinds count, save migration from `flawless`; remove the old one.
-- [ ] Mastery: Journal section, floor mark, the (optional) bonus.
-- [ ] Keeping across prestige per the user's decision: `legacy.mile`, unlocks applied at a fresh start, Journal wording.
+- [ ] Mastery: Journal section and floor mark.
+- [ ] Earlier-run milestones: `legacy.mile[id] = level`, greyed Journal entries with the goal, the reward and "Earned in an earlier run".
 - [ ] Words in every look; pacing (stretch goals or modelled); tests.

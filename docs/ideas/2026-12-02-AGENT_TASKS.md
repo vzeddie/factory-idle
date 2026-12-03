@@ -60,6 +60,7 @@ These are settled; don't re-ask.
 - Nothing on the floor is drawn or named as a whole building, in any look.
 - Every name exists in every look; `tools/skin-check.js` must find no leaked words.
 - Each prestige level's welcome reveals it; before that only a teaser.
+- Every new prestige mechanic comes with a short tutorial topic and a tiny demo line on the first run at its level (2026-12-03-TUTORIALS_AND_DEMOS.md). Packages 8 (Charters) and 9 (Megaworks) add theirs.
 
 ## Package briefs
 
@@ -83,4 +84,4 @@ See EXPANSION_IDEAS. Start with the user's picks and a name sheet.
 
 ## More packages (2026-12-03)
 
-Packages 10–14 are in 2026-12-03-OVERVIEW.md. They follow the same "how to start" and "rules" sections above.
+Packages 10–15 are in 2026-12-03-OVERVIEW.md, which also lists what's done and what to run next. They follow the same "how to start" and "rules" sections above.

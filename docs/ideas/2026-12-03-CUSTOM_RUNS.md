@@ -1,6 +1,6 @@
 # Custom runs: pick your mechanics
 
-The user's idea (2026-12-03): "Starting at prestige 1, allow a player to turn on and off features … purity, rust, power etc … mix and match. It would cause their entire factory to start anew (seed money based on their prestige) and it would not count towards unlocking the next prestige but it's like a Custom Prestige." Nothing here is built.
+The user's idea (2026-12-03): "Starting at prestige 1, allow a player to turn on and off features … purity, rust, power etc … mix and match. It would cause their entire factory to start anew (seed money based on their prestige) and it would not count towards unlocking the next prestige but it's like a Custom Prestige." **Agreed 2026-12-03, with both decisions below as recommended.** Nothing here is built.
 
 ## Verdict
 
@@ -17,16 +17,16 @@ Yes. It's cheap, because the engine already has most of it: `mech(s, id)` decide
 - **The factory left behind** goes into a kept backup slot that the 10-minute backups (`BACKUPS = 3`) don't overwrite, so a player who regrets it can restore their real factory from Menu → Backups. One kept slot, replaced by the next custom start.
 - **Shown everywhere it matters:** a "Custom" tag by the prestige level in the HUD and Journal, and the Ledger's Conditions card lists only the mechanics on.
 
-## Decisions for the user
+## Decided
 
-1. **Milestones in custom runs.** If milestones are kept across prestige (see 2026-12-03-MILESTONES.md), a custom run with everything off becomes the easy way to earn them. My pick: custom runs earn no milestones (the Journal says so). Alternative: they count, but only milestones that don't belong to a mechanic.
-2. **Can a custom run add a mechanic not yet reached?** My pick: no, only what they've unlocked; otherwise it spoils the prestige teasers.
+1. **Custom runs earn no milestones.** The Journal says so on the custom run's card.
+2. **Only mechanics already reached** can be picked; later ones show as "???".
 
 ## Tasks (work package 10, see the work-package table in 2026-12-03-OVERVIEW.md)
 
 - [ ] Engine: `s.custom` (save default null); `mech()` reads it; `customStart(s, list, keep)` built on `prestige()` without raising the level; `canPrestige` false in a custom run.
 - [ ] Kept backup slot for the factory left behind (`src/ui.js` backups).
 - [ ] UI: "Custom run…" picker with one toggle per reached mechanic, the staff pick, a confirm screen; "Custom" tag; start-over card text.
-- [ ] Milestones per decision 1.
+- [ ] No milestones in a custom run (`discover` skips them when `s.custom` is set).
 - [ ] Tests: `mech` with `s.custom`; no prestige from a custom run; seed and speed match the level; roster refit drops perks and flaws of mechanics turned off.
 - [ ] Spec section, README.

@@ -1,41 +1,45 @@
-# Choosing every side of a machine, big machines included
+# Retooling I and II: choose every side of a machine
 
-The user's ideas (2026-12-03): "Once machine modding is available, I should be able to specify more manually the input, output, and waste sides. Right now some orientations are not possible." And: "Do the big machines output multiple sides? How would modding them work?" "Should there be machines that generate waste on both sides? Or outputs on both sides?" Nothing here is built.
+The user's ideas (2026-12-03), **agreed**: "Retooling 1 should still allow the player to modify manually the input, output, and waste sides of a 1 square machine." "[Retooling 2] should be able to make it so that all machines can have a single track input but that means you'll load up the track. I think that adds a dimension if the player chooses." Big machines with several outputs belong to the expansion. Nothing here is built.
 
 ## Today
 
 Small machines:
-- The **output** is always the side the machine faces; turning it points it anywhere.
-- **Inputs** by default: one input from behind; two from the two sides; three from the sides and behind.
-- **Retooling** (6,400 RP, after Time and motion) chooses which of the three non-output sides take goods in, **keeping the same number** (`setPorts`). It costs 2× the machine's price once per machine. Three-input machines can't be retooled (all three sides already are inputs).
-- The **byproduct** goes out of whatever side is left: a one-input machine has a chosen side (`c.side`); a two-input machine uses the leftover.
+- The **output** is the side the machine faces.
+- **Inputs** by default: one from behind; two from the two sides; three from the sides and behind.
+- **Retooling** (6,400 RP, after Time and motion) picks which of the three non-output sides are inputs, keeping the same number (`setPorts`, `c.inRel`). It costs 2× the machine's price once per machine. Three-input machines can't be retooled.
+- The **byproduct** leaves by the side left over (two-input machines) or a chosen side (`c.side`, one-input machines).
+- Mixed machines (the steel converter) take every input on one side and hold more of each (`MIX_HOLD`).
 
-So what can't be done today: a one-input machine taking goods on two or three sides (handy to merge two belts without a merger), a two-input machine with no byproduct using its spare side as a third input, and a byproduct on a side that's also wanted for input.
+Big machines: one output tile on the facing side's far corner (`outTile`); every other outside edge is an input; no retooling.
 
-Big machines (2×1 up to the 3×3 Rocket yard):
-- **One output**: a single edge tile, on the facing side at the far corner (`outTile`). Every other outside edge takes inputs. They can't be retooled.
+## Retooling I (same research, more freedom)
 
-## Plan: Retooling II
+For a 1×1 machine, the inspector shows the four sides, each with a role chip: **in**, **out**, **waste** (only if it has a byproduct) or **closed**:
+- Exactly one **out**, anywhere.
+- As many **in** as the machine has inputs today (its `portsOf`), anywhere else.
+- **waste** on any side left, if it has a byproduct.
+- Turning a machine still rotates the whole arrangement.
 
-A later research (e.g. 60K RP, after Retooling and Smart routing) that lets the inspector set each non-output side of a small machine to **in**, **out-byproduct** (if it has one) or **closed**, freely:
+Engine: the output is still the facing; choosing it elsewhere turns the machine (`c.d`) and re-expresses the inputs and byproduct relative to it, so the absolute sides the player picked stay put. Two-input machines get an explicit byproduct side (`c.bySide`) instead of "the one left over". Three-input machines can now move their output (the inputs fill the rest).
 
-- Any number of input sides from 1 to 3, whatever the recipe's input count (any input side takes any input, as now).
-- The byproduct side is any non-output side.
-- Already-retooled machines change for free; others pay the existing once-per-machine price.
-- Blueprints carry the arrangement (as `inRel` does now; add the byproduct side).
+## Retooling II (new research, e.g. 60K RP, after Retooling and Smart routing)
 
-**Big machines** under Retooling II: tap an edge tile in the inspector to make it the output. The output stays one tile; everything else stays input. That's the useful freedom (where the product leaves) without a per-edge editor on a phone.
+- **Any number of input sides, 1 to 3**, whatever the recipe needs. Any input side takes any input, as now.
+- **One input side = single track.** The machine becomes mixed: all its inputs arrive on one belt, and it gets the bigger mixed store (`MIX_HOLD`). The catch is the one the user named: a single belt now carries several goods, so it fills and needs balancing, and a line that runs rich in one good backs up (visibly, as converters do today). Smart routing's Spill works on it as on any mixed machine.
+- **Big machines:** tap an edge tile in the inspector to make it the output. Still one output tile; everything else stays input.
+- Already-retooled machines change for free; others pay the once-per-machine price.
 
-## Pushback: outputs or waste on two sides
+## Not planned: several outputs
 
-- **Product out of two sides** would make every machine a built-in splitter. Splitting lines is one of the puzzles of the game, and machines spilling evenly into two lines would remove it. I'd not add it to ordinary machines.
-- **Waste on two sides** adds nothing to decide: it's one more line to clear.
-- **Several different outputs** is the interesting version, and it belongs to the expansion: the Arc foundry (EXPANSION_IDEAS) sends three products out of three sides. That's where it makes the machine both powerful and hard.
+Two sides sending the same product would make each machine a splitter; splitting lines is part of the puzzle. Several *different* products from several sides, including big machines with room for many outputs, are the expansion's Arc foundry (2026-12-02-EXPANSION_IDEAS.md).
 
 ## Tasks (work package 12)
 
-- [ ] Engine: research entry; `setPorts` accepts 1–3 input sides and a byproduct side under the new feature; `byDir` reads an explicit `c.bySide`; big machines get `c.outAt` (an edge tile) read by `outTile`/`portAt`.
-- [ ] Inspector: per-side chips (in / byproduct / closed) for small machines; "make this the output" for big ones.
-- [ ] Blueprints and undo carry the new fields; `layoutSig` includes them.
+- [ ] Engine: `setSides(s, r, i, roles)` validating the rules above for Retooling I and II; `c.bySide`; mixed behaviour when a non-mixed machine has one input side; big machines' `c.outAt` read by `outTile`/`portAt`/`footPorts`.
+- [ ] Research entry for Retooling II.
+- [ ] Inspector: four role chips per side for small machines; "make this the output" on a big machine's edge tile.
+- [ ] Blueprints, undo and `layoutSig` carry the new fields; old saves' `inRel` still load.
 - [ ] Floor arrows follow the arrangement.
-- [ ] Tests: every arrangement routes goods correctly; a byproduct never shares a side with an input; big machine output moves.
+- [ ] Tests: every legal arrangement routes correctly; byproduct never on an input side; a single-track machine takes mixed goods and backs up when one runs rich; a big machine's moved output works.
+- [ ] Spec ("Open sides and retooling") and README.
