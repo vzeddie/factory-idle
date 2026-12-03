@@ -1,6 +1,8 @@
 # Retooling I and II: choose every side of a machine
 
-The user's ideas (2026-12-03), **agreed**: "Retooling 1 should still allow the player to modify manually the input, output, and waste sides of a 1 square machine." "[Retooling 2] should be able to make it so that all machines can have a single track input but that means you'll load up the track. I think that adds a dimension if the player chooses." Big machines with several outputs belong to the expansion. Nothing here is built.
+**Built** (work package 12). Retooling II costs 150,000 RP rather than 60K: at 60K the pacing model bought it early and the third room came later. A machine without a byproduct gets a waste chip only when fed on one side, so it can spill.
+
+The user's ideas (2026-12-03), **agreed**: "Retooling 1 should still allow the player to modify manually the input, output, and waste sides of a 1 square machine." "[Retooling 2] should be able to make it so that all machines can have a single track input but that means you'll load up the track. I think that adds a dimension if the player chooses." Big machines with several outputs belong to the expansion.
 
 ## Today
 
@@ -23,7 +25,7 @@ For a 1×1 machine, the inspector shows the four sides, each with a role chip: *
 
 Engine: the output is still the facing; choosing it elsewhere turns the machine (`c.d`) and re-expresses the inputs and byproduct relative to it, so the absolute sides the player picked stay put. Two-input machines get an explicit byproduct side (`c.bySide`) instead of "the one left over". Three-input machines can now move their output (the inputs fill the rest).
 
-## Retooling II (new research, e.g. 60K RP, after Retooling and Smart routing)
+## Retooling II (new research, 150K RP, after Retooling and Smart routing)
 
 - **Any number of input sides, 1 to 3**, whatever the recipe needs. Any input side takes any input, as now.
 - **One input side = single track.** The machine becomes mixed: all its inputs arrive on one belt, and it gets the bigger mixed store (`MIX_HOLD`). The catch is the one the user named: a single belt now carries several goods, so it fills and needs balancing, and a line that runs rich in one good backs up (visibly, as converters do today). Smart routing's Spill works on it as on any mixed machine.
@@ -36,10 +38,10 @@ Two sides sending the same product would make each machine a splitter; splitting
 
 ## Tasks (work package 12)
 
-- [ ] Engine: `setSides(s, r, i, roles)` validating the rules above for Retooling I and II; `c.bySide`; mixed behaviour when a non-mixed machine has one input side; big machines' `c.outAt` read by `outTile`/`portAt`/`footPorts`.
-- [ ] Research entry for Retooling II.
-- [ ] Inspector: four role chips per side for small machines; "make this the output" on a big machine's edge tile.
-- [ ] Blueprints, undo and `layoutSig` carry the new fields; old saves' `inRel` still load.
-- [ ] Floor arrows follow the arrangement.
-- [ ] Tests: every legal arrangement routes correctly; byproduct never on an input side; a single-track machine takes mixed goods and backs up when one runs rich; a big machine's moved output works.
-- [ ] Spec ("Open sides and retooling") and README.
+- [x] Engine: `setSides(s, r, i, roles)` validating the rules above for Retooling I and II; `c.bySide`; mixed behaviour when a non-mixed machine has one input side; big machines' `c.outAt` read by `outTile`/`portAt`/`footPorts`.
+- [x] Research entry for Retooling II.
+- [x] Inspector: four role chips per side for small machines; "make this the output" on a big machine's edge tile.
+- [x] Blueprints, undo and `layoutSig` carry the new fields; old saves' `inRel` still load.
+- [x] Floor arrows follow the arrangement.
+- [x] Tests: every legal arrangement routes correctly; byproduct never on an input side; a single-track machine takes mixed goods and backs up when one runs rich; a big machine's moved output works.
+- [x] Spec ("Open sides and retooling") and README.

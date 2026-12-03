@@ -251,7 +251,7 @@ function ports(g, c, o) {
   for (let k = 0; k < 4; k++) if (F.takesFrom(c, k)) port(g, k, 'in', true);
   port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'sorter') return port(g, F.sideDir(c), 'low', false);
-  if (MACHINES[c.t].by) port(g, F.byDir(c), bad('by') ? 'stuck' : 'by', false);
+  if (F.byDir(c) >= 0) port(g, F.byDir(c), bad('by') ? 'stuck' : 'by', false);
 }
 function body(g, c) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)'); px(g, 23, 3, 1, 20, 'rgba(0,0,0,.3)');

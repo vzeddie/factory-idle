@@ -460,7 +460,7 @@ function strokeStep(n) {
   else if (src && st.path.length === 1 && (F.isMaker(src.t) || src.t === 'sorter') && !F.isBig(src.t)) {
     // Once the main output leads somewhere, dragging out of another side aims the second one.
     const turn = (dir - src.d + 4) & 3, front = F.nb(r, a, src.d), served = front >= 0 && cells[front] && !F.isFixed(cells[front]);
-    if (served && F.hasSide(src.t) && (turn & 1)) src.side = turn;
+    if (served && F.hasSide(src.t) && (turn & 1) && !(src.inRel && src.inRel.includes(turn))) src.side = turn;
     else if (!(served && F.byDir(src) === dir)) src.d = dir;
   }
   const dst = cells[n];
@@ -1252,7 +1252,7 @@ const factNote = (id, t) => [id && FW.fact('item', id), t && FW.fact('machine', 
 function machineTip(t, c) {
   const m = MACHINES[t], qty = k => { const n = F.need(m, k); return (n > 1 ? n + ' × ' : '1 ') + lower(k); };
   const byName = m.by && (F.seen(S, m.by) ? '1 ' + lower(m.by) : 'something you haven\'t seen yet');
-  const waste = m.by ? `, waste${m.mixed && c && c.spill ? ' and spare goods' : ''}` : '';
+  const mixed = c ? F.isMixed(c) : m.mixed, waste = m.by ? `, waste${mixed && c && c.spill ? ' and spare goods' : ''}` : '';
   const product = m.out ? lower(m.out) : 'the washed ore';
   const lines = [];
   if (m.wash) lines.push(`Eats: 1 {item:flux/l} and 1 of any ore per run`, `Makes: the same ore, ${m.wash}% {purer}`);
@@ -1269,7 +1269,7 @@ function machineTip(t, c) {
     lines.push(`Size: ${w} × ${h} tiles`, `In: any outer edge`, `Out: ${product}${waste} from the front-right corner`);
   } else if (c) {
     const ins = [0, 1, 2, 3].filter(k => F.takesFrom(c, k)).map(k => SIDE_NAME[k]);
-    lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${m.mixed ? ', everything on one {belt}' : ''}`);
+    lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${mixed ? ', everything on one {belt}' : ''}`);
     lines.push(`Out: ${product} on the ${SIDE_NAME[c.d]}${m.by ? waste + ' on the ' + SIDE_NAME[F.byDir(c)] : ''}`);
   } else {
     const rel = F.portsOf(t) === 1 ? [2] : F.portsOf(t) === 2 ? [1, 3] : [1, 2, 3];
@@ -1317,6 +1317,7 @@ function cycleSide(p, k, kind) {
   return { ins: ins.sort(), outs: outs.sort() };
 }
 const ARROW_IN = ['↓', '←', '↑', '→'], ARROW_OUT = ['↑', '→', '↓', '←'];
+const ROLES = ['in', 'out', 'waste', 'closed'], ROLE_MARK = { in: k => ARROW_IN[k] + ' in', out: k => ARROW_OUT[k] + ' out', waste: k => ARROW_OUT[k] + ' waste', closed: () => '–' };
 /* The editor: a preview of a belt piece, then a chip for each side showing and cycling its state. */
 function sideEditor(p, kind, onChange) {
   const chips = [0, 1, 2, 3].map(k => {
@@ -1415,7 +1416,7 @@ function renderInspector() {
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
           el('span', { class: 'dim' }, opText(c.op || 'std'))));
       }
-      if (MACHINES[c.t].mixed) { // what happens to a good it has no room for
+      if (F.isMixed(c)) { // what happens to a good it has no room for
         if (F.feature(S, 'routing')) kids.push(line(
           btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
           btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
@@ -1487,12 +1488,30 @@ function renderInspector() {
         if (result(F.setIntake(S, r, i, next))) changed();
       }, { class: 'chip', 'aria-pressed': String(c.ins.includes(k)) }))));
     }
-    if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool') && F.portsOf(c.t) < 3) {
-      const n = F.portsOf(c.t), now = F.inRelOf(c).join();
-      const combos = n === 1 ? [[1], [2], [3]] : [[1, 2], [1, 3], [2, 3]];
-      kids.push(line(el('span', { class: 'dim' }, c.retooled ? 'Inputs from' : `Inputs from · {research:retool/l} ${money(F.retoolCost(c.t))} once`),
-        combos.map(rels => btn(rels.map(k => SIDE_NAME[(c.d + k) & 3]).join(' + '), () => { if (result(F.setPorts(S, r, i, rels))) changed(); },
-          { class: 'chip', 'aria-pressed': String(rels.join() === now), 'data-cost': c.retooled || rels.join() === now ? 0 : F.retoolCost(c.t) }))));
+    const fee = () => c.retooled ? 'Sides' : `Sides · {research:retool/l} ${money(F.retoolCost(c.t))} once`;
+    if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool')) {
+      const roles = F.sidesOf(c);
+      const tap = k => { // the next role for side k that makes a working machine: alone, or swapped with the side that had it
+        for (let n = 1; n < 4; n++) {
+          const x = ROLES[(ROLES.indexOf(roles[k]) + n) % 4], plain = roles.slice(), o = roles.findIndex((y, j) => j !== k && y === x);
+          plain[k] = x;
+          const swap = plain.slice(); if (o >= 0) swap[o] = roles[k];
+          const p = [plain, swap].find(q => !F.sidesErr(S, c, q));
+          if (p) { if (result(F.setSides(S, r, i, p))) changed(); return; }
+        }
+        toast('That side can’t change');
+      };
+      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k)}`, () => tap(k),
+        { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) }))));
+    }
+    if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there
+      const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0;
+      const cellAt = (x, y, kid) => el('span', { style: `grid-column:${x + 2};grid-row:${y + 2}` }, kid);
+      const body = F.footTiles(r, i, c.t, c.d).map(j => cellAt(j % W - x0, ((j / W) | 0) - y0, el('span', { class: 'foot' })));
+      const edges = F.footPorts(S.rooms[r], r, i).map(p => cellAt(p.j % W - x0 + F.DX[p.side], ((p.j / W) | 0) - y0 + F.DY[p.side],
+        btn((p.kind === 'out' ? ARROW_OUT : ARROW_IN)[p.side], () => { if (result(F.setOut(S, r, i, p.j, p.side))) changed(); },
+          { class: 'chip side ' + p.kind, 'aria-pressed': String(p.kind === 'out'), 'aria-label': p.kind === 'out' ? 'The output' : 'Make this the output', 'data-cost': c.retooled ? 0 : F.retoolCost(c.t) })));
+      kids.push(line(el('span', { class: 'dim' }, fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},36px)` }, body, edges)));
     }
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
     if (c.t === 'belt' || c.t === 'split') {
@@ -1640,7 +1659,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose which sides of {machine/a} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made' };
 /* What a milestone or research gives, in words. */
