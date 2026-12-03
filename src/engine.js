@@ -1419,8 +1419,8 @@ function buyerCount(s, ore) {
   return n;
 }
 const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
-/* Lifts join next-door rooms and cost 2% of the dearer one; routing and power pieces double in price with every room further on. */
-const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'solar', 'generator', 'rebooter'];
+/* Lifts join next-door rooms and cost 2% of the dearer one; routing, power, pollution and wear pieces double in price with every room further on. */
+const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'solar', 'generator', 'rebooter', 'scrubber', 'depot'];
 const liftCost = (r, to) => Math.round(0.02 * Math.max(ROOMS[r].cost, ROOMS[to].cost));
 const roomPrice = (t, r) => BY_ROOM.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
 const price = (s, t, ore, r = 0, to = r > 0 ? r - 1 : 1) => t === 'buyer' ? buyerPrice(ore, buyerCount(s, ore)) : t === 'lift' ? liftCost(r, to) : roomPrice(t, r);

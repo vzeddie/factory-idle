@@ -616,7 +616,7 @@ From docs/ideas/2026-12-03-PRESTIGE_PRESSURES.md. On screen the five mechanics a
 ### Lift, routing and power prices (added after topic tutorials)
 
 - **Lifts** join next-door rooms only (Garage↔Annex, Annex↔Mill, …), for placing and for moving either end. One costs 2% of the dearer of its two rooms (`liftCost`): $2K Garage↔Annex, $40K Annex↔Mill, $30M Mill↔Foundry. Moving an end to another room pays or refunds the difference.
-- **Routing and power pieces** (splitter, sorter, bridge, fixer, solar panel, generator, rebooter; `BY_ROOM`) double in price with each room further on: a splitter is $10 in the Garage, $20 in the Annex, $40 in the Mill. Moving one to another room settles the difference; stamped blueprints pay the room's prices.
+- **Routing and power pieces** (splitter, sorter, bridge, fixer, solar panel, generator, rebooter, scrubber, depot; `BY_ROOM`) double in price with each room further on: a splitter is $10 in the Garage, $20 in the Annex, $40 in the Mill. Moving one to another room settles the difference; stamped blueprints pay the room's prices.
 - Both keep what was paid in `paid`, so refunds return it. Old saves were not migrated: a lift that skips rooms keeps working and refunds $500.
 
 ### Plan: prestige 6 and beyond
