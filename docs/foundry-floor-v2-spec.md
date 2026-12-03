@@ -668,6 +668,18 @@ From docs/ideas/2026-12-03-ACHIEVEMENTS.md, where the user's answers are recorde
 - **Red Lining** (`redline`, power only): `s.red` counts seconds while the smoothed draw is 95–100% of `supplied` (`REDLINE`), checked once a second; under 95%, overload or a trip (`tripOne`) sets it to 0. 10 minutes gives +10% to the mains (`mains()` reads it directly; `bonuses().mains` shows it).
 - **Pacing.** The model puts a lift between each pair of owned rooms (free: it is cheap) and, with the Foundry owned, switches through the open looks at `skinCost`. Everything comes at 38.6 days (was 38.1). The +2% room speed brought the model's Hangar a session early (3.1 days, breaking "each room waits longer than the last"), so the Hangar is $8.2B instead of $8B, which puts it back at 3.6 days.
 
+### Modals interface (added after Achievements)
+
+From docs/ideas/2026-12-03-MODAL_INTERFACE.md, where the user's answers are recorded. **Menu → Accessibility → Interface: Compact / Modals**, a per-device setting (`ui.modals`, `localStorage` `-modals`; `data-ui` on `#app`). Compact is the interface as it was and stays the default, unchanged.
+
+- **The bar**: exactly five big tools, Inspect, Move, Delete, Belt and **Build** (`tool.build` in the dictionary, in every look). Build stands for every build menu at once: it shows the building picked, if any, and is pressed while one is.
+- **The Build window**: the build sheet (`renderSheet`) with every menu and the Make groups, as on a wide screen, but over the floor between the top bar and the tab bar, like the Journal and Menu, with its own title and ✕. Bigger cards (art, name, price, recipe), greyed when you can't afford them (`data-cost`, as everywhere). A tap picks and closes; ✕ closes and keeps the tool.
+- **Hold a building** (`HOLD_MS`, 450 ms, `holdable`): a larger card (`bigInfo`, in `#modal`) with its art, price, recipe and what its (i) tip says, with Close and Pick. The tap that ends a hold picks nothing; scrolling cancels a hold.
+- **The inspector** covers the floor from the top bar down, its content at 1.2×, with Close at its top as before. Side pickers (belts, splitters and a retoolable machine's sides) are a cross: a 64-px picture of the tile (a belt piece as set, a machine as it stands) with a chip on each side. A big machine's edge map has 50-px cells.
+- **Wide screens**: the same; the Build window and the inspector cover the floor and the column, and the sheet no longer stays up in the column.
+- **Coach cards** that pulse a build menu (the first tutorial's purchaser, machine and seller cards, labs, the labs nudge) pulse Build instead.
+- `tools/skin-check.js` walks the Build window, a hold and a machine's inspector in Modals in every look, and with `--dump` saves screenshots of each.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
