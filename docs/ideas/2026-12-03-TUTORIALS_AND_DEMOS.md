@@ -24,7 +24,7 @@ The coach card, reused for short topics of two to four cards, each shown once wh
 | Power | prestige 3 | 〃, including trips and rebooting (2026-12-03-POWER_TRIPS.md) |
 | Wear | prestige 4 | 〃 |
 | Rust | prestige 5 | 〃 |
-| Later mechanics | Charters, Megaworks | their packages add a topic and a demo the same way |
+| Later mechanics | when any are added (Charters and Megaworks are parked) | their packages add a topic and a demo the same way |
 
 - State: `S.tips = { labs: 0, … }`, the card reached per topic. Menu → "Show the tutorial again" resets topics too.
 - If labs have been open 10 minutes with no lab built, the Lab button pulses once more with a one-line toast; the same for staff with no hire. Once each.

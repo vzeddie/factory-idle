@@ -13,8 +13,8 @@ The 2026-12-02 plans are split into **work packages**, one agent each. A package
 | 5 | Encore look | NEW_THEMES | `src/words.js`, new art file | after 4 is merged | large |
 | 6 | Stardust look | NEW_THEMES | `src/words.js`, new art file | after 5 is merged | large |
 | 7 | Lullaby Works look | NEW_THEMES | `src/words.js`, new art file | after 6 is merged | large |
-| 8 | Charters (prestige 6) | spec: "Plan: prestige 6 and beyond" | `LEVELS`, `bonuses()`, the start-over screens | after 3 is merged | medium |
-| 9 | Megaworks expansion (prestige 7) | EXPANSION_IDEAS | engine machines, pacing, art in every look | after 8 is merged | very large |
+| 8 | Charters (prestige 6) | spec: "Plan: prestige 6 and beyond" | `LEVELS`, `bonuses()`, the start-over screens | **parked** (2026-12-03) — was: after 3 is merged | medium |
+| 9 | Megaworks expansion (prestige 7) | EXPANSION_IDEAS | engine machines, pacing, art in every look | **parked** (2026-12-03) — was: after 8 is merged | very large |
 
 Skipped, no package: SPLITTER_THROUGHPUT.
 
@@ -23,7 +23,7 @@ Skipped, no package: SPLITTER_THROUGHPUT.
 ```
 1 ──► 4 ──► 5 ──► 6 ──► 7
 2 ─┐
-3 ─┴─► 8 ──► 9
+3 ─┘   (8 and 9 parked)
 ```
 
 - **1, 2 and 3 run in parallel** from `main`. They touch different parts of `src/engine.js` and `src/ui.js`; a merge of `main` before the PR should resolve cleanly or with small hand fixes.
@@ -60,7 +60,7 @@ These are settled; don't re-ask.
 - Nothing on the floor is drawn or named as a whole building, in any look.
 - Every name exists in every look; `tools/skin-check.js` must find no leaked words.
 - Each prestige level's welcome reveals it; before that only a teaser.
-- Every new prestige mechanic comes with a short tutorial topic and a tiny demo line on the first run at its level (2026-12-03-TUTORIALS_AND_DEMOS.md). Packages 8 (Charters) and 9 (Megaworks) add theirs.
+- Every new prestige mechanic comes with a short tutorial topic and a tiny demo line on the first run at its level (2026-12-03-TUTORIALS_AND_DEMOS.md). Any later mechanic adds its own.
 
 ## Package briefs
 
@@ -76,10 +76,10 @@ Prestige speed 1 + 0.2n capped at 3×; every speed-up together capped at 15×; f
 ### 4–7. One look each
 Name sheet first, **stop for the user's approval**, then facts (educational looks), dictionary column, art, colours, tests, screenshots. Living Reef and Stardust are starting looks with facts; Encore and Lullaby Works open at prestige 1.
 
-### 8. Charters
+### 8. Charters (parked 2026-12-03; don't start until the user says so)
 Spec, "Plan: prestige 6 and beyond", item 1. Start by proposing six to nine charters to the user (each a trade-off through `bonuses()`, `saleValue` or `craftRate`) and how the three on offer are picked. Build after they agree.
 
-### 9. Megaworks
+### 9. Megaworks (parked 2026-12-03; don't start until the user says so)
 See EXPANSION_IDEAS. Start with the user's picks and a name sheet.
 
 ## More packages (2026-12-03)

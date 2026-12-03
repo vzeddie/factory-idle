@@ -1,5 +1,7 @@
 # Expansion: complicated, powerful machines
 
+> **Parked on 2026-12-03**, together with Charters: "I want to focus on more core mechanics before I make expansions." Kept for later; don't build until the user says so.
+
 Ideas for a later prestige level, kept for later. Nothing here is built.
 
 ## Where it sits (agreed 2026-12-02: prestige 7, after Charters)
