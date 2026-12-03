@@ -33,6 +33,7 @@ jobs:
           node build.js
           mkdir site
           cp dist/factory-idle.html site/index.html
+          cp favicon.ico site/
 
       - uses: actions/upload-pages-artifact@v3
         with:
