@@ -60,6 +60,7 @@ These are settled; don't re-ask.
 - Nothing on the floor is drawn or named as a whole building, in any look.
 - Every name exists in every look; `tools/skin-check.js` must find no leaked words.
 - Prestige mechanics are *pressures* the player picks at each start, up to their prestige level, in any mix (2026-12-03-PRESTIGE_PRESSURES.md). Each must work on its own and with any other. Its welcome card shows on the first run with it on.
+- On screen, milestones are called achievements (2026-12-03-ACHIEVEMENTS.md); code and saves keep `mile`.
 - Every new prestige mechanic comes with a short tutorial topic and a tiny demo line on the first run with it on (2026-12-03-TUTORIALS_AND_DEMOS.md). Any later mechanic adds its own.
 
 ## Package briefs
@@ -88,4 +89,4 @@ Both packages begin with questions, not code. Use the question tool, at most fou
 
 ## More packages (2026-12-03)
 
-Packages 10–15 are in 2026-12-03-OVERVIEW.md, which also lists what's done and what to run next. They follow the same "how to start" and "rules" sections above.
+Packages 10–22 are in 2026-12-03-OVERVIEW.md, which also lists what's done and what to run next. They follow the same "how to start" and "rules" sections above.

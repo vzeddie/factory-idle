@@ -9,6 +9,11 @@ const args = process.argv.slice(2), outAt = args.indexOf('--out');
 const outDir = outAt >= 0 ? path.resolve(args.splice(outAt, 2)[1]) : path.join(__dirname, 'dist');
 const version = args[0] || process.env.VERSION || 'dev';
 if (!/^(dev|v\d+\.\d+)$/.test(version)) throw new Error(`Bad version "${version}": expected vX.Y`);
+// Which commit and day this is, for the About screen and the saves. Rebuilding one commit gives the same file.
+const git = (...a) => { try { return require('child_process').execFileSync('git', a, { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; } };
+const commit = (process.env.GITHUB_SHA || '').slice(0, 7) || git('rev-parse', '--short=7', 'HEAD') || 'unknown';
+const dirty = !process.env.GITHUB_SHA && commit !== 'unknown' && git('status', '--porcelain', '--', 'src') !== '';
+const date = git('log', '-1', '--format=%cs') || 'unknown';
 const read = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 
 const font = (family, weight, file) => `@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;` +
@@ -60,7 +65,10 @@ function page(dev, bare) {
   html = fill(html, '/*@@WORDS@@*/', script('words.js', looks('words.js', bare, firstLook)));
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
   html = fill(html, '/*@@ART@@*/', (bare ? ART.slice(0, 1) : ART).map(f => script(f)).join('\n'));
-  html = fill(html, '/*@@UI@@*/', fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off'));
+  const kind = [bare && 'bare', dev && 'dev'].filter(Boolean).join(' ') || 'release';
+  let ui = fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off');
+  for (const [k, v] of [['COMMIT', commit + (dirty ? '-dirty' : '')], ['DATE', date], ['KIND', kind]]) ui = fill(ui, `@@${k}@@`, v);
+  html = fill(html, '/*@@UI@@*/', ui);
   return html;
 }
 

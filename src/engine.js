@@ -3264,6 +3264,10 @@ function revive(raw) {
   s.pressures = MECHS.filter(id => Array.isArray(raw.pressures) ? raw.pressures.includes(id) : MECHS.slice(0, full(s.prestige)).includes(id) || always.includes(id));
   delete s.always;
   if (!Number.isFinite(s.smog)) s.smog = 0;
+  // Build info (see snap in ui.js): for bug reports only, so a damaged one is dropped, never a reason to refuse a save.
+  const bi = o => o && typeof o.v === 'string' && typeof o.commit === 'string' ? { v: o.v.slice(0, 24), commit: o.commit.slice(0, 24) } : null;
+  const mi = bi(raw.meta), fi = bi(raw.meta && raw.meta.first);
+  if (mi) s.meta = Object.assign(mi, { saved: Number.isFinite(raw.meta.saved) ? raw.meta.saved : 0 }, fi && { first: fi }); else delete s.meta;
   s.charter = okCharter(raw.charter) ? { term: CHARTER.term, len: CHARTER.term / 3600, ...raw.charter } : null; // a broken one is made anew: no charter yet, and an offer
   // A skin this version doesn't know, or none, becomes the first; a one-look (bare) build keeps another look's id, so
   // the save shows in it again back in the full build.
