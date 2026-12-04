@@ -1360,7 +1360,7 @@ const HELP = {
   biglab: ['{Research}, 15% more', 'A wide {build:lab/l}: takes goods along both long sides, up to four {belt/s}, and earns 15% more {research}.'],
   center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
   buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
-  depot: ['Keeps {machine/s} in repair', 'Uses {item:gear/la}, fed from any side, every 10 seconds. While it works, {machine/s} on the 8 tiles around it don\'t {wear}, and {worn} ones come back to new.'],
+  depot: ['Keeps {machine/s} in repair', 'Burns any {shaped} (what the {group:parts} menu makes), fed from any side, one every 10 seconds. While it burns, {machine/s} on the 8 tiles around it are repaired as they work, and {worn} ones come back toward new. The further along a good is, the faster it repairs; later {machine/s} wear faster, so they want goods further along.'],
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
@@ -1485,7 +1485,7 @@ function status(c, r, i) {
     if (!j) return ['Watching for {trip/s}', 'good'];
     return [['On the way to the ' + name, 'Seeing to the ' + name, 'Coming back'][j.ph], j.ph === 1 ? 'good' : 'accent'];
   }
-  if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {item:gear/sl}', 'bad'];
+  if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {shaped/s}', 'bad'];
   if (c.trip) return [`{Tripped}: back by itself in ${mmss(c.trip)}`, 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
@@ -1765,8 +1765,9 @@ function rustText(c, r, i) {
 /* How worn a machine is, and what that costs it (wear only). */
 function wearText(c, r, i) {
   if (!F.mech(S, 'wear') || !F.isMachine(c.t)) return '';
-  const by = sim.depots && sim.depots[r] && sim.depots[r].get(i), fixing = by && by.some(k => F.burning(S.rooms[r][k]));
-  return `{Wear}: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B, F.staffStat(staffMods(), r, i, 'wear')))} of its speed${fixing ? ' · {depot/a} is keeping it in repair' : by ? ' · {depot/a} is in reach, but out of {item:gear/sl}' : ''}`;
+  const by = sim.depots && sim.depots[r] && sim.depots[r].get(i), k = F.repairOf(S.rooms[r], by);
+  return `{Wear}: ${pct(F.wearOf(c))}, running at ${pct(F.wornSpeed(S, c, sim.B, F.staffStat(staffMods(), r, i, 'wear')))} of its speed · wears like class ${F.wearClass(c.t)} of 3` +
+    (k ? ` · {depot/a} burning tier-${k} goods holds it near ${pct(F.wearHold(c.t, k, c.op))} while it works` : by ? ' · {depot/a} is in reach, but out of {shaped/s}' : '');
 }
 /* What a building does to the power, as plain facts (power only). */
 function powerText(c, r, i) {
@@ -1790,7 +1791,10 @@ function liveInspector() {
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
   if ($('i-wear')) $('i-wear').textContent = tr(wearText(c, ui.sel.r, ui.sel.i));
   if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
-  if ($('i-flux')) { const b = F.BURNERS[c.t]; $('i-flux').textContent = `${ITEMS[b.fuel].n} ${c.fx} of ${b.hold}${F.burning(c) ? ` · ${Math.ceil(c.burn)}s left on this one` : ''}`; }
+  if ($('i-flux')) { // a depot burns any Shape good: name the one burning and its repair tier (1 to 3)
+    const b = F.BURNERS[c.t], now = c.t === 'depot' && ITEMS[c.fi] ? `${ITEMS[c.fi].n}, tier ${F.REPAIR[c.fi]}` : '';
+    $('i-flux').textContent = tr(`${c.t === 'depot' ? '{Shaped/s}' : ITEMS[b.fuel].n} ${c.fx} of ${b.hold}${F.burning(c) ? ` · ${now ? now + ', ' : ''}${Math.ceil(c.burn)}s left on this one` : ''}`);
+  }
   const box = $('i-goods');
   if (!box) return;
   const held = holding(c), sig = JSON.stringify(held);
@@ -2124,7 +2128,7 @@ function levelCard() {
     el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${S.staff.length > 3 ? `All ${staffers(S.staff.length)} are` : `${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'}`} on the bench.${S.staff.some(a => a.perks.concat(a.flaw || []).some(p => F.dormant(S, p))) ? ' Perks for {pressure/s} that are off rest, greyed, until a run that has them.' : ''}` : ''}`),
     has('pollution') && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
     has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
-    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {research:upkeep} ({research}) brings {build:depot/sl}, in the {menu:plant} menu.'),
+    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
     has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:gen1/s} are there from the start, fed by your free {item:coal/l} {purchaser}; {build:solar/sl} come early and stronger {generator/s} with {research}; all are in the {menu:plant} menu. {Generator/s} side by side make more.${F.mech(S, 'pollution') ? ' {Generator/s} make {smog} too, lower tiers more for their {power}.' : ''}`),
     lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
     has('charters') && el('p', { class: 'dim' }, 'The {factory} waits until you pick your first {charter}, in the {tab:journal} under {Charter/s}. Inspect a building to see what the {charter} does to it.'),
@@ -2182,7 +2186,7 @@ function conditionsCard(p) {
   if (deal) rows.push(row('{Charter}', ph === 'held' ? 'none yet' : ph === 'penalty' ? 'Penalty' : `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}`,
     { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or the penalty: half speed and half worth.`, penalty: 'Half speed, and goods sell and teach for half, until you pick a new one in the {tab:journal}.' }[ph],
     ph !== 'term'));
-  const out = [['gen1', '{item:coal/l}'], ['generator', '{item:coal/l}'], ['gen3', '{item:cell/sl}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
+  const out = [['gen1', '{item:coal/l}'], ['generator', '{item:coal/l}'], ['gen3', '{item:cell/sl}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{shaped/s}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
   return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;
@@ -2803,7 +2807,7 @@ const TOPIC = {
     { at: [2, 0], n: '{Tripped}', text: 'This {smelter} has {tripped} and stands idle. Tap it and {reboot} it to start it now, or it restarts by itself. {Build:rebooter/s} do it for you.' }],
   wear: [
     { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} get {worn} as they work, and run up to ${pct(F.WEAR.loss)} slower for it. This one starts 60% {worn}.` },
-    { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {item:gear/sl} keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Building more needs {research:upkeep}.' },
+    { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {shaped/s} ({item:plate/sl} here) keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Later {machine/s} wear faster and want {shaped/s} further along.' },
     { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}.' }],
   charters: [
     { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },

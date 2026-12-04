@@ -2935,32 +2935,57 @@ test('a rebooter walks out to the nearest trip in its fixer\'s reach and reboots
 });
 /* ---------- wear ---------- */
 const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear
-test('machines wear while they run, to a quarter slower in about three minutes; idle ones don\'t', () => {
+test('machines wear while they run, to a quarter slower in about five minutes; idle ones don\'t', () => {
   const s = rich(); s.prestige = WORN; s.pressures = null; s.research.modes = true;
   put(s, 1, 1, 'smelter', E); put(s, 1, 3, 'crucible', E); put(s, 1, 5, 'smelter', E); assert(F.setOp(s, 0, at(1, 3), 'over').ok);
   const sim = F.createSim(s), feed = () => { for (const [y, ore] of [[1, 'iron_ore'], [3, 'copper_ore']]) { cell(s, 1, y).inv = { [ore]: [40, 40] }; cell(s, 1, y).out = []; cell(s, 1, y).by = []; } };
-  for (let k = 0; k < 900; k++) { feed(); sim.step(); } // 90 s of work
-  near(cell(s, 1, 1).wr, 0.5, 0.01, 'half worn after 90 s'); near(cell(s, 1, 3).wr, 1, 1e-9, 'Overdrive wears twice as fast');
+  for (let k = 0; k < 1500; k++) { feed(); sim.step(); } // 150 s of work
+  near(cell(s, 1, 1).wr, 0.5, 0.01, 'half worn after 150 s'); near(cell(s, 1, 3).wr, 1, 1e-9, 'Overdrive wears twice as fast');
   assert.strictEqual(F.wearOf(cell(s, 1, 5)), 0, 'an idle machine doesn\'t wear');
   near(F.wornSpeed(s, cell(s, 1, 3)), 1 - F.WEAR.loss, 1e-9);
   s.research.hardened = true; near(F.wornSpeed(s, cell(s, 1, 3)), 1 - F.WEAR.loss * 0.7, 1e-9, 'Hardened parts: worn machines lose less');
   const below = rich(); below.prestige = WORN - 1; below.pressures = null; put(below, 1, 1, 'smelter', E);
   const sim2 = F.createSim(below); for (let k = 0; k < 300; k++) { cell(below, 1, 1).inv = { iron_ore: [40, 40] }; cell(below, 1, 1).out = []; sim2.step(); }
   assert.strictEqual(F.wearOf(cell(below, 1, 1)), 0, 'no wear below its level');
+  // Later machines wear faster: three classes, each three times as fast as the one before.
+  assert.deepStrictEqual(['smelter', 'cutter', 'grinder', 'beammill', 'roller', 'rocketyard'].map(F.wearClass), [1, 1, 2, 2, 3, 3]);
+  near(F.wearRate('roller') / F.wearRate('smelter'), 9, 1e-9); near(F.wearRate('smelter', 'over') * F.WEAR.rise, 2, 1e-9);
 });
-test('a maintenance depot burning gears keeps the machines around it in repair, and brings worn ones back', () => {
-  const s = rich(); s.prestige = WORN; s.pressures = null; s.research.upkeep = true; delete s.research.crews;
+test('a maintenance depot is there from the start and burns any Shape good; goods further along repair faster', () => {
+  const s = rich(); s.prestige = WORN; s.pressures = null; delete s.research.crews;
+  assert(F.unlocked(s, 'depot') && F.BUILD.depot.cost === 1000, 'no research, $1,000');
+  const plain = rich(); plain.prestige = WORN; plain.pressures = ['rust']; assert(!F.unlocked(plain, 'depot'), 'only with wear on');
   put(s, 1, 1, 'smelter', E); put(s, 2, 2, 'depot', 0); put(s, 5, 5, 'smelter', E);
-  const d = cell(s, 2, 2); assert(F.canTake(d, 0, 'gear', 50) && !F.canTake(d, 0, 'plate', 50));
-  cell(s, 1, 1).wr = 1; cell(s, 5, 5).wr = 0; d.burn = 5; // already at work
+  const d = cell(s, 2, 2);
+  for (const g of ['plate', 'wire', 'gear', 'lens', 'beam', 'foil']) assert(F.canTake(d, 0, g, 50), g);
+  for (const g of ['iron_ingot', 'motor', 'coal']) assert(!F.canTake(d, 0, g, 50), g);
+  cell(s, 1, 1).wr = 1; cell(s, 5, 5).wr = 0;
   const sim = F.createSim(s);
-  for (let k = 0; k < 300; k++) { d.fx = 2; for (const [x, y] of [[1, 1], [5, 5]]) { cell(s, x, y).inv = { iron_ore: [40, 40] }; cell(s, x, y).out = []; } sim.step(); }
-  near(cell(s, 1, 1).wr, 0, 1e-9, 'repaired within 30 s'); near(cell(s, 5, 5).wr, 30 / F.WEAR.rise, 0.01, 'out of reach, it wears');
-  assert(s.runs.depot >= 3, 'a gear every 10 s');
+  for (let k = 0; k < 1500; k++) { d.fx = 2; d.fq = ['plate', 'plate']; for (const [x, y] of [[1, 1], [5, 5]]) { cell(s, x, y).inv = { iron_ore: [40, 40] }; cell(s, x, y).out = []; } sim.step(); }
+  near(cell(s, 1, 1).wr, F.wearHold('smelter', 1), 0.002, 'back from fully worn to where plates hold it'); near(F.wearHold('smelter', 1), 0.05, 1e-9, '5% when the tier matches the class');
+  near(cell(s, 5, 5).wr, 150 / F.WEAR.rise, 0.01, 'out of reach, it wears');
+  assert.strictEqual(d.fi, 'plate'); assert(s.runs.depot >= 14, 'a good every 10 s');
+  // One tier short holds a machine at three times the wear, two short at nine times; a tier over, at a third.
+  near(F.wearHold('grinder', 1), 0.15, 1e-9); near(F.wearHold('rocketyard', 1), 0.45, 1e-9); near(F.wearHold('rocketyard', 3), 0.05, 1e-9);
+  near(F.wearHold('smelter', 2), 0.05 / 3, 1e-9); assert.strictEqual(F.wearHold('smelter', 0), 1, 'no depot: fully worn in time');
   assert.strictEqual(F.reachOf(s, 'depot'), 2); s.research.crews = true; assert.strictEqual(F.reachOf(s, 'depot'), 3, 'Field crews reach 12 tiles');
   assert(F.layoutSig(cell(s, 1, 1)) === F.layoutSig(Object.assign({}, cell(s, 1, 1), { wr: 0.7 })), 'wear is not a floor edit');
+  assert(F.layoutSig(d) === F.layoutSig(Object.assign({}, d, { fq: ['beam'], fi: 'foil' })), 'nor is fuel');
+  d.fx = 2; d.fq = ['beam', 'lens']; d.fi = 'foil';
   const back = F.revive(JSON.parse(JSON.stringify(Object.assign(s, { lastSeen: 0 }))));
   assert.strictEqual(back.rooms[0][at(5, 5)].wr, cell(s, 5, 5).wr, 'wear is saved');
+  assert.deepStrictEqual([back.rooms[0][at(2, 2)].fq, back.rooms[0][at(2, 2)].fi], [['beam', 'lens'], 'foil'], 'and the fuel');
+  const old = JSON.parse(JSON.stringify(s)); Object.assign(old.rooms[0][at(2, 2)], { fx: 3 }); delete old.rooms[0][at(2, 2)].fq; delete old.rooms[0][at(2, 2)].fi;
+  const was = F.revive(old).rooms[0][at(2, 2)]; assert.deepStrictEqual([was.fq, was.fi], [['gear', 'gear', 'gear'], 'gear'], 'an old depot held gears');
+});
+test('wear is never circular: every machine has a Shape good of its tier or better made by another, earlier machine', () => {
+  const shaped = Object.keys(F.MACHINES).filter(t => F.MACHINES[t].group === 'parts').map(t => F.MACHINES[t].out).sort();
+  assert.deepStrictEqual(Object.keys(F.REPAIR).sort(), shaped, 'a depot burns exactly what the Shape menu makes');
+  const maker = g => Object.keys(F.MACHINES).find(t => F.MACHINES[t].out === g);
+  for (const t of Object.keys(F.MACHINES)) {
+    const c = F.wearClass(t), ok = Object.keys(F.REPAIR).filter(g => F.REPAIR[g] >= c && maker(g) !== t && (c === 1 || F.wearClass(maker(g)) < c));
+    assert(ok.length, t + ' can be kept in repair without its own goods');
+  }
 });
 /* ---------- rust ---------- */
 const RUSTY = F.LEVELS.findIndex(L => L.mech === 'rust') + 1; // the first level with rust
