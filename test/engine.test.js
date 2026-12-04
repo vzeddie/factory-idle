@@ -1932,6 +1932,29 @@ test('a retooled machine keeps its byproduct on a free side', () => {
   const back = F.revive(old).rooms[0];
   assert.strictEqual(back[at(2, 2)].inRel.length, 1); assert.strictEqual(F.byDir(back[at(0, 6)]), N_, 'the byproduct takes the side left over, as before');
 });
+test('Retooling picks a sorter\'s in, ahead and aside sides, and blueprints, saves and Turn keep them', () => {
+  const s = rich(); delete s.research.retool; delete s.research.retool2; put(s, 2, 2, 'sorter', E, { side: 1 }); // in from behind (west), ahead east, aside south
+  const c = cell(s, 2, 2), tf = () => [0, 1, 2, 3].map(d => F.takesFrom(c, d));
+  assert.deepStrictEqual(F.sidesOf(c), ['closed', 'out', 'waste', 'in']);
+  assert(!F.setSides(s, 0, at(2, 2), ['waste', 'out', 'in', 'closed']).ok, 'needs Retooling');
+  s.research.retool = true; const m = s.money;
+  assert(!F.setSides(s, 0, at(2, 2), ['closed', 'out', 'in', 'closed']).ok, 'the aside lane needs a side');
+  assert(F.setSides(s, 0, at(2, 2), ['waste', 'out', 'in', 'closed']).ok); // goods come in from the south, the rest leave north
+  assert.strictEqual(m - s.money, F.BUILD.sorter.cost); assert.deepStrictEqual(tf(), [false, false, true, false]);
+  assert.deepStrictEqual(F.outDirs(c), [E, N_]);
+  assert(F.setSides(s, 0, at(2, 2), ['in', 'closed', 'waste', 'out']).ok, 'the output can move: the sorter turns');
+  assert.strictEqual(c.d, Wd); assert.strictEqual(m - s.money, F.BUILD.sorter.cost, 'free after the first time');
+  assert(F.turn(s, 0, at(2, 2)).ok); assert.deepStrictEqual(F.sidesOf(c), ['out', 'in', 'closed', 'waste'], 'turning rotates the whole arrangement');
+  assert(F.flip(s, 0, at(2, 2)).ok); assert.deepStrictEqual(F.sidesOf(c), ['out', 'in', 'waste', 'closed'], 'flipping takes the other free side');
+  assert(!F.setSides(s, 0, at(2, 2), ['out', 'in', 'in', 'waste']).ok, 'one input side without Retooling II');
+  // A good arrives from the new side and goes ahead or aside as before.
+  const t = rich(); put(t, 2, 2, 'sorter', E, { mode: 'item', item: 'iron_ore', side: 1 }); F.setSides(t, 0, at(2, 2), ['waste', 'out', 'in', 'closed']);
+  assert(F.sortsAhead(cell(t, 2, 2), 'iron_ore', 100) && !F.sortsAhead(cell(t, 2, 2), 'coal', 100));
+  const bp = F.capture(s, 0, { x0: 2, y0: 2, x1: 2, y1: 2 });
+  assert.strictEqual(F.stampCost(s, bp), 3 * F.BUILD.sorter.cost, 'the build and the second retooling of its kind');
+  assert(F.stamp(s, 0, 4, 4, bp).ok); assert.deepStrictEqual(F.sidesOf(cell(s, 4, 4)), F.sidesOf(c)); assert(cell(s, 4, 4).retooled);
+  assert.deepStrictEqual(F.sidesOf(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)]), F.sidesOf(c), 'survives a save');
+});
 test('every legal arrangement routes as its sides say, keeps waste off the inputs, and survives a save', () => {
   const ROLES = ['in', 'out', 'waste', 'closed'], all = [];
   for (let n = 0; n < 256; n++) all.push([0, 1, 2, 3].map(k => ROLES[(n >> (2 * k)) & 3]));

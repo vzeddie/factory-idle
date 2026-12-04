@@ -330,7 +330,7 @@ const isMachine = t => MACHINE_IDS.has(t);
 const isMaker = t => t === 'buyer' || isMachine(t); // anything that produces goods and can stall
 const family = t => isMachine(t) ? MACHINES[t].group : t === 'center' || t === 'biglab' ? 'lab' : t === 'bigsell' ? 'seller' : t;
 const sideDir = c => (c.d + c.side) & 3; // a sorter's reject lane, or a one-input machine's byproduct port
-const portsOf = t => MACHINES[t].ports || MACHINES[t].in.length; // how many sides take goods in
+const portsOf = t => t === 'sorter' ? 1 : MACHINES[t].ports || MACHINES[t].in.length; // how many sides take goods in
 /* Sellers and labs take goods through `ins`, their open sides. Research sets how many there can be:
    one (the way it faces), two opposite, any two, any three, then all four. */
 const intakeLevel = s => ['intake1', 'intake2', 'intake3', 'intake4'].filter(f => feature(s, f)).length;
@@ -343,10 +343,12 @@ const defaultRel = t => [[2], [1, 3], [1, 2, 3]][portsOf(t) - 1];
    Retooling (`bySide`); else the side its inputs leave over (behind, before retooling). */
 const byRel = c => portsOf(c.t) === 1 ? c.side : c.bySide !== undefined ? c.bySide : c.inRel ? [1, 2, 3].find(k => !c.inRel.includes(k)) : 2;
 // A machine without a byproduct has a waste side only when fed on one side (Retooling II), for spilling spares.
-const wasteDir = c => !isMachine(c.t) || !(MACHINES[c.t].by || c.bySide !== undefined) ? -1 : (c.d + byRel(c)) & 3;
+const wasteDir = c => c.t === 'sorter' ? sideDir(c) : !isMachine(c.t) || !(MACHINES[c.t].by || c.bySide !== undefined) ? -1 : (c.d + byRel(c)) & 3;
 const byDir = c => isMachine(c.t) && !MACHINES[c.t].by && !c.spill ? -1 : wasteDir(c);
 /* A machine fed on one side (a big one, on one edge: Retooling III) though its recipe takes several goods is mixed, like a converter. */
-const isMixed = c => !!MACHINES[c.t].mixed || (portsOf(c.t) > 1 && (c.inRel || c.inAt || []).length === 1);
+const isMixed = c => isMachine(c.t) && (!!MACHINES[c.t].mixed || (portsOf(c.t) > 1 && (c.inRel || c.inAt || []).length === 1));
+const retoolable = t => t === 'sorter' || (isMachine(t) && !isBig(t)); // the pieces whose sides Retooling picks
+const baseCost = t => (isMachine(t) ? MACHINES : BUILD)[t].cost;
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && portsOf(t) === 1);
 /* A sorter sends goods that match ahead and the rest out of its side. In purity mode a good matches at or above
    the mark; in item mode (with Smart routing) it matches by kind, or by being waste. */
@@ -364,8 +366,7 @@ const opOf = c => OPS[c.op] || OPS.std;
 /* One input comes from behind, two from the sides, three from the sides and behind. */
 function takesFrom(c, from) {
   if (c.t === 'split') return true;
-  if (c.t === 'sorter') return from === opp(c.d);
-  if (!isMachine(c.t)) return false;
+  if (c.t !== 'sorter' && !isMachine(c.t)) return false;
   const rel = (from - c.d + 4) & 3, n = portsOf(c.t);
   if (c.inRel) return c.inRel.includes(rel);
   return n === 1 ? rel === 2 : n === 2 ? (rel & 1) === 1 : rel !== 0;
@@ -1563,7 +1564,7 @@ function place(s, r, i, spec) {
     extra.ore = spec.ore || s.pick.buyer;
     if (!oreList(s).includes(extra.ore)) return no('Ore not unlocked');
   }
-  if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 || (spec.side === 2 && isMachine(t)) ? spec.side : 1;
+  if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 || spec.side === 2 ? spec.side : 1;
   if (isDoor(t)) extra.ins = defaultIns(s, spec.d || 0);
   if (t === 'sorter') extra.min = THRESHOLDS.includes(spec.min) ? spec.min : s.pick.sorter;
   if (t === 'sorter' && !((spec.mode || s.pick.sort) === 'purity' && puritySort(s))) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // by good, unless Assaying and asked for purity
@@ -1675,7 +1676,7 @@ function refreshIntakes(s) {
 /* Retooling a machine costs its price times one more than the machines of its kind already retooled, factory-wide,
    so the nth retooled smelter costs n smelters. Each machine pays once; later changes to it are free. */
 const retooledCount = (s, t) => s.rooms.reduce((n, cells) => n + cells.filter(c => c && c.t === t && c.retooled).length, 0);
-const retoolCost = (s, t, extra = 0) => (retooledCount(s, t) + 1 + extra) * MACHINES[t].cost;
+const retoolCost = (s, t, extra = 0) => (retooledCount(s, t) + 1 + extra) * baseCost(t);
 function payRetool(s, c) {
   if (c.retooled) return null;
   const cost = retoolCost(s, c.t);
@@ -1684,16 +1685,16 @@ function payRetool(s, c) {
   return null;
 }
 const syncPass = c => { if (isMixed(c)) { if (!c.pass) c.pass = []; } else delete c.pass; }; // the few spares passing through are lost
-/* Retooling: each side of a small machine is in, out, waste or closed. Retooling I keeps the number of inputs;
+/* Retooling: each side of a small machine or a sorter is in, out, waste or closed. Retooling I keeps the number of inputs;
    Retooling II allows one to three, and one makes it mixed. Paid for once per machine. */
 const ROLES = ['in', 'out', 'waste', 'closed'];
 const sidesOf = c => SIDES.map(k => k === c.d ? 'out' : takesFrom(c, k) ? 'in' : k === wasteDir(c) ? 'waste' : 'closed');
 function sidesErr(s, c, roles) {
   if (!Array.isArray(roles) || roles.length !== 4 || !roles.every(x => ROLES.includes(x))) return 'Not an arrangement';
-  const n = x => roles.filter(y => y === x).length, ins = n('in'), want = portsOf(c.t);
+  const n = x => roles.filter(y => y === x).length, ins = n('in'), want = portsOf(c.t), by = c.t === 'sorter' || MACHINES[c.t].by; // a sorter's reject lane is its waste side
   if (n('out') !== 1) return 'One side sends goods out';
   if (feature(s, 'retool2') ? ins < 1 : ins !== want) return feature(s, 'retool2') ? 'At least one side takes goods in' : `It takes goods in on ${want} side${want > 1 ? 's' : ''}`;
-  if (MACHINES[c.t].by ? n('waste') !== 1 : n('waste') > (want > 1 && ins === 1 ? 1 : 0)) return MACHINES[c.t].by ? 'Its waste needs a side' : 'It makes no waste';
+  if (by ? n('waste') !== 1 : n('waste') > (want > 1 && ins === 1 ? 1 : 0)) return by ? 'Its waste needs a side' : 'It makes no waste';
   return null;
 }
 function applySides(c, roles) {
@@ -1707,7 +1708,7 @@ function applySides(c, roles) {
 }
 function setSides(s, r, i, roles) {
   const c = s.rooms[r][i];
-  if (!c || !isMachine(c.t) || isBig(c.t)) return no('Only small {machine/s} can be retooled');
+  if (!c || !retoolable(c.t)) return no('Only small {machine/s} and {build:sorter/s} can be retooled');
   if (!feature(s, 'retool')) return no('Needs {research:retool}');
   const err = sidesErr(s, c, roles);
   if (err) return no(err);
@@ -1931,7 +1932,7 @@ function stampCost(s, bp, r = 0) {
   for (const e of usableBp(s, bp).cells) {
     if (e.t === 'buyer') { total += buyerPrice(e.ore, buyerCount(s, e.ore) + (extra[e.ore] || 0)); extra[e.ore] = (extra[e.ore] || 0) + 1; }
     else total += roomPrice(e.t, r);
-    if ((e.inRel || e.outAt || e.inAt) && isMachine(e.t)) { total += retoolCost(s, e.t, retools[e.t] || 0); retools[e.t] = (retools[e.t] || 0) + 1; }
+    if ((e.inRel || e.outAt || e.inAt) && (isMachine(e.t) || e.t === 'sorter')) { total += retoolCost(s, e.t, retools[e.t] || 0); retools[e.t] = (retools[e.t] || 0) + 1; }
   }
   return total;
 }
@@ -1961,10 +1962,11 @@ function stamp(s, r, x, y, bp) {
     if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
     if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
     if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
-    if (isMachine(e.t) && !isBig(e.t) && okSides(e.inRel) && !e.inRel.includes(0)) { // as retooled, if this run allows it
+    if (retoolable(e.t) && okSides(e.inRel) && !e.inRel.includes(0)) { // as retooled, if this run allows it
       const t = Object.assign({}, c, { inRel: e.inRel, bySide: int(e.bySide, 3) && e.bySide > 0 && !e.inRel.includes(e.bySide) ? e.bySide : undefined }), roles = sidesOf(t);
       if (!sidesErr(s, t, roles)) { applySides(c, roles); c.retooled = true; }
     }
+    if (hasSide(e.t) && !c.inRel && c.side === 2) c.side = 1; // a side behind needs the retooling that moved the input
     if (isMachine(e.t) && isBig(e.t) && edgeOk(e.t, e.outAt)) { c.outAt = e.outAt.slice(); c.retooled = true; }
     if (isMachine(e.t) && isBig(e.t) && feature(s, 'retool3') && inAtOk(e.t, e.inAt, outEdge(c))) { c.inAt = e.inAt.map(x => x.slice()); c.retooled = true; syncPass(c); }
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
@@ -2080,7 +2082,7 @@ function buyRepeat(s, id) {
   s.rp -= cost; s.rpSpent += cost; s.rep[id]++;
   return { ok: true };
 }
-const tuneCost = (s, t) => Math.round((isMachine(t) ? MACHINES[t].cost : BUILD[t].cost) * TUNE.cost * Math.pow(TUNE.grow, s.tune[t] || 0));
+const tuneCost = (s, t) => Math.round(baseCost(t) * TUNE.cost * Math.pow(TUNE.grow, s.tune[t] || 0));
 // Scrubbers tune too, once Scrubber tuning is researched, up to TUNE.max (fine tuning is for machines).
 const scrubTunable = (s, t) => own(SCRUBBERS, t) && feature(s, 'scrubtune') && unlocked(s, t);
 const tuneTop = (s, t) => isMachine(t) ? tuneMax(s) : TUNE.max;
@@ -3479,7 +3481,7 @@ function revive(raw) {
       if (!int(c.d, 3)) return null;
       if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q)) return null;
       if (c.t === 'bridge' && !(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(okQueue))) return null;
-      if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 3))) return null;
+      if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
       if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
@@ -3500,9 +3502,9 @@ function revive(raw) {
       if (c.rl !== undefined && !(Number.isFinite(c.rl) && c.rl >= 0)) delete c.rl;
       delete c.pa;
       if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(a => okPure(a, MIX_HOLD)) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
-      if (isMachine(c.t) && c.inRel !== undefined && !(okSides(c.inRel) && !c.inRel.includes(0) && !isBig(c.t)
-        && !(hasSide(c.t) && c.inRel.includes(c.side)) && !(MACHINES[c.t].by && c.inRel.length === 3))) delete c.inRel;
-      if (isMachine(c.t) && !c.inRel && c.side === 2) c.side = 1;
+      if ((isMachine(c.t) || c.t === 'sorter') && c.inRel !== undefined && !(okSides(c.inRel) && !c.inRel.includes(0) && !isBig(c.t)
+        && !(hasSide(c.t) && c.inRel.includes(c.side)) && !((c.t === 'sorter' || MACHINES[c.t].by) && c.inRel.length === 3))) delete c.inRel;
+      if ((isMachine(c.t) || c.t === 'sorter') && !c.inRel && c.side === 2) c.side = 1;
       if (isMachine(c.t) && c.bySide !== undefined && !(c.inRel && portsOf(c.t) > 1 && [1, 2, 3].includes(c.bySide) && !c.inRel.includes(c.bySide) && (MACHINES[c.t].by || isMixed(c)))) delete c.bySide;
       if (isMachine(c.t) && c.outAt !== undefined && !(isBig(c.t) && edgeOk(c.t, c.outAt))) delete c.outAt;
       if (isMachine(c.t) && c.inAt !== undefined && !(isBig(c.t) && inAtOk(c.t, c.inAt, outEdge(c)))) delete c.inAt;
@@ -3551,7 +3553,7 @@ const api = {
   tuneOpen, tuneCost, buyTune, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
