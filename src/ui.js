@@ -568,7 +568,9 @@ function select(r, i) {
   ui.draft = null;
   i = F.anchorOf(S.rooms[r], i);
   const c = S.rooms[r][i];
-  ui.sel = c && !F.isFixed(c) ? { r, i } : null;
+  // Modals: a staffer's first tap shows their reach on the floor; tapping them again opens their window.
+  const again = ui.modals && c && c.t === 'staff' && ui.sel && ui.sel.r === r && ui.sel.i === i;
+  ui.sel = c && !F.isFixed(c) ? { r, i, open: again } : null;
   renderInspector();
 }
 function tap(i) {
@@ -1331,6 +1333,13 @@ const reachIcon = a => icon(27, x => {
     x.fillRect(dx + 4.1, dy + 4.1, 0.8, 0.8);
   }
 }, 9);
+/* Modals: a staffer's reach as a grid of faint green boxes (as on the floor), their portrait in the middle. */
+const reachGrid = a => {
+  const reach = F.staffReach(a), half = [0, 1, 1, 2, 2, 3, 4][reach], cells = [];
+  for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++)
+    cells.push(!dx && !dy ? el('span', { class: 'me' }, icon(40, x => A.portrait(x, a))) : el('span', { class: F.inReach(dx, dy, reach) ? 'in' : 'out' }));
+  return el('div', { class: 'row reachgrid', style: `--n:${2 * half + 1}`, 'aria-label': reachText(a) }, cells);
+};
 const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
 /* What the buildings without a recipe do: a few words for the build menu, a sentence for the inspector.
@@ -1523,6 +1532,7 @@ function renderInspector() {
   if (!c || F.isFixed(c)) { ui.sel = null; box.hidden = true; inspectorScroll(); return; }
   const { r, i } = ui.sel, mod = sim.mods[r][i], kids = [], actions = [], line = (...content) => el('div', { class: 'row line' }, content);
   const staff = c.t === 'staff' && S.staff.find(a => a.id === c.sid);
+  if (ui.modals && staff && !ui.sel.open) { box.hidden = true; inspectorScroll(); return; } // selected: only the floor shows their reach
   const title = staff ? `${who(staff)}, ${F.staffTitle(staff)}` : c.t === 'exit' ? '{build:exit}' : c.t === 'buyer' ? ITEMS[c.ore].n + ' {buys}' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
@@ -1703,7 +1713,8 @@ function renderInspector() {
     : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
   kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
   // Modals: a one-tile building with no side chips still shows its picture, so a Turn can be seen without looking at the floor
-  if (ui.modals && !staff && !F.isBig(c.t) && !kids.some(k => k.querySelector && k.querySelector('.cross'))) kids.splice(2, 0, el('div', { class: 'row pic' }, icon(64, x => A.tile(x, c))));
+  if (ui.modals && staff) kids.splice(2, 0, reachGrid(staff));
+  else if (ui.modals && !F.isBig(c.t) && !kids.some(k => k.querySelector && k.querySelector('.cross'))) kids.splice(2, 0, el('div', { class: 'row pic' }, icon(64, x => A.tile(x, c))));
   const top = box.scrollTop;
   box.replaceChildren(...kids); box.hidden = false; box.scrollTop = top;
   goodsSig = '';
