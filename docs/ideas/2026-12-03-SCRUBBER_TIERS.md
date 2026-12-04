@@ -1,10 +1,12 @@
 # Scrubbers from the start, in three tiers, tunable (work package 23)
 
-The user's idea (2026-12-03, fourth batch): "For Smog, ensure that basic scrubbers are available in the beginning. Scrubbers should have a short range and tier 1 versions should be available from the start. Maybe a 5x5 square centering around the scrubber as the first level one. There should be scrubber tiers. 3 of them. Each going to 7x7 square then 9x9 square and each being able to scrub more at 0 tune. Research idea to tune scrubbers unlocks after you've scrubbed a certain amount. Then you can power em up to scrub more (same mechanism as tuning). But they should be balanced so that tier 1 full tune is marginally better at scrubbing per second than a tier 2 with 0 tune but tier 2 reaches farther. Have certain Charters in that Pressure allow scrubbers to gain or lose radius or scrubbing power." **Agreed 2026-12-03**; open points under "Ask the user first". Nothing here is built.
+**Built** (2026-12-04): see the spec's "Scrubber tiers" section.
+
+The user's idea (2026-12-03, fourth batch): "For Smog, ensure that basic scrubbers are available in the beginning. Scrubbers should have a short range and tier 1 versions should be available from the start. Maybe a 5x5 square centering around the scrubber as the first level one. There should be scrubber tiers. 3 of them. Each going to 7x7 square then 9x9 square and each being able to scrub more at 0 tune. Research idea to tune scrubbers unlocks after you've scrubbed a certain amount. Then you can power em up to scrub more (same mechanism as tuning). But they should be balanced so that tier 1 full tune is marginally better at scrubbing per second than a tier 2 with 0 tune but tier 2 reaches farther. Have certain Charters in that Pressure allow scrubbers to gain or lose radius or scrubbing power." **Agreed 2026-12-03**; the user's answers are under "Decided".
 
 ## Today (read the code to confirm)
 
-- One scrubber (`BUILD.scrubber`, $8,000, `mech: 'pollution'`), from the research Scrubbing (60K RP, after Fluxing). It's a burner (`BURNERS.scrubber`): burns one flux every 8 s, holds 4, reach 2 (the 5×5 square), draws 0.5 kW where power is on.
+- One scrubber (`BUILD.scrubber`, $8,000, `mech: 'pollution'`), from the research Scrubbing (60K RP, after Fluxing). It's a burner (`BURNERS.scrubber`): burns one flux every 8 s, holds 4, reach 2 (the 8 tiles around it, a 3×3 square; this plan first said 5×5), draws 0.5 kW where power is on.
 - While it burns, every building in reach makes **half** its smog (`SMOG.scrub = 0.5`); several scrubbers over one building still halve it once (`coverOf`).
 - So with pollution on, nothing clears smog early but the rooms' air, and Fluxing → Scrubbing comes mid-game.
 
@@ -37,15 +39,20 @@ Ask with the question tool, recommended option first, before writing code; recor
 
 ## Tasks (work package 23; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Ask the questions above; record under "Decided".
-- [ ] Engine: three scrubber buildings (or one with a tier field: choose what fits `BUILD`/`BURNERS`), reach per tier, strength per tier and tune, strongest-counts overlap, tier 1 buildable from the start with pollution on; save migration (old scrubbers are tier 2).
-- [ ] Research: tier 3, the tuning research with its smog-scrubbed trigger; tuning reaches scrubbers.
-- [ ] Charter clauses for scrubbers (only with pollution on).
-- [ ] Names and art in every look; inspector shows reach and strength as facts; the reach overlay.
-- [ ] Pacing and `STARS`; the balance rule as a test (tier 1 full tune vs tier 2 at 0, and 2 vs 3).
-- [ ] Tests: reach squares, strength by tier and tune, overlap, migration, charters only with pollution.
-- [ ] Spec section, README. Release: **major** (a mechanic reworked; see 2026-12-03-VERSIONING.md).
+- [x] Ask the questions above; record under "Decided".
+- [x] Engine: three scrubber buildings (or one with a tier field: choose what fits `BUILD`/`BURNERS`), reach per tier, strength per tier and tune, strongest-counts overlap, tier 1 buildable from the start with pollution on; save migration (old scrubbers are tier 2).
+- [x] Research: tier 3, the tuning research with its smog-scrubbed trigger; tuning reaches scrubbers.
+- [x] Charter clauses for scrubbers (only with pollution on).
+- [x] Names and art in every look; inspector shows reach and strength as facts; the reach overlay.
+- [x] Pacing and `STARS`; the balance rule as a test (tier 1 full tune vs tier 2 at 0, and 2 vs 3).
+- [x] Tests: reach squares, strength by tier and tune, overlap, migration, charters only with pollution.
+- [x] Spec section, README. Release: **major** (a mechanic reworked; see 2026-12-03-VERSIONING.md).
 
 ## Decided
 
-(Filled in by the agent after asking.)
+Asked 2026-12-03; the user's answers:
+
+1. **Tier 1 burns coal.** "Give the player 1 free coal purchaser from the start at a random square. They will have to work around it until they can buy new coal purchasers. Make it so that the player can move the free one but cannot delete it until they unlock coal purchasers as insurance against accidental mess ups." Follow-up: the free coal purchaser appears **only in runs with pollution on**, on a random free Garage square; it can be moved but not sold until Alloys (the research that opens coal purchasers). Flux stays the fuel of tiers 2 and 3.
+2. **A share** (recommended): tier 1 cuts the smog of buildings in reach by ~30%, tier 2 ~50% (today's), tier 3 ~65%; tuning raises a tier to just past the next tier's figure.
+3. **Smog scrubbed** (recommended): the tuning research opens after the factory has scrubbed a set amount of smog this run.
+4. **Reach ±1, strength ± and fuel use ±.** Follow-up: the fuel-use clause changes how fast **every** tier burns its fuel (coal for tier 1, flux for 2 and 3).
