@@ -51,7 +51,7 @@ function lateGame() {
   s.charter.left = F.CHARTER.grace - 60; F.charterOf(s);
   F.createSim(s).run(120);
   s.rooms[1][0].trip = 100; s.tripped.crusher = 3; s.lost.trip = 600; // a tripped machine, for its mark, Reboot and the Ledger's line
-  s.hist.pts = [[1000, 10, 1], [1300, 5000, 300], [1600, 20000, 800], [1900, 90000, 2000]];
+  s.hist.pts = [[1000, 10, 1], [1300, 5000, 300, 0.6, 0.4], [1600, 20000, 800, 1.3, 0.9], [1900, 90000, 2000, 0.95, 1.2]]; // an old point without shares, then points with
   s.money = 1e15; s.rp = 1e12;
   return s;
 }
@@ -127,6 +127,7 @@ async function walk(browser, save) {
     await page.evaluate(ph => { const c = window.FoundryDebug.state.charter; c.left = 0; if (ph === 'held') c.now = null; }, phase);
     await press(await page.$('#tabs button[data-tab="journal"]'));
     for (const tab of ['charters', 'ledger']) { await press(await page.$(`#ptabs button[data-tab="${tab}"]`)); await wait(400); await grab('#panel'); }
+    for (let k = 1; k < 4; k++) { await press((await page.$$('#panel .card .chip'))[k]); await wait(100); await grab('#panel'); } // the Ledger's other graphs
     await press(await page.$('#pause')); await grab('#toast'); await grab('#hud');
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
