@@ -22,6 +22,7 @@ const SHAPES = {
   litter: ['..........', '..oo......', '.olmo..oo.', '.omdo.olmo', '..ooe.omdo', '.oo..e.oo.', 'olmo..e...', 'omdo.oooo.', '.ooe.olmdo', '.....oooo.'],
   prunings: ['..........', 'o........o', '.oe....eo.', '..o.e.o...', '...oooo...', '..oo..oo..', '.oo.e..oo.', 'oo......oo', 'o.........', '..........'],
   seedling: ['..........', '.oo....oo.', 'olmo..omlo', '.olmooomo.', '...oolo...', '....ol....', '...oolo...', '..okkkko..', '.okkkkkko.', '..oooooo..'],
+  planeling: ['....oo....', 'o..olmo..o', 'oloolmoolo', '.olmmmmdo.', '..olmmdo..', '...oldo...', '....ol....', '..okkkko..', '.okkkkkko.', '..oooooo..'], // one broad lobed leaf, where the birch has two small ones
   casts: ['..........', '..oo......', '.olmo..oo.', 'olmmdoolmo', 'ommmdoomdo', 'oooooooooo', '..........', '.oooooo...', 'orrrrrro..', '.oooooo...'],
   pollen: ['....oo....', '...o..o...', '..oooooo..', '.owwwwwwo.', '.owmmmmwo.', '.owmyymwo.', '.owmyymwo.', '.owmmmmwo.', '.owwwwwwo.', '..oooooo..'],
   wingseed: ['..........', '......oo..', '.....olmo.', '....olllo.', '...olllo..', '..olllo...', '.oddo.....', '.oddo.....', '..oo......', '..........'],
@@ -57,7 +58,7 @@ const ITEMS = {
   iron_ore: ['birchseed', '#c8a878'], copper_ore: ['planeseed', '#a8884a'], coal: ['chips', '#c89a5a'], sand: ['mould', '#5a3a22'],
   gold_ore: ['balls', '#c8b04a'], bauxite: ['cone', '#9a6a3a'], lithium: ['spores', '#c8a070'], titanium_ore: ['larchrose', '#b85a4a'],
   rare_earth: ['scions', '#8a5a3a'], slag: ['litter', '#b8782a'], scrap: ['prunings', '#7a5a3a'],
-  iron_ingot: ['seedling', '#7ac84a'], copper_ingot: ['seedling', '#4a9a5a'], glass: ['casts', '#6a4a32'], gold_ingot: ['pollen', '#f0d040'],
+  iron_ingot: ['seedling', '#7ac84a'], copper_ingot: ['planeling', '#4a9a5a'], glass: ['casts', '#6a4a32'], gold_ingot: ['pollen', '#f0d040'],
   aluminium: ['wingseed', '#b08a5a'], plate: ['sapling', '#8ad05a'], wire: ['whip', '#3a8a4a'], gear: ['tree', '#6ab83a'],
   lens: ['humus', '#4a3220'], foil: ['pineling', '#2a7a4a'], steel: ['transplant', '#9ad86a'], beam: ['poles', '#c8b498'],
   motor: ['nurse', '#7ac04a'], circuit: ['potted', '#4aa05a'], cell: ['mycor', '#2a6a3a'], chip: ['hybrid', '#5ab05a'],
