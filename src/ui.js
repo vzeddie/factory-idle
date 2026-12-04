@@ -192,7 +192,7 @@ function draw(alpha, time) {
       } else if (c.t === 'bridge') A.bridge(sg, laneFrom(r, i, 0, 2), laneFrom(r, i, 3, 1), frame);
       else {
         const links = c.t === 'split' ? F.splitLinks(cells, r, i) : null;
-        if (c.t === 'sorter') sg.drawImage(A.track([opp(c.d)], F.outDirs(c), frame, jamOf(c)), 0, 0);
+        if (c.t === 'sorter') sg.drawImage(A.track([0, 1, 2, 3].filter(k => F.takesFrom(c, k)), F.outDirs(c), frame, jamOf(c)), 0, 0);
         if (links) { // a stub of belt toward each connected side, running the way the goods go
           for (const k of links.ins) stub(k, A.track([k], [opp(k)], frame, jamOf(c)));
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, jamOf(c)));
@@ -1450,7 +1450,7 @@ function cycleSide(p, k, kind) {
   return { ins: ins.sort(), outs: outs.sort() };
 }
 const ARROW_IN = ['↓', '←', '↑', '→'], ARROW_OUT = ['↑', '→', '↓', '←'];
-const ROLES = ['in', 'out', 'waste', 'closed'], ROLE_MARK = { in: k => ARROW_IN[k] + ' in', out: k => ARROW_OUT[k] + ' out', waste: k => ARROW_OUT[k] + ' waste', closed: () => '–' };
+const ROLES = ['in', 'out', 'waste', 'closed'], ROLE_MARK = { in: k => ARROW_IN[k] + ' in', out: k => ARROW_OUT[k] + ' out', waste: (k, c) => ARROW_OUT[k] + (c && c.t === 'sorter' ? ' aside' : ' waste'), closed: () => '–' };
 /* The editor: a preview of a belt piece, then a chip for each side showing and cycling its state. */
 function sideEditor(p, kind, onChange) {
   const chips = [0, 1, 2, 3].map(k => {
@@ -1639,7 +1639,7 @@ function renderInspector() {
       }, { class: 'chip', 'aria-pressed': String(c.ins.includes(k)) }))));
     }
     const fee = () => c.retooled ? 'Sides' : `Sides · {research:retool/l} ${money(F.retoolCost(S, c.t))} once`;
-    if (F.isMachine(c.t) && !F.isBig(c.t) && F.feature(S, 'retool')) {
+    if (F.retoolable(c.t) && F.feature(S, 'retool')) {
       const roles = F.sidesOf(c);
       const tap = k => { // the next role for side k that makes a working machine: alone, or swapped with the side that had it
         // 'out' comes last: moving the output onto a side always works, so offering it first would hide 'closed'
@@ -1653,7 +1653,7 @@ function renderInspector() {
         }
         toast('That side can’t change');
       };
-      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), cross(ui.modals && icon(64, x => A.tile(x, c)), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k)}`, () => tap(k),
+      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), cross(ui.modals && icon(64, x => A.tile(x, c)), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k, c)}`, () => tap(k),
         { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) })))));
     }
     if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
@@ -1819,7 +1819,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}' };
 /* What a milestone or research gives, in words. */
