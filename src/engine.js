@@ -1090,7 +1090,7 @@ function newState() {
     reroll: { n: 0, wait: 0, cap: 0 }, // rerolls banked, seconds until the next is, and the bank's size when last looked
     // Totals for the ledger: money spent by kind (refunds taken off), research points earned and spent, time away,
     // when the factory began (set by the page), and its income history (see record).
-    spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [] },
+    spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [], sum: [0, 0, 0] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
     legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {} }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a paid look switch was ever confirmed, and the pressures whose demo line has been laid (see DEMOS)
     red: 0, // seconds Red Lining has held (see REDLINE)
@@ -1430,8 +1430,8 @@ function prestige(s, pressures = [], now = 0, force = false) {
     ideas: union(L.ideas, RESEARCH.filter(t => ['done', 'open', 'known'].includes(ideaState(s, t))).map(t => t.id)),
     miles: union(L.miles, Object.keys(s.mile)),
     mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
-    runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, born: s.born, end: now, share: completion(s).share, pressures: pressuresOf(s), counted: up }]),
-    skinWarned: L.skinWarned, demos: L.demos,
+    runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, sold: total(s.sales), studied: total(s.study), born: s.born, end: now, share: completion(s).share, pressures: pressuresOf(s), counted: up }]),
+    skinWarned: L.skinWarned, demos: L.demos, ...(L.goodsFrom ? { goodsFrom: L.goodsFrom } : {}),
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, tips: doneTips(s), born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
@@ -1497,16 +1497,31 @@ const no = err => ({ ok: false, err: Words.tr(err) }); // a refusal, in the word
 const SPENT = {};
 for (const k of ['build', 'rooms', 'tuning', 'contracts', 'staff', 'wages', 'levy', 'night', 'fixes', 'look']) Object.defineProperty(SPENT, k, { get: () => Words.word('spent', k), enumerable: true });
 function pay(s, cost, kind) { s.money -= cost; s.spent[kind] = (s.spent[kind] || 0) + cost; }
-/* Income history for the ledger's graph: [time, money earned, research earned] every `every` seconds. Once there are
-   more than HIST.max points, every other one is dropped and the spacing doubles: totals are cumulative, so the
-   rate across a gap is the average of the two it replaced, and a month fits in the same number of points as an hour.
-   `now` is the device's clock in seconds; skipping ahead in the dev build moves the history's clock on too. */
-const HIST = { every: 300, max: 120 };
+/* Income history for the ledger's graph: [time, money earned, research earned, power share, smog share] every
+   `every` seconds. Once there are more than HIST.max points, every other one is dropped and the spacing doubles:
+   totals are cumulative, so the rate across a gap is the average of the two it replaced, and a month fits in the same
+   number of points as an hour. The shares are averages over the stretch a point closes (power drawn ÷ supplied, smog
+   ÷ what the air clears; 1 is 100%), kept as running sums in `sum` ([seconds, power × seconds, smog × seconds]) until
+   the point is taken; null where that pressure is off, and missing in points from before they were kept.
+   `now` is the device's clock in seconds; skipping ahead in the dev build moves the history's clock on too.
+   A fresh start (prestige) begins a new history: every graph is the run's own. */
+const HIST = { every: 300, max: 120, cap: 10 }; // `cap`: a share is never drawn past 1000%
+const shareOf = (a, b) => b > 0 ? Math.min(HIST.cap, a / b) : a > 0 ? HIST.cap : 0;
+function addShares(s, seconds, pw, smog) { const a = s.hist.sum; a[0] += seconds; a[1] += pw * seconds; a[2] += smog * seconds; }
 function record(s, now) {
   const t = Math.round(now + s.skew), h = s.hist, last = h.pts[h.pts.length - 1];
   if (last && t - last[0] < h.every) return false;
-  h.pts.push([t, s.earned, s.rpEarned]);
-  if (h.pts.length > HIST.max) { h.pts = h.pts.filter((_, k) => k % 2 === 0 || k === h.pts.length - 1); h.every *= 2; }
+  const a = h.sum, avg = (m, k) => mech(s, m) && a[0] > 0 ? a[k] / a[0] : null;
+  h.pts.push([t, s.earned, s.rpEarned, avg('power', 1), avg('pollution', 2)]); h.sum = [0, 0, 0];
+  if (h.pts.length > HIST.max) {
+    const p = h.pts, n = p.length;
+    for (let k = 1; k < n - 1; k += 2) for (const j of [3, 4]) { // a dropped point's stretch joins the next one's
+      const d1 = p[k][0] - p[k - 1][0], d2 = p[k + 1][0] - p[k][0], x = p[k][j], y = p[k + 1][j];
+      if (x === null || x === undefined) continue;
+      p[k + 1][j] = y === null || y === undefined ? x : (x * d1 + y * d2) / Math.max(1, d1 + d2);
+    }
+    h.pts = p.filter((_, k) => k % 2 === 0 || k === n - 1); h.every *= 2;
+  }
   return true;
 }
 /* The free tile in room `to` closest to the same spot as tile i of room r. */
@@ -3050,7 +3065,10 @@ function createSim(s) {
     if (s.charter || s.tick % 10 === 0) charterPass(s, s.charter ? DT : 10 * DT); // the charter's clock; a run without one checks now and then whether it has Charters on
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
     if (s.tick % 10 === 0) for (let r = 0; r < Math.min(BUYABLE, s.rooms.length); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
-    if (s.tick % 10 === 0) { const sup = supplied(s, R); s.red = sim.powered && s.pw.use >= REDLINE.low * sup && s.pw.use <= sup && s.pw.use > 0 ? (s.red || 0) + 10 * DT : 0; } // Red Lining's
+    if (s.tick % 10 === 0) {
+      const sup = supplied(s, R); s.red = sim.powered && s.pw.use >= REDLINE.low * sup && s.pw.use <= sup && s.pw.use > 0 ? (s.red || 0) + 10 * DT : 0; // Red Lining's
+      if (sim.powered || sim.dirty) addShares(s, 10 * DT, sim.powered ? shareOf(s.pw.use, sup) : 0, sim.dirty ? shareOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0); // the history's
+    }
     const tick = s.tick, step = beltSpeed(s) * DT, slots = slotsOf(s), src = [];
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
@@ -3228,7 +3246,7 @@ function projector(s, warm = 150, measure = 180) {
   const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
   let start = before ? null : books();
   return ticks => {
-    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0, fees: 0 }, CONDITION_COUNTS()); start = books(); } }
+    while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0, fees: 0 }, CONDITION_COUNTS()); copy.hist.sum = [0, 0, 0]; start = books(); } }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
     const rate = o => { const out = {}; for (const k in o) out[k] = o[k] / measure; return out; };
@@ -3237,7 +3255,8 @@ function projector(s, warm = 150, measure = 180) {
     // Money is what is left after wages, the pollution levy and fixers' fees; it can be negative when staff cost more than the floor earns.
     return { money: (sim.earned - sim.wages - sim.levy - sim.fees) / measure, wages: sim.wages / measure, levy: sim.levy / measure, fees: sim.fees / measure, rp: sim.rp / measure, sold: rate(sim.sold), value: rate(sim.value), rpBy: rate(sim.rpBy),
       tallies, best: copy.best, smog: copy.smog, clear: clearing(copy, undefined, sim.mods.room), volt: sim.ticks ? sim.voltSum / sim.ticks : 1,
-      pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy, sim.mods) };
+      pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy, sim.mods),
+      shares: copy.hist.sum[0] > 0 ? [copy.hist.sum[1] / copy.hist.sum[0], copy.hist.sum[2] / copy.hist.sum[0]] : null };
   };
 }
 /* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
@@ -3259,6 +3278,7 @@ function credit(s, seconds, p) {
   if (cut) s.spent.levy = (s.spent.levy || 0) + cut;
   if (fees) s.spent.fixes = (s.spent.fixes || 0) + fees;
   s.lost.rust += (p.rustLoss || 0) * seconds; s.lost.brown += (1 - (p.volt === undefined ? 1 : p.volt)) * seconds; // time away suffers them too
+  if (p.shares) addShares(s, seconds, p.shares[0], p.shares[1]); // and the history's power and smog
   s.rp += rp; s.rpEarned += rp;
   return gross - wages - fees;
 }
@@ -3373,8 +3393,9 @@ function revive(raw) {
     miles: ids(Array.isArray(L.miles) ? L.miles.map(was) : [], isMile),
     mile: Object.fromEntries(Object.entries(lm).map(([id, n]) => [was(id), n]).filter(([id, n]) => isMile(id) && int(n, 999))),
     runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite))
+      .map(x => { for (const k of ['sold', 'studied']) if (!(Number.isFinite(x[k]) && x[k] >= 0)) delete x[k]; return x; }) // runs from before goods were counted have none
       .map(x => Object.assign(x, { pressures: MECHS.filter(id => Array.isArray(x.pressures) ? x.pressures.includes(id) : MECHS.indexOf(id) < full(x.level)), counted: x.counted !== false })) : [],
-    skinWarned: L.skinWarned === true,
+    skinWarned: L.skinWarned === true, ...(typeof L.goodsFrom === 'string' ? { goodsFrom: L.goodsFrom.slice(0, 24) } : {}), // the version that began counting goods sold and studied per run
     // A factory from before demos has had the pressures it plays under now, and every one below its level.
     demos: L.demos && typeof L.demos === 'object' && !Array.isArray(L.demos) ? Object.fromEntries(MECHS.filter(m => L.demos[m] === 1).map(m => [m, 1]))
       : Object.fromEntries(MECHS.filter((m, n) => mech(s, m) || n < level(s)).map(m => [m, 1])) };
@@ -3391,9 +3412,11 @@ function revive(raw) {
   for (const k of ['wait', 'rpEarned', 'rpSpent', 'awayTime', 'born', 'skew']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (raw.rpEarned === undefined) { s.rpEarned = s.rp; s.partial = 1; } // totals from before they were kept start from what there is
   if (!(s.spent && typeof s.spent === 'object' && !Array.isArray(s.spent) && Object.values(s.spent).every(Number.isFinite))) s.spent = {};
+  const okShare = x => x === null || (Number.isFinite(x) && x >= 0); // points from before the shares have none
   const okHist = h => h && Number.isFinite(h.every) && h.every > 0 && Array.isArray(h.pts) && h.pts.length <= HIST.max + 1
-    && h.pts.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+    && h.pts.every(p => Array.isArray(p) && (p.length === 3 || p.length === 5) && p.slice(0, 3).every(Number.isFinite) && p.slice(3).every(okShare));
   if (!okHist(s.hist)) s.hist = { every: HIST.every, pts: [] };
+  if (!(Array.isArray(s.hist.sum) && s.hist.sum.length === 3 && s.hist.sum.every(n => Number.isFinite(n) && n >= 0))) s.hist.sum = [0, 0, 0];
   if (!Array.isArray(s.open)) s.open = [];
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpCap(s));

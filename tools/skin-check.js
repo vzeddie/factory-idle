@@ -2,7 +2,7 @@
 /* Opens the dev build in each skin with a late-game factory and walks every screen it can reach: the build menus and
    their tips, every building's inspector, each panel and sub-tab, the prestige dialog, the tutorial and the card for a
    new level. It reports any industrial word that shows in another skin, any token left unfilled, and any page error.
-   With --dump DIR it also saves screenshots at each text size and of a room with plain goods. Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
+   With --dump DIR it also saves screenshots at each text size, of a room with plain goods, and of the Modals interface. Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
 
      node build.js && node tools/skin-check.js [--dump DIR]
 
@@ -51,7 +51,7 @@ function lateGame() {
   s.charter.left = F.CHARTER.grace - 60; F.charterOf(s);
   F.createSim(s).run(120);
   s.rooms[1][0].trip = 100; s.tripped.crusher = 3; s.lost.trip = 600; // a tripped machine, for its mark, Reboot and the Ledger's line
-  s.hist.pts = [[1000, 10, 1], [1300, 5000, 300], [1600, 20000, 800], [1900, 90000, 2000]];
+  s.hist.pts = [[1000, 10, 1], [1300, 5000, 300, 0.6, 0.4], [1600, 20000, 800, 1.3, 0.9], [1900, 90000, 2000, 0.95, 1.2]]; // an old point without shares, then points with
   s.money = 1e15; s.rp = 1e12;
   return s;
 }
@@ -127,20 +127,35 @@ async function walk(browser, save) {
     await page.evaluate(ph => { const c = window.FoundryDebug.state.charter; c.left = 0; if (ph === 'held') c.now = null; }, phase);
     await press(await page.$('#tabs button[data-tab="journal"]'));
     for (const tab of ['charters', 'ledger']) { await press(await page.$(`#ptabs button[data-tab="${tab}"]`)); await wait(400); await grab('#panel'); }
+    for (let k = 1; k < 4; k++) { await press((await page.$$('#panel .card .chip'))[k]); await wait(100); await grab('#panel'); } // the Ledger's other graphs
     await press(await page.$('#pause')); await grab('#toast'); await grab('#hud');
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
   // Accessibility: its words, and with --dump a screenshot at each text size and of a room with plain goods.
+  const shot = async name => { if (DUMP) { fs.mkdirSync(DUMP, { recursive: true }); await page.screenshot({ path: path.join(DUMP, `${save.skin}-${name}.png`) }); } };
   if (await press(await page.$('#panel button:has-text("Accessibility")'))) {
     await grab('#panel');
-    const shot = async name => { if (DUMP) { fs.mkdirSync(DUMP, { recursive: true }); await page.screenshot({ path: path.join(DUMP, `${save.skin}-${name}.png`) }); } };
     const plainChip = async on => press(await (await page.$$('#panel .row'))[2].$(`button:has-text("${on}")`)); // rows: Back, text size, plain goods
     for (const size of ['Small', 'Large', 'Normal']) { await press(await page.$(`#panel button:has-text("${size}")`)); await wait(200); await shot('text-' + size.toLowerCase()); }
     await plainChip('On'); await press(await page.$('#pclose'));
     await goRoom(1); await wait(300); await shot('plain');
     await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel button:has-text("Accessibility")'));
     await plainChip('Off'); await press(await page.$('#panel button:has-text("Back")'));
+  }
+  // The Modals interface: its five tools, the Build window, a building held down, and a machine inspected over the
+  // floor with its large side picker. Then back to Compact.
+  if (await press(await page.$('#panel button:has-text("Accessibility")')) && await press(await page.$('#panel button:has-text("Modals")'))) {
+    await press(await page.$('#pclose')); await goRoom(1);
+    await press(await page.$('#tools button[data-tool="build"]')); await grab('#tools'); await grab('#sheet'); await shot('modals-build');
+    const held = await page.$('#sheet .pick:has(.recipe)');
+    if (held) { await held.dispatchEvent('pointerdown'); await wait(700); await grab('#modal'); await shot('modals-hold'); await press(await page.$('#modal button:has-text("Close")')); }
+    await press(await page.$('#sheet .mhead .close'));
+    const pt = await page.evaluate(() => window.FoundryDebug.point(0, 0)); // the crusher
+    await page.mouse.click(pt.x, pt.y); await wait(150); await grab('#inspector'); await shot('modals-inspect');
+    await press(await page.$('#inspector button:has-text("Close")'));
+    await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel button:has-text("Accessibility")'));
+    await press(await page.$('#panel button:has-text("Compact")')); await press(await page.$('#panel button:has-text("Back")'));
   }
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
     for (let k = 0; k < 40; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }

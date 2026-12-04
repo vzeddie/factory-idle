@@ -48,7 +48,7 @@ Each package then:
 - Adds a note to the spec ("… (added after …)" sections, as the others do) and updates the README if players see the change.
 - Ticks its plan's Tasks checklist and marks the plan **Built** at its top.
 - Opens a PR. Merge only when the user says so. Every push to `main` publishes a release.
-- **Says its release kind** (2026-12-03-VERSIONING.md): in the PR description, "Release: major|minor|patch", and as a label `release:major`, `release:minor` or `release:patch` (create it with `gh api` if missing). The user's meaning: **X (major)** large changes, expansions, big balance passes, reworked mechanics such as Retooling; **Y (minor)** smaller balances like tuning numbers, cosmetics like looks, accessibility options; **Z (patch)** small bug fixes and small UI changes like the build info in the Menu. Refer to releases as vX.Y.Z.
+- **Says its release kind** (the full rule, and how the user overrides it, is in `CLAUDE.md` at the root; see also 2026-12-03-VERSIONING.md): in the PR description, "Release: major|minor|patch", and as a label `release:major`, `release:minor` or `release:patch` (create it with `gh api` if missing). The user's meaning: **X (major)** large changes, expansions, big balance passes, reworked mechanics such as Retooling; **Y (minor)** smaller balances like tuning numbers, cosmetics like looks, accessibility options; **Z (patch)** small bug fixes and small UI changes like the build info in the Menu. Refer to releases as vX.Y.Z.
 
 ## Rules from the user that every package keeps
 

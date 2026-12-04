@@ -2361,9 +2361,47 @@ test('the income history keeps at most 120 points, averaging as it thins out', (
   const old = JSON.parse(JSON.stringify(F.newState())); for (const k of ['hist', 'spent', 'rpEarned', 'wait']) delete old[k]; old.rp = 42;
   const o = F.revive(old); assert.deepStrictEqual(o.hist.pts, []); assert.deepStrictEqual(o.spent, {}); assert.strictEqual(o.rpEarned, 42); assert.strictEqual(o.wait, 0);
 });
+test('power and smog shares are averaged over each stretch of the history, and missing where off or from before', () => {
+  const s = F.newState(); s.prestige = 3; s.pressures = ['pollution', 'power']; s.rooms[0] = F.emptyRoom(0); // nothing running
+  const sim = F.createSim(s); F.record(s, 0);
+  assert.deepStrictEqual(s.hist.pts[0].slice(3), [null, null], 'nothing measured yet');
+  s.pw.use = 1e4; s.smog = 1e4; sim.run(300); // a brownout and a smog cloud that clear long before the point is taken
+  assert(F.record(s, 300)); const pt = s.hist.pts[1];
+  assert(s.pw.use < 1 && s.smog < 1, 'both have settled by the time the point is taken');
+  assert(pt[3] > 0.1 && pt[4] > 0.1, 'yet the stretch shows them: ' + pt.slice(3));
+  assert.deepStrictEqual(s.hist.sum, [0, 0, 0], 'the sums start again');
+  F.credit(s, 100, { money: 0, wages: 0, rp: 0, shares: [2, 0.5] }); F.record(s, 600); // time away counts at the measured shares
+  near(s.hist.pts[2][3], 2, 1e-9); near(s.hist.pts[2][4], 0.5, 1e-9);
+  const b = F.newState(); F.createSim(b).run(400); F.record(b, 0); F.record(b, 400);
+  assert.deepStrictEqual(b.hist.pts[1].slice(3), [null, null], 'off without power or pollution');
+  // Thinning joins a dropped stretch's shares into the next one's, by length.
+  const t = F.newState(); t.prestige = 3; t.pressures = ['power'];
+  for (let k = 0; k <= F.HIST.max; k++) { t.hist.sum = [300, k % 2 ? 300 : 0, 0]; F.record(t, k * 300); }
+  assert.strictEqual(t.hist.every, 600); for (const p of t.hist.pts.slice(1)) near(p[3], 0.5, 1e-9, 'half the time at 100%');
+  // Points from before the shares load, and so do points with them.
+  const old = JSON.parse(JSON.stringify(s)); old.hist.pts.unshift([-300, 0, 0]); delete old.hist.sum;
+  const o = F.revive(old); assert.strictEqual(o.hist.pts.length, 4); assert.deepStrictEqual(o.hist.sum, [0, 0, 0]);
+  old.hist.pts[1][3] = 'x'; assert.deepStrictEqual(F.revive(old).hist.pts, [], 'a broken point is not kept');
+});
 /* ---------- prestige ---------- */
 const SMOGGY = F.LEVELS.findIndex(L => L.mech === 'pollution') + 1; // the first level with pollution
 const hangar = s => { while (s.rooms.length < F.PRESTIGE.gate) { s.money = 1e15; assert(F.buyRoom(s).ok); } };
+test('every graph is the run\'s own: a fresh start begins a new history, and the run left behind keeps its goods', () => {
+  const s = F.newState(); s.born = 1e9; hangar(s);
+  s.skew = 3 * 86400; // the dev build skipped ahead
+  for (let k = 0; k < 200; k++) { s.earned += 5; F.record(s, 1e6 + k * 300); }
+  s.sales = { iron_ingot: 7, gear: 3 }; s.study = { gear: 2 };
+  const n = F.prestige(s, [], 2e12).state;
+  assert.deepStrictEqual(n.hist, { every: F.HIST.every, pts: [], sum: [0, 0, 0] });
+  assert.strictEqual(n.skew, 0); assert.strictEqual(n.born, 2e12);
+  F.record(n, 2e9); assert.deepStrictEqual(n.hist.pts[0].slice(0, 3), [2e9, 0, 0], 'the first point is the new run\'s');
+  const run = n.legacy.runs[0]; assert.strictEqual(run.sold, 10); assert.strictEqual(run.studied, 2);
+  // Runs from before goods were counted load without counts; broken counts are dropped.
+  const old = JSON.parse(JSON.stringify(n)); delete old.legacy.runs[0].sold; old.legacy.runs[0].studied = -1;
+  const r = F.revive(old).legacy.runs[0]; assert(!('sold' in r) && !('studied' in r) && r.earned === 1000);
+  old.legacy.goodsFrom = 'v2.35'; const g = F.revive(old); assert.strictEqual(g.legacy.goodsFrom, 'v2.35');
+  hangar(g); assert.strictEqual(F.prestige(g, [], 0, true).state.legacy.goodsFrom, 'v2.35', 'and it carries on');
+});
 test('prestige opens with the Hangar and starts over one level up with a chosen pressure, keeping names, a record, every staffer and the seats', () => {
   const s = rich(); s.pressures = null; s.earned = 5e9; s.research.shaping = true; s.made.plate = 10; s.mile.black = 1; s.seats = 2;
   for (let k = 0; k < 3; k++) s.staff.push(F.makeStaff(s, 4, Math.random));

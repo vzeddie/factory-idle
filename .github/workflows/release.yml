@@ -8,6 +8,12 @@ on:
   # A "Run workflow" button on the Actions tab, for a push to main that started no run: it releases main as it
   # stands. Run on a commit that already has a version, it rebuilds and re-uploads that release.
   workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Which number goes up: auto takes the merged PR''s release:* label (minor without one)'
+        type: choice
+        options: [auto, major, minor, patch]
+        default: auto
 
 permissions:
   contents: write
@@ -34,7 +40,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" != workflow_dispatch ]; then
-            for t in $(git tag --list 'v*' --contains "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+$' || true); do
+            for t in $(git tag --list 'v*' --contains "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+(\.[0-9]+)?$' || true); do
               if [ "$(git rev-list -n 1 "$t")" != "$GITHUB_SHA" ] || gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" >/dev/null 2>&1; then
                 echo "Already released in $t"; echo go=false >> "$GITHUB_OUTPUT"; exit 0
               fi
@@ -52,12 +58,13 @@ jobs:
           fetch-depth: 0 # all tags, so the next version can be worked out
 
       - name: Test
-        run: node test/engine.test.js && node test/bare.test.js
+        run: node test/engine.test.js && node test/bare.test.js && bash test/next-version.test.sh
 
       - name: Claim the next version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }} # empty on a push: the script reads the PR's label
         run: bash .github/scripts/next-version.sh
 
       - name: Build the game and the dev build
