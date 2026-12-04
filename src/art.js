@@ -640,6 +640,17 @@ function scrubberTier(g, c, time, on) {
   if (tier === 3) { const ink = on ? '#d6fff0' : '#7fa898'; px(g, 0, 0, 24, 1, ink); px(g, 0, 23, 24, 1, ink); px(g, 0, 0, 1, 24, ink); px(g, 23, 0, 1, 24, ink); }
   for (let k = 0; k < tier; k++) { px(g, 19 - k * 3, 1, 3, 3, LINE); px(g, 20 - k * 3, 2, 1, 1, '#9ff6ff'); }
 }
+/* Power plant tiers share each look's generator, as scrubber tiers share its scrubber: tier 1 smaller on a plinth,
+   tier 3 inside a ring, and pips in the corner for the tier. */
+function plantTier(g, c, time, on) {
+  const tier = F.PLANTS[c.t].tier;
+  if (tier === 1) {
+    px(g, 3, 19, 18, 3, LINE); px(g, 4, 19, 16, 1, '#8a8f99');
+    g.save(); g.translate(4, 2); g.scale(2 / 3, 2 / 3); S.generator(g, c, time, on); g.restore();
+  } else S.generator(g, c, time, on);
+  if (tier === 3) { const ink = on ? '#ffd23f' : '#8a7a40'; px(g, 0, 0, 24, 1, ink); px(g, 0, 23, 24, 1, ink); px(g, 0, 0, 1, 24, ink); px(g, 23, 0, 1, 24, ink); }
+  for (let k = 0; k < tier; k++) { px(g, 19 - k * 3, 1, 3, 3, LINE); px(g, 20 - k * 3, 2, 1, 1, '#ffd23f'); }
+}
 /* A coal generator: a squat boiler with a chimney, a firebox that glows while it burns, and a gauge of the coal it holds. */
 function generator(g, c, time, on) {
   body(g, '#4d4f5c');
@@ -839,7 +850,7 @@ function tile(g, c, o) {
   }
   if (c.t === 'sorter') S.sorter(g, c);
   else if (F.isScrubber(c.t)) scrubberTier(g, c, time, on);
-  else if (c.t === 'generator') S.generator(g, c, time, on);
+  else if (F.isPlant(c.t)) plantTier(g, c, time, on);
   else if (c.t === 'depot') S.depot(g, c, time, on);
   else if (c.t === 'solar') { S.solar(g, time); return; }
   else if (c.t === 'fixer') { S.fixer(g, c, time, on); return; }
@@ -868,7 +879,7 @@ function tile(g, c, o) {
 
 /* A building as a plain block in a dull colour, labelled, with the good it makes or buys in the middle: the plain goods
    setting. Belts, splitters, sorters and lifts keep their art. Returns false for those. */
-const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrub1: '#5f9a82', scrubber: '#4f8a72', scrub3: '#3f7a62', generator: '#4d4f5c', depot: '#c08a3e', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
+const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrub1: '#5f9a82', scrubber: '#4f8a72', scrub3: '#3f7a62', gen1: '#5d5f6c', generator: '#4d4f5c', gen3: '#3d3f4c', depot: '#c08a3e', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
 function plainBlock(g, c, o) {
   const look = LOOK[c.t], base = look ? look[0] : PLAIN_BODY[c.t];
   if (!base) return false;
