@@ -1581,6 +1581,7 @@ function renderInspector() {
         btn([itemIcon('slag', 22), 'Waste'], () => { if (result(F.setSort(S, r, i, 'item', F.WASTE))) changed(); }, { class: 'chip', 'aria-pressed': String(c.item === F.WASTE) }),
         Object.keys(ITEMS).filter(k => F.seen(S, k)).map(k => btn(itemIcon(k, 22), () => { if (result(F.setSort(S, r, i, 'item', k))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.item === k), 'aria-label': ITEMS[k].n, title: ITEMS[k].n }))));
+      if (item) kids.push(line(el('span', {}, c.item === F.WASTE ? 'Sends waste ahead: {item:slag/l} and {item:scrap/l}' : `Sends ${ITEMS[c.item].n} ahead`))); // icons alone look alike
     }
     if (c.t === 'split' && F.feature(S, 'routing')) {
       const outs = F.splitLinks(S.rooms[r], r, i).outs;
