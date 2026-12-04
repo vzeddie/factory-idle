@@ -1167,7 +1167,7 @@ test('clean mode makes no byproduct and runs slower; overdrive runs faster, dirt
   near(F.worth(0) + (std.pure - over.pure), F.worth(10), 0.02, 'ten points of purity');
 });
 test('operating modes need research, and a machine with a byproduct', () => {
-  const s = rich(); delete s.research.modes; put(s, 1, 0, 'crucible', E); put(s, 1, 2, 'smelter', E);
+  const s = rich(); s.pressures = []; delete s.research.modes; put(s, 1, 0, 'crucible', E); put(s, 1, 2, 'smelter', E);
   assert(!F.setOp(s, 0, at(1, 0), 'over').ok);
   s.research.modes = true;
   assert(F.setOp(s, 0, at(1, 0), 'clean').ok); assert(F.setOp(s, 0, at(1, 0), 'over').ok);
@@ -1177,6 +1177,19 @@ test('operating modes need research, and a machine with a byproduct', () => {
   cell(s, 1, 2).op = 'over'; cell(s, 1, 0).op = 'bogus';
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.strictEqual(back.rooms[0][at(1, 2)].op, undefined); assert.strictEqual(back.rooms[0][at(1, 0)].op, undefined);
+});
+test('a machine with no byproduct has modes when a pressure makes them more than speed', () => {
+  const fits = (pressures, t, op) => F.opFits(Object.assign(rich(), { pressures }), t, op);
+  assert(!fits([], 'smelter', 'clean') && !fits([], 'smelter', 'over'), 'no pressures: only speed');
+  assert(fits(['pollution'], 'smelter', 'clean') && fits(['pollution'], 'smelter', 'over'), 'smog');
+  assert(!fits(['pollution'], 'recycler', 'clean') && !fits(['pollution'], 'recycler', 'over'), 'a green machine\'s smog ignores modes');
+  for (const p of ['purity', 'wear']) assert(fits([p], 'smelter', 'over') && !fits([p], 'smelter', 'clean'), p + ': Overdrive only');
+  assert(!fits(['power'], 'smelter', 'over'), 'power draw ignores modes');
+  // A mode a run doesn't allow is dropped on load.
+  const s = rich(); s.research.modes = true; s.pressures = ['pollution']; put(s, 1, 2, 'smelter', E);
+  assert(F.setOp(s, 0, at(1, 2), 'clean').ok);
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(1, 2)].op, 'clean');
+  s.pressures = ['purity']; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(1, 2)].op, undefined);
 });
 
 /* ---------- big buildings ---------- */

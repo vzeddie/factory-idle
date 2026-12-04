@@ -363,6 +363,10 @@ const OPS = {
 };
 for (const k in OPS) Words.named(OPS[k], 'op', k, ['n']);
 const opOf = c => OPS[c.op] || OPS.std;
+/* Is mode op worth having on a machine of kind t in this run: does it change more than speed? Both change the byproduct,
+   and smog with pollution on (not a green machine's); Overdrive also costs purity and wear when those are on. */
+const opFits = (s, t, op) => op === 'std' || !!MACHINES[t].by || (mech(s, 'pollution') && !own(SMOG.green, t))
+  || (op === 'over' && (pure(s) || mech(s, 'wear')));
 /* One input comes from behind, two from the sides, three from the sides and behind. */
 function takesFrom(c, from) {
   if (c.t === 'split') return true;
@@ -1773,7 +1777,7 @@ function setOp(s, r, i, op) {
   if (!c || !isMachine(c.t)) return no('Only {machine/s} have modes');
   if (!own(OPS, op)) return no('No such mode');
   if (op !== 'std' && !feature(s, 'modes')) return no('Needs {research:modes}');
-  if (op !== 'std' && !MACHINES[c.t].by) return no('No modes: it makes no byproduct');
+  if (!opFits(s, c.t, op)) return no('It would only change its speed here');
   if (op === 'std') delete c.op; else c.op = op;
   return { ok: true };
 }
@@ -1969,7 +1973,7 @@ function stamp(s, r, x, y, bp) {
     if (hasSide(e.t) && !c.inRel && c.side === 2) c.side = 1; // a side behind needs the retooling that moved the input
     if (isMachine(e.t) && isBig(e.t) && edgeOk(e.t, e.outAt)) { c.outAt = e.outAt.slice(); c.retooled = true; }
     if (isMachine(e.t) && isBig(e.t) && feature(s, 'retool3') && inAtOk(e.t, e.inAt, outEdge(c))) { c.inAt = e.inAt.map(x => x.slice()); c.retooled = true; syncPass(c); }
-    if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && MACHINES[e.t].by) c.op = e.op;
+    if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && opFits(s, e.t, e.op)) c.op = e.op;
     if (isMachine(e.t) && isMixed(c) && wasteDir(c) >= 0 && e.spill === true && feature(s, 'routing')) c.spill = true;
   }
   return { ok: true, cost, n: use.cells.length, skip: use.skip };
@@ -3491,7 +3495,7 @@ function revive(raw) {
       if ((c.t === 'fixer' || c.t === 'rebooter') && c.job !== undefined && !(c.job && int(c.job.ph, 2) && int(c.job.at, ROOMS[r].w * ROOMS[r].h - 1) && [c.job.t, c.job.d].every(Number.isFinite))) delete c.job;
       if ((c.t === 'fixer' || c.t === 'rebooter') && c.look !== undefined && !Number.isFinite(c.look)) delete c.look;
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
-      if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && MACHINES[c.t].by)) delete c.op;
+      if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && opFits(s, c.t, c.op))) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
       if (c.free !== undefined && !(c.t === 'buyer' && c.free === 1)) delete c.free;
       if (c.sm !== undefined && !Number.isFinite(c.sm)) delete c.sm;
@@ -3553,7 +3557,7 @@ const api = {
   tuneOpen, tuneCost, buyTune, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
