@@ -1850,6 +1850,7 @@ function clearGoods(s, r, i) {
   if (!qs) return no('Only {belt/s} and the like carry goods');
   const n = qs.reduce((a, q) => a + q.length, 0);
   for (const q of qs) q.length = 0;
+  delete c.laneTraffic;
   c.jam = 0; c.clogged = false; c.halt = 0; c.stopped = false;
   return { ok: true, n };
 }
@@ -2026,7 +2027,7 @@ function shift(s, r, a, d) {
 /* ---------- undo ---------- */
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
-const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
+const VOLATILE = new Set(['q', 'lanes', 'laneTraffic', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
   'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'trip', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'fq', 'fi', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
@@ -3265,8 +3266,18 @@ function createSim(s) {
         c.sm = (c.sm || 0) + ((c.sa || 0) / DT - (c.sm || 0)) * DT / SMOG.ease; c.sa = 0;
         if (Math.abs(c.sm) < 1e-4) c.sm = 0;
       }
-      if (c.t === 'bridge') { for (const q of c.lanes) if (q.length && q[0].p >= 1 - EPS) settle(q, slots); }
-      else if (c.q) {
+      if (c.t === 'bridge') {
+        if (!sim.measuring && !c.laneTraffic) c.laneTraffic = [{}, {}];
+        for (let lane = 0; lane < c.lanes.length; lane++) {
+          const q = c.lanes[lane], g = q[0], stuck = !!g && g.p >= 1 - EPS;
+          if (stuck) settle(q, slots);
+          if (!sim.measuring) {
+            const traffic = c.laneTraffic[lane];
+            track(traffic, stuck, .4, .25);
+            trackHalt(traffic, stuck && stoppedAhead(s, r, i, opp(g.f), g, sim.mods));
+          }
+        }
+      } else if (c.q) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
         if (stuck) settle(c.q, slots);
         track(c, stuck, .4, .25);
@@ -3504,7 +3515,12 @@ function revive(raw) {
       if (c.t !== 'exit' && !own(BUILD, c.t)) return null;
       if (!int(c.d, 3)) return null;
       if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q)) return null;
-      if (c.t === 'bridge' && !(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(okQueue))) return null;
+      if (c.t === 'bridge') {
+        if (!(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(okQueue))) return null;
+        const trafficOk = t => t && [t.jam, t.halt].every(v => Number.isFinite(v) && v >= 0 && v <= 1)
+          && typeof t.clogged === 'boolean' && typeof t.stopped === 'boolean';
+        if (!(Array.isArray(c.laneTraffic) && c.laneTraffic.length === 2 && c.laneTraffic.every(trafficOk))) delete c.laneTraffic;
+      }
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;

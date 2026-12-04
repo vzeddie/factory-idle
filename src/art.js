@@ -256,11 +256,12 @@ function track(ins, outs, frame, jam = 0) {
     }
   });
 }
-function bridge(g, vFrom, hFrom, frame) {
-  g.drawImage(track([vFrom], [opp(vFrom)], frame), 0, 0);
+function bridge(g, vFrom, hFrom, frame, vJam = 0, hJam = 0) {
+  g.drawImage(track([vFrom], [opp(vFrom)], frame, vJam), 0, 0);
   px(g, 0, 3, T, 19, 'rgba(20,8,4,.4)');
-  g.drawImage(track([hFrom], [opp(hFrom)], frame), 0, 0);
-  const [hi, lo] = S.deck; // the bridge's two rails, in the skin's colours
+  g.drawImage(track([hFrom], [opp(hFrom)], frame, hJam), 0, 0);
+  // The deck rails stay visible when the upper lane is packed with goods.
+  const [hi, lo] = hJam === 2 ? [JAM_CHEVRON, JAM_SURFACE] : hJam ? [QUEUE_CHEVRON, QUEUE_SURFACE] : S.deck;
   for (const y of [2, 19]) {
     px(g, 1, y, 22, 4, LINE); px(g, 2, y + 1, 20, 1, hi); px(g, 2, y + 2, 20, 1, lo);
     for (const x of [1, 11, 20]) { px(g, x, y - 1, 3, 5, LINE); px(g, x + 1, y, 1, 3, GOLD); }
