@@ -465,15 +465,10 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .cross > button:nth-of-type(1) { grid-area: t; } .cross > button:nth-of-type(2) { grid-area: r; }
 .cross > button:nth-of-type(3) { grid-area: b; } .cross > button:nth-of-type(4) { grid-area: l; }
 .row.picks .cross .chip { min-height: 48px; min-width: 84px; font-size: 17px; }
-#inspector .row.pic { justify-content: center; }
-/* A staffer's reach: faint green boxes (the floor's shade) round their portrait, tiles out of reach left blank. */
-.reachgrid { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 3px; width: min(100%, calc(var(--n) * 38px)); margin: 4px auto; }
-.reachgrid > span { aspect-ratio: 1; border-radius: 3px; display: flex; }
-.reachgrid > .in { background: rgba(60, 200, 90, .4); outline: 2px solid var(--ink); outline-offset: -2px; } /* --ink is each look's text colour on its paper: always contrasts */
-.reachgrid > .out { background: rgba(128, 128, 128, .08); }
-.reachgrid > .me { background: #2b2f33; }
-.reachgrid canvas { width: 100% !important; height: 100% !important; }
-.reachgrid > .in canvas { opacity: .4; } .reachgrid > .hit canvas { opacity: 1; } /* only what the staffer affects is at full strength */
+.inspect-floor { align-self: center; min-width: 0; max-width: 100%; }
+.inspect-floor h4 { text-align: center; margin-bottom: 4px; }
+.inspect-floor-view { width: fit-content; max-width: min(100%, 396px); max-height: min(222px, 42dvh); overflow: auto; overscroll-behavior: contain; border: 2px solid var(--line); background: var(--shade); }
+.inspect-floor-view canvas { display: block; image-rendering: pixelated; }
 #app[data-ui="modals"] .edges { --cell: 50px; }
 #app[data-ui="modals"] .edges .chip { font-size: 20px; }
 /* A wide screen (a tablet held sideways, a desktop): the floor fills one side and the bar, tools, menus and screens

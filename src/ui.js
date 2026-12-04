@@ -160,7 +160,7 @@ function stub(k, art) {
   const h = T / 2, [x, y, w, tall] = [[0, 0, T, h], [h, 0, h, T], [0, h, T, h], [0, 0, h, T]][k];
   sg.drawImage(art, x, y, w, tall, x, y, w, tall);
 }
-let coins = [];
+let coins = [], inspectorFloor = null;
 // Goods keep their object from belt to belt, so a number given at first sight picks the same goods tile after tile.
 const serials = new WeakMap();
 let serialN = 0;
@@ -322,6 +322,7 @@ function draw(alpha, time) {
     A.coin(sg, px(c.i) + 9, Math.round(py(c.i) + 5 - age * 16));
     sg.globalAlpha = 1;
   }
+  if (inspectorFloor && inspectorFloor.r === r && inspectorFloor.i === sel) drawInspectorFloor(inspectorFloor);
   present();
 }
 
@@ -1347,29 +1348,51 @@ const reachIcon = a => icon(27, x => {
     x.fillRect(dx + 4.1, dy + 4.1, 0.8, 0.8);
   }
 }, 9);
-/* Modals: a staffer's reach as a grid of faint green boxes (as on the floor) round their portrait, with the buildings
-   on those tiles drawn faint, and the ones they boost (or flaw) at full strength with the floor's + (or −) mark. */
-const reachGrid = (a, r, i) => {
-  const reach = F.staffReach(a), half = [0, 1, 1, 2, 2, 3, 4][reach], cells = S.rooms[r], W = ROOMS[r].w, H = ROOMS[r].h, cells$ = [];
-  for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) {
-    if (!dx && !dy) { cells$.push(el('span', { class: 'me' }, icon(40, x => A.portrait(x, a)))); continue; }
-    const tx = i % W + dx, ty = ((i / W) | 0) + dy, j = ty * W + tx, inside = tx >= 0 && ty >= 0 && tx < W && ty < H;
-    if (!inside || !F.inReach(dx, dy, reach) || F.isFixed(cells[j])) { cells$.push(el('span', { class: 'out' })); continue; }
-    const ai = F.anchorOf(cells, j), c = cells[ai], by = ((sim.mods[r][ai] || {}).by || []).filter(b => b.name === a.name && !b.charter);
-    const good = by.some(b => !b.flaw), bad = by.some(b => b.flaw);
-    cells$.push(el('span', { class: 'in' + (by.length ? ' hit' : '') }, c && icon(40, x => {
-      x.save(); x.translate(((ai % W) - tx) * T, (((ai / W) | 0) - ty) * T); // a big building: this tile's share of it
-      if (c.t === 'belt') { const ins = c.ins || fedSides(r, ai).filter(k => k !== c.d); x.drawImage(A.track(ins.length ? ins : [opp(c.d)], [c.d], 0), 0, 0); }
-      else if (c.t === 'bridge') A.bridge(x, 0, 3, 0);
-      else if (c.t === 'split') x.drawImage(A.track([3], [0, 1, 2], 0), 0, 0);
-      else if (c.t === 'sorter') x.drawImage(A.track([0, 1, 2, 3].filter(k => F.takesFrom(c, k)), F.outDirs(c), 0), 0, 0);
-      A.tile(x, c, { ports: false, staff: c.t === 'staff' && S.staff.find(m => m.id === c.sid) });
-      x.restore();
-      if (ai === j) { if (good) A.boost(x); if (bad) A.flawMark(x); }
-    })));
+// Match the selected building's coverage tint on the floor, including research, staff and charter changes.
+function inspectorReach(c, r, i, staff) {
+  if (staff) return [0, 1, 1, 2, 2, 3, 4][F.staffReach(staff)];
+  if (c.t === 'fixer' || c.t === 'rebooter') return F.fixerStat(S, sim.mods, r, i).reach;
+  const reach = F.BURNERS[c.t] && F.reachOf(S, c.t);
+  return reach ? Math.max(1, reach - 2) : 0;
+}
+
+function makeInspectorFloor(c, r, i, staff) {
+  const { w, h } = ROOMS[r], cells = S.rooms[r], x = i % w, y = Math.floor(i / w);
+  const [fw, fh] = F.footSize(c.t, c.d), reach = inspectorReach(c, r, i, staff);
+  const baseX = x + Math.floor((fw - 1) / 2) - 2, baseY = y + Math.floor((fh - 1) / 2) - 2;
+  const left = Math.min(baseX, Math.max(0, x - reach)), top = Math.min(baseY, Math.max(0, y - reach));
+  const cols = Math.max(baseX + 5, Math.min(w, x + reach + 1)) - left;
+  const rows = Math.max(baseY + 5, Math.min(h, y + reach + 1)) - top;
+  const label = reach ? 'Effective area' : 'Nearby floor';
+  const canvas = el('canvas', {
+    width: cols * T, height: rows * T, style: `width:${cols * 36}px`, 'aria-hidden': 'true',
+  });
+  const viewport = el('div', { class: 'inspect-floor-view', role: 'region', 'aria-label': label, tabindex: '0' }, canvas);
+  const node = el('div', { class: 'inspect-floor' }, el('h4', {}, label), viewport);
+  const focus = new Path2D();
+  focus.rect((x - left) * T, (y - top) * T, fw * T, fh * T);
+  // Keep the staffer's actual boosts and flaws at full strength, as in their reach map.
+  if (staff) for (const j of F.reachCells(r, i, F.staffReach(staff))) {
+    const anchor = F.anchorOf(cells, j);
+    if (sim.mods[r][anchor]?.by.some(b => b.name === staff.name && !b.charter))
+      focus.rect((j % w - left) * T, (Math.floor(j / w) - top) * T, T, T);
   }
-  return el('div', { class: 'row reachgrid', style: `--n:${2 * half + 1}`, 'aria-label': reachText(a) }, cells$);
-};
+  return { r, i, reach, cols, rows, left, top, canvas, viewport, node, focus, g: canvas.getContext('2d') };
+}
+
+function drawInspectorFloor(view) {
+  const { g, canvas, r, left, top, focus } = view, x = -left * T, y = -top * T;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  // Blend the rendered scene with its floor so neighboring buildings recede without losing live badges.
+  g.drawImage(A.floor(r), x, y);
+  g.globalAlpha = .78;
+  g.drawImage(scene, x, y);
+  g.globalAlpha = 1;
+  g.save();
+  g.clip(focus);
+  g.drawImage(scene, x, y);
+  g.restore();
+}
 const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
 /* What the buildings without a recipe do: a few words for the build menu, a sentence for the inspector.
@@ -1564,7 +1587,8 @@ function holding(c) {
   return q ? q.map(x => [x.i, x.pu]) : [];
 }
 function renderInspector() {
-  const box = $('inspector');
+  const box = $('inspector'), previousFloor = inspectorFloor;
+  inspectorFloor = null;
   const c = ui.sel && S.rooms[ui.sel.r] && S.rooms[ui.sel.r][ui.sel.i];
   if (!c || F.isFixed(c)) { ui.sel = null; box.hidden = true; inspectorScroll(); return; }
   const { r, i } = ui.sel, mod = sim.mods[r][i], kids = [], actions = [], line = (...content) => el('div', { class: 'row line' }, content);
@@ -1749,11 +1773,23 @@ function renderInspector() {
   actions.push(staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
     : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
   kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
-  // Modals: a one-tile building with no side chips still shows its picture, so a Turn can be seen without looking at the floor
-  if (ui.modals && staff) kids.splice(2, 0, reachGrid(staff, r, i));
-  else if (ui.modals && !F.isBig(c.t) && !kids.some(k => k.querySelector && k.querySelector('.cross'))) kids.splice(2, 0, el('div', { class: 'row pic' }, icon(64, x => A.tile(x, c))));
-  const top = box.scrollTop;
+  if (ui.modals) {
+    inspectorFloor = makeInspectorFloor(c, r, i, staff);
+    kids.splice(2, 0, inspectorFloor.node);
+  }
+  const top = box.scrollTop, mapX = previousFloor?.viewport.scrollLeft, mapY = previousFloor?.viewport.scrollTop;
   box.replaceChildren(...kids); box.hidden = false; box.scrollTop = top;
+  if (inspectorFloor) {
+    const view = inspectorFloor, p = previousFloor;
+    if (p && p.r === r && p.i === i && p.left === view.left && p.top === view.top && p.cols === view.cols && p.rows === view.rows) {
+      view.viewport.scrollTo(mapX, mapY);
+    } else {
+      // Start over the selection in a large area; the player can pan to the room's edges.
+      const w = ROOMS[r].w, tile = view.canvas.offsetWidth / view.cols;
+      view.viewport.scrollTo((i % w - view.left + .5) * tile - view.viewport.clientWidth / 2,
+        (Math.floor(i / w) - view.top + .5) * tile - view.viewport.clientHeight / 2);
+    }
+  }
   goodsSig = '';
   liveInspector();
   inspectorScroll();
@@ -1828,6 +1864,10 @@ function powerText(c, r, i) {
 let goodsSig = '';
 function liveInspector() {
   const c = ui.sel && S.rooms[ui.sel.r][ui.sel.i], e = $('i-status');
+  if (inspectorFloor && c) {
+    const { r, i, reach } = inspectorFloor, staff = c.t === 'staff' && S.staff.find(a => a.id === c.sid);
+    if (reach !== inspectorReach(c, r, i, staff)) return renderInspector();
+  }
   if (!c || !e) return;
   const [text, tone] = status(c, ui.sel.r, ui.sel.i);
   e.textContent = tr(text); e.style.color = `var(--${tone})`;
