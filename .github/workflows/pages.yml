@@ -30,11 +30,28 @@ jobs:
       - name: Test
         run: node test/engine.test.js && node test/bare.test.js
 
-      - name: Build
+      # The Release workflow tags this same commit with its vX.Y.Z soon after it starts; wait briefly for the
+      # tag so the live site shows the real version instead of "dev".
+      - name: Find this commit's released version
+        id: version
         run: |
-          node build.js
+          version=''
+          for attempt in 1 2 3 4 5; do
+            git fetch --quiet --tags --force origin
+            version=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+            [ -n "$version" ] && break
+            sleep $(( attempt * 5 ))
+          done
+          echo "version=${version:-dev}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node build.js "$VERSION"
           mkdir site
-          cp dist/factory-idle.html site/index.html
+          if [ "$VERSION" = dev ]; then file=dist/factory-idle.html; else file=dist/factory-idle-$VERSION.html; fi
+          cp "$file" site/index.html
           cp favicon.ico site/
 
       - uses: actions/upload-pages-artifact@v3
