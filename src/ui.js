@@ -6,6 +6,7 @@ const F = window.FF, A = window.FFArt, FW = window.FW, { DT, ITEMS, MACHINES, RO
 const tr = FW.tr;
 const VERSION = '@@VERSION@@';
 const BUILD = { commit: '@@COMMIT@@', date: '@@DATE@@', kind: '@@KIND@@' }; // which build this is, for About and for saves
+const RELEASE_NOTES = /*@@RELEASE_NOTES@@*/ [];
 const REPO = 'https://github.com/vzeddie/factory-idle';
 // The dev build (factory-idle-dev.html) plays at up to 10x for free and can skip ahead, to reach and test the late
 // game quickly. It keeps its own save on the device and never touches the account's.
@@ -2525,14 +2526,34 @@ function menuBody() {
   out.push(el('div', { class: 'row' }, btn(FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '') + ' · About', aboutCard)));
   return out;
 }
-/* Menu → About the game: what to put in a bug report. */
+function releaseNotes() {
+  if (!RELEASE_NOTES.length) return null;
+  return el('section', { class: 'about-notes', tabindex: '0', 'aria-labelledby': 'about-notes-title' },
+    el('h3', { id: 'about-notes-title' }, 'Release notes'),
+    RELEASE_NOTES.map(({ kind, version, body }) => {
+      const lines = body.trim().split(/\r?\n/);
+      const changes = lines.flatMap(line => {
+        if (!line.trim() || /^## What's Changed\s*$|^\*\*Full Changelog\*\*:/.test(line)) return [];
+        const pr = /^(?:[*-] )(.+?) by @\S+ in https:\/\/github\.com\/vzeddie\/factory-idle\/pull\/(\d+)\s*$/.exec(line);
+        if (pr) return [el('p', {}, document.createTextNode('• ' + pr[1] + ' '),
+          el('a', { href: REPO + '/pull/' + pr[2], target: '_blank', rel: 'noopener' }, '#' + pr[2]))];
+        const text = line.replace(/^\s*[*-] /, '• ').replace(/^#{1,6} /, '');
+        return [el('p', {}, document.createTextNode(text))];
+      });
+      return el('article', {},
+        el('h4', {}, kind + ' · ', el('a', { href: REPO + '/releases/tag/' + encodeURIComponent(version), target: '_blank', rel: 'noopener' }, version)),
+        changes.length ? changes : el('p', { class: 'dim' }, 'No notes for this release.'));
+    }));
+}
+/* Menu → About the game: build information and recent release notes. */
 function aboutCard() {
   const m = $('modal'), name = FW.SKINS[FW.skinAt()].n, row = (k, v) => el('p', {}, el('span', { class: 'dim' }, k + ' '), v), meta = S.meta;
-  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'About the game' },
+  m.replaceChildren(el('div', { class: 'card about-card', role: 'dialog', 'aria-label': 'About the game' },
     el('h2', {}, name), row('Version', VERSION), row('Commit', BUILD.commit), row('Released', BUILD.date), row('Build', BUILD.kind),
     meta && meta.first && row('This save', `made in ${meta.first.v} (${meta.first.commit})`),
     el('p', {}, el('a', { href: REPO, target: '_blank', rel: 'noopener' }, REPO.replace('https://', ''))),
     el('p', { class: 'dim' }, 'Font: Jersey 15, SIL Open Font License 1.1.'),
+    releaseNotes(),
     el('div', { class: 'row' },
       btn('Copy commit', () => (navigator.clipboard ? navigator.clipboard.writeText(BUILD.commit) : Promise.reject()).then(() => toast('Commit copied'), () => toast('Select the commit and copy it'))),
       btn('Close', () => { m.hidden = true; }, { class: 'primary' }))));

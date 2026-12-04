@@ -58,7 +58,7 @@ jobs:
           fetch-depth: 0 # all tags, so the next version can be worked out
 
       - name: Test
-        run: node test/engine.test.js && node test/bare.test.js && bash test/next-version.test.sh
+        run: node test/engine.test.js && node test/bare.test.js && bash test/next-version.test.sh && node test/release-notes.test.js
 
       - name: Claim the next version
         id: version
@@ -69,8 +69,11 @@ jobs:
 
       - name: Build the game and the dev build
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: node build.js "$VERSION"
+        run: |
+          node tools/release-notes.js "$VERSION" > "$RUNNER_TEMP/factory-release-notes.json"
+          node build.js "$VERSION" --notes "$RUNNER_TEMP/factory-release-notes.json"
 
       - name: Publish the release
         env:
@@ -84,7 +87,9 @@ jobs:
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" "$file" "$dev" "$bare" "$baredev" --clobber
           else
-            gh release create "$VERSION" "$file" "$dev" "$bare" "$baredev" --title "$VERSION" --verify-tag --generate-notes
+            jq -r --arg version "$VERSION" '.[] | select(.version == $version) | .body' \
+              "$RUNNER_TEMP/factory-release-notes.json" > "$RUNNER_TEMP/factory-release-body.md"
+            gh release create "$VERSION" "$file" "$dev" "$bare" "$baredev" --title "$VERSION" --verify-tag --notes-file "$RUNNER_TEMP/factory-release-body.md"
           fi
 
       # The APK comes last, so if its steps fail the HTML release is already out.

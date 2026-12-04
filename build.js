@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /* Compiles src/ into self-contained HTML files: the game, and a dev build that plays at up to 10x and can skip
    ahead, with its own save; and the same pair "bare", with only the first look (SKINS[0]): its names, art and colours.
-   Usage: node build.js [version] [--out DIR] */
+   Usage: node build.js [version] [--out DIR] [--notes FILE] */
 const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2), outAt = args.indexOf('--out');
 const outDir = outAt >= 0 ? path.resolve(args.splice(outAt, 2)[1]) : path.join(__dirname, 'dist');
+const notesAt = args.indexOf('--notes');
+const notes = notesAt < 0 ? [] : JSON.parse(fs.readFileSync(args.splice(notesAt, 2)[1], 'utf8'));
 const version = args[0] || process.env.VERSION || 'dev';
 if (!/^(dev|v\d+\.\d+(\.\d+)?)$/.test(version)) throw new Error(`Bad version "${version}": expected vX.Y.Z`); // vX.Y: an old tag rebuilt
 // Which commit and day this is, for the About screen and the saves. Rebuilding one commit gives the same file.
@@ -71,6 +73,8 @@ function page(dev, bare) {
   const kind = [bare && 'bare', dev && 'dev'].filter(Boolean).join(' ') || 'release';
   let ui = fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off');
   for (const [k, v] of [['COMMIT', commit + (dirty ? '-dirty' : '')], ['DATE', date], ['KIND', kind]]) ui = fill(ui, `@@${k}@@`, v);
+  // Keep release text inert inside the inline script, even when it contains HTML.
+  ui = fill(ui, '/*@@RELEASE_NOTES@@*/ []', JSON.stringify(notes).replaceAll('<', '\\u003c'));
   html = fill(html, '/*@@UI@@*/', ui);
   return html;
 }
