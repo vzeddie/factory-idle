@@ -1773,7 +1773,7 @@ function setOp(s, r, i, op) {
   if (!c || !isMachine(c.t)) return no('Only {machine/s} have modes');
   if (!own(OPS, op)) return no('No such mode');
   if (op !== 'std' && !feature(s, 'modes')) return no('Needs {research:modes}');
-  if (op === 'clean' && !MACHINES[c.t].by) return no('Nothing to clean up: it makes no byproduct');
+  if (op !== 'std' && !MACHINES[c.t].by) return no('No modes: it makes no byproduct');
   if (op === 'std') delete c.op; else c.op = op;
   return { ok: true };
 }
@@ -1969,7 +1969,7 @@ function stamp(s, r, x, y, bp) {
     if (hasSide(e.t) && !c.inRel && c.side === 2) c.side = 1; // a side behind needs the retooling that moved the input
     if (isMachine(e.t) && isBig(e.t) && edgeOk(e.t, e.outAt)) { c.outAt = e.outAt.slice(); c.retooled = true; }
     if (isMachine(e.t) && isBig(e.t) && feature(s, 'retool3') && inAtOk(e.t, e.inAt, outEdge(c))) { c.inAt = e.inAt.map(x => x.slice()); c.retooled = true; syncPass(c); }
-    if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && (e.op !== 'clean' || MACHINES[e.t].by)) c.op = e.op;
+    if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && MACHINES[e.t].by) c.op = e.op;
     if (isMachine(e.t) && isMixed(c) && wasteDir(c) >= 0 && e.spill === true && feature(s, 'routing')) c.spill = true;
   }
   return { ok: true, cost, n: use.cells.length, skip: use.skip };
@@ -3491,7 +3491,7 @@ function revive(raw) {
       if ((c.t === 'fixer' || c.t === 'rebooter') && c.job !== undefined && !(c.job && int(c.job.ph, 2) && int(c.job.at, ROOMS[r].w * ROOMS[r].h - 1) && [c.job.t, c.job.d].every(Number.isFinite))) delete c.job;
       if ((c.t === 'fixer' || c.t === 'rebooter') && c.look !== undefined && !Number.isFinite(c.look)) delete c.look;
       if (isMachine(c.t) && MACHINES[c.t].wash && !(Array.isArray(c.outIt) && c.outIt.length === c.out.length && c.outIt.every(WASHABLE))) { c.out = []; c.outIt = []; }
-      if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && (c.op !== 'clean' || MACHINES[c.t].by))) delete c.op;
+      if (isMachine(c.t) && c.op !== undefined && !(own(OPS, c.op) && MACHINES[c.t].by)) delete c.op;
       if (c.t === 'buyer' && !(own(BUY_COST, c.ore) && int(c.g, MAX_GRADE) && okPure(c.out))) return null;
       if (c.free !== undefined && !(c.t === 'buyer' && c.free === 1)) delete c.free;
       if (c.sm !== undefined && !Number.isFinite(c.sm)) delete c.sm;

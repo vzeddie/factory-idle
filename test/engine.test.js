@@ -1166,14 +1166,15 @@ test('clean mode makes no byproduct and runs slower; overdrive runs faster, dirt
   near(over.ingots, std.ingots / 0.75, 0.03); near(over.slag, over.ingots, 0.03); near(std.slag, std.ingots / 2, 0.03);
   near(F.worth(0) + (std.pure - over.pure), F.worth(10), 0.02, 'ten points of purity');
 });
-test('operating modes need research, and clean mode a machine with a byproduct', () => {
+test('operating modes need research, and a machine with a byproduct', () => {
   const s = rich(); delete s.research.modes; put(s, 1, 0, 'crucible', E); put(s, 1, 2, 'smelter', E);
   assert(!F.setOp(s, 0, at(1, 0), 'over').ok);
   s.research.modes = true;
-  assert(F.setOp(s, 0, at(1, 0), 'clean').ok); assert(!F.setOp(s, 0, at(1, 2), 'clean').ok);
-  assert(F.setOp(s, 0, at(1, 2), 'over').ok); assert(F.setOp(s, 0, at(1, 0), 'std').ok);
+  assert(F.setOp(s, 0, at(1, 0), 'clean').ok); assert(F.setOp(s, 0, at(1, 0), 'over').ok);
+  assert(!F.setOp(s, 0, at(1, 2), 'clean').ok); assert(!F.setOp(s, 0, at(1, 2), 'over').ok, 'no byproduct, no modes');
+  assert(F.setOp(s, 0, at(1, 0), 'std').ok);
   assert.strictEqual(cell(s, 1, 0).op, undefined);
-  cell(s, 1, 2).op = 'clean'; cell(s, 1, 0).op = 'bogus';
+  cell(s, 1, 2).op = 'over'; cell(s, 1, 0).op = 'bogus';
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.strictEqual(back.rooms[0][at(1, 2)].op, undefined); assert.strictEqual(back.rooms[0][at(1, 0)].op, undefined);
 });
@@ -2923,8 +2924,8 @@ test('a rebooter walks out to the nearest trip in its fixer\'s reach and reboots
 const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear
 test('machines wear while they run, to a quarter slower in about three minutes; idle ones don\'t', () => {
   const s = rich(); s.prestige = WORN; s.pressures = null; s.research.modes = true;
-  put(s, 1, 1, 'smelter', E); put(s, 1, 3, 'smelter', E); put(s, 1, 5, 'smelter', E); assert(F.setOp(s, 0, at(1, 3), 'over').ok);
-  const sim = F.createSim(s), feed = () => { for (const y of [1, 3]) { cell(s, 1, y).inv = { iron_ore: [40, 40] }; cell(s, 1, y).out = []; } };
+  put(s, 1, 1, 'smelter', E); put(s, 1, 3, 'crucible', E); put(s, 1, 5, 'smelter', E); assert(F.setOp(s, 0, at(1, 3), 'over').ok);
+  const sim = F.createSim(s), feed = () => { for (const [y, ore] of [[1, 'iron_ore'], [3, 'copper_ore']]) { cell(s, 1, y).inv = { [ore]: [40, 40] }; cell(s, 1, y).out = []; cell(s, 1, y).by = []; } };
   for (let k = 0; k < 900; k++) { feed(); sim.step(); } // 90 s of work
   near(cell(s, 1, 1).wr, 0.5, 0.01, 'half worn after 90 s'); near(cell(s, 1, 3).wr, 1, 1e-9, 'Overdrive wears twice as fast');
   assert.strictEqual(F.wearOf(cell(s, 1, 5)), 0, 'an idle machine doesn\'t wear');
