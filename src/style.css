@@ -441,7 +441,7 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 #app[data-ui="modals"] #sheet .pick { min-height: 112px; font-size: 16px; padding: 8px 4px; }
 #app[data-ui="modals"] #sheet .pick > canvas { width: 56px; height: 56px; }
 #app[data-ui="modals"] #sheet .pick small { font-size: 15px; }
-#modal .card.info { max-width: 440px; font-size: 18px; }
+#modal .card.info { max-width: 440px; font-size: 18px; color: var(--ink); text-shadow: none; white-space: normal; align-items: stretch; } /* .info is also the HUD's light-on-wood label style: undo it on paper */
 #modal .card.info .text { white-space: pre-line; line-height: 1.25; }
 #modal .card.info .note { color: var(--bad); }
 #modal .card.info .cost { color: var(--cost); font-size: 20px; }

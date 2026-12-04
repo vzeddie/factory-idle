@@ -180,8 +180,8 @@ async function walk(browser, save) {
   if (await press(await page.$('#panel button:has-text("Accessibility")')) && await press(await page.$('#panel button:has-text("Modals")'))) {
     await press(await page.$('#pclose')); await goRoom(1);
     await press(await page.$('#tools button[data-tool="build"]')); await grab('#tools'); await grab('#sheet'); await shot('modals-build');
-    const held = await page.$('#sheet .pick:has(.recipe)');
-    if (held) { await held.dispatchEvent('pointerdown'); await wait(700); await grab('#modal'); await shot('modals-hold'); await press(await page.$('#modal button:has-text("Close")')); }
+    const held = await page.$('#sheet .pick:has(.recipe) .tip-i');
+    if (held) { await press(held); await grab('#modal'); await shot('modals-hold'); await press(await page.$('#modal button:has-text("Close")')); }
     await press(await page.$('#sheet .mhead .close'));
     const pt = await page.evaluate(() => window.FoundryDebug.point(0, 0)); // the crusher
     await page.mouse.click(pt.x, pt.y); await wait(150); await grab('#inspector'); await shot('modals-inspect');

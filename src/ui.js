@@ -1026,14 +1026,14 @@ function renderSheet() {
   box.hidden = ui.modals ? !build : !menu && !WIDE.matches;
   if (box.hidden) return;
   const grid = cards => el('div', { class: 'grid' }, cards);
-  // In the Build window a building held down shows its details large (bigInfo); the tap that ends the hold picks nothing.
-  const pick = (t, name, cost, pressed, go, ore, extra) => {
-    const b = pickCard(t, name, cost, pressed, build ? () => { if (!held) go(); held = false; } : go, ore, extra);
-    if (build) holdable(b, () => bigInfo(t, ore, name, cost, go));
-    return b;
+  // In the Build window a card's (i) opens its details large (bigInfo) instead of the small tip.
+  const pick = pickCard;
+  const card = t => {
+    const cost = F.price(S, t, null, ui.room), go = () => setTool(t), name = F.BUILD[t].n;
+    const open = build && (() => bigInfo(t, null, name, cost, go));
+    const i = F.isMachine(t) ? tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t), open) : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner', undefined, open);
+    return pick(t, name, cost, ui.tool === t, go, null, F.isMachine(t) ? [recipe(t, 18), i] : i);
   };
-  const card = t => pick(t, F.BUILD[t].n, F.price(S, t, null, ui.room), ui.tool === t, () => setTool(t), null,
-    F.isMachine(t) ? [recipe(t, 18), tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t))] : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner'));
   const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' }))], all = !menu;
   for (const m of menu ? [menu] : MENUS) {
     const title = all && m.id !== 'make' && el('h3', {}, FW.word('menu', m.id)); // Make's groups head themselves
@@ -1051,14 +1051,7 @@ function renderSheet() {
   const top = box.scrollTop;
   box.replaceChildren(...kids.filter(Boolean)); box.scrollTop = top;
 }
-/* Modals: a building held down in the Build window opens a larger card of what its tip says, with Pick. */
-const HOLD_MS = 450;
-let held = false, holdTimer = 0;
-function holdable(b, then) {
-  b.addEventListener('pointerdown', () => { held = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = true; buzz(); then(); }, HOLD_MS); });
-  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(type, () => clearTimeout(holdTimer)); // a scroll cancels it
-  b.addEventListener('contextmenu', e => e.preventDefault()); // a long press is ours, not the browser's menu
-}
+/* Modals: in the Build window a card's (i) opens a larger card of what its tip says, with Pick. */
 function bigInfo(t, ore, name, cost, go) {
   const m = $('modal'), close = () => { m.hidden = true; renderCoach(); };
   const text = F.isMachine(t) ? machineTip(t) : (HELP[t] ? HELP[t][1].replace('the @ROOM', 'another {room}') : '') + (ore && factOf(ore) ? '\n\n' + factOf(ore) : '');
@@ -1443,9 +1436,9 @@ const TOOL_HINT = {
   lift: 'Tap a tile for the {build:lift/l} entry, then tap where its exit goes in the {room} picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
-function tipBtn(text, cls, note) {
+function tipBtn(text, cls, note, open) { // `open`, if given, replaces the small tip
   return el('span', { class: 'tip-i' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0', 'aria-label': 'What is this?',
-    onclick: e => { e.stopPropagation(); e.preventDefault(); toggleTip(e.currentTarget, text, note); } }, 'i');
+    onclick: e => { e.stopPropagation(); e.preventDefault(); open ? open() : toggleTip(e.currentTarget, text, note); } }, 'i');
 }
 /* `note`, if any, shows in red under the text: where a fact, or a step, isn't pure biology (see FACTS in words.js). */
 function toggleTip(anchor, text, note) {
