@@ -1385,6 +1385,14 @@ const sow = s => { const g = seedOf(level(s)); s.money += g.money; s.rp += g.rp;
 // Names found in any run show in later runs (as names, not as discoveries: milestones still count this run's finds).
 const known = (s, it) => seen(s, it) || s.legacy.goods.includes(it);
 const knownIdea = (s, id) => !!s.research[id] || s.legacy.ideas.includes(id);
+// Latest finished run at each pressure count. Ending a run early still belongs in history.
+function prestigePins(s) {
+  const pins = new Map();
+  for (const run of s.legacy.runs) {
+    if (run.finished) pins.set(run.pressures.length, run.skin);
+  }
+  return [...pins].sort(([a], [b]) => a - b);
+}
 /* What starting over from here means: the level it starts at, whether this run counts, how many pressures the next
    run may have on (cap) and which to offer first (pick: this run's, plus the next one in LEVELS when moving up),
    speed and seed there, and what is still to find in this run, for a player weighing playing on against starting over. */
@@ -1433,7 +1441,8 @@ function prestige(s, pressures = [], now = 0, force = false) {
     ideas: union(L.ideas, RESEARCH.filter(t => ['done', 'open', 'known'].includes(ideaState(s, t))).map(t => t.id)),
     miles: union(L.miles, Object.keys(s.mile)),
     mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
-    runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, sold: total(s.sales), studied: total(s.study), born: s.born, end: now, share: completion(s).share, pressures: pressuresOf(s), counted: up }]),
+    runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, sold: total(s.sales), studied: total(s.study), born: s.born, end: now, share: completion(s).share,
+      pressures: pressuresOf(s), counted: up, finished: force || canPrestige(s), skin: s.skin }]),
     skinWarned: L.skinWarned, demos: L.demos, ...(L.goodsFrom ? { goodsFrom: L.goodsFrom } : {}),
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, tips: doneTips(s), born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
@@ -3407,7 +3416,9 @@ function revive(raw) {
   s.seed = s.seed && [s.seed.money, s.seed.rp].every(n => Number.isFinite(n) && n >= 0) ? { money: s.seed.money, rp: s.seed.rp } : { money: 0, rp: 0 };
   s.pw = s.pw && Number.isFinite(s.pw.use) && Number.isFinite(s.pw.gen) ? { use: Math.max(0, s.pw.use), gen: Math.max(0, s.pw.gen), ot: Number.isFinite(s.pw.ot) ? Math.min(TRIP.every, Math.max(0, s.pw.ot)) : 0 } : { use: 0, gen: 0, ot: 0 };
   // One Flawless became one per room: a factory that had it has the Garage's.
-  const was = id => id === 'flawless' ? 'flawless_garage' : id, isMile = id => MILESTONES.some(m => m.id === id);
+  const was = id => id === 'flawless' ? 'flawless_garage' : id;
+  // Bare hides other looks' pins but carries earned look achievements through a save round-trip.
+  const isMile = id => MILESTONES.some(m => m.id === id) || (Words.SKINS.length === 1 && /^look_[a-z0-9_]+$/.test(id));
   if (s.mile.flawless) { delete s.mile.flawless; s.mile.flawless_garage = 1; }
   if (!(Number.isFinite(s.red) && s.red >= 0)) s.red = 0;
   s.sale = raw.sale !== false;
@@ -3419,7 +3430,8 @@ function revive(raw) {
     mile: Object.fromEntries(Object.entries(lm).map(([id, n]) => [was(id), n]).filter(([id, n]) => isMile(id) && int(n, 999))),
     runs: Array.isArray(L.runs) ? L.runs.filter(x => x && int(x.level, 999) && [x.earned, x.rp, x.born, x.end, x.share].every(Number.isFinite))
       .map(x => { for (const k of ['sold', 'studied']) if (!(Number.isFinite(x[k]) && x[k] >= 0)) delete x[k]; return x; }) // runs from before goods were counted have none
-      .map(x => Object.assign(x, { pressures: MECHS.filter(id => Array.isArray(x.pressures) ? x.pressures.includes(id) : MECHS.indexOf(id) < full(x.level)), counted: x.counted !== false })) : [],
+      .map(x => Object.assign(x, { pressures: MECHS.filter(id => Array.isArray(x.pressures) ? x.pressures.includes(id) : MECHS.indexOf(id) < full(x.level)), counted: x.counted !== false,
+        finished: x.finished === true || x.counted !== false, skin: typeof x.skin === 'string' && x.skin ? x.skin : s.skin })) : [],
     skinWarned: L.skinWarned === true, ...(typeof L.goodsFrom === 'string' ? { goodsFrom: L.goodsFrom.slice(0, 24) } : {}), // the version that began counting goods sold and studied per run
     // A factory from before demos has had the pressures it plays under now, and every one below its level.
     demos: L.demos && typeof L.demos === 'object' && !Array.isArray(L.demos) ? Object.fromEntries(MECHS.filter(m => L.demos[m] === 1).map(m => [m, 1]))
@@ -3536,7 +3548,7 @@ function revive(raw) {
 
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
-  MILESTONES, REDLINE, onSale, chained, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
+  prestigePins, MILESTONES, REDLINE, onSale, chained, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, tuneCost, buyTune, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,

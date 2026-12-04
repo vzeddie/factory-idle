@@ -3672,4 +3672,32 @@ test('Red Lining: 95-100% of the power supplied for 10 minutes running, reset by
   const back = F.revive(JSON.parse(JSON.stringify(s))); assert(back.red >= 600, 'the timer is in the save');
   const off = rich(3); F.createSim(off).run(30); assert.strictEqual(off.red, 0, 'no power, no timer'); assert(!F.goals(off).includes(red));
 });
+test('the pin catalogue covers every achievement, including each room and look in the build', () => {
+  const A = require('../src/art.js');
+  require('../src/art-pins.js');
+  assert.deepStrictEqual(Object.keys(A.PINS).sort(), F.MILESTONES.map(m => m.id).sort());
+});
+test('Hangar finishes stamp the outgoing pressure count and look regardless of the next run', () => {
+  const start = F.newState(); start.skin = 'forestry'; hangar(start);
+  const first = F.prestige(start, ['power']).state;
+  assert.deepStrictEqual(F.prestigePins(first), [[0, 'forestry']], 'generic P');
+  F.setLevel(first, 5); first.pressures = ['rust', 'wear', 'power']; first.skin = 'reef'; hangar(first);
+  const again = F.prestige(first, ['power','pollution','purity']).state;
+  assert.strictEqual(again.prestige, 5);
+  assert.strictEqual(again.legacy.runs.at(-1).counted, false, 'three pressures under a five-pressure cap');
+  assert.deepStrictEqual(F.prestigePins(again), [[0, 'forestry'], [3, 'reef']]);
+  again.skin = 'stardust'; hangar(again);
+  const fewer = F.prestige(again, []).state;
+  fewer.skin = 'fantasy';
+  const abandoned = F.prestige(fewer, ['power']).state;
+  assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(abandoned)))), [[0, 'forestry'], [3, 'stardust']]);
+  assert.strictEqual(abandoned.legacy.runs[1].skin, 'reef', 'earlier run history keeps its original look');
+});
+test('old counted runs use the loaded look once, and an old abandoned run awards no pin', () => {
+  const s = F.newState(); s.skin = 'forestry';
+  const oldRun = {level: 2, earned: 12, rp: 0, born: 0, end: 4, share: 0.1};
+  s.legacy.runs = [oldRun, {...oldRun, level: 4, counted: false}];
+  const back = F.revive(s); back.skin = 'encore';
+  assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(back)))), [[2, 'forestry']]);
+});
 console.log(passed, 'tests passed');

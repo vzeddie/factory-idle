@@ -1906,20 +1906,28 @@ const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floo
 // For a Flawless milestone, how its room stands now, so a timer stuck at 0:00 says why.
 const flowNow = m => { if (m.id === 'redline') { const sup = F.supplied(S); return S.pw.use > 0 && sup > 0 ? `Now: ${Math.floor(S.pw.use / sup * 100)}% of your {power} in use` : ''; } const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= S.rooms.length) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
 const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
+function pinIcon(id, look, outline = false) {
+  const c = icon(48, g => g.drawImage(A.pin(id, look, outline), 0, 0), 96);
+  c.className = 'enamel-pin';
+  return c;
+}
 function goalsBody() {
   // Milestones reached in an earlier run but not yet in this one show greyed, with how to reach them again.
   const list = F.goals(S), done = list.filter(m => S.mile[m.id]), before = m => !S.mile[m.id] && S.legacy.miles.includes(m.id);
   const sight = list.filter(m => !before(m) && !S.mile[m.id] && F.mileShown(S, m)), earlier = list.filter(before);
   const goal = m => {
     const [have, need] = m.progress(S), lvl = S.legacy.mile[m.id], now = flowNow(m);
-    return el('div', { class: before(m) ? 'card earlier' : 'card' },
-      el('div', { class: 'row' }, el('h3', { class: 'grow' }, m.n), el('span', { class: 'tag', 'data-mile': m.id }, mileText(m))),
-      before(m) && el('p', { class: 'dim' }, `Earned in an earlier run${lvl !== undefined ? ` (prestige ${lvl})` : ''}`),
-      el('p', {}, m.goal), el('div', { class: 'meter' }, el('i', { 'data-mile': m.id, style: `width:${pct(Math.min(1, have / need))}` })),
-      now && el('p', { class: 'dim', 'data-now': m.id }, now),
-      el('p', { class: 'dim' }, 'Reward: ' + (S.legacy.miles.includes(m.id) ? gifts(m.gives).join(', ') : '???')));
+    return el('div', { class: before(m) ? 'card achievement earlier' : 'card achievement' },
+      pinIcon(m.id, FW.skin(), !before(m)), el('div', { class: 'achievement-info' },
+        el('div', { class: 'row' }, el('h3', { class: 'grow' }, m.n), el('span', { class: 'tag', 'data-mile': m.id }, mileText(m))),
+        before(m) && el('p', { class: 'dim' }, `Earned in an earlier run${lvl !== undefined ? ` (prestige ${lvl})` : ''}`),
+        el('p', {}, m.goal), el('div', { class: 'meter' }, el('i', { 'data-mile': m.id, style: `width:${pct(Math.min(1, have / need))}` })),
+        now && el('p', { class: 'dim', 'data-now': m.id }, now),
+        el('p', { class: 'dim' }, 'Reward: ' + (S.legacy.miles.includes(m.id) ? gifts(m.gives).join(', ') : '???'))));
   };
-  const reached = m => el('div', { class: 'card done' }, el('h3', {}, '★ ' + m.n), el('p', { class: 'dim' }, m.goal), el('p', { class: 'gift' }, gifts(m.gives).join(', ')));
+  const reached = m => el('div', { class: 'card achievement done' }, pinIcon(m.id, FW.skin()),
+    el('div', { class: 'achievement-info' }, el('h3', {}, m.n), el('p', { class: 'dim' }, m.goal),
+      el('p', { class: 'gift' }, gifts(m.gives).join(', '))));
   const hidden = list.length - done.length - sight.length - earlier.length;
   return [prestigeCard(), completionCard(), el('p', { class: 'dim' }, `{Milestone/s} reached: ${done.length} of ${list.length}`),
     sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
@@ -2015,6 +2023,12 @@ function prestigeCard() {
   if (!info.ready) return null;
   const runs = S.legacy.runs.length, on = F.pressuresOf(S);
   const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? runName() : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `${speedText(lvl)} speed`) : null)];
+  const pins = F.prestigePins(S);
+  if (pins.length) kids.push(el('div', { class: 'prestige-pins' }, pins.map(([n, look]) => {
+    const skin = FW.SKINS.find(k => k.id === look) || FW.SKINS[0];
+    const label = (n ? 'P' + n : 'P') + ' · ' + skin.n;
+    return el('span', { role: 'img', 'aria-label': label, title: label }, pinIcon(n, skin.id));
+  })));
   if (lvl) kids.push(...on.map(id => el('p', { class: 'dim' }, `${LEVEL(id).n} ${starsOf(LEVEL(id))}: ${LEVEL(id).short}`)),
     !on.length && el('p', { class: 'dim' }, 'No {pressure/s} this run.'),
     el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`),
