@@ -2982,13 +2982,13 @@ test('goods lose a point of purity for every 3 belt tiles they ride, the same ev
   assert.strictEqual(ride(RUSTY - 1, 6).best, 60, 'no rust below its level');
   assert(ride(RUSTY, 2).s.runs.fresh > 0 && !ride(RUSTY, 6).s.runs.fresh, 'goods that lost nothing count for Spotless');
 });
-test('rust counts belts, splitters and sorters, not bridges or lifts, and its count is saved', () => {
+test('rust counts belts, splitters, sorters, bridges and lifts (not a lift\'s exit), and its count is saved', () => {
   const s = rich(2); s.prestige = RUSTY; s.pressures = null; delete s.research.coating; delete s.research.sealed;
   put(s, 0, 0, 'belt', E); put(s, 1, 0, 'bridge', E); put(s, 2, 0, 'belt', E); put(s, 3, 0, 'lift', E, { to: 1, at: at(5, 5, 1) });
   put(s, 6, 5, 'seller', Wd, {}, 1); s.rooms[1][at(6, 5, 1)].ins = [3];
   const sim = F.createSim(s);
   for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0).q.length) cell(s, 0, 0).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
-  near(s.rooms[1][at(6, 5, 1)].rl, 0, 1e-9, 'two belts: no point lost; the bridge, lift and exit count for nothing');
+  near(s.rooms[1][at(6, 5, 1)].rl, 1, 1e-9, 'bridge, belt and lift are three tiles: a point; the exit counts for nothing');
   cell(s, 0, 0).q = [{ i: 'plate', pu: 50, p: 0.2, f: Wd, m: 0, w: 2, l: 4 }];
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.deepStrictEqual([back.rooms[0][at(0, 0)].q[0].w, back.rooms[0][at(0, 0)].q[0].l], [2, 4]);
