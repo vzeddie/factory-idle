@@ -2528,8 +2528,7 @@ function menuBody() {
 }
 function releaseNotes() {
   if (!RELEASE_NOTES.length) return null;
-  return el('section', { class: 'about-notes', tabindex: '0', 'aria-labelledby': 'about-notes-title' },
-    el('h3', { id: 'about-notes-title' }, 'Release notes'),
+  const notes = el('section', { id: 'about-notes', class: 'about-notes', hidden: true, tabindex: '0', 'aria-label': 'Release notes' },
     RELEASE_NOTES.map(({ kind, version, body }) => {
       const lines = body.trim().split(/\r?\n/);
       const changes = lines.flatMap(line => {
@@ -2544,6 +2543,11 @@ function releaseNotes() {
         el('h4', {}, kind + ' · ', el('a', { href: REPO + '/releases/tag/' + encodeURIComponent(version), target: '_blank', rel: 'noopener' }, version)),
         changes.length ? changes : el('p', { class: 'dim' }, 'No notes for this release.'));
     }));
+  const toggle = btn('Release Notes - Note: may contain spoilers', () => {
+    notes.hidden = !notes.hidden;
+    toggle.setAttribute('aria-expanded', String(!notes.hidden));
+  }, { 'aria-expanded': 'false', 'aria-controls': notes.id });
+  return [toggle, notes];
 }
 /* Menu → About the game: build information and recent release notes. */
 function aboutCard() {
