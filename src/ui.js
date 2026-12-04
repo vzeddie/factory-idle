@@ -236,7 +236,7 @@ function draw(alpha, time) {
   if (ov && ov.tint) ov.tint(cells, r, (j, color) => at(j, () => { sg.fillStyle = color; sg.fillRect(1, 1, T - 2, T - 2); }));
   cells.forEach((c, i) => {
     if (!c || F.isFixed(c) || c.t === 'sub') return;
-    const maker = F.isMaker(c.t), why = maker && c.clogged ? c.why : null, big = F.isBig(c.t);
+    const maker = F.isMaker(c.t), why = ui.warn && maker && c.clogged ? c.why : null, big = F.isBig(c.t);
     if (big && ui.ports) for (const p of F.footPorts(cells, r, i)) {
       // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
       if (c.t === 'center' && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
