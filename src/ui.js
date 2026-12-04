@@ -16,7 +16,7 @@ const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const stored = (k, d) => { try { return localStorage.getItem(LOCAL + '-' + k) || d; } catch (e) { return d; } }; // a per-device setting, or `d`
 const ui = {
-  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, liftTo: null, lift: null,
+  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time (2x is free until the Foundry), half speed is free
@@ -573,6 +573,30 @@ function select(r, i) {
   ui.sel = c && !F.isFixed(c) ? { r, i, open: again } : null;
   renderInspector();
 }
+const liftDestinations = r => [r - 1, r + 1].filter(k => S.rooms[k] && S.rooms[k].some(c => !c));
+function startLift(r, i) {
+  const rooms = liftDestinations(r), picker = $('lift-picker');
+  if (!rooms.length) return toast('No free tiles in adjacent {room/s}');
+  const choose = (to, tell = toast) => {
+    const cost = F.price(S, 'lift', null, r, to);
+    if (S.money < cost) return tell('Need ' + priceText(cost));
+    if (picker.open) picker.close();
+    goRoom(to, { r, i, to }); buzz();
+  };
+  if (rooms.length === 1) return choose(rooms[0]);
+
+  const note = el('p', { class: 'note', role: 'status' });
+  const choices = rooms.map(to => {
+    const cost = F.price(S, 'lift', null, r, to);
+    return btn([`To ${to + 1}: ${ROOMS[to].n}`, el('small', {}, priceText(cost))],
+      () => choose(to, msg => { note.textContent = tr(msg); }), { class: 'grow', 'data-cost': cost });
+  });
+  picker.replaceChildren(el('div', { class: 'card' },
+    el('h2', { id: 'lift-picker-title' }, '{Build:lift} destination'),
+    el('div', { class: 'row' }, choices), note, btn('Cancel', () => picker.close())));
+  picker.onclick = e => { if (e.target === picker) picker.close(); };
+  hideTip(); picker.showModal(); hud();
+}
 function tap(i) {
   const r = ui.room, c = S.rooms[r][i];
   if (ui.lift) { // the second tap of a lift: where it comes out
@@ -601,12 +625,7 @@ function tap(i) {
     return;
   }
   if (c) return select(r, i);
-  if (ui.tool === 'lift') {
-    const cost = F.price(S, 'lift', null, r, ui.liftTo);
-    if (S.money < cost) return toast('Need ' + priceText(cost));
-    ui.lift = { r, i, to: ui.liftTo }; ui.room = ui.liftTo; buzz();
-    renderRooms(); renderContext(); return;
-  }
+  if (ui.tool === 'lift') return startLift(r, i);
   if (result(F.place(S, r, i, buildSpec(r, i, ui.tool)))) { buzz(); changed(); }
 }
 
@@ -868,8 +887,8 @@ function armed(key) { // two-tap confirmation for anything that can't be undone
   ui.arm = key; setTimeout(() => { if (ui.arm === key) { ui.arm = null; renderRooms(); renderPanel(); } }, 3000);
   return false;
 }
-function goRoom(k) {
-  ui.room = k; ui.sel = null; ui.stroke = null; ui.lift = null; ui.area = null;
+function goRoom(k, lift = null) {
+  ui.room = k; ui.sel = null; ui.stroke = null; ui.lift = lift; ui.area = null;
   if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
@@ -1179,7 +1198,8 @@ function renderContext() {
   const chip = (content, onclick, props) => btn(content, onclick, Object.assign({ class: 'chip' }, props));
   const info = (...content) => el('div', { class: 'info' }, content);
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
-  if (ui.lift) kids.push(chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => { const back = ui.lift.r; ui.lift = null; goRoom(back); }));
+  if (ui.lift) kids.push(info('Tap an open tile for the exit'),
+    chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => goRoom(ui.lift.r), { 'aria-label': 'Cancel exit placement' }));
   else if (t === 'move' && ui.stamp) {
     const st = ui.stamp, cost = F.stampCost(S, st.bp, ui.room), placed = st.x !== undefined, skip = F.usableBp(S, st.bp).skip;
     kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
@@ -1215,9 +1235,9 @@ function renderContext() {
       ...F.THRESHOLDS.map(m => chip(minTag(m, true), () => { S.pick.sort = 'purity'; S.pick.sorter = m; renderTools(); renderContext(); }, { class: 'chip slim', 'aria-pressed': String(byPu && S.pick.sorter === m), 'aria-label': m + '% or {purer} ahead' }))]
       : [info(el('span', {}, 'Sends {item:slag/l} and {item:scrap/l} aside; tap it to change'))]), info(el('span', {}, money(F.price(S, 'sorter', null, ui.room)))));
   } else if (t === 'lift') {
-    const others = [ui.room - 1, ui.room + 1].filter(k => S.rooms[k]);
-    if (!others.includes(ui.liftTo)) ui.liftTo = others[0];
-    kids.push(...others.map(k => chip('To ' + ROOMS[k].n, () => { ui.liftTo = k; renderContext(); }, { 'aria-pressed': String(ui.liftTo === k) })), info(el('span', {}, priceText(F.price(S, 'lift', null, ui.room, ui.liftTo)), saleTag('lift'))), tipBtn(TOOL_HINT.lift, 'chip'));
+    const rooms = liftDestinations(ui.room);
+    kids.push(info('Tap an open tile for the entry',
+      rooms.length === 1 && el('span', {}, priceText(F.price(S, 'lift', null, ui.room, rooms[0]))), saleTag('lift')), tipBtn(TOOL_HINT.lift, 'chip'));
   } else if (t === 'erase') {
     kids.push(...[['all', 'Everything'], ['belts', '{Belt/s} only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
       ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
@@ -1433,7 +1453,7 @@ function machineTip(t, c) {
 const TOOL_HINT = {
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
   belt: 'Drag to lay a line of {belt/s}; they bend to follow your finger. Tap {belt/a} to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes {belt/a} already there, from a straight to a three-way merge. {Belt/a} set by hand takes goods only through its in sides, so a line running past cannot merge into it.',
-  lift: 'Tap a tile for the {build:lift/l} entry, then tap where its exit goes in the {room} picked below. Goods fed into the entry come out of the exit, heading the way it faces.',
+  lift: 'Tap an open tile for the {build:lift/l} entry. Choose a {room} if asked, then tap an open tile for the exit. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
 function tipBtn(text, cls, note, open) { // `open`, if given, replaces the small tip
@@ -2757,6 +2777,7 @@ async function connectCloud() {
   return remote;
 }
 function adopt(next, withAway) {
+  if ($('lift-picker').open) $('lift-picker').close();
   S = next; sim = F.createSim(S);
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
