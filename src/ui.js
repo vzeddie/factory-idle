@@ -1853,9 +1853,9 @@ function liveInspector() {
 }
 
 /* ================= panels ================= */
-// Screens appear as they are discovered: research with labs, staff with the payroll milestone.
+// Research appears with labs or away upgrades, and staff with the payroll milestone.
 const TABS = [ // named in the dictionary's `tab`
-  ['floor', () => true], ['research', () => researching()], ['staff', () => F.feature(S, 'staff') || S.staff.length > 0],
+  ['floor', () => true], ['research', () => researching() || F.feature(S, 'away')], ['staff', () => F.feature(S, 'staff') || S.staff.length > 0],
   ['journal', () => true], ['menu', () => true],
 ];
 function openPanel(id) {
@@ -1872,7 +1872,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in the menu', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in {tab:research} → {Upgrade/s}', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}' };
 /* What a milestone or research gives, in words. */
@@ -1929,7 +1929,17 @@ function upgradesBody() {
     return el('div', { class: 'card' }, el('div', { class: 'row' },
       el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
       btn(max ? 'Maxed' : rp(fmt(cost)), () => { if (result(F.buyRepeat(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', 'data-rp': max ? 0 : cost, disabled: max || S.rp < cost })));
-  }), list.length < upsHere().length && el('p', { class: 'dim' }, `{Upgrade/s} found: ${list.length} of ${upsHere().length}. {Milestone/s} and {research} turn up the rest.`)];
+  }), list.length < upsHere().length && el('p', { class: 'dim' }, `{Upgrade/s} found: ${list.length} of ${upsHere().length}. {Milestone/s} and {research} turn up the rest.`),
+    ...(F.feature(S, 'away') ? awayUpgrades() : [])];
+}
+function awayUpgrades() {
+  const out = [el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`)];
+  for (const u of F.AWAY) {
+    const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
+    out.push(el('div', { class: 'card' }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
+      btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max, 'data-cost': max ? 0 : cost }))));
+  }
+  return out;
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
 function bookBody() {
@@ -2469,12 +2479,6 @@ function menuBody() {
   out.push(el('p', { class: 'dim' }, earned ? '{Build:lift} sale: every {build:lift/l} costs a cent less.' : `{Build:lift} sale: earn ${portals.n} first.`), el('div', { class: 'row' },
     btn('Off', () => { S.sale = false; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(earned && !F.onSale(S)) }),
     btn('On', () => { S.sale = true; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(F.onSale(S)) })));
-  out.push(el('h3', {}, 'While you’re away'), el('p', { class: 'dim' }, `${pct(F.awayRate(S))} rate, up to ${F.awayHours(S)} hours`));
-  if (F.feature(S, 'away')) for (const u of F.AWAY) {
-    const lvl = S.away[u.id], max = lvl >= u.max, cost = F.awayCost(S, u);
-    out.push(el('div', { class: 'card' }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('h3', {}, u.n), el('p', { class: 'dim' }, `${u.d} · ${lvl}/${u.max}`)),
-      btn(max ? 'Maxed' : money(cost), () => { if (result(F.buyAway(S, u.id))) { changed(); renderPanel(); } }, { class: 'primary', disabled: max, 'data-cost': max ? 0 : cost }))));
-  }
   if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
   const area = el('textarea', { id: 'savecode', 'aria-label': 'Save code', placeholder: 'Save code' });
@@ -2694,10 +2698,9 @@ let panelSig = '';
 /* Anything that would change what a panel shows; it is rebuilt when this differs. Progress bars update in place. */
 function panelSignature() {
   if (ui.panel === 'research') return [ui.rtab, F.ideas(S).map(t => F.ideaState(S, t)[0] + +(S.rp >= F.ideaCost(S, t))).join(''),
-    F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length].join('|');
+    F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length, +F.feature(S, 'away')].join('|');
   if (ui.panel === 'journal') return [ui.jtab, charterSig(), F.goals(S).map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), +F.canPrestige(S), S.staff.length, ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : ''].join('|');
   if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0) + +F.feature(S, 'staff') + '|' + S.reroll.n + '/' + S.reroll.cap;
-  if (ui.panel === 'menu') return +F.feature(S, 'away') + F.AWAY.map(u => +(S.money >= F.awayCost(S, u))).join('');
   return '';
 }
 const subTabs = (list, key) => list.map(([id, n]) => btn(n, () => { ui[key] = id; renderPanel(); $('pbody').scrollTop = 0; }, { 'aria-pressed': String(ui[key] === id), 'data-tab': id }));
@@ -2708,8 +2711,9 @@ function renderPanel() {
   $('ptitle').textContent = FW.word('tab', ui.panel);
   let tabs = [], body;
   if (ui.panel === 'research') {
-    tabs = [['tree', 'Ideas'], openUps().length && ['upgrades', '{Upgrade/s}'], ['book', 'Book']].filter(Boolean);
-    if (!tabs.some(t => t[0] === ui.rtab)) ui.rtab = 'tree';
+    const ideas = researching();
+    tabs = [ideas && ['tree', 'Ideas'], (openUps().length || F.feature(S, 'away')) && ['upgrades', '{Upgrade/s}'], ideas && ['book', 'Book']].filter(Boolean);
+    if (!tabs.some(t => t[0] === ui.rtab)) ui.rtab = tabs[0]?.[0] || 'tree';
     body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
     tabs = subTabs(tabs, 'rtab');
   } else if (ui.panel === 'journal') {

@@ -3484,6 +3484,12 @@ test('prestige levels are balanced: purity speeds a strong player up, each later
   const left = F.prestigeInfo(runs[0].s);
   assert(left.ready && left.goods >= 8 && left.ideas >= 8, `still to find at the Hangar: ${left.goods} goods, ${left.ideas} ideas`);
 });
+test('a strong player still has away upgrades left at the Mill', () => {
+  const { pace } = require('../tools/pacing.js');
+  const mill = pace({ until: 'Mill' });
+  assert(mill.events.some(e => e.id === 'Mill'));
+  for (const u of F.AWAY) assert(mill.s.away[u.id] < u.max, u.n + ' is not maxed at the Mill');
+});
 test('a strong player takes about a month to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
   const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;

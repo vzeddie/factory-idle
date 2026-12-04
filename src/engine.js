@@ -687,10 +687,11 @@ const REPEAT = [
 for (const u of REPEAT) Words.named(u, 'upgrade', u.id, ['n', 'd']);
 const TUNE = { step: 0.12, max: 10, fine: 5, after: 50, cost: 10, grow: 1.45 };
 const tuneMax = s => TUNE.max + (feature(s, 'finetune') ? TUNE.fine : 0);
+// Keep the first two tiers affordable in the Annex and spread the final tiers across later play.
 const AWAY = [
-  { id: 'cap', base: 5000, mult: 8, max: 4 },
-  { id: 'eff', base: 10000, mult: 9, max: 4 },
-];
+  { id: 'cap', costs: [5000, 40000, 640000, 12000000] },
+  { id: 'eff', costs: [10000, 90000, 1200000, 35000000] },
+].map(u => ({ ...u, max: u.costs.length }));
 
 /* ---------- staff ---------- */
 // `odds` is an applicant's chance of each rarity: [at the start, by the end, curve]. Odds slide from the first $1K
@@ -2107,7 +2108,7 @@ function buyTune(s, t) {
   pay(s, cost, 'tuning'); s.tune[t] = (s.tune[t] || 0) + 1;
   return { ok: true, cost };
 }
-const awayCost = (s, u) => Math.round(u.base * Math.pow(u.mult, s.away[u.id]));
+const awayCost = (s, u) => u.costs[s.away[u.id]] ?? 0;
 function buyAway(s, id) {
   const u = AWAY.find(x => x.id === id);
   if (!u || !feature(s, 'away')) return no('Not discovered yet');
