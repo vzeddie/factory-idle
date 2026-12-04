@@ -40,7 +40,7 @@ function lateGame() {
   for (let k = 0; k < 10; k++) s.staff.push(Object.assign(F.makeStaff(s, k % 5, rng), { paid: 100 }));
   s.applicants = [0, 2, 4].map(r => F.makeStaff(s, r, rng));
   const at = (r, x, y) => y * F.ROOMS[r].w + x, put = (r, x, y, t, d, extra = {}) => F.place(s, r, at(r, x, y), Object.assign({ t, d }, extra));
-  ['crusher', 'recycler', 'converter', 'washer', 'fluxmill', 'press', 'kiln', 'etcher', 'scrub1', 'scrubber', 'scrub3', 'generator', 'depot', 'solar', 'sorter', 'split', 'bridge', 'lab', 'seller', 'rebooter']
+  ['crusher', 'recycler', 'converter', 'washer', 'fluxmill', 'press', 'kiln', 'etcher', 'scrub1', 'scrubber', 'scrub3', 'gen1', 'generator', 'gen3', 'depot', 'solar', 'sorter', 'split', 'bridge', 'lab', 'seller', 'rebooter']
     .forEach((t, k) => put(1, (k % 5) * 2, Math.floor(k / 5) * 2, t, 1));
   put(1, 0, 8, 'buyer', 1, { ore: 'copper_ore' }); put(1, 1, 8, 'belt', 1); put(1, 2, 8, 'crucible', 1); put(1, 3, 8, 'belt', 1); put(1, 4, 8, 'seller', 3);
   put(1, 6, 8, 'bigsell', 1); put(1, 0, 10, 'biglab', 1); put(1, 4, 10, 'center', 1); put(1, 9, 10, 'lift', 1, { to: 2, at: at(2, 1, 1) });

@@ -2769,7 +2769,7 @@ test('working buildings draw power; past what the mains and plants give, everyth
   const rate = F.craftRate(s, 'smelter', null); sim.step();
   assert(c.p - before < rate * F.DT * 0.6, 'the smelter slowed: ' + (c.p - before) / (rate * F.DT));
 });
-test('a coal generator burns a coal every 4 seconds for 8 kW, and makes smog; a solar panel gives 2 kW always', () => {
+test('a coal generator burns a coal every 4 seconds for its kW, and makes smog; a solar panel gives 2 kW always', () => {
   const s = rich(); s.prestige = POWERED; s.pressures = null; s.research.solar = s.research.coalpower = true;
   put(s, 1, 1, 'generator', 0); put(s, 4, 4, 'solar', 0);
   const g = cell(s, 1, 1); g.fx = 2;
@@ -2777,13 +2777,59 @@ test('a coal generator burns a coal every 4 seconds for 8 kW, and makes smog; a 
   const sim = F.createSim(s);
   let smog = 0; for (let k = 0; k < 300; k++) { sim.step(); smog += sim.smog; } // 30 s: two coal, 8 s of burning
   assert.strictEqual(g.fx, 0); assert(!F.burning(g), 'out of coal'); assert.strictEqual(s.runs.generator, 2);
-  near(smog, 8 * F.POWER.smog, 0.2, 'smog only while it burns');
+  near(smog, 8 * F.PLANTS.generator.smog, 0.2, 'smog only while it burns');
   near(cell(s, 4, 4).pk, -F.POWER.solar, 0.01, 'the panel reads as making 2 kW');
   for (let k = 0; k < 300; k++) { g.fx = 4; sim.step(); } // kept fed
-  near(s.pw.gen, F.POWER.gen + F.POWER.solar, 0.05, 'generator and panel together');
+  near(s.pw.gen, F.PLANTS.generator.kw + F.POWER.solar, 0.05, 'generator and panel together');
   s.research.grid = true; s.research.drives = true; sim.B = F.bonuses(s);
   assert(F.bonuses(s).gen === 0.25 && F.bonuses(s).power === 0.2);
   assert(F.layoutSig(g) === F.layoutSig(Object.assign({}, g, { fx: 0, burn: 0, pk: 3 })), 'fuel and readings are not floor edits');
+});
+test('plant tiers: tier 1 from minute one with power on, tiers 2 and 3 by research, and a bundle bonus by side neighbours', () => {
+  const s = rich(); s.prestige = POWERED; s.pressures = ['power']; s.rooms[0] = F.emptyRoom(0); s.research = {};
+  assert(F.unlocked(s, 'gen1') && !F.unlocked(s, 'generator') && !F.unlocked(s, 'gen3'), 'tier 1 at minute one');
+  s.research.coalpower = s.research.fuelcells = s.research.solar = true; assert(F.unlocked(s, 'generator') && F.unlocked(s, 'gen3'));
+  const t = rich(); t.prestige = POWERED; t.pressures = ['purity']; assert(!F.unlocked(t, 'gen1'), 'no plants without power');
+  // A plus: tier 3 in the middle, tier 1 left, tier 2 right, a panel above; one plant below, out of fuel, still counts.
+  put(s, 5, 5, 'gen3', 0); put(s, 4, 5, 'gen1', 0); put(s, 6, 5, 'generator', 0); put(s, 5, 4, 'solar', 0); put(s, 5, 6, 'gen1', 0);
+  put(s, 1, 1, 'generator', 0); // alone
+  assert.strictEqual(F.bundleOf(s, 0, at(5, 5)), 4); assert.strictEqual(F.bundleOf(s, 0, at(4, 5)), 1); assert.strictEqual(F.bundleOf(s, 0, at(1, 1)), 0);
+  put(s, 4, 4, 'gen1', 0); // it touches the panel and the tier 1 below it
+  assert.strictEqual(F.bundleOf(s, 0, at(5, 5)), 4, 'diagonals don\'t count');
+  near(F.plantKw(s, 'gen3', 4), F.PLANTS.gen3.kw * 1.6, 1e-9, 'tier 3: +15% a side');
+  near(F.plantKw(s, 'generator', 1), F.PLANTS.generator.kw * 1.1, 1e-9, 'tier 2: +10%');
+  near(F.plantKw(s, 'gen1', 2), F.PLANTS.gen1.kw * 1.1, 1e-9, 'tier 1: +5%');
+  for (const [x, y] of [[5, 5], [6, 5], [1, 1], [4, 4]]) Object.assign(cell(s, x, y), { fx: 4, burn: 1 });
+  const sim = F.createSim(s);
+  for (let k = 0; k < 900; k++) { for (const [x, y] of [[5, 5], [6, 5], [1, 1], [4, 4]]) cell(s, x, y).fx = 4; sim.step(); }
+  near(-cell(s, 5, 5).pk, F.PLANTS.gen3.kw * 1.6, 0.05, 'reads its bundle'); near(-cell(s, 1, 1).pk, F.PLANTS.generator.kw, 0.05, 'a lone plant gets none');
+  near(s.pw.gen, F.PLANTS.gen3.kw * 1.6 + F.PLANTS.generator.kw * 1.1 + F.PLANTS.generator.kw + F.PLANTS.gen1.kw * 1.1 + F.POWER.solar, 0.1, 'everything together');
+  cell(s, 5, 5).fx = 0; assert(F.canTake(cell(s, 5, 5), 1, 'cell', 50) && !F.canTake(cell(s, 5, 5), 1, 'coal', 50), 'tier 3 burns battery cells');
+  assert(!F.drawOf('gen1') && !F.drawOf('gen3'), 'plants draw nothing');
+});
+test('plants make smog only with pollution on too, lower tiers more for their power', () => {
+  const kws = F.PLANT_KINDS.map(t => F.PLANTS[t].smog / F.PLANTS[t].kw);
+  assert(kws[0] > kws[1] && kws[1] > kws[2] && kws[2] > 0, 'dirtier per kW the lower the tier; tier 3 a little');
+  const smogOf = on => {
+    const s = rich(); s.prestige = 6; s.pressures = on; s.rooms[0] = F.emptyRoom(0); put(s, 3, 3, 'gen1', 0);
+    const sim = F.createSim(s); let n = 0; for (let k = 0; k < 100; k++) { cell(s, 3, 3).fx = 4; sim.step(); n += sim.smog || 0; } return n;
+  };
+  near(smogOf(['power', 'pollution']), 10 * F.PLANTS.gen1.smog, 0.3, 'both on: smog'); assert.strictEqual(smogOf(['power']), 0, 'power alone: none');
+});
+test('the bundle charter clause comes only with power, and a run with power starts with the free coal purchaser', () => {
+  const s = rich(); s.prestige = 6; s.pressures = ['power', 'charters']; s.rooms[0] = F.emptyRoom(0);
+  const has = x => F.CLAUSES.some(([k, , list]) => k === 'bond' && list(x).length);
+  const t = rich(); t.prestige = 6; t.pressures = ['charters']; assert(has(s) && !has(t));
+  s.charter = { now: [{ k: 'bond', t: 'plant', m: 0.5 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
+  near(F.bondOf(s, 'gen3'), 0.225, 1e-9); assert(!/^[a-z]+$/.test(F.clauseText({ k: 'bond', t: 'plant', m: 0.2 })));
+  s.charter.now = [{ k: 'bond', t: 'plant', m: -2 }]; assert.strictEqual(F.bondOf(s, 'gen3'), 0, 'never below none');
+  const p = F.newState(); p.prestige = 6; p.mile.hangar = 1; p.rooms = F.ROOMS.slice(0, F.PRESTIGE.gate).map((_, r) => F.emptyRoom(r));
+  const coal = x => x.rooms[0].filter(c => c && c.t === 'buyer' && c.ore === 'coal' && c.free === 1).length;
+  for (const on of [['power'], ['power', 'pollution']]) { const x = F.prestige(p, on, 0, true); assert(x.ok, x.err); assert.strictEqual(coal(x.state), 1, on + ': one in all'); }
+  // A power run saved before plant tiers has none: it gets one when loaded, once.
+  const old = rich(); old.prestige = 6; old.pressures = ['power']; old.rooms[0] = F.emptyRoom(0); put(old, 2, 2, 'generator', 0); old.research = {}; // before Alloys
+  const back = F.revive(JSON.parse(JSON.stringify(old))); assert.strictEqual(coal(back), 1); assert.strictEqual(cell(back, 2, 2).t, 'generator', 'its plants are tier 2');
+  assert.strictEqual(coal(F.revive(JSON.parse(JSON.stringify(back)))), 1, 'and only one');
 });
 /* ---------- trips ---------- */
 const busySmelter = (s, x, y) => { const c = cell(s, x, y); c.inv = { iron_ore: [40, 40, 40, 40] }; c.out = []; };

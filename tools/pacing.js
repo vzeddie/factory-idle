@@ -169,11 +169,14 @@ function pace(opts = {}) {
   const spt = (p, scrub) => (p.pos + (1 - lab) * F.SMOG.sale * p.per) * Math.max(0, 1 - B.smog) * (scrub ? 1 - F.scrubCut(s, scrub) : 1) + p.neg; // smog a second per tile
   const roomAir = r => (F.AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (ROOMS[r].outdoor ? F.SMOG.outdoor : 1) * F.SMOG.air * (1 + B.air);
   /* ---- power: what the lines draw, what the mains give, and what makes up the difference ---- */
-  // Past the mains the player builds coal generators once it can (a generator, its belts and its share of a coal
-  // purchaser for every 12 kW, making smog where pollution is in play), else solar panels (a tile and a bit for every
-  // 2 kW), else lets the floor brown out (and trip): whichever leaves the most output. `pf` is the share of the floor left
-  // making goods, `volt` the speed it runs at; dK and dM are more kW drawn and more mains, to judge a purchase.
-  const powered = () => F.mech(s, 'power'), GEN_FLOOR = 2.5, SOLAR_FLOOR = 1.2, TRIP_KEEP = 0.93;
+  // Past the mains the player builds power plants in a planned block, each touching BUNDLE others on average (a long
+  // strip two wide), so each makes its tier's bundle bonus that many times over. Each tier open takes PLANT_FLOOR tiles a
+  // plant (the plant, its belts and its share of the fuel line) and makes smog where pollution is in play; tier 1 before
+  // Alloys burns only what the free coal purchaser brings. Or solar panels (a tile and a bit for every 2 kW), or the
+  // floor browns out (and trips): whichever leaves the most output. `pf` is the share of the floor left making goods,
+  // `volt` the speed it runs at; dK and dM are more kW drawn and more mains, to judge a purchase.
+  const powered = () => F.mech(s, 'power'), SOLAR_FLOOR = 1.2, TRIP_KEEP = 0.93, BUNDLE = 3;
+  const PLANT_FLOOR = { gen1: 2, generator: 2.5, gen3: 4 };
   function grid(dK = 0, dM = 0) {
     if (!powered()) return { pf: 1, volt: 1, smog: 0, kw: 0, gen: 0 };
     const list = prod();
@@ -186,7 +189,11 @@ function pace(opts = {}) {
     const brown = { pf: 1, volt: gap ? supply / kw * TRIP_KEEP : 1, smog: 0, kw, gen: 0 };
     if (!gap) return brown;
     const plants = [brown];
-    if (F.unlocked(s, 'generator')) { const n = gap / (F.POWER.gen * out); plants.push({ pf: used / (used + n * GEN_FLOOR), volt: 1, smog: smoggy() ? n * F.POWER.smog : 0, kw, gen: gap }); }
+    for (const t of F.PLANT_KINDS) if (F.unlocked(s, t)) {
+      const each = F.plantKw(s, t, BUNDLE) * out, coal = t === 'gen1' && !F.oreList(s).includes('coal');
+      const n = Math.min(gap / each, coal ? F.buyRate(s, null) * F.BURNERS.gen1.every : Infinity), made = n * each;
+      plants.push({ pf: used / (used + n * PLANT_FLOOR[t]), volt: made >= gap - 1e-9 ? 1 : (supply + made) / kw * TRIP_KEEP, smog: smoggy() ? n * F.PLANTS[t].smog : 0, kw, gen: made, plant: t });
+    }
     if (F.unlocked(s, 'solar')) { const n = gap / (F.POWER.solar * out); plants.push({ pf: used / (used + n * SOLAR_FLOOR), volt: 1, smog: 0, kw, gen: gap, solar: n }); }
     return plants.reduce((a, b) => b.pf * b.volt > a.pf * a.volt ? b : a);
   }

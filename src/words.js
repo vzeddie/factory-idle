@@ -137,7 +137,9 @@ const DICT = {
     scrub1: ['Smoke hood', 'Shield emitter', 'Ward charm', 'Bird box|Bird boxes', 'Bug hotel', 'Filter sock', 'Foam tile', 'Ionosphere'], // scrubber tier 1
     scrubber: ['Scrubber', 'Shield node', 'Wardstone', 'Bird table', 'Beetle bank', 'Protein skimmer', 'Foam panel', 'Magnetosphere'], // tier 2
     scrub3: ['Scrubber tower', 'Shield array', 'Ward circle', 'Dovecote', 'Wildflower strip', 'Algae scrubber', 'Bass trap', 'Heliosphere'], // tier 3
-    generator: ['Coal generator', 'Carbon reactor', 'Ember well', 'Traction engine', 'Chip boiler', 'Calcium reactor', 'Feedback loop', 'Protostar'],
+    gen1: ['Donkey boiler', 'Carbon burner', 'Brazier', 'Stationary engine', 'Wood stove', 'Kalk stirrer', 'Practice amp', 'Brown dwarf'], // power plant tier 1
+    generator: ['Coal generator', 'Carbon reactor', 'Ember well', 'Traction engine', 'Chip boiler', 'Calcium reactor', 'Feedback loop', 'Protostar'], // tier 2
+    gen3: ['Fuel-cell stack', 'Fusion core', 'Soulforge', 'Showman’s engine', 'Gasifier', 'Refugium|Refugia', 'Wall of sound|Walls of sound', 'Quasar'], // tier 3
     depot: ['Maintenance depot', 'Repair bay', 'Tinkery|Tinkeries', 'Tool rack', 'Shelter screen', 'Spares rack', 'Tech table', 'Mass donor'],
     solar: ['Solar panel', 'Solar array', 'Sun altar', 'Treadwheel', 'Cold frame', 'Aragonite bed', 'Bike dynamo', 'Pulsar'],
     fixer: ['Tool crib', 'Service hub', 'Gnome nook', 'Bell post', 'Ranger post', 'Dive ladder', 'Flight case', 'Shepherd moon'],
@@ -229,6 +231,7 @@ const DICT = {
     solar: ['Solar power', 'Solar arrays', 'Sun altars', 'Treadwheels', 'Cold frames', 'Aragonite beds', 'Bike dynamos', 'Pulsars'],
     breakers: ['Breakers', 'Surge breakers', 'Rekindling', 'Watering', 'Frost watch', 'Kalkwasser', 'Spare fuses', 'Relighting'],
     coalpower: ['Coal power', 'Carbon reactors', 'Ember wells', 'Traction engines', 'Chip boilers', 'Calcium reactors', 'Feedback loops', 'Star formation'],
+    fuelcells: ['Fuel cells', 'Fusion cores', 'Soulforges', 'Showman’s engines', 'Gasifiers', 'Refugia', 'Walls of sound', 'Quasars'],
     drives: ['Efficient drives', 'Low-draw cores', 'Thrift charms', 'Lighter loads', 'Insulation', 'Lean dosing', 'Low-draw pedals', 'Lean burning'],
     grid: ['Smart grid', 'Power AI', 'Ley weaving', 'Bigger stables', 'Heat sharing', 'Dosing pumps', 'Power conditioning', 'Light sharing'],
     upkeep: ['Upkeep', 'Repair bays', 'Tinkering', 'Tool racks', 'Shelter screens', 'Spares racks', 'Tech tables', 'Mass transfer'],

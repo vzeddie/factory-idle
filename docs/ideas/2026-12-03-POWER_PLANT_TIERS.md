@@ -1,6 +1,6 @@
 # Power from the start: three tiers of plants, a bundle bonus, and smog by tier (work package 24)
 
-The user's ideas (2026-12-03, fourth batch): "For Power Pressure... Make sure you're able to generate power from the beginning. 3 tiers of power outputters. Does it make conceptual sense to boost power output the more of them are linked together? Sort of like a bundle bonus? Would discourage having them thrown into empty spaces only. Higher tier power outputters generate more power per unit but also get a better bonus for adjacency. If Charters are on, they may affect that adjacency bonus." And: "If both Power and Smog are together, lower tiered power generators generate more smog." **Agreed 2026-12-03**; open points under "Ask the user first". Nothing here is built. **After package 23** (both change burners, early research, charter clauses and pollution pacing).
+The user's ideas (2026-12-03, fourth batch): "For Power Pressure... Make sure you're able to generate power from the beginning. 3 tiers of power outputters. Does it make conceptual sense to boost power output the more of them are linked together? Sort of like a bundle bonus? Would discourage having them thrown into empty spaces only. Higher tier power outputters generate more power per unit but also get a better bonus for adjacency. If Charters are on, they may affect that adjacency bonus." And: "If both Power and Smog are together, lower tiered power generators generate more smog." **Built** (work package 24, 2026-12-04); the user's answers are under "Decided". **After package 23** (both change burners, early research, charter clauses and pollution pacing).
 
 ## Today (read the code to confirm)
 
@@ -45,15 +45,20 @@ The risk is that it pushes every plant into one block and nothing else matters; 
 
 ## Tasks (work package 24; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Ask the questions above; record under "Decided".
-- [ ] Engine: the three tiers as decided (tier 1 from the start with power on, any fuel opening it needs), kW by tier, bundle bonus by tier and side neighbours, smog by tier with both pressures on; save migration for existing plants.
-- [ ] Research for tiers 2 and 3 as decided; the charter clause on the bundle bonus.
-- [ ] Inspector and Power overlay: each plant's kW, neighbours and bonus as facts.
-- [ ] Names and art in every look; `tools/skin-check.js` clean; bare build test passes.
-- [ ] Pacing model builds bundles; every level in its band; `STARS`.
-- [ ] Tests: bundle maths, smog by tier only with pollution on, tier 1 buildable at minute one with power on, migration.
-- [ ] Spec, README. Release: **major** (a mechanic reworked; see 2026-12-03-VERSIONING.md).
+- [x] Ask the questions above; record under "Decided".
+- [x] Engine: the three tiers as decided (tier 1 from the start with power on, any fuel opening it needs), kW by tier, bundle bonus by tier and side neighbours, smog by tier with both pressures on; save migration for existing plants.
+- [x] Research for tiers 2 and 3 as decided; the charter clause on the bundle bonus.
+- [x] Inspector and Power overlay: each plant's kW, neighbours and bonus as facts.
+- [x] Names and art in every look; `tools/skin-check.js` clean; bare build test passes.
+- [x] Pacing model builds bundles; every level in its band; `STARS`.
+- [x] Tests: bundle maths, smog by tier only with pollution on, tier 1 buildable at minute one with power on, migration.
+- [x] Spec, README. Release: **major** (a mechanic reworked; see 2026-12-03-VERSIONING.md).
 
 ## Decided
 
-(Filled in by the agent after asking.)
+Asked 2026-12-04; the user's answers:
+
+1. **(a) Tier 1 is a new small coal burner**, buildable from the start in runs with power on, fed by package 23's free coal purchaser, which power runs now get too (one in all when pollution is also on; it moves but can't be sold until Alloys). Tier 2 is today's coal generator; tier 3 is a new clean, high-output plant late in research. Solar stays outside the tiers and counts as a neighbour for bundles.
+2. **+5 / +10 / +15%** per touching plant, up to 4 (recommended).
+3. **Sides only** (recommended).
+4. **(b) Tier 3 makes a little smog** (not none), far less per kW than tier 2.

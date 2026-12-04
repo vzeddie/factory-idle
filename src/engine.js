@@ -549,7 +549,9 @@ const BUILD = {
   scrub1: { cost: 3000, mech: 'pollution' }, // scrubbers, tiers 1 to 3 (see SCRUBBERS): only in runs with pollution
   scrubber: { cost: 8000, mech: 'pollution' },
   scrub3: { cost: 90000, mech: 'pollution' },
+  gen1: { cost: 500, mech: 'power' }, // power plants, tiers 1 to 3 (see PLANTS): only in runs with power
   generator: { cost: 1200, mech: 'power' },
+  gen3: { cost: 150000, mech: 'power' },
   depot: { cost: 2500, mech: 'wear' },
   solar: { cost: 300, mech: 'power' },
   fixer: { cost: 2500 }, // clears jams in its reach (see FIXER)
@@ -641,6 +643,7 @@ const RESEARCH = [
   T('breakers', 2000, ['coalpower'], [['trip', '*', 3]], { machines: ['rebooter'], mech: 'power' }), // found by having machines trip
   T('drives', 150000, ['coalpower', 'motors'], [['make', 'motor', 300]], { bonus: { power: 0.2 }, mech: 'power' }),
   T('grid', 6000000, ['drives', 'circuits'], [['study', 'circuit', 300]], { bonus: { gen: 0.25 }, mech: 'power' }),
+  T('fuelcells', 30000000, ['grid', 'batteries'], [['study', 'cell', 300]], { machines: ['gen3'], mech: 'power' }),
   // Wear.
   T('upkeep', 200, ['gears'], [['make', 'gear', 100]], { machines: ['depot'], mech: 'wear' }),
   T('hardened', 120000, ['upkeep', 'beams'], [['make', 'beam', 200]], { bonus: { wear: 0.3 }, mech: 'wear' }),
@@ -1342,7 +1345,7 @@ const PRESTIGE = { gate: 5, speed: 0.2, speedMax: 3, seed: { money: 10000, rp: 2
 // explains it. `stars` (1-3) is its difficulty, from `node tools/pacing.js --every`: income on day 20 of a prestige 1
 // run with only that pressure on, against none (1 star at 0.97 or more, 2 at 0.85 or more). The model plays perfectly,
 // so these measure lost income, not confusion: adjust them by hand after play-testing.
-const STARS = { purity: 1, pollution: 1, power: 2, wear: 3, rust: 1, charters: 2 }; // pollution 1 since scrubber tiers (--every: x1.03)
+const STARS = { purity: 1, pollution: 1, power: 2, wear: 3, rust: 1, charters: 2 }; // pollution 1 since scrubber tiers (--every: x1.03); power 2 after plant tiers (x0.846, on the 2-star line, as before them)
 const LEVELS = ['purity', 'pollution', 'power', 'wear', 'rust', 'charters'].map(mech => Words.named({ mech, stars: STARS[mech] }, 'level', mech, ['n', 'tease', 'd', 'staff', 'short']));
 const level = s => s.prestige || 0;
 const MECHS = LEVELS.map(L => L.mech); // in the order the levels bring them
@@ -1457,7 +1460,7 @@ function discover(s) {
 const has = (s, kind, x) => RESEARCH.some(t => s.research[t.id] && t[kind].includes(x) && live(s, t)); // research out of play counts for nothing
 function unlocked(s, t) {
   if (own(BUILD, t) && BUILD[t].mech && !mech(s, BUILD[t].mech)) return false;
-  if (['belt', 'buyer', 'smelter', 'seller', 'scrub1'].includes(t)) return true; // scrub1 only with pollution, checked above
+  if (['belt', 'buyer', 'smelter', 'seller', 'scrub1', 'gen1'].includes(t)) return true; // scrub1 only with pollution and gen1 only with power, checked above
   if (t === 'lab') return feature(s, 'labs');
   if (t === 'lift') return s.rooms.length > 1;
   return has(s, 'machines', t);
@@ -1470,7 +1473,7 @@ function buyerCount(s, ore) {
 }
 const buyerPrice = (ore, n) => Math.round(BUY_COST[ore] * Math.pow(1.15, n));
 /* Lifts join next-door rooms and cost 2% of the dearer one; routing, power, pollution and wear pieces double in price with every room further on. */
-const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'solar', 'generator', 'rebooter', 'scrub1', 'scrubber', 'scrub3', 'depot'];
+const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'solar', 'gen1', 'generator', 'gen3', 'rebooter', 'scrub1', 'scrubber', 'scrub3', 'depot'];
 const liftCost = (r, to) => Math.round(0.02 * Math.max(ROOMS[r].cost, ROOMS[to].cost));
 const roomPrice = (t, r) => BY_ROOM.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
 // The lift sale (Now you're thinking with portals!): a cent off every lift, while the setting is on.
@@ -2118,7 +2121,9 @@ const BURNERS = {
   scrub1: { fuel: 'coal', every: 8, hold: 4, reach: 4 },
   scrubber: { fuel: 'flux', every: 8, hold: 4, reach: 5 },
   scrub3: { fuel: 'flux', every: 8, hold: 4, reach: 6 },
+  gen1: { fuel: 'coal', every: 6, hold: 4, reach: 0 },
   generator: { fuel: 'coal', every: 4, hold: 4, reach: 0 },
+  gen3: { fuel: 'cell', every: 20, hold: 4, reach: 0 },
   depot: { fuel: 'gear', every: 10, hold: 4, reach: 2 },
 };
 const SCRUB = BURNERS.scrubber;
@@ -2216,17 +2221,34 @@ function worstWear(s) { let w = 0; for (const cells of s.rooms) for (const c of 
 const POWER = {
   buy: 0.5, run: { smelt: 2, parts: 1, combine: 1.5, assemble: 3 }, burner: 0.5, // kW drawn while working
   mains: 0.2, // kW the mains give per floor tile of every room owned
-  gen: 8, solar: 2, // kW from a generator while it burns, and from a solar panel always
-  smog: 1.5, // smog a second a burning generator makes, where pollution is in play
+  solar: 2, // kW from a solar panel, always
   ease: 5, // seconds the readings take to settle
 };
+/* Power plants in three tiers, all burners. Tier 1 is there from the start of every run with power on and burns coal
+   (such a run starts with one coal purchaser to feed it, see coalStart); tier 2 comes with Coal power and tier 3 with Fuel
+   cells, which burn battery cells. While it burns a plant makes `kw`, and `bond` more of that for each plant or solar
+   panel touching one of its sides (its bundle; a charter can make the bond stronger or weaker), and `smog` a second
+   where pollution is on too: lower tiers are dirtier for the power they make. */
+const PLANTS = {
+  gen1: { tier: 1, kw: 3, bond: 0.05, smog: 1.2 },
+  generator: { tier: 2, kw: 6.5, bond: 0.1, smog: 1.5 }, // 8 kW before bundles: 6.5 kW bundled 3 deep makes about that
+  gen3: { tier: 3, kw: 40, bond: 0.15, smog: 0.8 },
+};
+const PLANT_KINDS = Object.keys(PLANTS);
+const isPlant = t => own(PLANTS, t);
+const bundles = c => !!c && (isPlant(c.t) || c.t === 'solar');
+/* The plants and panels touching tile i of room r on a side. */
+const bundleOf = (s, r, i) => [0, 1, 2, 3].filter(d => { const j = nb(r, i, d); return j >= 0 && bundles(s.rooms[r][j]); }).length;
+const bondOf = (s, t) => PLANTS[t].bond * Math.max(0, 1 + charterSum(s, 'bond'));
+/* kW a burning plant of kind t makes with n neighbours, before research and staff. */
+const plantKw = (s, t, n) => PLANTS[t].kw * (1 + n * bondOf(s, t));
 function mains(s, R = roomsOf(s)) { // a Grid boss on staff raises their room's
   let n = 0;
   for (let r = 0; r < s.rooms.length; r++) n += (AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (1 + (R && R[r] ? R[r].mains : 0));
   return n * POWER.mains * (1 + (s.mile.redline ? REDLINE.mains : 0)); // Red Lining's bonus, read here rather than through bonuses(), which is slow for every tick
 }
 /* What a building draws (kW) while it works, before research. */
-const drawOf = t => isMachine(t) ? POWER.run[MACHINES[t].group] : t === 'buyer' ? POWER.buy : isScrubber(t) ? SCRUBBERS[t].kw : own(BURNERS, t) && t !== 'generator' ? POWER.burner : 0;
+const drawOf = t => isMachine(t) ? POWER.run[MACHINES[t].group] : t === 'buyer' ? POWER.buy : isScrubber(t) ? SCRUBBERS[t].kw : own(BURNERS, t) && !isPlant(t) ? POWER.burner : 0;
 const supplied = (s, R) => (mains(s, R) + s.pw.gen) * (1 + charterSum(s, 'gen')); // a charter's power budget
 /* The share of full speed everything that draws power runs at: 1 unless demand passes supply. */
 const voltage = (s, R) => mech(s, 'power') && s.pw.use > 0 ? Math.min(1, supplied(s, R) / s.pw.use) : 1;
@@ -2322,6 +2344,7 @@ const CLAUSES = [
   ['fuel', 'all', s => mech(s, 'pollution') ? ['scrubber'] : []], // how long their fuel lasts
   ['power', 'all', s => mech(s, 'power') ? ['all'] : []],
   ['gen', 'all', s => mech(s, 'power') ? ['gen'] : []],
+  ['bond', 'all', s => mech(s, 'power') ? ['plant'] : []], // how much a bundle of plants adds
   ['wear', 'all', s => mech(s, 'wear') ? ['machine'] : []],
   ['rust', 'all', s => mech(s, 'rust') ? ['belt'] : []],
 ];
@@ -2450,6 +2473,7 @@ function clauseText(c) {
     case 'fuel': out = `{Build:scrubber/s}: fuel lasts ${x} ${up ? 'longer' : 'less long'}`; break;
     case 'power': out = `{Power} drawn: ${x} ${up ? 'less' : 'more'}`; break;
     case 'gen': out = `{Power} budget: ${up ? '+' : '−'}${x}`; break;
+    case 'bond': out = `Bundle bonus of {generator/s}: ${x} ${up ? 'stronger' : 'weaker'}`; break;
     case 'wear': out = `Speed lost to {wear}: ${x} ${up ? 'less' : 'more'}`; break;
     case 'rust': out = `{Rust}: ${x} ${up ? 'slower' : 'faster'}`; break;
     default: out = c.k;
@@ -2467,11 +2491,11 @@ function staffBoost(s, a) {
   return Math.max(0.4, n);
 }
 
-/* A run with pollution on starts with one coal purchaser, free, to feed tier-1 scrubbers until coal purchasers open
+/* A run with pollution or power on starts with one coal purchaser, free, to feed tier-1 scrubbers and plants until coal purchasers open
    (Alloys). It lands on a random free Garage tile with nothing beside it, so it feeds nothing until the player says.
    It can be moved but not sold until then, so it can't be lost by mistake. Returns its tile, or -1. */
 function coalStart(s) {
-  if (!mech(s, 'pollution')) return -1;
+  if (!mech(s, 'pollution') && !mech(s, 'power')) return -1; // one in all, with either or both
   const cells = s.rooms[0], W = ROOMS[0].w, H = ROOMS[0].h;
   const alone = i => [0, 1, 2, 3].every(d => {
     const x = i % W + DX[d], y = (i / W | 0) + DY[d];
@@ -2522,7 +2546,8 @@ const DEMOS = {
   pollution: demoBp([{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'copper_ore' }, { dx: 1, dy: 0, t: 'crucible', d: 1, side: 1 }, { dx: 2, dy: 0, t: 'seller', d: 3 },
     { dx: 1, dy: 1, t: 'belt', d: 1 }, { dx: 2, dy: 1, t: 'crusher', d: 1 }, { dx: 3, dy: 1, t: 'seller', d: 3 }, // the crucible's slag goes down and on to the crusher
     { dx: 0, dy: 1, t: 'scrub1', d: 0, fx: BURNERS.scrub1.hold, burn: BURNERS.scrub1.every }]), // a tier-1 scrubber, stocked with coal
-  power: demoBp([...demoLine('iron_ore', { trip: TRIP.time }), { dx: 5, dy: 0, t: 'solar', d: 0 }]), // its smelter starts tripped
+  power: demoBp([...demoLine('iron_ore', { trip: TRIP.time }), // its smelter starts tripped; a bundle of two tier-1 plants, stocked with coal
+    ...[5, 6].map(dx => ({ dx, dy: 0, t: 'gen1', d: 0, fx: BURNERS.gen1.hold, burn: BURNERS.gen1.every }))]),
   wear: demoBp([...demoLine('iron_ore', { wr: 0.6 }), { dx: 2, dy: 1, t: 'depot', d: 0, fx: BURNERS.depot.hold, burn: BURNERS.depot.every }]),
   rust: demoBp([{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'iron_ore' }, { dx: 1, dy: 0, t: 'smelter', d: 1 }, // a U of six belt tiles
     ...[[2, 0, 1], [3, 0, 1], [4, 0, 2], [4, 1, 3], [3, 1, 3], [2, 1, 3]].map(([dx, dy, d]) => ({ dx, dy, t: 'belt', d })), { dx: 1, dy: 1, t: 'seller', d: 1 }]),
@@ -2743,7 +2768,7 @@ function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether p
     case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
-    case 'scrub1': case 'scrubber': case 'scrub3': case 'generator': case 'depot': return it === BURNERS[c.t].fuel && c.fx < BURNERS[c.t].hold;
+    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return it === BURNERS[c.t].fuel && c.fx < BURNERS[c.t].hold;
     default: return (wants(c, from, it) || spills(c, from, it)) && pu + slack >= minPu(s, c.t);
   }
 }
@@ -2835,7 +2860,7 @@ function accepts(c, from, it, pu, s, slack = 0) {
     case 'sorter': return takesFrom(c, from);
     case 'lift': case 'bigsell': case 'biglab': return true;
     case 'center': return REPORTS.includes(it);
-    case 'scrub1': case 'scrubber': case 'scrub3': case 'generator': case 'depot': return it === BURNERS[c.t].fuel;
+    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return it === BURNERS[c.t].fuel;
     default: return isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && pu + slack >= minPu(s, c.t);
   }
 }
@@ -2866,7 +2891,7 @@ const CONDITION_COUNTS = () => ({ puSum: 0, puN: 0, rustLoss: 0, voltSum: 0, tic
 /* The floor as it stands, for the Ledger: machines' wear and how many are kept in repair, power drawn and made, how
    much purity goods lose on the way, and burners out of fuel, by kind. */
 function conditions(s, mods = computeMods(s)) {
-  const depots = coverOf(s, 'depot'), out = { scrub1: 0, scrubber: 0, scrub3: 0, generator: 0, depot: 0 };
+  const depots = coverOf(s, 'depot'), out = Object.fromEntries(Object.keys(BURNERS).map(k => [k, 0]));
   let n = 0, wear = 0, keep = 0, fixing = 0, rl = 0, rn = 0;
   s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
     if (!c) return;
@@ -2992,7 +3017,7 @@ function createSim(s) {
         if (WASTE_ITEMS.includes(it)) emit(r, j, SMOG.dump);
         break;
       }
-      case 'scrub1': case 'scrubber': case 'scrub3': case 'generator': case 'depot': c.fx++; break;
+      case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': c.fx++; break;
       default:
         if (isMixed(c) && c.inv[it] && c.inv[it].length >= holdOf(c, it)) c.pass.push([it, pu]); // no room: on it goes
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
@@ -3132,10 +3157,10 @@ function createSim(s) {
           if (c.out.length) src.push(r, i, 0);
           if (c.by.length) src.push(r, i, 1);
           if (c.pass && c.pass.length) src.push(r, i, 2);
-        } else if (own(BURNERS, c.t)) { // burns one at a time: a scrubber halves smog in reach, a generator makes power
+        } else if (own(BURNERS, c.t)) { // burns one at a time: a scrubber cuts smog in reach, a plant makes power
           if (c.burn > 0) c.burn = Math.max(0, c.burn - DT);
           if (c.burn <= 0 && c.fx > 0) { c.fx--; c.burn += burnTime(s, c.t); bump(s.runs, c.t); }
-          if (c.burn > 0 && c.t === 'generator') { supply(r, i, POWER.gen); emit(r, i, POWER.smog * DT); }
+          if (c.burn > 0 && isPlant(c.t)) { supply(r, i, plantKw(s, c.t, bundleOf(s, r, i))); emit(r, i, PLANTS[c.t].smog * DT); }
           else if (c.burn > 0) draw(r, i, drawOf(c.t));
         } else if (c.t === 'solar') { supply(r, i, POWER.solar);
         } else if (c.t === 'fixer' || c.t === 'rebooter') { fixerStep(r, i, c);
@@ -3503,6 +3528,8 @@ function revive(raw) {
       } else if (own(V4_PRICE, c.t)) c.paid = V4_PRICE[c.t];
     }
   }
+  // A power run from before plant tiers has no coal for its tier-1 plants: it gets the free coal purchaser now.
+  if (mech(s, 'power') && !oreList(s).includes('coal') && !s.rooms.some(cells => cells.some(c => c && c.t === 'buyer' && c.ore === 'coal'))) coalStart(s);
   if (old) discover(s);
   return s;
 }
@@ -3522,7 +3549,7 @@ const api = {
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
-  POWER, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
+  POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
