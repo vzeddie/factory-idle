@@ -359,6 +359,26 @@ test('bridge crosses two lines without mixing', () => {
   const p = F.project(s);
   near(p.sold.iron_ingot, 0.5, 0.05); near(p.sold.copper_ore, 1, 0.05);
 });
+test('bridge tracks queues and stops independently on each lane', () => {
+  const s = rich();
+  dig(s, 1, 2, E); put(s, 2, 2, 'bridge', 0); put(s, 3, 2, 'press', E);
+  dig(s, 2, 1, S); put(s, 2, 3, 'smelter', S); put(s, 2, 4, 'seller', N_);
+  const bridge = cell(s, 2, 2), layout = F.layoutSig(bridge);
+  const sim = F.createSim(s); sim.run(90);
+  assert(bridge.laneTraffic[0].clogged && !bridge.laneTraffic[0].stopped, 'the underpass queues at the slow smelter');
+  assert(bridge.laneTraffic[1].stopped, 'the deck stops at the wrong machine');
+  assert.strictEqual(F.layoutSig(bridge), layout);
+  const saved = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(cell(saved, 2, 2).laneTraffic, bridge.laneTraffic);
+  delete cell(saved, 2, 2).laneTraffic; // older saves have the goods, but no traffic history
+  F.createSim(saved).run(12);
+  assert(cell(saved, 2, 2).laneTraffic[1].stopped);
+  assert(F.remove(s, 0, at(3, 2)).ok); put(s, 3, 2, 'seller', Wd);
+  sim.run(15);
+  assert(!bridge.laneTraffic[1].stopped && !bridge.laneTraffic[1].clogged, 'the freed deck runs normally');
+  assert(F.clearGoods(s, 0, at(2, 2)).ok);
+  assert.strictEqual(bridge.laneTraffic, undefined, 'clearing goods clears the warning');
+});
 test('lifts join rooms of different sizes', () => {
   const s = rich(2);
   dig(s, 0, 0, E); put(s, 1, 0, 'lift', E, { to: 1, at: at(9, 12, 1) }); put(s, 10, 12, 'seller', 0, {}, 1);

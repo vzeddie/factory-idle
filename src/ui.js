@@ -175,7 +175,7 @@ const rejecting = c => F.isMachine(c.t) && c.rej !== undefined && S.tick - c.rej
 const refusing = c => F.refusing(S, c);
 const jammed = c => F.jammed(S, c);
 // How a belt, splitter or sorter is drawn: 0 running freely, 1 queuing (yellow), 2 stopped (red).
-const jamOf = c => c.stopped ? 2 : c.clogged ? 1 : 0;
+const jamOf = c => c?.stopped ? 2 : c?.clogged ? 1 : 0;
 function draw(alpha, time) {
   const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT, gap = F.gapOf(S);
   const frame = Math.floor(ui.belt * T) % 8;
@@ -190,8 +190,11 @@ function draw(alpha, time) {
         let ins = c.ins ? c.ins.slice() : fedSides(r, i).filter(k => k !== c.d);
         if (!ins.length) ins = [c.q.length && c.q[0].f !== c.d ? c.q[0].f : opp(c.d)];
         sg.drawImage(A.track(ins, [c.d], frame, jamOf(c)), 0, 0);
-      } else if (c.t === 'bridge') A.bridge(sg, laneFrom(r, i, 0, 2), laneFrom(r, i, 3, 1), frame);
-      else {
+      } else if (c.t === 'bridge') {
+        const vertical = c.lanes[0][0]?.f ?? laneFrom(r, i, 0, 2);
+        const horizontal = c.lanes[1][0]?.f ?? laneFrom(r, i, 3, 1);
+        A.bridge(sg, vertical, horizontal, frame, jamOf(c.laneTraffic?.[0]), jamOf(c.laneTraffic?.[1]));
+      } else {
         const links = c.t === 'split' ? F.splitLinks(cells, r, i) : null;
         if (c.t === 'sorter') sg.drawImage(A.track([0, 1, 2, 3].filter(k => F.takesFrom(c, k)), F.outDirs(c), frame, jamOf(c)), 0, 0);
         if (links) { // a stub of belt toward each connected side, running the way the goods go
@@ -1567,7 +1570,12 @@ function status(c, r, i) {
     if (short.length && c.starved) return ['Starved: no ' + short.join(' or ') + ' arriving', 'accent'];
     return short.length ? ['Waiting for ' + short.join(' and '), 'accent'] : ['Waiting', 'accent'];
   }
-  const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
+  if (c.t === 'bridge') {
+    if (c.laneTraffic?.some(t => t.stopped)) return ['A lane is backed up', 'bad'];
+    if (c.laneTraffic?.some(t => t.clogged)) return ['A lane is queuing', 'accent'];
+    return c.lanes.some(q => q.length) ? ['Carrying', 'dim'] : ['Empty', 'dim'];
+  }
+  const q = c.q;
   if (!q) return ['', 'dim'];
   if (c.stopped) {
     // Say so when the good at the front is one the building ahead can never take.
