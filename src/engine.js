@@ -556,7 +556,7 @@ const BUILD = {
   gen1: { cost: 500, mech: 'power' }, // power plants, tiers 1 to 3 (see PLANTS): only in runs with power
   generator: { cost: 1200, mech: 'power' },
   gen3: { cost: 150000, mech: 'power' },
-  depot: { cost: 2500, mech: 'wear' },
+  depot: { cost: 1000, mech: 'wear' }, // there from the start of a run with wear: no research
   solar: { cost: 300, mech: 'power' },
   fixer: { cost: 2500 }, // clears jams in its reach (see FIXER)
   rebooter: { cost: 2500, mech: 'power' }, // restarts tripped machines in its reach (see FIXER and TRIP)
@@ -649,8 +649,7 @@ const RESEARCH = [
   T('grid', 6000000, ['drives', 'circuits'], [['study', 'circuit', 300]], { bonus: { gen: 0.25 }, mech: 'power' }),
   T('fuelcells', 30000000, ['grid', 'batteries'], [['study', 'cell', 300]], { machines: ['gen3'], mech: 'power' }),
   // Wear.
-  T('upkeep', 200, ['gears'], [['make', 'gear', 100]], { machines: ['depot'], mech: 'wear' }),
-  T('hardened', 120000, ['upkeep', 'beams'], [['make', 'beam', 200]], { bonus: { wear: 0.3 }, mech: 'wear' }),
+  T('hardened', 120000, ['beams'], [['make', 'beam', 200]], { bonus: { wear: 0.3 }, mech: 'wear' }),
   T('crews', 4000000, ['hardened', 'motors', 'assembly'], [['study', 'motor', 300]], { feature: 'crews', mech: 'wear' }),
   // Rust.
   T('coating', 60000, ['logistics', 'alloys'], [['make', 'steel', 200]], { feature: 'coated', mech: 'rust' }),
@@ -1134,6 +1133,7 @@ function newCell(t, d, extra) {
   if (isMachine(t) && MACHINES[t].mixed) c.pass = []; // [item, purity] passing straight through
   if (isDoor(t)) c.ins = [c.d];
   if (own(BURNERS, t)) Object.assign(c, { fx: 0, burn: 0 }); // fuel waiting, and seconds left on the one burning
+  if (t === 'depot') c.fq = []; // which goods are waiting, in order; `fi` is the one burning
   return Object.assign(c, extra || {});
 }
 
@@ -1291,8 +1291,8 @@ const MILESTONES = [
   Object.assign(Mi('tightship', '', s => [Math.min(30, s.rooms.reduce((n, cells) => n + cells.filter(c => c && isMachine(c.t) && c.rl !== undefined && c.rl < 1).length, 0)), 30], after('line'), { bonus: { speed: 0.03 } }), { mech: 'rust' }),
   // Wear.
   Object.assign(Mi('wellkept', '', s => [owned(s, isMachine) >= 1 && worstWear(s) <= 0.1 ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'wear' }),
-  Object.assign(Mi('crewchief', '', s => [s.runs.depot || 0, 1000], s => !!s.research.upkeep, { bonus: { wear: 0.1 } }), { mech: 'wear' }),
-  Object.assign(Mi('overhaul', '', s => [s.rooms.reduce((n, cells) => n + cells.filter(burning).filter(c => c.t === 'depot').length, 0), 10], s => !!s.research.upkeep, { bonus: { speed: 0.03 } }), { mech: 'wear' }),
+  Object.assign(Mi('crewchief', '', s => [s.runs.depot || 0, 1000], null, { bonus: { wear: 0.1 } }), { mech: 'wear' }),
+  Object.assign(Mi('overhaul', '', s => [s.rooms.reduce((n, cells) => n + cells.filter(burning).filter(c => c.t === 'depot').length, 0), 10], null, { bonus: { speed: 0.03 } }), { mech: 'wear' }),
   Object.assign(Mi('netzero', '', s => [s.smog <= 0.01 && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('blueskies'), { bonus: { speed: 0.05 } }), { mech: 'pollution' }),
 ];
 const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s));
@@ -1473,7 +1473,7 @@ function discover(s) {
 const has = (s, kind, x) => RESEARCH.some(t => s.research[t.id] && t[kind].includes(x) && live(s, t)); // research out of play counts for nothing
 function unlocked(s, t) {
   if (own(BUILD, t) && BUILD[t].mech && !mech(s, BUILD[t].mech)) return false;
-  if (['belt', 'buyer', 'smelter', 'seller', 'scrub1', 'gen1'].includes(t)) return true; // scrub1 only with pollution and gen1 only with power, checked above
+  if (['belt', 'buyer', 'smelter', 'seller', 'scrub1', 'gen1', 'depot'].includes(t)) return true; // scrub1 only with pollution, gen1 with power and depot with wear, checked above
   if (t === 'lab') return feature(s, 'labs');
   if (t === 'lift') return s.rooms.length > 1;
   return has(s, 'machines', t);
@@ -2017,7 +2017,7 @@ function shift(s, r, a, d) {
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
 const VOLATILE = new Set(['q', 'lanes', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
-  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'trip', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'burn', 'pk', 'pa', 'wr', 'rl']);
+  'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'trip', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'fq', 'fi', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
 /* How many blueprints can be saved. Blueprints live on the device, so after a fresh start there can be more than
@@ -2138,7 +2138,7 @@ const BURNERS = {
   gen1: { fuel: 'coal', every: 6, hold: 4, reach: 0 },
   generator: { fuel: 'coal', every: 4, hold: 4, reach: 0 },
   gen3: { fuel: 'cell', every: 20, hold: 4, reach: 0 },
-  depot: { fuel: 'gear', every: 10, hold: 4, reach: 2 },
+  depot: { fuel: null, every: 10, hold: 4, reach: 2 }, // burns any Shape good (REPAIR)
 };
 const SCRUB = BURNERS.scrubber;
 /* Scrubbers in three tiers. Tier 1 is there from the start of every run with pollution on and burns coal (such a run
@@ -2159,6 +2159,7 @@ const scrubCut = (s, t) => Math.max(0, Math.min(0.9, (SCRUBBERS[t].cut + (SCRUBB
 // Seconds one fuel lasts in a burner: a charter's fuel clause makes every scrubber's last longer or shorter.
 const burnTime = (s, t) => BURNERS[t].every * (isScrubber(t) ? Math.max(0.2, 1 + charterSum(s, 'fuel')) : 1);
 const burning = c => !!c && own(BURNERS, c.t) && c.burn > 0;
+const fuelOk = (t, it) => t === 'depot' ? own(REPAIR, it) : it === BURNERS[t].fuel;
 const AIR = ROOMS.map((_, r) => emptyRoom(r).filter(c => !c).length); // each room's floor tiles, before any blasting
 /* Smog the air of the rooms owned clears a second. Blasted partitions are floor too. An Air warden on staff clears
    more in their room. `R` is the rooms' whole-room perks (computeMods(s).room), or null for none. */
@@ -2216,11 +2217,21 @@ const rustTiles = s => RUST.tiles * (feature(s, 'coated') ? 2 : 1) * (feature(s,
 const rustCut = (sim, pu) => sim.rusty && !sim.pure ? worth(pu) / worth(PAR) : 1;
 
 /* ---------- wear (prestige 4 and up: see LEVELS) ---------- */
-// A machine wears while it runs: from new to fully worn in about `rise` seconds of work (twice as fast in Overdrive),
-// and a fully worn machine runs `loss` slower. A maintenance depot burning gears keeps the machines in its reach in
-// repair: they don't wear, and worn ones come back to new in about `fix` seconds. Wear settles within minutes, so
-// the measured rate holds for time away.
-const WEAR = { rise: 180, fix: 30, loss: 0.25 };
+// A machine wears while it runs, and a fully worn machine runs `loss` slower. A first-class machine goes from new to
+// fully worn in `rise` seconds of work; each class up wears `step` times as fast, and Overdrive twice as fast.
+// A maintenance depot burns any Shape good (REPAIR): while it burns, every machine in its reach sheds a share of its
+// wear each second, `step` times more for each tier of good, so a machine at work settles where wear and repair meet
+// (wearHold): 5% when the good's tier matches the machine's class, three times that for each tier short.
+// Every class has a good of its tier made by a lower class, so no machine needs its own good to stay in repair.
+// Wear settles within minutes, so the measured rate holds for time away.
+const WEAR = { rise: 300, fix: 15, loss: 0.25, step: 3 };
+const REPAIR = { plate: 1, wire: 1, lens: 2, gear: 2, beam: 3, foil: 3 }; // what each Shape good is worth to a depot
+const wearClass = t => MACHINES[t].cost < 1000 ? 1 : MACHINES[t].cost < 100000 ? 2 : 3; // Garage era, then to $100K, then the rest
+const wearRate = (t, op) => WEAR.step ** (wearClass(t) - 1) * (op === 'over' ? 2 : 1) / WEAR.rise; // wear a second of work
+const fixRate = k => k > 0 ? WEAR.step ** (k - 1) / WEAR.fix : 0; // the share of its wear a machine sheds a second, in reach of a tier-k good burning
+const wearHold = (t, k, op) => k > 0 ? Math.min(1, wearRate(t, op) / fixRate(k)) : 1; // where a machine always at work settles
+/* The best tier burning among the depots `by` (tile indices in room cells) reach a tile from, or 0. */
+const repairOf = (cells, by) => by ? by.reduce((m, k) => burning(cells[k]) ? Math.max(m, REPAIR[cells[k].fi] || 1) : m, 0) : 0;
 const wearOf = c => c && isMachine(c.t) ? c.wr || 0 : 0;
 // The share of its speed a machine keeps; `k` is the staff figure for wear on its tile (Mechanics and Crew bosses
 // lessen the loss, Heavy-handed staff add to it).
@@ -2562,7 +2573,7 @@ const DEMOS = {
     { dx: 0, dy: 1, t: 'scrub1', d: 0, fx: BURNERS.scrub1.hold, burn: BURNERS.scrub1.every }]), // a tier-1 scrubber, stocked with coal
   power: demoBp([...demoLine('iron_ore', { trip: TRIP.time }), // its smelter starts tripped; a bundle of two tier-1 plants, stocked with coal
     ...[5, 6].map(dx => ({ dx, dy: 0, t: 'gen1', d: 0, fx: BURNERS.gen1.hold, burn: BURNERS.gen1.every }))]),
-  wear: demoBp([...demoLine('iron_ore', { wr: 0.6 }), { dx: 2, dy: 1, t: 'depot', d: 0, fx: BURNERS.depot.hold, burn: BURNERS.depot.every }]),
+  wear: demoBp([...demoLine('iron_ore', { wr: 0.6 }), { dx: 2, dy: 1, t: 'depot', d: 0, fx: BURNERS.depot.hold, fq: Array(BURNERS.depot.hold).fill('plate'), fi: 'plate', burn: BURNERS.depot.every }]),
   rust: demoBp([{ dx: 0, dy: 0, t: 'buyer', d: 1, ore: 'iron_ore' }, { dx: 1, dy: 0, t: 'smelter', d: 1 }, // a U of six belt tiles
     ...[[2, 0, 1], [3, 0, 1], [4, 0, 2], [4, 1, 3], [3, 1, 3], [2, 1, 3]].map(([dx, dy, d]) => ({ dx, dy, t: 'belt', d })), { dx: 1, dy: 1, t: 'seller', d: 1 }]),
 };
@@ -2582,7 +2593,7 @@ function demo(s) {
     if (y + b.h > H) break;
     for (const e of b.cells) {
       const { dx, dy, t, d, ...extra } = e, i = (y + dy) * W + DEMO_X + dx;
-      cells[i] = newCell(t, d, Object.assign(extra, { paid: 0 }));
+      cells[i] = newCell(t, d, Object.assign(JSON.parse(JSON.stringify(extra)), { paid: 0 })); // a copy: the demo's own arrays stay as they are
     }
     L.demos = Object.assign({}, L.demos, { [m]: 1 });
     s.tips[m] = 0; out[m] = [DEMO_X, y];
@@ -2782,7 +2793,7 @@ function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether p
     case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
-    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return it === BURNERS[c.t].fuel && c.fx < BURNERS[c.t].hold;
+    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return fuelOk(c.t, it) && c.fx < BURNERS[c.t].hold;
     default: return (wants(c, from, it) || spills(c, from, it)) && pu + slack >= minPu(s, c.t);
   }
 }
@@ -2874,7 +2885,7 @@ function accepts(c, from, it, pu, s, slack = 0) {
     case 'sorter': return takesFrom(c, from);
     case 'lift': case 'bigsell': case 'biglab': return true;
     case 'center': return REPORTS.includes(it);
-    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return it === BURNERS[c.t].fuel;
+    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return fuelOk(c.t, it);
     default: return isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && pu + slack >= minPu(s, c.t);
   }
 }
@@ -2911,7 +2922,7 @@ function conditions(s, mods = computeMods(s)) {
     if (!c) return;
     if (isMachine(c.t)) {
       n++; wear += wearOf(c); keep += wornSpeed(s, c, undefined, staffStat(mods, r, i, 'wear'));
-      const by = depots[r].get(i); if (by && by.some(k => burning(cells[k]))) fixing++;
+      if (repairOf(cells, depots[r].get(i))) fixing++;
     }
     if (c.rl !== undefined) { rl += c.rl; rn++; }
     if (own(BURNERS, c.t) && !burning(c)) out[c.t]++;
@@ -2924,7 +2935,7 @@ function createSim(s) {
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, ...CONDITION_COUNTS() };
   sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); };
   sim.depots = coverOf(s, 'depot');
-  const repaired = (r, j) => { const by = sim.depots[r] && sim.depots[r].get(j); return !!by && by.some(k => burning(s.rooms[r][k])); };
+  const repaired = (r, j) => repairOf(s.rooms[r], sim.depots[r] && sim.depots[r].get(j)); // the tier of good repairing it, or 0
   // Power drawn (kW) by a working building, and made by a generator or panel, this tick; each keeps its own reading.
   function draw(r, j, kw) {
     if (!sim.powered) return;
@@ -3031,7 +3042,7 @@ function createSim(s) {
         if (WASTE_ITEMS.includes(it)) emit(r, j, SMOG.dump);
         break;
       }
-      case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': c.fx++; break;
+      case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': c.fx++; if (c.fq) c.fq.push(it); break;
       default:
         if (isMixed(c) && c.inv[it] && c.inv[it].length >= holdOf(c, it)) c.pass.push([it, pu]); // no room: on it goes
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
@@ -3144,10 +3155,9 @@ function createSim(s) {
           };
           if (c.p === null && ready() && !c.trip) start(0);
           const busy = c.p !== null && !c.trip;
-          if (sim.worn) { // wear while running; a depot at work in reach repairs instead, running or not
-            const fix = repaired(r, i);
-            if (fix) c.wr = Math.max(0, (c.wr || 0) - DT / WEAR.fix);
-            else if (busy) c.wr = Math.min(1, (c.wr || 0) + DT * (c.op === 'over' ? 2 : 1) / WEAR.rise);
+          if (sim.worn) { // wear while running; a depot at work in reach repairs too, running or not
+            const w = c.wr || 0;
+            c.wr = Math.max(0, Math.min(1, w + DT * ((busy ? wearRate(c.t, c.op) : 0) - w * fixRate(repaired(r, i)))));
           }
           if (busy) {
             const inc = DT * craftRate(s, c.t, m, sim.B) * opOf(c).speed * sim.volt * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
@@ -3173,7 +3183,7 @@ function createSim(s) {
           if (c.pass && c.pass.length) src.push(r, i, 2);
         } else if (own(BURNERS, c.t)) { // burns one at a time: a scrubber cuts smog in reach, a plant makes power
           if (c.burn > 0) c.burn = Math.max(0, c.burn - DT);
-          if (c.burn <= 0 && c.fx > 0) { c.fx--; c.burn += burnTime(s, c.t); bump(s.runs, c.t); }
+          if (c.burn <= 0 && c.fx > 0) { c.fx--; if (c.fq) c.fi = c.fq.shift() || c.fi; c.burn += burnTime(s, c.t); bump(s.runs, c.t); }
           if (c.burn > 0 && isPlant(c.t)) { supply(r, i, plantKw(s, c.t, bundleOf(s, r, i))); emit(r, i, PLANTS[c.t].smog * DT); }
           else if (c.burn > 0) draw(r, i, drawOf(c.t));
         } else if (c.t === 'solar') { supply(r, i, POWER.solar);
@@ -3501,6 +3511,8 @@ function revive(raw) {
       if (c.sm !== undefined && !Number.isFinite(c.sm)) delete c.sm;
       delete c.sa;
       if (own(BURNERS, c.t) && !(int(c.fx, BURNERS[c.t].hold) && Number.isFinite(c.burn) && c.burn >= 0 && c.burn <= BURNERS[c.t].every)) Object.assign(c, { fx: 0, burn: 0 });
+      if (c.t === 'depot' && !(Array.isArray(c.fq) && c.fq.length === c.fx && c.fq.every(g => own(REPAIR, g)))) c.fq = Array(c.fx).fill('gear'); // depots burnt only gears before
+      if (c.t === 'depot' && !own(REPAIR, c.fi)) c.fi = 'gear';
       if (c.pk !== undefined && !Number.isFinite(c.pk)) delete c.pk;
       if (c.wr !== undefined && !(Number.isFinite(c.wr) && c.wr >= 0 && c.wr <= 1)) delete c.wr;
       if (c.rl !== undefined && !(Number.isFinite(c.rl) && c.rl >= 0)) delete c.rl;
@@ -3566,7 +3578,7 @@ const api = {
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
-  POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, wearOf, wornSpeed, reachOf, rustTiles,
+  POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

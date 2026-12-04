@@ -197,10 +197,11 @@ function pace(opts = {}) {
     if (F.unlocked(s, 'solar')) { const n = gap / (F.POWER.solar * out); plants.push({ pf: used / (used + n * SOLAR_FLOOR), volt: 1, smog: 0, kw, gen: gap, solar: n }); }
     return plants.reduce((a, b) => b.pf * b.volt > a.pf * a.volt ? b : a);
   }
-  /* ---- wear: worn machines, or depots and the floor and gears they take ---- */
-  // Without depots every machine runs worn, so each line needs more of them. Once depots are researched the player
-  // can keep every line in repair instead, at a depot and its share of a gear line for every 8 tiles (12 with Field
-  // crews). Whichever leaves more output; `wf` is the share of full output left.
+  /* ---- wear: worn machines, or depots and the floor and goods they take ---- */
+  // Without depots every machine runs worn, so each line needs more of them. Or the player keeps every line in
+  // repair, at a depot and its share of a line of Shape goods for every 8 tiles (12 with Field crews), each fed the
+  // tier its machines' class wants, so they settle at about 5% worn. Whichever leaves more output; `wf` is the share
+  // of full output left.
   const DEPOT_FLOOR = 2;
   function wear() {
     if (!F.mech(s, 'wear')) return { wf: 1, kept: false };
@@ -211,7 +212,8 @@ function pace(opts = {}) {
       let mfl = 0; for (const k in p.l.fl) mfl += p.l.fl[k];
       out += tiles[G] * p.l.floor / (p.l.floor + mfl * (1 / keep - 1)); all += tiles[G];
     }
-    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? 1 / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
+    const held = 1 - (1 - keep) * F.WEAR.fix / F.WEAR.rise; // speed kept at the 5% a matched good holds them to
+    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? held / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
     return kept > worn ? { wf: kept, kept: true } : { wf: worn, kept: false };
   }
   /* The factory's utilities: power and wear, then smog and the levy. `f` is the share of full output left after them
@@ -315,7 +317,7 @@ function pace(opts = {}) {
       add(s.scrubbed, k, Math.max(0, r.smog) * cut / (1 - cut) * dt);
     }
     if (F.mech(s, 'rust') && rideLoss() < 1) { let n = 0; for (const x in r.sold) n += r.sold[x]; add(s.runs, 'fresh', n * (1 - rideLoss()) * dt); } // goods that lost nothing
-    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a gear each 10 s
+    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a good each 10 s
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
     if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
