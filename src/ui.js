@@ -14,6 +14,7 @@ const $ = id => document.getElementById(id);
 const LOCAL = DEV ? 'foundry-floor-dev-save' : 'foundry-floor-save';
 const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
+const stored = (k, d) => { try { return localStorage.getItem(LOCAL + '-' + k) || d; } catch (e) { return d; } }; // a per-device setting, or `d`
 const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, liftTo: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
@@ -23,22 +24,22 @@ const ui = {
   anim: 0, // the floor's own clock, in seconds: it stands still while paused and keeps pace with the game speed
   undo: [], redo: [], pre: null, // edits that can be undone, undos that can be redone, and the floor as the current touch began
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
-  eraseFilter: (() => { try { return localStorage.getItem(LOCAL + '-erase') || 'all'; } catch (e) { return 'all'; } })(),
-  heldMeters: (() => { try { return localStorage.getItem(LOCAL + '-held') === '1'; } catch (e) { return false; } })(), // a setting for this device, off until turned on
+  eraseFilter: stored('erase', 'all'),
+  heldMeters: stored('held') === '1', // a setting for this device, off until turned on
   // Arrows on buildings, and warnings on the floor (clogs, jams, starving, rejects, staff marks, locks): settings for
   // this device, on until turned off.
-  ports: (() => { try { return localStorage.getItem(LOCAL + '-ports') !== '0'; } catch (e) { return true; } })(),
-  warn: (() => { try { return localStorage.getItem(LOCAL + '-warn') !== '0'; } catch (e) { return true; } })(),
+  ports: stored('ports') !== '0',
+  warn: stored('warn') !== '0',
   look: false, // the Menu's Look sub-panel is open
   access: false, // the Menu's Accessibility sub-panel is open
-  menuLeft: (() => { try { return localStorage.getItem(LOCAL + '-menuleft') === '1'; } catch (e) { return false; } })(), // wide screens: the menu column on the left
+  menuLeft: stored('menuleft') === '1', // wide screens: the menu column on the left
   // Accessibility, for this device: text size, goods (and buildings) drawn plain, and calm animations.
-  text: (() => { try { return localStorage.getItem(LOCAL + '-text') || 'normal'; } catch (e) { return 'normal'; } })(),
-  plain: (() => { try { return localStorage.getItem(LOCAL + '-plain') === '1'; } catch (e) { return false; } })(),
-  calm: (() => { try { return localStorage.getItem(LOCAL + '-calm') === '1'; } catch (e) { return false; } })(),
+  text: stored('text', 'normal'),
+  plain: stored('plain') === '1',
+  calm: stored('calm') === '1',
   // The interface, for this device: Compact (the build bar and panels, the default) or Modals (five big tools; Build
   // and Inspect open over the floor, larger).
-  modals: (() => { try { return localStorage.getItem(LOCAL + '-modals') === '1'; } catch (e) { return false; } })(),
+  modals: stored('modals') === '1',
   belt: 0, // how far the belts' chevrons have moved, in tiles: like anim, but at the belts' (capped) speed
   thin: 1, // calm animations at speed: goods on belts drawn one in this many
 };
@@ -1835,7 +1836,6 @@ const unlocks = t => el('div', { class: 'unlocks' },
   t.ores.map(o => el('span', {}, buildIcon('buyer', 28, o), ITEMS[o].n)),
   t.machines.filter(m => F.live(S, F.BUILD[m]) && !F.unlocked(S, m)).map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
   gifts(t).map(text => el('span', { class: 'gift' }, '✦ ' + text)));
-const CLUE_VERB = { study: 'lab study', make: 'make', sell: 'sell' }; // named in the dictionary's `clue`
 /* One line of a clue: the good, what to do with it, and how far along it is. Kept current by liveMeters. */
 function clueLine([kind, item, n]) {
   const key = [kind, item, n].join('|'), have = Math.min(n, F.tally(S, kind, item));
