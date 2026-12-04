@@ -1547,9 +1547,8 @@ function renderInspector() {
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
       kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed * F.makes(MACHINES[c.t])));
-      if (F.feature(S, 'modes')) {
-        const ops = Object.keys(F.OPS).filter(k => k !== 'clean' || MACHINES[c.t].by);
-        kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
+      if (F.feature(S, 'modes') && MACHINES[c.t].by) { // modes are for machines with a byproduct
+        kids.push(line(Object.keys(F.OPS).map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
           el('span', { class: 'dim' }, opText(c.op || 'std'))));
       }
       if (F.isMixed(c)) { // what happens to a good it has no room for

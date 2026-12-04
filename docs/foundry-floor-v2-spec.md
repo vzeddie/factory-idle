@@ -58,7 +58,8 @@ ratio helper (`ratios`), purity sorters, the "Rejecting" impurity status, save c
 
 ### 3.2 Operating modes (per machine, unlocked by research)
 - **Standard:** as now.
-- **Clean** (machines with a byproduct only): no byproduct, cycle time +20%.
+Modes are for machines with a byproduct only; the rest have no mode buttons.
+- **Clean:** no byproduct, cycle time +20%.
 - **Overdrive:** cycle time −25%, a byproduct every cycle, output purity −10 points. It stacks
   multiplicatively with tuning. The purity cost replaces the proposal's "+10% minimum purity", which could
   soft-lock recipes; this way Overdrive trades against the purity pillar instead.
