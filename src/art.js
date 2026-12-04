@@ -333,7 +333,7 @@ function stash(g, c, rec, x, y, w) {
   const n = kinds.length, seg = Math.max(1, Math.floor((w - (n - 1)) / n)), total = seg * n + n - 1, x0 = x + Math.floor((w - total) / 2);
   px(g, x0 - 1, y - 1, total + 2, 4, LINE);
   kinds.forEach((k, j) => {
-    const cap = rec.in.includes(k) ? F.holdOf(rec, k) : 2, have = inv[k] ? inv[k].length : 0, sx = x0 + j * (seg + 1);
+    const cap = rec.in.includes(k) ? F.holdOf(c, k) : 2, have = inv[k] ? inv[k].length : 0, sx = x0 + j * (seg + 1);
     const col = ITEMS[k] ? lookOf(k)[1] : '#ffffff', rgb = [1, 3, 5].map(i => parseInt(col.slice(i, i + 2), 16));
     px(g, sx, y, seg, 2, rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 < 90 ? '#a39a92' : '#4a3a31'); // dark goods (coal) need a pale track
     if (have) px(g, sx, y, Math.min(seg, Math.max(1, Math.round(seg * have / cap))), 2, col);
