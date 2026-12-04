@@ -254,7 +254,7 @@ function draw(alpha, time) {
         if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
         if (c.trip) A.tripped(sg, c.trip, time); // stopped by an overloaded grid, with the time left
         else if (why) A.warn(sg, time, why === 'by');
-        else if (c.starved && !c.trip && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
+        else if ((c.starved || (big && c.p === null && F.unfedEdges(cells, r, i))) && !c.trip && !rejecting(c) && !refusing(c) && !jammed(c)) A.starve(sg);
         if (refusing(c)) A.wrong(sg, c.oddIt, time);
         else if (jammed(c)) A.wrong(sg, c.fullIt, time);
         else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
@@ -1518,6 +1518,8 @@ function status(c, r, i) {
     if (c.p !== null) return ['Working', 'good'];
     const short = MACHINES[c.t].in.filter(k => !(c.inv[k] && c.inv[k].length)).map(lower);
     if (MACHINES[c.t].wash && !Object.keys(c.inv).some(k => F.WASHABLE(k) && c.inv[k].length)) short.unshift('ore');
+    const open = F.isBig(c.t) ? F.unfedEdges(S.rooms[r], r, i) : 0;
+    if (open) return [`Needs every input fed: ${open} edge${open > 1 ? 's' : ''} with no belt`, 'accent'];
     if (short.length && c.starved) return ['Starved: no ' + short.join(' or ') + ' arriving', 'accent'];
     return short.length ? ['Waiting for ' + short.join(' and '), 'accent'] : ['Waiting', 'accent'];
   }

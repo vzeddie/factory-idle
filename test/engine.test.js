@@ -25,6 +25,11 @@ const put = (s, x, y, t, d, extra = {}, r = 0) => {
   assert(res.ok, `${t}@${x},${y} in room ${r}: ${res.err}`);
 };
 const cell = (s, x, y, r = 0) => s.rooms[r][at(x, y, r)];
+/* A big machine only runs with every input edge fed: put a belt pointing in beside each open edge that has nothing on it. */
+function wire(s, x, y, r = 0) {
+  const a = at(x, y, r), cells = s.rooms[r];
+  for (const { j, side, kind } of F.footPorts(cells, r, a)) { const k = F.nb(r, j, side); if (kind === 'in' && !cells[k]) put(s, k % F.ROOMS[r].w, (k / F.ROOMS[r].w) | 0, 'belt', (side + 2) & 3, {}, r); }
+}
 const line = (s, pts, r = 0) => pts.forEach(([x, y, d]) => put(s, x, y, 'belt', d, {}, r));
 // An ore purchaser, optionally already on a better contract.
 const dig = (s, x, y, d, ore = 'iron_ore', g = 0, r = 0) => { put(s, x, y, 'buyer', d, { ore }, r); cell(s, x, y, r).g = g; };
@@ -1223,6 +1228,7 @@ test('goods go into a big building through any outside edge but its output', () 
   put(s, 2, 2, 'motorshop', E); put(s, 4, 2, 'seller', 0); // output leaves (3,2) to the East
   const feeds = [[1, 2, E, 'motor', Wd], [2, 1, S, 'beam', N_], [3, 3, N_, 'gear', S]];
   for (const [x, y, d] of feeds) put(s, x, y, 'belt', d);
+  wire(s, 2, 2);
   const sim = F.createSim(s);
   for (let n = 0; n < 600; n++) {
     for (const [x, y, , item, f] of feeds) if (!cell(s, x, y).q.length) cell(s, x, y).q.push(Object.assign(goods(item, 60), { f }));
@@ -2254,8 +2260,22 @@ test('refuse is next to worthless to buyers and labs alike', () => {
   const s = rich(); put(s, 1, 1, 'crusher', E); put(s, 1, 2, 'recycler', E);
   for (const [t, out] of [['crusher', 'sand'], ['recycler', 'iron_ingot']]) assert(F.ITEMS[out].v > 10 * F.ITEMS[F.MACHINES[t].in[0]].v, t + ' makes it worth something');
 });
+test('a big machine waits for every input edge to be fed; Retooling III closes the ones you do not want', () => {
+  const s = rich(); put(s, 2, 2, 'motorshop', E); put(s, 1, 2, 'belt', E); // 5 input edges, one with a belt
+  const c = cell(s, 2, 2), sim = F.createSim(s), room = () => s.rooms[0];
+  c.inv = { motor: [60], beam: [60, 60], gear: [60, 60, 60] };
+  assert.strictEqual(F.unfedEdges(room(), 0, at(2, 2)), 4);
+  sim.run(10); assert(!s.made.engine, 'stocked but four edges bare');
+  assert(F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok); // Retooling III: only the west edge, which has the belt
+  assert.strictEqual(F.unfedEdges(room(), 0, at(2, 2)), 0);
+  sim.run(10); assert.strictEqual(s.made.engine, 1);
+  const t = rich(); put(t, 2, 2, 'motorshop', E); wire(t, 2, 2); // a wall edge can't be fed, so it doesn't count
+  t.rooms[0][at(2, 1)] = { t: 'pillar' };
+  assert.strictEqual(F.unfedEdges(t.rooms[0], 0, at(2, 2)), 0, 'every edge with room for a belt has one');
+});
 test('a rocket yard takes its four inputs along any edge and launches a rocket', () => {
   const s = rich(); put(s, 2, 2, 'rocketyard', E); // 3 x 3, from (2,2) to (4,4)
+  wire(s, 2, 2);
   assert(subOf(s, 4, 4, 2, 2) && subOf(s, 3, 2, 2, 2));
   const c = cell(s, 2, 2);
   for (const [k, n] of [['frame', 4], ['thruster', 3], ['avionics', 1]]) c.inv[k] = new Array(n).fill(95);
