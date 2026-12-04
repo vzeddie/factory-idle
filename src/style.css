@@ -460,7 +460,8 @@ textarea { width: 100%; height: 66px; background: var(--paper-bg); border: 2px s
 .reachgrid > .in { background: rgba(60, 200, 90, .4); outline: 2px solid var(--ink); outline-offset: -2px; } /* --ink is each look's text colour on its paper: always contrasts */
 .reachgrid > .out { background: rgba(128, 128, 128, .08); }
 .reachgrid > .me { background: #2b2f33; }
-.reachgrid > .me canvas { width: 100% !important; height: 100% !important; }
+.reachgrid canvas { width: 100% !important; height: 100% !important; }
+.reachgrid > .in canvas { opacity: .4; } .reachgrid > .hit canvas { opacity: 1; } /* only what the staffer affects is at full strength */
 #app[data-ui="modals"] .edges { --cell: 50px; }
 #app[data-ui="modals"] .edges .chip { font-size: 20px; }
 /* A wide screen (a tablet held sideways, a desktop): the floor fills one side and the bar, tools, menus and screens
