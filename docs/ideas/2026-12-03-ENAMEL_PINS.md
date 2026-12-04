@@ -36,4 +36,8 @@ The user's idea (2026-12-03): "for each finished prestige you get a small badge 
 
 ## Decided
 
-(Filled in by the agent after asking.)
+- Starting a new prestige unlocks a badge for the prestige just finished, with a small icon of the look used to finish it (the look’s copper-ore equivalent). The example is finishing prestige 3 in Forestry and receiving an ornate P3 with its plane seed. Include the first transition out of P0. The P0 design and the treatment of repeat starts are open.
+- Prestige materials: bronze P1, silver P2, gold P3, diamond P4, embellished diamond P5, diamond with gold embellishments P6. Discuss higher levels with the user before designing them.
+- Give each achievement a badge about the specific thing achieved. Related achievements form a series whose designs grow more ornate. This replaces the proposed reward shapes and metal-by-table-order scheme.
+- Prestige badges appear only on the Journal’s Prestige card. Achievement pins stay on their achievement cards.
+- [Ten-pin mock-up sheet](2026-12-03-enamel-pins-study.png), rendered via Playwright. Awaiting visual approval before drawing the remaining pins.
