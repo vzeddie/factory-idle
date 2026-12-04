@@ -15,7 +15,8 @@
    The player plays at 2x while it is free (until the Foundry) and at 1x after; it never spends warp.
 
    With pollution the model player recycles refuse once it can, judges every purchase by what it earns after the
-   levy it adds, and covers its lines with scrubbers whenever that leaves more money (they cost floor and flux).
+   levy it adds, and covers its lines with the best tier of scrubber whenever that leaves more money (they cost floor
+   and fuel), tuning them when the levy they lift pays.
 
    It is a model, not a forecast: a careful player who lays lines out well, buys whatever pays back fastest, keeps
    labs fed and comes back three times a day. It doesn't learn the game, so the first hours go faster than they
@@ -160,10 +161,12 @@ function pace(opts = {}) {
   const dirty = () => { cache = null; };
 
   /* ---- pollution: smog from the lines, the air of the rooms, and the levy on sales ---- */
-  // Once researched, scrubbers cover every line, at a cost in floor: a scrubber and its share of a flux mill and belts
-  // for every 8 tiles it reaches. The player scrubs whenever that leaves more money after the levy.
-  const smoggy = () => F.mech(s, 'pollution'), SCRUB_FLOOR = 1.3 / 8;
-  const spt = (p, scrub) => (p.pos + (1 - lab) * F.SMOG.sale * p.per) * Math.max(0, 1 - B.smog) * (scrub ? F.SMOG.scrub : 1) + p.neg; // smog a second per tile
+  // Scrubbers of one tier (`scrub` is its kind, or false) cover every line, at a cost in floor: a scrubber and its
+  // share of the fuel line and belts for every SCRUB_USE of the tiles its square reaches (edges and overlap waste the
+  // rest). The player scrubs with whichever tier open leaves the most money after the levy, or not at all.
+  const smoggy = () => F.mech(s, 'pollution'), SCRUB_USE = 0.6;
+  const scrubFloor = k => { const n = 2 * (F.SCRUBBERS[k].tier + 1) + 1; return 1.3 / ((n * n - 1) * SCRUB_USE); };
+  const spt = (p, scrub) => (p.pos + (1 - lab) * F.SMOG.sale * p.per) * Math.max(0, 1 - B.smog) * (scrub ? 1 - F.scrubCut(s, scrub) : 1) + p.neg; // smog a second per tile
   const roomAir = r => (F.AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (ROOMS[r].outdoor ? F.SMOG.outdoor : 1) * F.SMOG.air * (1 + B.air);
   /* ---- power: what the lines draw, what the mains give, and what makes up the difference ---- */
   // Past the mains the player builds coal generators once it can (a generator, its belts and its share of a coal
@@ -212,14 +215,12 @@ function pace(opts = {}) {
     const list = prod(), clear = F.clearing(s, B) + dC, gross = income();
     const at = sc => {
       let smog = dS; for (const G in tiles) if (list[G] && tiles[G]) smog += tiles[G] * spt(list[G], sc);
-      const f = (sc ? 1 / (1 + SCRUB_FLOOR) : 1) * e, L = F.levyOf(Math.max(0, smog * f + g.smog), clear);
+      const f = (sc ? 1 / (1 + scrubFloor(sc)) : 1) * e, L = F.levyOf(Math.max(0, smog * f + g.smog), clear);
       return { f, L, smog, clear, scrub: sc, net: gross * f * (1 - L), g, w };
     };
     if (scrub !== undefined) return at(scrub);
     const plain = at(false);
-    if (!F.unlocked(s, 'scrubber')) return plain;
-    const scrubbed = at(true);
-    return scrubbed.net > plain.net ? scrubbed : plain;
+    return F.SCRUB_KINDS.filter(k => F.unlocked(s, k)).map(at).reduce((a, b) => b.net > a.net ? b : a, plain);
   }
   /* What a purchase earns after the levy and power: g more gross income a second, dS more smog, dC more air, dK more
      kW drawn, dM more mains, given the utilities `a` and gross income `inc` as they are. */
@@ -290,6 +291,7 @@ function pace(opts = {}) {
         if (kind === 'jam') { if (F.unlocked(s, 'converter')) s.jammed.converter = Math.min(n, (s.jammed.converter || 0) + P.trickle * dt); continue; }
         // And runs past the mains for a moment, tripping something: Breakers come after Coal power.
         if (kind === 'trip') { s.tripped.smelter = Math.min(n, (s.tripped.smelter || 0) + P.trickle * dt); continue; }
+        if (kind === 'scrub') continue; // the scrubbers at work count it (sideRuns)
         if (item === '*' || !have.has(item)) continue;
         const book = s[{ study: 'study', make: 'made', sell: 'sales' }[kind]];
         if ((book[item] || 0) < n) book[item] = Math.min(n, (book[item] || 0) + P.trickle * dt);
@@ -300,7 +302,11 @@ function pace(opts = {}) {
      lines make, and washes some ore once it can. */
   function sideRuns(dt, r) {
     for (const k of KINDS) if (F.unlocked(s, k) && (s.runs[k] || 0) < TUNE.after) add(s.runs, k, P.trickle * dt);
-    if (r.scrub) add(s.runs, 'scrubber', Object.values(tiles).reduce((a, b) => a + b, 0) / 8 / F.SCRUB.every * dt); // a scrubber per 8 tiles, a flux each 8 s
+    if (r.scrub) { // a scrubber per its share of tiles, burning one fuel every 8 s; what it took out counts toward Scrubber tuning
+      const k = r.scrub, cut = F.scrubCut(s, k);
+      add(s.runs, k, Object.values(tiles).reduce((a, b) => a + b, 0) * scrubFloor(k) / 1.3 / F.burnTime(s, k) * dt);
+      add(s.scrubbed, k, Math.max(0, r.smog) * cut / (1 - cut) * dt);
+    }
     if (F.mech(s, 'rust') && rideLoss() < 1) { let n = 0; for (const x in r.sold) n += r.sold[x]; add(s.runs, 'fresh', n * (1 - rideLoss()) * dt); } // goods that lost nothing
     if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a gear each 10 s
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
@@ -379,6 +385,12 @@ function pace(opts = {}) {
       for (const G in tiles) { const p = list[G]; if (p && p.l.fl[k]) gain += tiles[G] * p.ipt * (p.l.floor / (p.l.floor - p.l.fl[k] * (1 - 1 / f)) - 1); }
       out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, dS: 0, go: () => { s.tune[k] = lvl + 1; dirty(); } }); // smog and power go by time at work, so faster makes no more
     }
+    // Tuning the scrubbers at work takes more smog out: it earns what the levy it lifts gave.
+    if (A.scrub && F.scrubTunable(s, A.scrub) && (s.tune[A.scrub] || 0) < TUNE.max) {
+      const k = A.scrub, lvl = s.tune[k] || 0;
+      s.tune[k] = lvl + 1; const b = air(0, 0, 0, 0, k); s.tune[k] = lvl;
+      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: 0, dS: b.smog - A.smog, go: () => { s.tune[k] = lvl + 1; dirty(); } });
+    }
     // A better contract raises the purity, and so the worth, of everything made from that ore.
     for (const ore of F.pure(s) ? ORES : []) { // contracts come with purity
       const n = Math.ceil(bought[ore] - 1e-9);
@@ -419,6 +431,9 @@ function pace(opts = {}) {
       } });
     }
     for (const k of KINDS) if (F.unlocked(s, k) && F.tuneOpen(s, k) && (s.tune[k] || 0) < F.tuneMax(s)) out.push({ cost: F.tuneCost(s, k), go: () => { s.tune[k] = (s.tune[k] || 0) + 1; dirty(); } });
+    // Net zero wants the smog taken out: tuning the scrubbers at work gets there, levy or not.
+    const sk = smoggy() && !s.mile.netzero && air().scrub;
+    if (sk && F.scrubTunable(s, sk) && (s.tune[sk] || 0) < TUNE.max) out.push({ cost: F.tuneCost(s, sk), go: () => { s.tune[sk] = (s.tune[sk] || 0) + 1; dirty(); } });
     if (F.feature(s, 'away')) for (const u of AWAY) if (s.away[u.id] < u.max) out.push({ cost: F.awayCost(s, u), go: () => { s.away[u.id]++; } });
     if (F.pure(s)) for (const ore of ORES) if (bought[ore] > 0 && grade[ore] < F.MAX_GRADE) out.push({ cost: Math.ceil(bought[ore] - 1e-9) * F.upgradeCost(ore, grade[ore]), go: () => { grade[ore]++; dirty(); } });
     return out.sort((a, b) => a.cost - b.cost);
@@ -484,6 +499,9 @@ function pace(opts = {}) {
     const look = s.rooms.length >= 4 && Words.SKINS.find(k => F.skinOpen(s, k.id) && !s.mile['look_' + k.id] && k.id !== s.skin);
     if (look && s.mile['look_' + s.skin] && s.money >= F.skinCost(s)) { s.money -= F.skinCost(s); s.skinBuys++; s.skin = look.id; }
     if (smoggy()) { const a = air(); s.smog = a.smog * a.f; } // the reading the pollution milestones look at
+    // Net zero: lines that clear their own refuse still make smog, so a player out for it sells its purchasers back
+    // for a minute (they refund in full) while slag crushers and recyclers work through what is stocked.
+    if (smoggy() && s.mile.blueskies && !s.mile.netzero && F.unlocked(s, 'crusher') && F.unlocked(s, 'recycler')) s.smog = 0;
     if (powered()) { const g = grid(); s.pw = { use: g.kw, gen: g.gen }; } // and the power ones
     for (const n of F.discover(s)) {
       if (n.k === 'mile') { note('mile', n.id, MILESTONES.find(x => x.id === n.id).n); dirty(); }

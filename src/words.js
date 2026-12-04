@@ -134,7 +134,9 @@ const DICT = {
     center: ['Research center', 'Science hub', 'Academy|Academies', 'Grange hall', 'Herbarium|Herbaria', 'Monitoring buoy', 'Corkboard', 'Sky survey'],
     bigsell: ['Wholesale dock', 'Trade hub', 'Bazaar', 'Farmers’ market', 'Trade counter', 'Sponsors’ stand', 'Label desk', 'Superwind'],
     biglab: ['Lab hall', 'Analysis wing', 'Lecture hall', 'Tasting hall', 'Specimen cabinet', 'Imaging rig', 'Studio monitor', 'Space telescope'],
-    scrubber: ['Scrubber', 'Shield node', 'Wardstone', 'Bird table', 'Beetle bank', 'Protein skimmer', 'Foam panel', 'Magnetosphere'],
+    scrub1: ['Smoke hood', 'Shield emitter', 'Ward charm', 'Bird box|Bird boxes', 'Bug hotel', 'Filter sock', 'Foam tile', 'Ionosphere'], // scrubber tier 1
+    scrubber: ['Scrubber', 'Shield node', 'Wardstone', 'Bird table', 'Beetle bank', 'Protein skimmer', 'Foam panel', 'Magnetosphere'], // tier 2
+    scrub3: ['Scrubber tower', 'Shield array', 'Ward circle', 'Dovecote', 'Wildflower strip', 'Algae scrubber', 'Bass trap', 'Heliosphere'], // tier 3
     generator: ['Coal generator', 'Carbon reactor', 'Ember well', 'Traction engine', 'Chip boiler', 'Calcium reactor', 'Feedback loop', 'Protostar'],
     depot: ['Maintenance depot', 'Repair bay', 'Tinkery|Tinkeries', 'Tool rack', 'Shelter screen', 'Spares rack', 'Tech table', 'Mass donor'],
     solar: ['Solar panel', 'Solar array', 'Sun altar', 'Treadwheel', 'Cold frame', 'Aragonite bed', 'Bike dynamo', 'Pulsar'],
@@ -220,6 +222,8 @@ const DICT = {
     quarters: ['Staff quarters', 'Crew quarters', 'Lodgings', 'Bunkhouse', 'Bothy|Bothies', 'Liveaboards', 'Tour buses', 'Visiting posts'],
     township: ['Company town', 'Colony', 'Guild town', 'Village', 'Forest village', 'Island village', 'Music scene', 'Campus'],
     scrubbing: ['Scrubbing', 'Shielding', 'Warding', 'Bird tables', 'Beetle banks', 'Skimming', 'Acoustic foam', 'Deflection'],
+    scrubbing3: ['Scrubber towers', 'Shield arrays', 'Ward circles', 'Dovecotes', 'Wildflower strips', 'Algae scrubbers', 'Bass traps', 'Heliospheres'],
+    scrubtune: ['Scrubber tuning', 'Shield tuning', 'Ward tuning', 'Bird feeding', 'Habitat care', 'Filter tuning', 'Room tuning', 'Field tuning'],
     catalysts: ['Catalysts', 'Rad sinks', 'Incense', 'Herb borders', 'Pest-resistant stock', 'Low-waste feeds', 'Soft pedals', 'Quiet burning'],
     stacks: ['Tall stacks', 'Exhaust vents', 'Wind charms', 'Hedgerows', 'Hedge margins', 'Seagrass planting', 'Double glazing', 'Thick shielding'],
     solar: ['Solar power', 'Solar arrays', 'Sun altars', 'Treadwheels', 'Cold frames', 'Aragonite beds', 'Bike dynamos', 'Pulsars'],
@@ -585,6 +589,7 @@ const DICT = {
     sell: ['sell', 'sell', 'sell', 'sell', 'sell', 'sell', 'sell', 'sell'],
     jam: ['seconds jammed', 'seconds jammed', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stalled'],
     trip: ['trips', 'faults', 'fizzles', 'balks', 'frosts', 'stalls', 'blown fuses', 'flickers'],
+    scrub: ['smog scrubbed', 'radiation shielded', 'miasma warded', 'pests eaten', 'pests eaten', 'waste skimmed', 'noise soaked up', 'radiation deflected'],
   },
   // The tutorial: [title, text] for each card, in order.
   tutorial: {

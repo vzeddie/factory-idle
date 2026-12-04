@@ -793,7 +793,7 @@ function smogTip() {
   toggleTip($('smog'), `Your {factory} makes ${per(made)} {smog} a second and the {air} of your {room/s} clears ${per(clear)} (${pct(made / clear)}). ` +
     `Each 10% over takes 5% of every sale, up to 90%${L > 0 ? `: now ${pct(L)}` : ''}. ` +
     `{Purchaser/s} and {machine/s} make {smog} while they work, {smelter/s} most; each good sold makes a little, and dumped {item:slag/l} or {item:scrap/l} a lot. ` +
-    `{Machine:recycler/s}, {machine:crusher/sl} and {machine:fluxmill/sl} take {smog} out, ${F.OPS.clean.n} mode halves {machine/a}'s, {build:scrubber/sl} halve it for the tiles around them, and every {room} adds {air}. ` +
+    `{Machine:recycler/s}, {machine:crusher/sl} and {machine:fluxmill/sl} take {smog} out, ${F.OPS.clean.n} mode halves {machine/a}'s, {build:scrubber/sl} (three tiers) cut it in the square around them, and every {room} adds {air}. ` +
     `${title('smog:all', true)} {onstaff} cut the {smog} of the buildings around them, and ${FW.article(title('air:room'))} clears more in their {room}.`);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
@@ -817,9 +817,9 @@ const OVERLAYS = [
       const n = Math.abs(c.sm || 0) < 0.05 ? 0 : c.sm;
       return [smogFig(n), n < 0 ? COOL_INK : n < 0.3 ? OK_INK : n < 0.8 ? MID_INK : BAD_INK];
     },
-    tint: (cells, r, paint) => { // the tiles a burning scrubber is halving, so gaps in the cover show
+    tint: (cells, r, paint) => { // the tiles a burning scrubber is cutting, so gaps in the cover show
       const done = new Set();
-      cells.forEach((c, i) => { if (F.scrubbing(c)) for (const j of F.reachCells(r, i, F.SCRUB.reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(120,210,255,.2)'); } });
+      cells.forEach((c, i) => { if (F.scrubbing(c)) for (const j of F.reachCells(r, i, F.reachOf(S, c.t))) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(120,210,255,.2)'); } });
     } },
   { id: 'power', n: '{Power}', show: () => F.mech(S, 'power'),
     head: cells => per(Math.max(0, cells.reduce((t, c) => t + (c && c.pk > 0 ? c.pk : 0), 0))),
@@ -985,7 +985,7 @@ const MENUS = [
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', show: null, list: () => ['solar', 'generator', 'rebooter', 'scrubber', 'depot'] }, // `show` null: the first one unlocked
+  { id: 'plant', show: null, list: () => ['solar', 'generator', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1334,6 +1334,13 @@ const lower = k => ITEMS[k].n.toLowerCase();
 const ARROWS = ['↑', '→', '↓', '←'];
 /* What the buildings without a recipe do: a few words for the build menu, a sentence for the inspector.
    @ROOM is the room at the other end of a lift. Machines explain themselves with their recipe. */
+// A scrubber's square, from its reach (F.ringReach): 3×3, then 5×5, 7×7, 9×9 and on.
+const squareOf = t => { const k = F.reachOf(S, t); return 2 * (k <= 2 ? 1 : k - 2) + 1; };
+const scrubHelp = t => {
+  const b = F.BURNERS[t], k = F.SCRUBBERS[t], n = 2 * k.tier + 3;
+  return [`Cuts {smog} ${pct(k.cut)} nearby`, `Tier ${k.tier} of 3. Burns {item:${b.fuel}/l}, fed from any side, one every ${b.every} seconds. While it burns, the buildings in the ${n}×${n} square around it make ${pct(k.cut)} less {smog}; where several reach a building, the strongest counts. ` +
+    `With {research:scrubtune}, tuning raises that to ${pct(k.top)}${k.tier < 3 ? ', a little more than the next tier, which reaches farther' : ''}.`];
+};
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap {belt/a} to turn it.'],
   split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that are queuing or backed up, and later to pick the emptiest line.'],
@@ -1352,7 +1359,7 @@ const HELP = {
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
-  scrubber: ['Halves {smog} nearby', 'Burns {item:flux/l}, fed from any side, one every 8 seconds. While it burns, the buildings on the 8 tiles around it make half their {smog}.'],
+  ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
@@ -1454,7 +1461,7 @@ const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% {purity}' };
 const opText = op => op === 'over' && !F.pure(S) ? '33% faster, double waste' : OP_TEXT[op];
 function status(c, r, i) {
-  if (c.t === 'scrubber') return F.scrubbing(c) ? ['{Scrubbing}', 'good'] : ['Out of {item:flux/l}', 'bad'];
+  if (F.isScrubber(c.t)) return F.scrubbing(c) ? ['{Scrubbing}', 'good'] : [`Out of {item:${F.BURNERS[c.t].fuel}/l}`, 'bad'];
   if (c.t === 'generator') return F.burning(c) ? ['Making {power}', 'good'] : ['Out of {item:coal/l}', 'bad'];
   if (c.t === 'solar') return ['Making {power}', 'good'];
   if (c.t === 'fixer') {
@@ -1522,6 +1529,7 @@ function renderInspector() {
     el('p', { class: 'dim' }, wageText(staff, false))));
   else {
     if (c.t === 'buyer') {
+      if (F.keptFree(S, c)) kids.push(line(el('span', { class: 'dim' }, 'Free, to feed your {build:scrub1/sl}: you can move it, but it stays until {research:alloys} opens {item:coal/l} {purchaser/s}.')));
       const now = F.purityRange(S, c.g);
       if (F.pure(S)) kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
       kids.push(rate(F.buyRate(S, mod)));
@@ -1579,6 +1587,17 @@ function renderInspector() {
       F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
+    if (F.isScrubber(c.t)) { // reach and strength as facts; tuning is per kind, like machines'
+      const n = squareOf(c.t), lvl = S.tune[c.t] || 0, step = (F.SCRUBBERS[c.t].top - F.SCRUBBERS[c.t].cut) / F.TUNE.max;
+      kids.push(line(el('span', {}, `Reach ${n}×${n} · cuts {smog} ${pct(F.scrubCut(S, c.t))}`), el('span', { class: 'dim' }, `tier ${F.SCRUBBERS[c.t].tier} of 3`)));
+      if (F.scrubTunable(S, c.t)) {
+        kids.push(line(el('span', {}, `Tuned ${lvl}/${F.TUNE.max}`), el('span', { class: 'dim' }, `Tuning strengthens every ${F.BUILD[c.t].n}`)));
+        if (lvl < F.TUNE.max) {
+          const cost = F.tuneCost(S, c.t);
+          actions.push(btn(`Tune +${pct(step)} ${money(cost)}`, () => { if (result(F.buyTune(S, c.t))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
+        }
+      }
+    }
     if (c.t === 'rebooter') {
       const st = F.fixerStat(S, mod ? sim.mods : null, r, i);
       kids.push(line(el('span', {}, `Reach ${st.reach} tiles · looks every ${+st.every.toFixed(1)} s`)));
@@ -1703,8 +1722,8 @@ for (const [id, dir] of [['iup', -1], ['idown', 1]]) $(id).addEventListener('cli
 /* What a building does to the air, as plain facts (pollution only). */
 function smogText(c, r, i) {
   if (!F.mech(S, 'pollution')) return '';
-  const by = sim.cover && sim.cover[r] && sim.cover[r].get(i), scrubbed = by && by.some(k => F.scrubbing(S.rooms[r][k]));
-  const half = scrubbed ? ' (halved: {build:scrubber/la} is at work)' : by ? ' ({build:scrubber/la} is in reach, but out of {item:flux/l})' : '';
+  const by = sim.cover && sim.cover[r] && sim.cover[r].get(i), best = F.bestScrub(S, S.rooms[r], by);
+  const half = best ? ` (${pct(best.cut)} less: {build:${best.c.t}/la} is at work)` : by ? ' ({build:scrubber/la} is in reach, but out of fuel)' : '';
   const n = x => per(x * Math.max(0, 1 - sim.B.smog) * (1 - F.staffStat(staffMods(), r, i, 'smog')));
   if (c.t === 'buyer') return `{Smog}: ${n(F.SMOG.buy)} a second while buying${half}`;
   if (F.isMachine(c.t)) {
@@ -1713,7 +1732,7 @@ function smogText(c, r, i) {
   }
   if (c.t === 'seller' || c.t === 'bigsell') return `{Smog}: ${n(F.SMOG.sale)} for each good sold, ${n(F.SMOG.dump)} for {item:slag/l} or {item:scrap/l}${half}`;
   if (c.t === 'lab' || c.t === 'biglab') return `{Smog}: none for study, but ${n(F.SMOG.dump)} for each {item:slag/l} or {item:scrap/l}${half}`;
-  if (c.t === 'scrubber') return 'Its reach shows on the {floor} while it is selected.';
+  if (F.isScrubber(c.t)) { const n = squareOf(c.t); return `While it burns, the buildings in its ${n}×${n} square make ${pct(F.scrubCut(S, c.t))} less {smog}; where several reach one, the strongest counts. Its reach shows on the {floor} while it is selected.`; }
   if (c.t === 'generator') return `{Smog}: ${n(F.POWER.smog)} a second while it burns`;
   return '';
 }
@@ -2133,7 +2152,7 @@ function conditionsCard(p) {
   if (deal) rows.push(row('{Charter}', ph === 'held' ? 'none yet' : ph === 'penalty' ? 'Penalty' : `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}`,
     { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or the penalty: half speed and half worth.`, penalty: 'Half speed, and goods sell and teach for half, until you pick a new one in the {tab:journal}.' }[ph],
     ph !== 'term'));
-  const out = [['generator', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
+  const out = [['generator', '{item:coal/l}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{item:gear/sl}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
   return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;
@@ -2745,7 +2764,8 @@ const TOPIC = {
   pollution: [
     { at: [1, 0], n: '{Smog}', text: '{Purchaser/s} and {machine/s} make {smog} while they work, and each sale makes a little. The {smog} meter is first in the {room/s} bar.' },
     { n: 'Over the limit', text: 'When the {factory} makes more {smog} than its {room/s} clear, every sale loses a share to the {levy}: 5% for each 10% over, at most 90%.' },
-    { at: [2, 1], n: '{Machine:crusher}', text: 'This {machine:crusher/l} turns {item:slag/l} into {item:sand/l} and takes {smog} out while it runs. Building more needs {research:recycling}; {build:scrubber/sl} come later.' }],
+    { at: [2, 1], n: '{Machine:crusher}', text: 'This {machine:crusher/l} turns {item:slag/l} into {item:sand/l} and takes {smog} out while it runs. Building more needs {research:recycling}.' },
+    { at: [0, 1], n: '{Build:scrub1}', text: 'This {build:scrub1/l} burns {item:coal/l} and cuts the {smog} of everything in the 5×5 square around it. Your free {item:coal/l} {purchaser} can feed more; stronger ones that reach farther come with {research}.' }],
   power: [
     { n: '{Power}', text: '{Purchaser/s} and {machine/s} draw {power} while they work. The ⚡ meter, first in the {room/s} bar, shows what you have against what you draw.' },
     { at: [5, 0], n: 'Making {power}', text: 'The {mains} {mainsgive} each {room} a little {power} for its size. {Build:solar/s} and {build:generator/sl} add more, wherever they stand. Building more {build:solar/sl} needs {research:solar}.' },

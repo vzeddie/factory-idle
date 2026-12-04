@@ -607,7 +607,7 @@ function makeable(have) {
   }
   return made;
 }
-const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; s.tripped.smelter = 1e6; };
+const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; s.tripped.smelter = 1e6; s.scrubbed.scrub1 = 1e6; };
 test('research tree is fully reachable and every new building can be supplied', () => {
   const s = F.newState(); s.rp = 1e12; everywhere(s); s.prestige = F.LEVELS.length; s.pressures = null; // every mechanic's research too
   let progress = true;
@@ -653,7 +653,7 @@ test('every clue can be met with what the earlier research makes available', () 
     assert(t.clue.length, t.id + ' has no clue');
     const made = makeable(closure(t.id, false));
     for (const [kind, item, n] of t.clue) {
-      assert(['study', 'make', 'sell', 'jam', 'trip'].includes(kind) && n > 0 && (!['jam', 'trip'].includes(kind) || item === '*'), t.id); // any machine can jam, from the first smelter
+      assert(['study', 'make', 'sell', 'jam', 'trip', 'scrub'].includes(kind) && n > 0 && (!['jam', 'trip', 'scrub'].includes(kind) || item === '*'), t.id); // any machine can jam, from the first smelter; tier-1 scrubbers scrub from the start
       assert(item === '*' || made.has(item), `${t.id}: its clue needs ${item}, which nothing before it makes`);
     }
   }
@@ -2335,7 +2335,7 @@ test('the ledger counts what was spent, by kind, and refunds come off', () => {
   s.wait = 0; F.recruit(s); assert(s.spent.staff > 0);
   staffer(s, 7); F.place(s, 0, at(6, 8), { t: 'staff', sid: 7 }); s.staff[s.staff.length - 1].paid = 2400 * 10;
   const sim = F.createSim(s); sim.run(10); near(s.spent.wages || 0, sim.wages, 1e-6, 'wages as they are paid (out of sales: none here)');
-  const t = F.newState(); t.rp = 1e9; for (const r of F.RESEARCH) if (!r.req.length) { for (const [kind, item, n] of r.clue) t[{ study: 'study', make: 'made', sell: 'sales' }[kind]][item] = n; }
+  const t = F.newState(); t.rp = 1e9; for (const r of F.RESEARCH) if (!r.req.length) { for (const [kind, item, n] of r.clue) t[{ study: 'study', make: 'made', sell: 'sales', scrub: 'scrubbed' }[kind]][item] = n; }
   assert(F.buyResearch(t, 'shaping').ok); assert.strictEqual(t.rpSpent, F.RESEARCH[0].cost);
 });
 test('away pay counts its sales as earned and its wages as spent', () => {
@@ -2612,12 +2612,12 @@ test('dumped slag and scrap are dirty, sold goods a little, and crushers take sm
   const sim = F.createSim(s); sim.step();
   near(sim.smog, F.SMOG.green.crusher * F.DT, 1e-9, 'a crusher at work takes smog out');
 });
-test('a scrubber with flux halves the smog of the buildings around it, and burns one flux every 8 seconds', () => {
+test('a tier-2 scrubber with flux halves the smog of the buildings in its 7×7 square, and burns one flux every 8 seconds', () => {
   const run = flux => {
     const s = rich(); s.prestige = SMOGGY; s.pressures = null; s.research.scrubbing = true;
-    put(s, 1, 1, 'smelter', E); put(s, 2, 2, 'scrubber', 0); put(s, 5, 5, 'smelter', E);
+    put(s, 1, 1, 'smelter', E); put(s, 2, 2, 'scrubber', 0); put(s, 5, 6, 'smelter', E);
     if (flux) Object.assign(cell(s, 2, 2), { fx: 2, burn: 5 }); // already burning
-    for (const [x, y] of [[1, 1], [5, 5]]) cell(s, x, y).inv = { iron_ore: new Array(8).fill(40) };
+    for (const [x, y] of [[1, 1], [5, 6]]) cell(s, x, y).inv = { iron_ore: new Array(8).fill(40) };
     const sim = F.createSim(s);
     let made = 0;
     for (let k = 0; k < 10; k++) { sim.step(); made += sim.smog; }
@@ -2632,21 +2632,105 @@ test('a scrubber with flux halves the smog of the buildings around it, and burns
   on.sc.burn = 0; const sim = F.createSim(on.s); sim.run(F.SCRUB.every * 3.5);
   assert.strictEqual(on.sc.fx, 0, 'four flux in 28 s'); assert(F.scrubbing(on.sc)); sim.run(F.SCRUB.every); assert(!F.scrubbing(on.sc), 'out of flux');
 });
+/* ---------- scrubber tiers (work package 23) ---------- */
+// A run with pollution and everything researched, the floor empty; `on` more pressures (charters).
+const smoggy = (on = []) => { const s = rich(); s.prestige = SMOGGY; s.pressures = ['pollution', ...on]; s.rooms[0] = F.emptyRoom(0); return s; };
+const burn = c => Object.assign(c, { fx: F.BURNERS[c.t].hold, burn: F.BURNERS[c.t].every });
+test('scrubbers reach squares of 5×5, 7×7 and 9×9 by tier, and tier 1 is there from the start of a run with pollution', () => {
+  const s = smoggy(), mid = at(5, 6, 1);
+  assert.deepStrictEqual(F.SCRUB_KINDS.map(t => F.reachCells(1, mid, F.reachOf(s, t)).length), [24, 48, 80]);
+  const fresh = F.newState(); fresh.prestige = SMOGGY; fresh.pressures = ['pollution'];
+  assert(F.unlocked(fresh, 'scrub1') && !F.unlocked(fresh, 'scrubber') && !F.unlocked(fresh, 'scrub3'), 'only tier 1 without research');
+  fresh.pressures = []; assert(!F.unlocked(fresh, 'scrub1'), 'no scrubbers without pollution');
+  assert.strictEqual(F.BURNERS.scrub1.fuel, 'coal'); assert.strictEqual(F.BURNERS.scrub3.fuel, 'flux');
+  const t = smoggy(); t.research.scrubbing3 = false; assert(!F.unlocked(t, 'scrub3')); t.research.scrubbing3 = true; assert(F.unlocked(t, 'scrub3'));
+});
+// Smog a smelter next to a burning scrubber of kind t makes over 10 ticks, tuned n.
+function scrubbed(t, n = 0) {
+  const s = smoggy(); s.tune[t] = n;
+  put(s, 1, 1, 'smelter', E); put(s, 1, 2, t, 0); burn(cell(s, 1, 2));
+  const sim = F.createSim(s); let made = 0;
+  for (let k = 0; k < 10; k++) { cell(s, 1, 1).inv = { iron_ore: new Array(8).fill(40) }; sim.step(); made += sim.smog; }
+  return { made, s };
+}
+test('balance rule: a fully tuned tier scrubs a little more than the next tier untuned, which reaches farther', () => {
+  const raw = F.SMOG.run.smelt * F.DT * 10;
+  for (const [lo, hi] of [['scrub1', 'scrubber'], ['scrubber', 'scrub3']]) {
+    const tuned = raw - scrubbed(lo, F.TUNE.max).made, next = raw - scrubbed(hi, 0).made; // smog taken out
+    assert(tuned > next * 1.03 && tuned < next * 1.08, `${lo} fully tuned takes ${tuned}, ${hi} untuned ${next}: marginally more`);
+    assert(F.reachOf(smoggy(), hi) > F.reachOf(smoggy(), lo), `${hi} reaches farther`);
+    assert(F.SCRUBBERS[lo].cut < F.SCRUBBERS[hi].cut, 'each tier untuned is stronger than the one below');
+  }
+  near(scrubbed('scrubber').made, raw * 0.5, 1e-9, 'tier 2 untuned halves, as the one scrubber did');
+  near(scrubbed('scrub1').made, raw * 0.7, 1e-9, 'tier 1 takes 30%');
+  near(scrubbed('scrub3').made, raw * 0.35, 1e-9, 'tier 3 takes 65%');
+  assert(scrubbed('scrub1').s.scrubbed.scrub1 > 0, 'what it took out is counted');
+});
+test('where several scrubbers reach a building, only the strongest counts', () => {
+  const s = smoggy(); put(s, 2, 2, 'smelter', E); put(s, 2, 3, 'scrub1', 0); put(s, 3, 3, 'scrubber', 0); put(s, 1, 3, 'scrub3', 0);
+  burn(cell(s, 2, 3)); burn(cell(s, 3, 3));
+  const sim = F.createSim(s), raw = F.SMOG.run.smelt * F.DT;
+  cell(s, 2, 2).inv = { iron_ore: new Array(8).fill(40) }; sim.step(); near(sim.smog, raw * 0.5, 1e-9, 'tier 2 beats tier 1; an unfed tier 3 counts for nothing');
+  burn(cell(s, 1, 3)); cell(s, 2, 2).inv = { iron_ore: new Array(8).fill(40) }; sim.step(); near(sim.smog, raw * 0.35, 1e-9, 'tier 3 once it burns');
+});
+test('Scrubber tuning: found by scrubbing, then each tier tunes like a machine kind, to TUNE.max', () => {
+  const s = smoggy(); s.research.scrubtune = false;
+  const idea = F.RESEARCH.find(t => t.id === 'scrubtune');
+  assert.deepStrictEqual(idea.clue, [['scrub', '*', 5000]]); assert.strictEqual(F.ideaState(s, idea), 'clue');
+  s.scrubbed.scrub1 = 5000; assert.strictEqual(F.ideaState(s, idea), 'open');
+  assert(!F.buyTune(s, 'scrub1').ok, 'not before the research');
+  s.research.scrubtune = true; const before = F.scrubCut(s, 'scrub1'), m0 = s.money;
+  assert(F.buyTune(s, 'scrub1').ok); assert(F.scrubCut(s, 'scrub1') > before); near(m0 - s.money, F.BUILD.scrub1.cost * F.TUNE.cost, 1e-9);
+  s.tune.scrub1 = F.TUNE.max; assert(!F.buyTune(s, 'scrub1').ok, 'fully tuned at TUNE.max, fine tuning or not');
+  assert.strictEqual(F.maxTune(s), 0, 'scrubber tuning is not machine tuning (Perfectionist)');
+  const t = smoggy(['purity']); t.pressures = ['purity']; t.research.scrubtune = true; assert(!F.buyTune(t, 'scrub1').ok, 'nothing to tune without pollution');
+});
+test('a run with pollution starts with one free coal purchaser, kept until Alloys', () => {
+  const s = F.newState(); s.prestige = 6; s.mile.hangar = 1; s.rooms = F.ROOMS.slice(0, F.PRESTIGE.gate).map((_, r) => F.emptyRoom(r));
+  const run = p => { const x = F.prestige(s, p, 0, true); assert(x.ok, x.err); return x.state; };
+  const coal = t => t.rooms[0].map((c, i) => [c, i]).filter(([c]) => c && c.t === 'buyer' && c.ore === 'coal');
+  assert.strictEqual(coal(run(['purity'])).length, 0, 'none without pollution');
+  const t = run(['pollution']), [[c, i]] = coal(t), W = F.ROOMS[0].w;
+  assert.strictEqual(c.free, 1); assert.strictEqual(F.refundOf(t, c), 0);
+  for (const d of [0, 1, 2, 3]) { const x = i % W + F.DX[d], y = (i / W | 0) + F.DY[d], n = t.rooms[0][y * W + x]; assert(!n || F.isFixed(n), 'nothing beside it to feed'); }
+  assert(!F.remove(t, 0, i).ok, 'it can’t be sold yet');
+  const to = t.rooms[0].findIndex(x => !x); assert(F.move(t, 0, i, 0, to).ok, 'but it moves');
+  t.research.alloys = true; assert(F.remove(t, 0, to).ok, 'with coal purchasers open it goes like any other');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(run(['pollution'])))).rooms[0].filter(x => x && x.free).length, 1, 'it survives a save');
+});
+test('charter clauses on scrubbers come only with pollution: reach a ring, strength and fuel', () => {
+  const kinds = s => F.CLAUSES.filter(([k, , list]) => ['scrub', 'reach', 'fuel'].includes(k) && list(s).length).length;
+  const s = smoggy(['charters']); assert.strictEqual(kinds(s), 3);
+  const t = rich(); t.prestige = 6; t.pressures = ['charters']; assert.strictEqual(kinds(t), 0);
+  const deal = now => { s.charter = { now, left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 }; };
+  deal([{ k: 'reach', t: 'scrubber', m: 0.1 }]); assert.deepStrictEqual(F.SCRUB_KINDS.map(k => F.reachOf(s, k)), [5, 6, 7]);
+  deal([{ k: 'reach', t: 'scrubber', m: -0.3 }]); assert.deepStrictEqual(F.SCRUB_KINDS.map(k => F.reachOf(s, k)), [2, 4, 5], 'tier 1 down to the 3×3, never less');
+  deal([{ k: 'scrub', t: 'scrubber', m: 0.2 }]); near(F.scrubCut(s, 'scrubber'), 0.6, 1e-9);
+  deal([{ k: 'fuel', t: 'scrubber', m: 0.25 }]); near(F.burnTime(s, 'scrub1'), 10, 1e-9); near(F.burnTime(s, 'generator'), F.BURNERS.generator.every, 1e-9, 'other burners as they were');
+  for (const k of ['scrub', 'reach', 'fuel']) for (const m of [0.2, -0.2]) assert(!/^[a-z]+$/.test(F.clauseText({ k, t: 'scrubber', m })), 'each has words');
+});
+test('a save from before scrubber tiers: its scrubbers are tier 2 and it has scrubbed nothing yet', () => {
+  const s = smoggy(); s.research.scrubbing = true; put(s, 2, 2, 'scrubber', 0);
+  const raw = JSON.parse(JSON.stringify(s)); delete raw.scrubbed;
+  const back = F.revive(raw); assert(back);
+  assert.strictEqual(cell(back, 2, 2).t, 'scrubber'); assert.strictEqual(F.SCRUBBERS.scrubber.tier, 2); assert.deepStrictEqual(back.scrubbed, {});
+  back.tune.scrub3 = 4; assert(F.revive(JSON.parse(JSON.stringify(back))), 'scrubber tuning loads');
+});
 test('each building keeps its own smog reading for the overlay, and readings and flux are not floor edits', () => {
   const s = rich(); s.prestige = SMOGGY; s.pressures = null; s.research.scrubbing = true;
   put(s, 1, 1, 'smelter', E); put(s, 2, 1, 'seller', Wd); put(s, 2, 2, 'scrubber', 0);
-  put(s, 5, 5, 'smelter', E); put(s, 6, 5, 'seller', Wd); put(s, 5, 7, 'crusher', E); put(s, 6, 7, 'seller', Wd);
-  const sc = cell(s, 2, 2), sigs = () => [[1, 1], [2, 2], [5, 5]].map(([x, y]) => F.layoutSig(cell(s, x, y))), before = sigs();
+  put(s, 5, 6, 'smelter', E); put(s, 6, 6, 'seller', Wd); put(s, 5, 8, 'crusher', E); put(s, 6, 8, 'seller', Wd);
+  const sc = cell(s, 2, 2), sigs = () => [[1, 1], [2, 2], [5, 6]].map(([x, y]) => F.layoutSig(cell(s, x, y))), before = sigs();
   const sim = F.createSim(s);
   for (let k = 0; k < 1500; k++) {
-    for (const [x, y] of [[1, 1], [5, 5]]) cell(s, x, y).inv = { iron_ore: [40, 40] };
-    cell(s, 5, 7).inv = { slag: [30, 30] }; sc.fx = F.SCRUB.hold;
+    for (const [x, y] of [[1, 1], [5, 6]]) cell(s, x, y).inv = { iron_ore: [40, 40] };
+    cell(s, 5, 8).inv = { slag: [30, 30] }; sc.fx = F.SCRUB.hold;
     sim.step();
   }
-  near(cell(s, 5, 5).sm, F.SMOG.run.smelt, 0.02, 'a smelter at work');
-  near(cell(s, 1, 1).sm, F.SMOG.run.smelt * F.SMOG.scrub, 0.02, 'a scrubbed smelter');
-  near(cell(s, 5, 7).sm, F.SMOG.green.crusher, 0.02, 'a crusher takes smog out');
-  assert(cell(s, 6, 5).sm > 0 && cell(s, 6, 5).sm < 0.2, 'a seller makes a little: ' + cell(s, 6, 5).sm);
+  near(cell(s, 5, 6).sm, F.SMOG.run.smelt, 0.02, 'a smelter at work');
+  near(cell(s, 1, 1).sm, F.SMOG.run.smelt * (1 - F.SCRUBBERS.scrubber.cut), 0.02, 'a scrubbed smelter');
+  near(cell(s, 5, 8).sm, F.SMOG.green.crusher, 0.02, 'a crusher takes smog out');
+  assert(cell(s, 6, 6).sm > 0 && cell(s, 6, 6).sm < 0.2, 'a seller makes a little: ' + cell(s, 6, 6).sm);
   assert.deepStrictEqual(sigs(), before, 'undo still sees the same floor');
   const t = F.newState(); F.createSim(t).run(30);
   assert(t.rooms[0].every(c => !c || c.sm === undefined), 'no readings without pollution');
