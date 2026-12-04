@@ -427,7 +427,7 @@ Purchasers and machines draw power while they work, like smog: by the second, no
 
 ### Rust, prestige 5 (added after wear)
 
-- **Rust.** A good loses a point of purity for every 3 belt tiles it rides (`RUST`); splitters and sorters count, lifts and bridges don't. Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same. A 30-tile trunk line costs 10 points, enough to drop late goods below their machines' minimums.
+- **Rust.** A good loses a point of purity for every 3 belt tiles it rides (`RUST`); splitters, sorters, lifts and bridges all count (a lift once; its exit not). Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same. A 30-tile trunk line costs 10 points, enough to drop late goods below their machines' minimums.
 - **Research and milestones.** Coated belts (60K RP: a point every 6 tiles), Sealed lines (9M RP: every 12). Spotless (sell 10,000 goods that lost nothing on the way), Tight ship (30 machines whose goods arrive less than a point the worse).
 - **Interface.** Machines, sellers and labs keep a reading of what their goods lost on the way (`rl`); the Rust overlay shows it (−4.0), and the inspector of a belt says how fast it rusts.
 - **Balance.** The model has goods ride 3 tiles between machines, so rust costs it under a point a stage, which contracts make up; real layouts with long trunks and lifts lose more. Prestige 5 reaches the Hangar with prestige 4 and the last room a little sooner.

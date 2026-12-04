@@ -757,7 +757,7 @@ const MAKERS = ['buyer', 'smelt', 'parts', 'combine', 'assemble'];
 const SPAN = { any: MAKERS, machine: MAKERS.slice(1), all: [...MAKERS, 'seller', 'lab', 'burner'], room: [...MAKERS.slice(1), 'belt'] };
 const spanOf = t => SPAN[t] || [t];
 const clash = (a, b) => a.k === b.k && spanOf(a.t).some(x => spanOf(b.t).includes(x));
-const BELTS = new Set(['belt', 'split', 'sorter']); // the belt pieces goods rust on
+const BELTS = new Set(['belt', 'split', 'sorter', 'lift', 'bridge']); // the belt pieces goods rust on (a lift counts once, its exit not)
 /* Does a perk or flaw aimed at `t` reach a building of kind `type`? */
 function hits(t, type) {
   switch (t) {
@@ -2206,8 +2206,8 @@ function bestScrub(s, cells, by) {
 }
 
 /* ---------- rust (prestige 5 and up: see LEVELS) ---------- */
-// A good loses a point of purity for every `tiles` belt tiles it rides (splitters and sorters count; lifts and bridges
-// don't). Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same.
+// A good loses a point of purity for every `tiles` belt tiles it rides (splitters, sorters, lifts and bridges all count;
+// a lift's exit doesn't). Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same.
 // Coated belts and Sealed lines each double the tiles a point takes.
 const RUST = { tiles: 3 };
 const REACHES = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']); // where goods leave the floor
