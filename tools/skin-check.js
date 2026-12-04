@@ -2,7 +2,7 @@
 /* Opens the dev build in each skin with a late-game factory and walks every screen it can reach: the build menus and
    their tips, every building's inspector, each panel and sub-tab, the prestige dialog, the tutorial and the card for a
    new level. It reports any industrial word that shows in another skin, any token left unfilled, and any page error.
-   With --dump DIR it also saves screenshots at each text size, of a room with plain goods, and of the Modals interface. Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
+   With --dump DIR it also saves screenshots at each text size, of a room with plain goods, and of the Modals interface and the Journal’s pins. Then it opens the bare dev build on a save from another look: no errors, no Look menu, and that look unnamed.
 
      node build.js && node tools/skin-check.js [--dump DIR]
 
@@ -31,7 +31,10 @@ function lateGame() {
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
-  s.legacy.runs.push({ level: F.LEVELS.length - 1, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: ['purity', 'power'], counted: true });
+  for (let level = 0; level <= F.LEVELS.length; level++) s.legacy.runs.push({
+    level, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: F.LEVELS.slice(0, level).map(p => p.mech),
+    counted: true, skin: W.SKINS[level === 3 ? 4 : level % W.SKINS.length].id,
+  });
   // Earlier runs reached more than this one, so the journal shows greyed milestones from them too.
   s.legacy.miles = F.MILESTONES.slice(0, 45).map(m => m.id); s.legacy.mile = Object.fromEntries(s.legacy.miles.map(id => [id, F.LEVELS.length - 1]));
   for (const def of F.ROOMS) delete s.mile['flawless_' + def.id]; // in sight, with how each room stands now
@@ -66,6 +69,28 @@ async function walk(browser, save) {
   }, JSON.stringify(save));
   await page.goto('file://' + HTML);
   await page.waitForTimeout(1200);
+  // Exercise even the secret or pressure-specific achievements that the fixture cannot show together.
+  errors.push(...await page.evaluate(() => {
+    const A = window.FFArt, look = window.FW.skin(), seen = new Set(), issues = [];
+    const ids = window.FF.MILESTONES.map(m => m.id).concat(Array.from({ length: window.FF.LEVELS.length + 1 }, (_, i) => i));
+    const pixels = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    for (const id of ids) {
+      const pin = A.pin(id, look), paint = pixels(pin), rim = pixels(A.pin(id, look, true));
+      let filled = 0, border = 0, badEdge = false;
+      for (let i = 0; i < paint.length; i += 4) {
+        if (paint[i + 3]) filled++;
+        if (rim[i + 3]) {
+          border++;
+          if (paint[i] || paint[i + 1] || paint[i + 2] || !paint[i + 3]) badEdge = true;
+        }
+      }
+      if (badEdge || !border || border >= filled || paint[3] || paint[paint.length - 1]) issues.push(id + ': pin outline or transparency');
+      const image = pin.toDataURL();
+      if (seen.has(image)) issues.push(id + ': duplicate pin');
+      seen.add(image);
+    }
+    return issues;
+  }));
   const grab = async (sel = 'body') => {
     const got = await page.evaluate(sel => {
       const root = document.querySelector(sel), out = [];
@@ -116,6 +141,13 @@ async function walk(browser, save) {
   for (const id of await page.$$eval('#tabs button', x => x.map(b => b.dataset.tab))) {
     await press(await page.$(`#tabs button[data-tab="${id}"]`)); await wait(200); await grab('#panel'); await tips('#panel');
     for (let k = 0, n = await count('#ptabs button'); k < n; k++) { await press(await nth('#ptabs button', k)); await wait(200); await grab('#panel'); await tips('#panel'); }
+    if (id === 'journal' && DUMP) {
+      await press(await nth('#ptabs button', 0));
+      fs.mkdirSync(DUMP, { recursive: true });
+      await page.locator('.card.prestige').screenshot({ path: path.join(DUMP, save.skin + '-prestige-pins.png') });
+      await page.locator('.achievement.done').first().evaluate(card => card.scrollIntoView({ block: 'start' }));
+      await page.locator('#panel').screenshot({ path: path.join(DUMP, save.skin + '-achievement-pins.png') });
+    }
     if (id === 'journal' && (await press(await nth('#ptabs button', 0)), await press(await page.$('#panel button.primary:has-text("Start over")')))) {
       await grab('#modal'); await tips('#modal'); await press(await page.$('#modal .pressures button')); await grab('#modal');
       if (await press(await page.$('#modal button.primary'))) await grab('#modal');
@@ -197,6 +229,11 @@ async function bare(browser, save) {
   await page.addInitScript(text => localStorage.setItem('foundry-floor-dev-save', text), JSON.stringify(Object.assign({}, save, { skin: W.SKINS[1].id })));
   await page.goto('file://' + HTML.replace('-dev.html', '-bare-dev.html'));
   await page.waitForTimeout(800);
+  const sameArt = await page.evaluate(look => {
+    const A = window.FFArt, first = window.FW.skin();
+    return A.pin(3, look).toDataURL() === A.pin(3, first).toDataURL();
+  }, W.SKINS[1].id);
+  if (!sameArt) errors.push('a saved prestige stamp did not use the bare build’s first look');
   await page.evaluate(() => document.querySelector('#tabs button[data-tab="menu"]').click()); await page.waitForTimeout(200);
   if (await page.$('#panel button:has-text("Look:")')) errors.push('a Look row in the Menu');
   const text = await page.evaluate(() => document.body.innerText);

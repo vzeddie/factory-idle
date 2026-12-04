@@ -65,7 +65,9 @@ function page(dev, bare) {
   html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${looks('style.css', bare, () => '')}`);
   html = fill(html, '/*@@WORDS@@*/', script('words.js', looks('words.js', bare, firstLook)));
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
-  html = fill(html, '/*@@ART@@*/', (bare ? ART.slice(0, 1) : ART).map(f => script(f)).join('\n'));
+  const art = (bare ? ART.slice(0, 1) : ART).map(f => script(f));
+  art.push(script('art-pins.js', looks('art-pins.js', bare, () => '')));
+  html = fill(html, '/*@@ART@@*/', art.join('\n'));
   const kind = [bare && 'bare', dev && 'dev'].filter(Boolean).join(' ') || 'release';
   let ui = fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off');
   for (const [k, v] of [['COMMIT', commit + (dirty ? '-dirty' : '')], ['DATE', date], ['KIND', kind]]) ui = fill(ui, `@@${k}@@`, v);

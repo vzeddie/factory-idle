@@ -107,7 +107,7 @@ function rows(g, art, pal, x, y, k) {
 }
 // Sprite letters: o outline, m l d the good's colour (and lighter and darker), w white, k near black, y gold, s silver,
 // b blue, r red, g the skin's glow, and any letters the skin adds (`ink`).
-const palette = () => Object.assign({ o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: S.glow }, S.ink);
+const palette = (skin = S) => Object.assign({ o: skin.line, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: skin.glow }, skin.ink);
 let basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GOLD };
 /* ---------- plain goods and buildings: an accessibility setting ---------- */
 // With it on, every good is a plain shape in a dull colour, the same in every look. The shape gives its stage (square:
@@ -144,6 +144,18 @@ let labels = null; // each building's label in the look in use, made when first 
 const showPlain = on => { plainShown = !!on; cache.clear(); };
 /* A good's [shape, colour] in the skin in use: the industrial skin uses the engine's own. */
 const lookOf = id => plainShown ? PLAIN[id] : S.items ? S.items[id] : [ITEMS[id].shape, ITEMS[id].c];
+// Pins can carry a good from a different look without changing the floor or its plain-goods setting.
+function pinItem(g, skin, id, x, y, size) {
+  const [shape, col] = skin.items ? skin.items[id] : [ITEMS[id].shape, ITEMS[id].c];
+  const art = skin.shapes[shape] || SHAPES[shape];
+  const pal = Object.assign(palette(skin),
+    { m: col, l: light(col), d: dark(col) });
+  g.save();
+  g.translate(x - size / 2, y - size / 2);
+  g.scale(size / 20, size / 20);
+  rows(g, double(art), pal);
+  g.restore();
+}
 const sprite = (id, k = 1) => {
   const [shape, col] = lookOf(id), art = S.shapes[shape] || SHAPES[shape] || plainArt(shape);
   return cached(`item:${id}:${k}`, 10 * k, 10 * k, c => rows(c, k === 2 ? double(art) : art, Object.assign({}, basePalette, { m: col, l: light(col), d: dark(col) })));
@@ -1179,7 +1191,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;

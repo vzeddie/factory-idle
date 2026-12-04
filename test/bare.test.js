@@ -31,6 +31,7 @@ for (const name of ['factory-idle-bare.html', 'factory-idle-bare-dev.html']) {
     assert.strictEqual(scripts.length, 4);
     scripts.forEach(code => new vm.Script(code));
     assert.strictEqual(W.SKINS.length, 1);
+    assert.deepStrictEqual(Object.keys(A.PINS).sort(), Array.from(E.MILESTONES, m => m.id).sort());
     assert.strictEqual(W.SKINS[0].id, FW.SKINS[0].id);
     assert.strictEqual(W.word('item', 'iron_ore'), FW.word('item', 'iron_ore'));
     assert.strictEqual(A.useSkin(FW.SKINS[1].id), false, 'no other look has art');
@@ -54,7 +55,13 @@ for (const name of ['factory-idle-bare.html', 'factory-idle-bare-dev.html']) {
 
   test(`${name}: a save from another look plays here, keeps its look, and shows it again in the full build`, () => {
     const s = F.newState(); s.skin = FW.SKINS[1].id; s.chosen = true;
+    s.legacy.runs = [{level: 1, pressures: ['power'], earned: 0, rp: 0, born: 0, end: 1, share: 0, counted: true, skin: s.skin}];
+    s.legacy.miles = ['look_' + s.skin]; s.legacy.mile = {['look_' + s.skin]: 1};
     const here = E.revive(JSON.parse(JSON.stringify(s)));
+    const back = F.revive(JSON.parse(JSON.stringify(here)));
+    assert.deepStrictEqual(F.prestigePins(back), [[1, s.skin]]);
+    assert.deepStrictEqual(back.legacy.miles, s.legacy.miles);
+    assert.deepStrictEqual(back.legacy.mile, s.legacy.mile);
     assert.strictEqual(here.skin, FW.SKINS[1].id, 'the bare build keeps the look field');
     assert.strictEqual(W.use(here.skin), FW.SKINS[0].id, 'and shows the first look');
     E.createSim(here).run(300); // five simulated minutes

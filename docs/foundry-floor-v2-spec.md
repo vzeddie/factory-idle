@@ -668,6 +668,14 @@ From docs/ideas/2026-12-03-ACHIEVEMENTS.md, where the user's answers are recorde
 - **Red Lining** (`redline`, power only): `s.red` counts seconds while the smoothed draw is 95–100% of `supplied` (`REDLINE`), checked once a second; under 95%, overload or a trip (`tripOne`) sets it to 0. 10 minutes gives +10% to the mains (`mains()` reads it directly; `bonuses().mains` shows it).
 - **Pacing.** The model puts a lift between each pair of owned rooms (free: it is cheap) and, with the Foundry owned, switches through the open looks at `skinCost`. Everything comes at 38.6 days (was 38.1). The +2% room speed brought the model's Hangar a session early (3.1 days, breaking "each room waits longer than the last"), so the Hangar is $8.2B instead of $8B, which puts it back at 3.6 days.
 
+### Enamel pins (added after Achievements)
+
+All 86 full-build achievements have a distinct enamel pin on their Journal card. A visible goal starts with an empty black outline. Its pin fills with colour when earned this run and appears grey when earned only in an earlier run. Related achievements share designs. For example, the Annex has a floor-plan key, the Mill a toothed wheel key, and the Hangar a winged key. Each look’s own Foundry achievement uses that look’s art.
+
+Starting over after reaching the Hangar stamps the outgoing pressure count on the Journal’s Prestige card. Zero earns **P**, then P1 bronze, P2 silver, P3 gold, P4 diamond, P5 embellished diamond and P6 diamond with gold trim. Each corner carries the finishing look’s copper ore. Another finish at the same pressure count replaces its stamp, including finishes below the player’s pressure cap. Giving up before the Hangar leaves the stamps alone.
+
+Run history records `finished` and `skin` alongside `counted` and `pressures`. Older counted runs recover their pin using the save’s look on first load. Earlier uncounted runs did not record whether the player reached the Hangar. Bare draws every saved stamp with the first look and preserves the recorded look for the full game.
+
 ### Scrubber tiers (added after Achievements)
 
 From docs/ideas/2026-12-03-SCRUBBER_TIERS.md, where the user's answers are recorded. This replaces the single scrubber of "Pollution, prestige 2" above: its ×0.5 line, its 8-tile reach and its pacing note no longer hold.
