@@ -1464,8 +1464,13 @@ function sideEditor(p, kind, onChange) {
 const cross = (mid, chips) => ui.modals ? el('div', { class: 'cross' }, el('span', { class: 'mid' }, mid), chips) : [mid, ...chips];
 const PIECE_HINT = { belt: '{Belt/a} needs one way out and at least one way in', split: '{Build:split/la} needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
-const OP_TEXT = { std: 'Normal speed and waste', clean: 'No waste, 20% slower', over: '33% faster, double waste, −10% {purity}' };
-const opText = op => op === 'over' && !F.pure(S) ? '33% faster, double waste' : OP_TEXT[op];
+// What a mode does to a machine of kind t in this run: only the effects that apply.
+function opText(t, op) {
+  const by = !!MACHINES[t].by, smog = F.mech(S, 'pollution') && !(t in F.SMOG.green);
+  if (op === 'std') return by ? 'Normal speed and waste' : 'Normal speed';
+  if (op === 'clean') return ['20% slower', by && 'no waste', smog && 'half the {smog}'].filter(Boolean).join(', ');
+  return ['33% faster', by && 'double waste', smog && 'double {smog}', F.pure(S) && '−10% {purity}', F.mech(S, 'wear') && 'wears twice as fast'].filter(Boolean).join(', ');
+}
 function status(c, r, i) {
   if (F.isScrubber(c.t)) return F.scrubbing(c) ? ['{Scrubbing}', 'good'] : [`Out of {item:${F.BURNERS[c.t].fuel}/l}`, 'bad'];
   if (F.isPlant(c.t)) return F.burning(c) ? ['Making {power}', 'good'] : [`Out of {item:${F.BURNERS[c.t].fuel}/l}`, 'bad'];
@@ -1547,9 +1552,10 @@ function renderInspector() {
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
       kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed * F.makes(MACHINES[c.t])));
-      if (F.feature(S, 'modes') && MACHINES[c.t].by) { // modes are for machines with a byproduct
-        kids.push(line(Object.keys(F.OPS).map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
-          el('span', { class: 'dim' }, opText(c.op || 'std'))));
+      const ops = Object.keys(F.OPS).filter(k => F.opFits(S, c.t, k));
+      if (F.feature(S, 'modes') && ops.length > 1) { // no buttons when every mode would only change speed
+        kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
+          el('span', { class: 'dim' }, opText(c.t, c.op || 'std'))));
       }
       if (F.isMixed(c)) { // what happens to a good it has no room for
         if (F.feature(S, 'routing') && !F.isBig(c.t)) kids.push(line( // a big one has no waste side to spill from
