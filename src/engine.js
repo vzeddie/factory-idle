@@ -578,6 +578,7 @@ for (const k in MACHINES) BUILD[k] = Words.named(Object.assign({ cost: MACHINES[
 // the clue is met. A clue is [kind, item, count]: 'study' counts goods a lab has taken in, 'make' goods produced
 // (byproducts and bought ore included) and 'sell' goods sold. An item of '*' means any good.
 const T = (id, cost, req, clue, u) => Words.named(Object.assign({ id, cost, req, clue, machines: [], ores: [], ups: [], bonus: null, feature: null }, u), 'research', id, ['n']);
+const FREE_SEATS = 3, PAID_SEATS = 7;
 const RESEARCH = [
   T('shaping', 15, [], [['study', 'iron_ingot', 10]], { machines: ['press'] }),
   T('copper', 25, [], [['study', 'iron_ore', 15]], { ores: ['copper_ore'], machines: ['crucible'] }),
@@ -641,6 +642,7 @@ const RESEARCH = [
   T('rocketry', 800000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
   T('retool3', 400000000, ['retool2', 'rocketry'], [['make', '*', 10000000]], { feature: 'retool3' }), // very late: choose a big machine's input edges
   T('finetune', 640000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
+  T('talentnetwork', 8000000, [], [['seat', '*', FREE_SEATS + PAID_SEATS]], { feature: 'talentnetwork' }),
   // More seats than money buys (see SEAT_CAPS).
   T('personnel', 40000000, ['headhunting', 'robotics'], [['sell', '*', 8000000]], { feature: 'seats25' }),
   T('quarters', 150000000, ['personnel', 'titanium'], [['sell', '*', 30000000]], { feature: 'seats50' }),
@@ -695,27 +697,37 @@ const AWAY = [
 ].map(u => ({ ...u, max: u.costs.length }));
 
 /* ---------- staff ---------- */
-// `odds` is an applicant's chance of each rarity: [at the start, by the end, curve]. Odds slide from the first $1K
-// earned to the first $1T (see oddsOf); a curve above 1 holds the chance back until late.
-// `reach` is where a staffer's reach starts (see reachCells); `rolls` are the chances, [reach, chance], of rolling
-// further when they are made: a Legendary reaches a 5×5 square, or 7×7 one time in three, or 9×9 one in seven.
+// Roll perk count and footprint separately. The old base reach remains the fallback for older saves.
 const RARITY = [
-  { odds: [80, 40, 1], m: 0.15, perks: 1, reach: 1, rolls: [], c: '#c3cbcd' },
-  { odds: [18, 30, 1], m: 0.20, perks: 1, reach: 1, rolls: [[2, 0.15]], c: '#72d37a' },
-  { odds: [0, 18, 1.2], m: 0.24, perks: 2, reach: 1, rolls: [[2, 0.35], [3, 0.05]], c: '#5fb0ff' },
-  { odds: [0, 9, 1.5], m: 0.30, perks: 2, reach: 2, rolls: [[3, 0.3], [4, 0.1]], c: '#c793ff' },
-  { odds: [0, 3, 2], m: 0.38, perks: 3, reach: 4, rolls: [[5, 0.35], [6, 0.15]], c: '#ffb327' },
+  { m: 0.15, reach: 1, focus: 1, perks: [[1, 90], [2, 10]], rolls: [[1, 90], [2, 10]], c: '#c3cbcd' },
+  { m: 0.20, reach: 1, focus: 1, perks: [[1, 65], [2, 35]], rolls: [[1, 40], [2, 35], [3, 25]], c: '#72d37a' },
+  { m: 0.24, reach: 1, focus: 2, perks: [[1, 20], [2, 65], [3, 15]], rolls: [[1, 15], [2, 55], [3, 25], [4, 5]], c: '#5fb0ff' },
+  { m: 0.30, reach: 2, focus: 3, perks: [[2, 60], [3, 35], [4, 5]], rolls: [[2, 15], [3, 45], [4, 35], [5, 5]], c: '#c793ff' },
+  { m: 0.38, reach: 4, focus: 4, perks: [[2, 20], [3, 65], [4, 15]], rolls: [[3, 15], [4, 50], [5, 30], [6, 5]], c: '#ffb327' },
 ];
-const MAX_REACH = 6;
-const rollReach = (rar, rng) => { let r = rng(); for (const [n, p] of RARITY[rar].rolls) if ((r -= p) < 0) return n; return RARITY[rar].reach; };
+const REACH_TILES = [0, 4, 8, 12, 24, 48, 80], MAX_REACH = REACH_TILES.length - 1;
 const staffReach = a => a.reach || RARITY[a.rar].reach; // staff from before reach rolled have their rarity's
 AWAY.forEach(u => Words.named(u, 'away', u.id, ['n', 'd']));
 RARITY.forEach((r, k) => Words.named(r, 'rarity', k, ['n']));
-/* Each rarity's chance for an applicant now, as fractions that add to 1. */
+
+// Total earned this run, on a log scale. These anchor the opening, late Annex, Hangar and post-Launch odds.
+const HIRING_ODDS = [
+  [2000, [90, 9, 1, 0, 0]],
+  [2000000, [62, 31, 6, 0.9, 0.1]],
+  [10000000000, [20, 35, 32, 11, 2]],
+  [1000000000000, [0, 5, 30, 55, 10]],
+];
+const TALENT_SHIFT = 0.05;
 function oddsOf(s) {
-  const p = Math.max(0, Math.min(1, (Math.log10(Math.max(1, s.earned)) - 3) / 9));
-  const w = RARITY.map(r => r.odds[0] + (r.odds[1] - r.odds[0]) * Math.pow(p, r.odds[2])), sum = w.reduce((a, b) => a + b, 0);
-  return w.map(x => x / sum);
+  const earned = Math.max(HIRING_ODDS[0][0], Math.min(HIRING_ODDS[HIRING_ODDS.length - 1][0], s.earned));
+  const i = HIRING_ODDS.findIndex(([goal], k) => k > 0 && earned <= goal);
+  const [low, from] = HIRING_ODDS[i - 1], [high, to] = HIRING_ODDS[i];
+  const p = (Math.log(earned / low) / Math.log(high / low)) ** 0.8;
+  const odds = from.map((n, k) => (n + (to[k] - n) * p) / 100);
+  if (!s.research?.talentnetwork) return odds;
+  // Move a slice of eligible applicants up exactly one tier. Already Legendary applicants stay there.
+  const legendary = odds.length - 1, moved = TALENT_SHIFT / (1 - odds[legendary]);
+  return odds.map((n, k) => n * (k === legendary ? 1 : 1 - moved) + (odds[k - 1] || 0) * moved);
 }
 // stat, target, strength multiplier, roll weight; then, for perks that belong to a prestige mechanic, the
 // mechanic (they are only rolled while it is in play) and what they weigh in wages per point of strength (1 if not
@@ -735,6 +747,7 @@ const PERKS = [
   ['refine', 'machine', 0.6, 6, 'purity'], ['grade', 'machine', 1, 5, 'purity'],
   ['smog', 'all', 1.5, 7, 'pollution', 2 / 3], ['power', 'all', 1.5, 7, 'power', 2 / 3],
   ['wear', 'machine', 2.5, 7, 'wear', 0.4], ['rust', 'belt', 3, 6, 'rust', 1 / 3],
+  ['speed', 'room', 0.25, 3, null, 5], // a named room, with its own strength roll
   ['air', 'room', 0.8, 5, 'pollution', 1.25], ['mains', 'room', 1, 5, 'power', 1.25],
   ['wear', 'room', 0.8, 4, 'wear', 1.25], ['rust', 'room', 0.8, 4, 'rust', 1.25],
   ['fix', 'fixer', 1.5, 4, 'fixer', 0.5], // Troubleshooters: fixers in reach look more often, move faster and reach further
@@ -765,9 +778,10 @@ const flawTitle = f => Words.word('flaw', f.k + ':' + f.t);
 const staffTitle = a => a.perks.length ? perkTitle(a.perks[0]) : a.title;
 // The families each target covers, to tell whether a flaw would work against a perk.
 const MAKERS = ['buyer', 'smelt', 'parts', 'combine', 'assemble'];
+const namedRoomSpeed = p => p.k === 'speed' && p.t === 'room';
 const SPAN = { any: MAKERS, machine: MAKERS.slice(1), all: [...MAKERS, 'seller', 'lab', 'burner'], room: [...MAKERS.slice(1), 'belt'] };
-const spanOf = t => SPAN[t] || [t];
-const clash = (a, b) => a.k === b.k && spanOf(a.t).some(x => spanOf(b.t).includes(x));
+const spanOf = p => namedRoomSpeed(p) ? MAKERS : SPAN[p.t] || [p.t];
+const clash = (a, b) => a.k === b.k && spanOf(a).some(x => spanOf(b).includes(x));
 const BELTS = new Set(['belt', 'split', 'sorter', 'lift', 'bridge']); // the belt pieces goods rust on (a lift counts once, its exit not)
 /* Does a perk or flaw aimed at `t` reach a building of kind `type`? */
 function hits(t, type) {
@@ -794,19 +808,34 @@ function weighted(list, weight, rng) {
 }
 function makeStaff(state, rar, rng) {
   const def = RARITY[rar], perks = [];
+  const roll = table => weighted(table, x => x[1], rng)[0];
+  const count = roll(def.perks), reach = roll(def.rolls);
+  const typicalCount = rar < 2 ? 1 : rar < 4 ? 2 : 3;
+  const breadth = Math.sqrt(typicalCount / count);
+  const focus = Math.sqrt(REACH_TILES[def.focus] / REACH_TILES[reach]);
   const flawed = level(state) >= FLAW.from && rng() < FLAW.odds[rar], boost = flawed ? FLAW.boost : 1;
   const strength = (mult, more = 1) => Math.max(0.05, Math.round(def.m * mult * more * (0.85 + rng() * 0.3) * 100) / 100);
-  let title = '';
-  for (let k = 0; k < def.perks; k++) {
-    const pool = PERKS.filter(p => !perks.some(q => q.k === p[0] && q.t === p[1]) && (!p[4] || inPlay(state, p[4])) && (p[1] !== 'room' || rar >= ROOM_RAR));
+  const families = new Set(Object.keys(BUILD).filter(t => unlocked(state, t)).map(family));
+  if (families.has('rebooter')) families.add('fixer');
+  const localTargets = [...MAKERS, 'seller', 'lab', 'fixer'];
+  const available = p => (!p[4] || inPlay(state, p[4])) && (!localTargets.includes(p[1]) || families.has(p[1]));
+  const pool = PERKS.filter(p => available(p) && (p[1] !== 'room' || rar >= ROOM_RAR));
+  for (let k = 0; k < count; k++) {
     const p = weighted(pool, x => x[3], rng);
-    perks.push({ k: p[0], t: p[1], m: strength(p[2], boost) });
-    if (k === 0) title = Words.canon('perk', p[0] + ':' + p[1]); // a save keeps the industrial title
+    pool.splice(pool.indexOf(p), 1);
+    const perk = { k: p[0], t: p[1] };
+    if (namedRoomSpeed(perk)) {
+      perk.room = Math.floor(rng() * state.rooms.length);
+      const scale = Math.sqrt(floorTiles(0) / floorTiles(perk.room));
+      perk.m = Math.max(0.02, Math.min(0.10, Math.round((5 + rng() * 5) * breadth * scale) / 100));
+    } else perk.m = strength(p[2], boost * breadth * (p[1] === 'room' ? 1 : focus));
+    perks.push(perk);
   }
-  const a = { id: state.nextId++, name: NAMES[(rng() * NAMES.length) | 0], title, rar, perks, look: (rng() * 100000) | 0, paid: 0 };
-  a.reach = rollReach(rar, rng);
+  const first = perks[0];
+  const a = { id: state.nextId++, name: NAMES[(rng() * NAMES.length) | 0], title: Words.canon('perk', first.k + ':' + first.t),
+    rar, perks, look: (rng() * 100000) | 0, paid: 0, reach };
   if (flawed) { // Pricey clashes with nothing, so there is always one to roll
-    const f = weighted(FLAWS.filter(f => (!f[4] || inPlay(state, f[4])) && !perks.some(p => clash(p, { k: f[0], t: f[1] }))), x => x[3], rng);
+    const f = weighted(FLAWS.filter(f => available(f) && !perks.some(p => clash(p, { k: f[0], t: f[1] }))), x => x[3], rng);
     a.flaw = { k: f[0], t: f[1], m: f[0] === 'wage' ? f[2] : -strength(f[2]) };
   }
   return a;
@@ -823,14 +852,15 @@ function fitStaff(s, a, rng) {
   const round = m => Math.max(0.05, Math.round(m * 100) / 100);
   let changed = false;
   if (a.flaw && level(s) < FLAW.from) {
-    for (const p of a.perks) p.m = round(p.m / FLAW.boost);
+    for (const p of a.perks) if (!namedRoomSpeed(p)) p.m = round(p.m / FLAW.boost);
     delete a.flaw; changed = true;
   }
   a.perks.forEach((p, k) => {
     const e = entry(p);
-    if (e && (p.t !== 'room' || a.rar >= ROOM_RAR)) return; // known: in play, or dormant
-    const pool = PERKS.filter(x => on(x) && !a.perks.some(q => q.k === x[0] && q.t === x[1]) && (x[1] !== 'room' || a.rar >= ROOM_RAR));
+    if (e && (p.t !== 'room' || a.rar >= ROOM_RAR) && (!namedRoomSpeed(p) || int(p.room, ROOMS.length - 1))) return; // known: in play, or dormant
+    const pool = PERKS.filter(x => !(x[0] === 'speed' && x[1] === 'room') && on(x) && !a.perks.some(q => q.k === x[0] && q.t === x[1]) && (x[1] !== 'room' || a.rar >= ROOM_RAR));
     const x = weighted(pool, y => y[3], rng);
+    delete p.room;
     Object.assign(p, { k: x[0], t: x[1], m: round(p.m / (e ? e[2] : 1) * x[2]) });
     if (k === 0) a.title = Words.canon('perk', x[0] + ':' + x[1]);
     changed = true;
@@ -883,7 +913,7 @@ function payroll(s) { // the share of every sale all staff take together
    eleven times the last, up to ten (the tenth near the Hangar's price). Research then raises the number of seats to
    25, 50 and 100 (SEAT_CAPS), seats and all. A factory with more staff than seats keeps them, but can't recruit or
    hire until it has a seat free. */
-const FREE_SEATS = 3, SEATS = { base: 5000, mult: 11, max: 7 };
+const SEATS = { base: 5000, mult: 11, max: PAID_SEATS };
 const SEAT_CAPS = [['seats25', 25], ['seats50', 50], ['seats100', 100]];
 const seatsOf = s => SEAT_CAPS.reduce((n, [f, k]) => feature(s, f) ? Math.max(n, k) : n, FREE_SEATS + s.seats);
 const seatsFull = s => s.staff.length >= seatsOf(s);
@@ -1010,13 +1040,19 @@ const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 
 function computeMods(s) {
   const mods = s.rooms.map(cells => new Array(cells.length).fill(null));
   mods.room = s.rooms.map(() => null);
+  const supervisors = s.rooms.map(() => null);
   s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
     if (!c || c.t !== 'staff') return;
     const a = s.staff.find(x => x.id === c.sid);
     if (!a) return;
     const live = a.perks.filter(p => !dormant(s, p)), x = staffBoost(s, a); // perks and flaws of pressures that are off do nothing; a charter can make perks stronger or weaker
     for (const p of live) if (p.t === 'room') {
-      const R = mods.room[r] || (mods.room[r] = { air: 0, mains: 0, wear: 0, rust: 0, by: [] }), pm = p.m * x;
+      const pm = p.m * x;
+      if (namedRoomSpeed(p)) {
+        if (p.room === r && pm > (supervisors[r]?.m || 0)) supervisors[r] = { name: a.name, k: p.k, m: pm, room: true };
+        continue;
+      }
+      const R = mods.room[r] || (mods.room[r] = { air: 0, mains: 0, wear: 0, rust: 0, by: [] });
       if (pm > R[p.k]) { R[p.k] = pm; R.by = R.by.filter(b => b.k !== p.k).concat({ name: a.name, k: p.k, m: pm }); }
     }
     const near = live.filter(p => p.t !== 'room').concat(a.flaw && a.flaw.k !== 'wage' && !dormant(s, a.flaw) ? [a.flaw] : []);
@@ -1033,6 +1069,14 @@ function computeMods(s) {
       }
     }
   }));
+  supervisors.forEach((lead, r) => {
+    if (!lead) return;
+    s.rooms[r].forEach((c, i) => {
+      if (!c || !isMaker(c.t)) return;
+      const m = mods[r][i] || (mods[r][i] = noMods());
+      m.speed += lead.m; m.by.push(lead);
+    });
+  });
   for (const room of mods) for (const m of room) if (m) for (const k in CAPS) if (k in m) m[k] = Math.max(FLOOR[k] || 0, Math.min(CAPS[k], m[k]));
   // The charter's clauses on buildings come on top of staff, past their caps; nothing runs, sells or teaches below a tenth.
   const ch = charterNow(s).filter(onTile);
@@ -1151,7 +1195,7 @@ function newCell(t, d, extra) {
 /* ---------- discovery ---------- */
 const total = o => { let n = 0; for (const k in o) n += o[k]; return n; };
 const BOOKS = { study: 'study', make: 'made', sell: 'sales', jam: 'jammed', trip: 'tripped', scrub: 'scrubbed' }; // jam: seconds machines spent jammed; trip: trips; scrub: smog scrubbers took out, by kind
-const tally = (s, kind, item) => item === '*' ? total(s[BOOKS[kind]]) : s[BOOKS[kind]][item] || 0;
+const tally = (s, kind, item) => kind === 'seat' ? seatsOf(s) : item === '*' ? total(s[BOOKS[kind]]) : s[BOOKS[kind]][item] || 0;
 const clueMet = (s, t) => t.clue.every(([kind, item, n]) => tally(s, kind, item) >= n);
 /* 'done', 'open' (researchable), 'known' (clue met, earlier research missing), 'clue' (prerequisites done,
    clue not met yet) or 'hidden'. */

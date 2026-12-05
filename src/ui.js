@@ -1272,6 +1272,7 @@ const targetName = t => F.GROUPS.some(g => g[0] === t) ? gerund(t) : TARGET_NAME
 const points = m => Math.round(Math.abs(m) * F.PURITY_POINTS) + '%';
 /* A perk or flaw in words, for staff cards. A flaw's strength is below zero, which turns the words around. */
 function perkText(p) {
+  if (p.t === 'room' && p.k === 'speed') return tr(`+${pct(p.m)} speed for {purchaser/s} and {machine/s} in ${ROOMS[p.room].n} when placed there`);
   const t = tr(perkWords(p));
   return p.t === 'room' ? tr('Whole {room}: ') + t : FW.upperFirst(t);
 }
@@ -1937,6 +1938,7 @@ function renderTabs() {
 }
 const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
   intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in {tab:research} → {Upgrade/s}', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
+  talentnetwork: 'Moves 5% of applicants up one rarity',
   activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}' };
@@ -1959,7 +1961,10 @@ function clueLine([kind, item, n]) {
   const key = [kind, item, n].join('|'), have = Math.min(n, F.tally(S, kind, item));
   return el('div', { class: 'clue' },
     el('div', { class: 'row' }, item === '*' ? null : goodIcon(item, 20),
-      el('span', { class: 'grow' }, kind === 'jam' ? tr('Any {machine}') : item === '*' ? 'Any goods' : goodName(item), el('span', { class: 'dim' }, ' · ' + FW.word('clue', kind))),
+      el('span', { class: 'grow' }, kind === 'seat' ? FW.word('clue', kind) : [
+        kind === 'jam' ? tr('Any {machine}') : item === '*' ? 'Any goods' : goodName(item),
+        el('span', { class: 'dim' }, ' · ' + FW.word('clue', kind)),
+      ]),
       el('span', { class: 'tag', 'data-tally': key }, `${fmt(have)}/${fmt(n)}`)),
     el('div', { class: 'meter rp' }, el('i', { 'data-tally': key, style: `width:${pct(have / n)}` })));
 }
