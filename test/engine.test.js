@@ -841,6 +841,34 @@ test('tuning opens after a machine kind has run a while and speeds up every one 
   s.tune.smelter = F.tuneMax(s); assert(!F.buyTune(s, 'smelter').ok);
   assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).tune.smelter, F.tuneMax(s), 'saves keep fine tuning');
 });
+test('active tuning can be lowered and restored without buying levels again', () => {
+  const s = rich();
+  s.runs.smelter = F.TUNE.after;
+  s.tune.smelter = 6;
+  const raw = JSON.parse(JSON.stringify(s)); delete raw.tuneActive;
+  assert.strictEqual(F.activeTune(F.revive(raw), 'smelter'), 6, 'old saves start at their purchased level');
+  const money = s.money, cost = F.tuneCost(s, 'smelter'), other = F.craftRate(s, 'press', null);
+  for (const level of [-1, 0, 0.5, 7]) assert(!F.setTuneLevel(s, 'smelter', level).ok);
+  assert(F.setTuneLevel(s, 'smelter', 1).ok);
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(F.activeTune(back, 'smelter'), 1);
+  assert.strictEqual(back.tune.smelter, 6);
+  assert.strictEqual(F.tuneCost(back, 'smelter'), cost);
+  assert.strictEqual(F.craftRate(back, 'press', null), other);
+  assert.strictEqual(back.money, money);
+  dig(back, 0, 0, E); put(back, 1, 0, 'smelter', E); put(back, 2, 0, 'seller', 0);
+  const afterBuild = back.money;
+  near(F.project(back).sold.iron_ingot, 0.56, 0.03);
+  assert(F.setTuneLevel(back, 'smelter', 6).ok);
+  near(F.project(back).sold.iron_ingot, 0.86, 0.03);
+  assert.strictEqual(back.money, afterBuild);
+  assert(F.setTuneLevel(back, 'smelter', 1).ok);
+  assert(F.buyTune(back, 'smelter').ok);
+  assert.strictEqual(back.tune.smelter, 7);
+  assert.strictEqual(F.activeTune(back, 'smelter'), 1, 'buying a level keeps a lower active setting');
+  back.tune.smelter = F.TUNE.max + F.TUNE.fine;
+  assert(F.mastered(back, 'smelter'));
+});
 test('research and milestone bonuses apply to sales, speed and research', () => {
   const s = rich();
   assert(flat(F.bonuses(s)));
