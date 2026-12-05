@@ -178,6 +178,7 @@ const DICT = {
     dock3: ['Wide intake', 'Bulk intake', 'Great gates', 'Wide gates', 'Wide gates', 'Wide inlets', 'Wide doors', 'Wide accretion'],
     dock4: ['Open floor', 'Open deck', 'Open halls', 'Open stalls', 'Open ground', 'Open water', 'Open air', 'Open sky'],
     timing: ['Time and motion', 'Throughput sims', 'Hourglass study', 'Field notes', 'Growth records', 'Growth logs', 'Metronome', 'Light-travel time'],
+    activetune: ['Active tuning', 'Active tuning', 'Active tuning', 'Active tuning', 'Active tuning', 'Active tuning', 'Active tuning', 'Active tuning'],
     undo2: ['Second thoughts', 'Rollback', 'Second sight', 'Rethinking', 'Second looks', 'Safety stops', 'Retakes', 'Second looks'],
     retool: ['Retooling', 'Reconfiguring', 'Rebinding', 'Rearranging', 'Re-bedding', 'Re-rigging', 'Rewiring', 'Re-pointing'],
     retool2: ['Retooling II', 'Reconfiguring II', 'Rebinding II', 'Rearranging II', 'Re-bedding II', 'Re-rigging II', 'Rewiring II', 'Re-pointing II'],

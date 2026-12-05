@@ -595,6 +595,7 @@ const RESEARCH = [
   T('dock3', 38000000, ['dock2'], [['sell', '*', 100000]], { feature: 'intake3', machines: ['bigsell', 'biglab'] }),
   T('dock4', 120000000, ['dock3'], [['sell', '*', 400000]], { feature: 'intake4' }),
   T('timing', 960, ['logistics', 'shaping'], [['make', 'plate', 100]], { feature: 'ratios' }),
+  T('activetune', 2400, ['timing'], [['make', 'plate', 300]], { feature: 'activetune' }),
   T('undo2', 200000, ['timing'], [['make', '*', 20000]], { feature: 'undo2' }),
   T('retool', 6400, ['timing'], [['make', '*', 3000]], { feature: 'retool' }),
   T('retool2', 150000, ['retool', 'routing'], [['make', '*', 20000]], { feature: 'retool2' }), // 60K RP slowed the third room in the pacing model
@@ -2100,6 +2101,7 @@ function buyRepeat(s, id) {
 // Purchased levels still drive costs and Mastery. Only store an override when running below them.
 const activeTune = (s, t) => s.tuneActive?.[t] ?? (s.tune[t] || 0);
 function setTuneLevel(s, t, level) {
+  if (!feature(s, 'activetune')) return no('{Learn} {research:activetune} first');
   const bought = s.tune[t] || 0;
   if (!isMachine(t) || level < 1 || !int(level, bought)) return no('Choose a purchased tuning level');
   if (level === bought) delete s.tuneActive[t];
@@ -3436,6 +3438,8 @@ function revive(raw) {
   if (!Object.entries(s.tune).every(([t, n]) => (isMachine(t) || isScrubber(t)) && int(n, TUNE.max + TUNE.fine))) return null;
   s.tuneActive = counts(s.tuneActive) ? Object.fromEntries(Object.entries(s.tuneActive)
     .filter(([t, n]) => isMachine(t) && n >= 1 && int(n, (s.tune[t] || 0) - 1))) : {};
+  // Players who already slowed a machine kind keep the ability to adjust it.
+  if (Object.keys(s.tuneActive).length && !s.research?.activetune) s.research = { ...s.research, activetune: true };
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
