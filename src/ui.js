@@ -1642,7 +1642,7 @@ function renderInspector() {
       if (canTune || bought) { // the chosen level applies to every machine of this kind
         const all = MACHINES[c.t].n, max = F.tuneMax(S);
         kids.push(line(el('span', {}, `Tuned ${bought}/${max}`), el('span', { class: 'dim' }, `Applies to every ${all}`)));
-        if (bought) {
+        if (bought && F.feature(S, 'activetune')) {
           const active = F.activeTune(S, c.t);
           const level = el('select', { id: 'i-tuning', onchange: e => {
             if (result(F.setTuneLevel(S, c.t, Number(e.target.value)))) {
@@ -1937,6 +1937,7 @@ function renderTabs() {
 }
 const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
   intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl} open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in {tab:research} → {Upgrade/s}', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
+  activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
 const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}' };
 /* What a milestone or research gives, in words. */
@@ -2007,14 +2008,14 @@ function awayUpgrades() {
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
 function bookBody() {
-  const out = [], ratio = F.feature(S, 'ratios'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
+  const out = [], ratio = F.feature(S, 'ratios'), tunable = F.feature(S, 'activetune'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
   if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per {machine}. Somebody may yet work out how they fit together.'));
   else out.push(el('p', { class: 'dim' }, `Each {machine} at full speed, with your {research} and tuning. {Purchaser/a} delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
     const m = MACHINES[t], lvl = F.activeTune(S, t);
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${S.tune[t] ? ` · active tuning ${lvl}/${S.tune[t]}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${S.tune[t] ? ` · ${tunable ? 'active tuning' : 'tuned'} ${lvl}/${tunable ? S.tune[t] : F.tuneMax(S)}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
