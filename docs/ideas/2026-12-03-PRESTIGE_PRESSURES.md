@@ -71,3 +71,11 @@ Until now each mechanic was only ever played on top of every earlier one (wear a
 - [x] Words: "pressure(s)" and each pressure's `short` in every look; `tools/skin-check.js` clean.
 - [x] Tests: migration keeps every old save's mechanics; cap enforced; advancing only with the Hangar and a full set; give-up keeps the level; all staff and seats kept; a dormant perk survives a run without its pressure and works again after; each pressure alone runs and earns; seed and speed follow the level.
 - [x] Spec section (replacing "kept staff" in "Prestige"), README.
+
+## Future pressure idea — Per-machine tuning
+
+Proposed for a future expansion. In a run with this pressure, each machine purchases and applies its own tuning. Tuning one iron smelter leaves every other iron smelter at its own level. A new machine starts at base speed. After its first purchase, the player can freely select any active level from 1 through the highest level purchased for that machine.
+
+This gives players a reason to tune the bottleneck in each production line. The same kind of machine might run at level 6 in a long line with plenty of feed and at level 1 beside a slower downstream machine. The inspector should show both the active and highest purchased level for the selected machine.
+
+For the expansion design, decide what opens tuning, how per-machine prices scale, and how Mastery is earned under this pressure. Moving a machine should carry its tuning with it. Blueprint copies should start with fresh tuning so copying a layout keeps the placement pattern without duplicating purchased upgrades.

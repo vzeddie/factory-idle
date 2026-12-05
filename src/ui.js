@@ -1638,10 +1638,26 @@ function renderInspector() {
           el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the {belt} waits`)));
         else kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the {belt} waits`)));
       }
-      if (F.tuneOpen(S, c.t)) { // tuning is per kind: it speeds up every machine like this one
-        const lvl = S.tune[c.t] || 0, all = MACHINES[c.t].n;
-        kids.push(line(el('span', {}, `Tuned ${lvl}/${F.tuneMax(S)}`), el('span', { class: 'dim' }, lvl ? `+${pct(lvl * F.TUNE.step)} for every ${all}` : `Tuning speeds up every ${all}`)));
-        if (lvl < F.tuneMax(S)) {
+      const bought = S.tune[c.t] || 0, canTune = F.tuneOpen(S, c.t);
+      if (canTune || bought) { // the chosen level applies to every machine of this kind
+        const all = MACHINES[c.t].n, max = F.tuneMax(S);
+        kids.push(line(el('span', {}, `Tuned ${bought}/${max}`), el('span', { class: 'dim' }, `Applies to every ${all}`)));
+        if (bought) {
+          const active = F.activeTune(S, c.t);
+          const level = el('select', { id: 'i-tuning', onchange: e => {
+            if (result(F.setTuneLevel(S, c.t, Number(e.target.value)))) {
+              const focused = document.activeElement === e.target;
+              changed();
+              persist(false);
+              if (focused) $('i-tuning')?.focus({ preventScroll: true });
+            }
+          } }, Array.from({ length: bought }, (_, index) => {
+            const n = index + 1;
+            return el('option', { value: n, selected: n === active }, `Level ${n} (+${pct(n * F.TUNE.step)})`);
+          }));
+          kids.push(el('div', { class: 'row' }, el('label', { for: level.id }, 'Active tuning'), level));
+        }
+        if (canTune && bought < max) {
           const cost = F.tuneCost(S, c.t);
           actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.buyTune(S, c.t))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
         }
@@ -1995,10 +2011,10 @@ function bookBody() {
   if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per {machine}. Somebody may yet work out how they fit together.'));
   else out.push(el('p', { class: 'dim' }, `Each {machine} at full speed, with your {research} and tuning. {Purchaser/a} delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
-    const m = MACHINES[t], lvl = S.tune[t] || 0;
+    const m = MACHINES[t], lvl = F.activeTune(S, t);
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${lvl ? ` · tuned ${lvl}/${F.tuneMax(S)}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${S.tune[t] ? ` · active tuning ${lvl}/${S.tune[t]}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
