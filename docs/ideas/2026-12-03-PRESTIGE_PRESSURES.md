@@ -79,3 +79,11 @@ Proposed for a future expansion. In a run with this pressure, each machine purch
 This gives players a reason to tune the bottleneck in each production line. The same kind of machine might run at level 6 in a long line with plenty of feed and at level 1 beside a slower downstream machine. The inspector should show both the active and highest purchased level for the selected machine.
 
 For the expansion design, decide what opens tuning, how per-machine prices scale, and how Mastery is earned under this pressure. Moving a machine should carry its tuning with it. Blueprint copies should start with fresh tuning so copying a layout keeps the placement pattern without duplicating purchased upgrades.
+
+## Future pressure idea — Oversized
+
+In an Oversized run, existing nodes occupy more floor space. A one-square node takes two squares, a two-square node takes four, and a four-square node takes six. The larger footprints make players rethink fits, routing and connections in the same rooms.
+
+Possible footprints are 1×2, 2×2 and 2×3, respectively. Decide the shapes, port positions and treatment of any other footprint sizes during design.
+
+This is a selectable Pressure for existing nodes. [Megaworks](2026-12-02-EXPANSION_IDEAS.md) is the separate expansion idea for adding new large machines.
