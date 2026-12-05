@@ -208,6 +208,7 @@ const DICT = {
     testing: ['Stress testing', 'Simulation', 'Treatises', 'Cookbooks', 'Tree surveys', 'Heat-stress testing', 'Press features', 'Astrometry'],
     analytics: ['Systems analytics', 'Data archives', 'Codices', 'Almanacs', 'Management planning', 'Restoration planning', 'Biographies', 'All-sky mapping'],
     precision: ['Precision tooling', 'Nano-tooling', 'Masterwork', 'Master cooking', 'Precision sowing', 'Precision fragging', 'Perfect pitch', 'Precision optics'],
+    talentnetwork: ['Talent network', 'Talent network', 'Talent network', 'Talent network', 'Talent network', 'Talent network', 'Talent network', 'Talent network'],
     headhunting: ['Headhunting', 'Talent search', 'Town criers', 'Hiring fairs', 'Recruitment', 'Recruitment', 'Auditions', 'Fellowships'],
     drones: ['Drones', 'Scouts', 'Familiars', 'Picnics', 'Shelterbelts', 'Bommies', 'Singles', 'Comets'],
     robotics: ['Robotics', 'Androids', 'Golemcraft', 'Banquets', 'Woodland creation', 'Fringing reefs', 'EPs', 'Giant impacts'],
@@ -459,6 +460,7 @@ const DICT = {
     'speed:parts': ['Machinist', 'Fabber', 'Artificer', 'Baker', 'Grower', 'Grower', 'Guitarist', 'Nuclear physicist'],
     'speed:combine': ['Chemist', 'Synthesist', 'Alchemist', 'Cook', 'Breeder', 'Breeder', 'Mixer', 'Astrochemist'],
     'speed:assemble': ['Fitter', 'Integrator', 'Crafter', 'Caterer', 'Planter', 'Outplanter', 'Tour manager', 'Planetologist'],
+    'speed:room': ['Floor supervisor', 'Deck supervisor', 'Workshop overseer', 'Yard supervisor', 'Plot supervisor', 'Reef supervisor', 'Stage supervisor', 'Site supervisor'],
     'speed:any': ['Foreman|Foremen', 'Overseer', 'Taskmaster', 'Gaffer', 'Head gardener', 'Dive lead', 'Bandleader', 'Director'],
     'yield:buyer': ['Haggler', 'Prospector', 'Bargainer', 'Gleaner', 'Forager', 'Spawn spotter', 'Daydreamer', 'Comet hunter'],
     'yield:smelt': ['Metallurgist', 'Alloyist', 'Runesmith', 'Thresher', 'Seedsman|Seedsmen', 'Hatchery tech', 'Composer', 'Stellar modeller'],
@@ -592,6 +594,7 @@ const DICT = {
     sell: ['sell', 'sell', 'sell', 'sell', 'sell', 'sell', 'sell', 'sell'],
     jam: ['seconds jammed', 'seconds jammed', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stuck', 'seconds stalled'],
     trip: ['trips', 'faults', 'fizzles', 'balks', 'frosts', 'stalls', 'blown fuses', 'flickers'],
+    seat: ['{Seat} capacity', '{Seat} capacity', '{Seat} capacity', '{Seat} capacity', '{Seat} capacity', '{Seat} capacity', '{Seat} capacity', '{Seat} capacity'],
     scrub: ['smog scrubbed', 'radiation shielded', 'miasma warded', 'pests eaten', 'pests eaten', 'waste skimmed', 'noise soaked up', 'radiation deflected'],
   },
   // The tutorial: [title, text] for each card, in order.
