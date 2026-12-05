@@ -84,6 +84,12 @@ For the expansion design, decide what opens tuning, how per-machine prices scale
 
 In an Oversized run, existing nodes occupy more floor space. A one-square node takes two squares, a two-square node takes four, and a four-square node takes six. The larger footprints make players rethink fits, routing and connections in the same rooms.
 
-Possible footprints are 1×2, 2×2 and 2×3, respectively. Decide the shapes, port positions and treatment of any other footprint sizes during design.
+Possible footprints are 1×2, 2×2 and 2×3, respectively. Decide the shapes, default port positions and treatment of any other footprint sizes during design. Larger nodes can turn 90° when the footprint fits. Their input, output and waste ports rotate with the footprint while the icons stay upright. Retooling lets players move those ports as its research becomes available.
 
 This is a selectable Pressure for existing nodes. [Megaworks](2026-12-02-EXPANSION_IDEAS.md) is the separate expansion idea for adding new large machines.
+
+## Future pressure idea — Intake Limits
+
+Sellers and research buildings can accept only so many goods per second. Their open inputs share that building's intake rate. When goods arrive faster than it can accept them, they queue on the incoming belts and can back up the line.
+
+This makes selling or studying surplus goods a capacity choice. Players can spread a flow across multiple buildings or reduce upstream output. The inspector should show the intake rate and whether the building is at capacity. Set the rates and how they scale for larger buildings during balancing.
