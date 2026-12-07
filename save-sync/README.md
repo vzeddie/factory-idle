@@ -1,6 +1,6 @@
 # Foundry Floor save service
 
-This Cloudflare Worker stores the current factory save and hashes of its linked-device tokens. Pairing codes are single-use and expire after five minutes. Disconnecting the last device removes its hosted save. The service operator can read hosted saves.
+This Cloudflare Worker stores the current factory save and hashes of its linked-device tokens. Pairing codes are single-use and expire after five minutes. Disconnecting the last device removes its hosted save. A linked device can disconnect all other devices and invalidate the outstanding pairing invitation while keeping its own link. The service operator can read hosted saves.
 
 ## Deploy from Cloudflare
 
@@ -29,6 +29,6 @@ Change `SIGNUPS_PER_DAY` in `save-sync/wrangler.toml` to adjust the cap, then de
 ## Test locally
 
 1. In one terminal, run `npx wrangler@4 dev --config save-sync/wrangler.toml --port 8790 --var SAVE_ORIGIN:http://127.0.0.1:8791`.
-2. In another terminal, run `node save-sync/smoke-test.mjs`. It creates a disposable save and verifies pairing, stale-write rejection, and unlinking.
+2. In another terminal, run `node save-sync/smoke-test.mjs`. It creates a disposable save and verifies pairing, stale-write rejection, unlinking, and remote device revocation.
 
 To exercise the cap, start Wrangler with a fresh temporary state directory and add `--var SIGNUPS_PER_DAY:1 --persist-to /tmp/foundry-signup-test`. Run `node save-sync/smoke-test.mjs --signup-cap` against that instance. Use a new state directory each time to start with a fresh counter.

@@ -9,8 +9,8 @@ const hex = buffer => Array.from(new Uint8Array(buffer), n => n.toString(16).pad
 const secret = size => hex(crypto.getRandomValues(new Uint8Array(size)).buffer);
 const digest = async token => hex(await crypto.subtle.digest('SHA-256', bytes.encode(token)));
 const key = (value, length) => typeof value === 'string' && value.length === length && /^[a-f0-9]+$/.test(value);
-const paths = /^\/slots\/([a-f0-9]{32})\/(save|invite|join|unlink)$/;
-const methods = { GET: ['save'], PUT: ['save'], POST: ['invite', 'join', 'unlink'] };
+const paths = /^\/slots\/([a-f0-9]{32})\/(save|invite|join|unlink|revoke-others)$/;
+const methods = { GET: ['save'], PUT: ['save'], POST: ['invite', 'join', 'unlink', 'revoke-others'] };
 
 async function payload(request) {
   const reader = request.body?.getReader();
@@ -141,6 +141,11 @@ export class SaveSlot {
           const code = secret(16);
           this.sql.exec('INSERT OR REPLACE INTO invite VALUES (1, ?, ?)', code, Date.now() + PAIR_LIFETIME);
           return json({ code });
+        }
+        if (action === 'revoke-others') {
+          this.sql.exec('DELETE FROM devices WHERE token <> ?', hash);
+          this.sql.exec('DELETE FROM invite');
+          return json();
         }
         if (action === 'unlink') {
           this.sql.exec('DELETE FROM devices WHERE token = ?', hash);

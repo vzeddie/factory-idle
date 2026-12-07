@@ -81,15 +81,17 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           file="dist/factory-idle-$VERSION.html"
+          latest="dist/factory-idle.html"
+          cp "$file" "$latest"
           dev="dist/factory-idle-$VERSION-dev.html"
           bare="dist/factory-idle-$VERSION-bare.html"
           baredev="dist/factory-idle-$VERSION-bare-dev.html"
           if gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release upload "$VERSION" "$file" "$dev" "$bare" "$baredev" --clobber
+            gh release upload "$VERSION" "$file" "$latest" "$dev" "$bare" "$baredev" --clobber
           else
             jq -r --arg version "$VERSION" '.[] | select(.version == $version) | .body' \
               "$RUNNER_TEMP/factory-release-notes.json" > "$RUNNER_TEMP/factory-release-body.md"
-            gh release create "$VERSION" "$file" "$dev" "$bare" "$baredev" --title "$VERSION" --verify-tag --notes-file "$RUNNER_TEMP/factory-release-body.md"
+            gh release create "$VERSION" "$file" "$latest" "$dev" "$bare" "$baredev" --title "$VERSION" --verify-tag --notes-file "$RUNNER_TEMP/factory-release-body.md"
           fi
 
       # The APK comes last, so if its steps fail the HTML release is already out.

@@ -2632,6 +2632,8 @@ function aboutCard() {
     el('h2', {}, name), row('Version', VERSION), row('Commit', BUILD.commit), row('Released', BUILD.date), row('Build', BUILD.kind),
     meta && meta.first && row('This save', `made in ${meta.first.v} (${meta.first.commit})`),
     el('p', {}, el('a', { href: REPO, target: '_blank', rel: 'noopener' }, REPO.replace('https://', ''))),
+    el('p', {}, el('a', { href: REPO + '/releases/latest/download/factory-idle.html' }, 'Download the latest full HTML release')),
+    el('p', { class: 'dim' }, 'Foundry Floor was built largely with Anthropic Claude Code and OpenAI ChatGPT Codex. A human directed the game’s concepts, features, and ideas.'),
     el('p', { class: 'dim' }, 'Font: Jersey 15, SIL Open Font License 1.1.'),
     releaseNotes(),
     el('div', { class: 'row' },
