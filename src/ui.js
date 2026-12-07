@@ -379,6 +379,7 @@ function workProject() { // a few milliseconds of measuring per frame, so big fa
   hud();
 }
 function changed() {
+  deviceSync.mark();
   sim.refresh(); scheduleProject();
   renderRooms(); renderTools(); renderSheet(); renderContext(); renderInspector(); hud();
 }
@@ -2569,6 +2570,7 @@ function menuBody() {
     }, { class: 'danger' })));
   out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
+  out.push(...deviceSync.menu());
   out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
     btn('Show the tutorial again', () => { S.tut = 0; F.replayTips(S); persist(true); openPanel('floor'); goRoom(0); renderCoach(); })));
   const baks = backups();
@@ -2829,6 +2831,7 @@ function liveMeters() {
 
 /* ================= saving and time away ================= */
 const cloud = { doc: null, ready: false, busy: false, wrote: 0, unreadable: false };
+/*@@DEVICE_SYNC@@*/
 // Only a session someone is actually using writes to the account, so a forgotten tab can't overwrite newer play.
 let touched = 0;
 for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touched = Date.now(); }, true);
@@ -2848,10 +2851,12 @@ function readLocal() {
     return s;
   } catch (e) { return null; }
 }
-function persist(force) {
+function persist(force, leaving = false) {
   if (!S) return;
   const text = snap();
   try { localStorage.setItem(LOCAL, text); } catch (e) { /* storage may be blocked */ }
+  if (force && !leaving) deviceSync.mark();
+  deviceSync.push(text, leaving);
   if (cloud.ready && !cloud.busy && Date.now() - touched < 180000 && (force || Date.now() - cloud.wrote > 60000)) {
     cloud.busy = true; cloud.wrote = Date.now();
     cloud.doc.set({ save: text, at: S.lastSeen }).catch(() => { /* retried on the next interval */ }).finally(() => { cloud.busy = false; });
@@ -2886,7 +2891,7 @@ function adopt(next, withAway) {
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
   applySkin(); scheduleProject(50);
-  if (!S.chosen) skinPicker(); // a new factory picks its look first
+  if (!S.chosen && !deviceSync.pairing()) skinPicker(); // a new factory picks its look first
   else if (F.held(S)) toCharters();
 }
 const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
@@ -3083,8 +3088,8 @@ function frame(now) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { ui.paused = false; hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true); return; }
-  if (!cloud.ready) return;
+  if (document.hidden) { ui.paused = false; hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true, true); return; }
+  if (!cloud.ready) return deviceSync.pull();
   syncing = true; // check whether another device played while this one was in the background
   try {
     const remote = await Promise.race([readCloud(), new Promise(res => setTimeout(() => res(null), 3000))]);
@@ -3092,7 +3097,9 @@ document.addEventListener('visibilitychange', async () => {
   } catch (e) { /* keep playing from this device's copy */ }
   syncing = false;
 });
-window.addEventListener('pagehide', () => persist(true));
+window.addEventListener('pagehide', () => persist(true, true));
+window.addEventListener('pageshow', e => { if (e.persisted) void deviceSync.pull(); });
+window.addEventListener('online', () => { if (S && !document.hidden) void deviceSync.pull(); });
 $('speed').addEventListener('click', cycleSpeed);
 $('pause').addEventListener('click', togglePause);
 $('warnoff').addEventListener('click', () => { setting('warn', true); toast('Warnings on the {floor} are back on'); });
@@ -3100,6 +3107,7 @@ $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('unjam').addEventListener('click', () => { // free, by hand: throws away what was in each jammed machine
   const res = F.clearJams(S, ui.room);
+  if (res.n) deviceSync.mark();
   toast(res.n ? `Cleared ${res.n} ${res.n === 1 ? 'jam' : 'jams'}; threw away ${res.goods} ${res.goods === 1 ? 'good' : 'goods'}` : 'No jams here');
   hud();
 });
@@ -3123,6 +3131,7 @@ async function start(hot) {
   const remote = await Promise.race([pending, new Promise(res => setTimeout(() => res(null), 2500))]);
   const booted = local ? local.lastSeen : 0; // read before catching up moves it to now
   adopt(remote && (!local || remote.lastSeen > local.lastSeen) ? remote : local || fresh(), true);
+  void deviceSync.start();
   persist(false); backup(); // a backup of the factory as it opened, before anything changes
 
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });

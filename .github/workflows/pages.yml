@@ -52,7 +52,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
+          SAVE_SYNC_URL: ${{ vars.SAVE_SYNC_URL || (github.repository == 'vzeddie/factory-idle' && 'https://foundry-floor-save-sync.vzeddie.workers.dev') || '' }}
         run: |
+          if [ -n "$SAVE_SYNC_URL" ] && [ "$SAVE_SYNC_URL" != off ]; then
+            if curl --fail --silent --show-error --max-time 10 --output /dev/null --dump-header "$RUNNER_TEMP/save-sync-headers" \
+              -X OPTIONS -H "Origin: https://${GITHUB_REPOSITORY_OWNER,,}.github.io" \
+              -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' "${SAVE_SYNC_URL%/}/slots" &&
+              grep -Fqi "access-control-allow-origin: https://${GITHUB_REPOSITORY_OWNER,,}.github.io" "$RUNNER_TEMP/save-sync-headers"; then
+              echo "Save Worker accepted the Pages origin."
+            else
+              echo "::warning::The save Worker did not accept the Pages preflight."
+            fi
+          fi
           node tools/release-notes.js "$VERSION" > "$RUNNER_TEMP/factory-release-notes.json"
           node build.js "$VERSION" --notes "$RUNNER_TEMP/factory-release-notes.json"
           mkdir site

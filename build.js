@@ -9,6 +9,10 @@ const args = process.argv.slice(2), outAt = args.indexOf('--out');
 const outDir = outAt >= 0 ? path.resolve(args.splice(outAt, 2)[1]) : path.join(__dirname, 'dist');
 const notesAt = args.indexOf('--notes');
 const notes = notesAt < 0 ? [] : JSON.parse(fs.readFileSync(args.splice(notesAt, 2)[1], 'utf8'));
+const syncEndpoint = process.env.SAVE_SYNC_URL;
+const syncUrl = syncEndpoint && syncEndpoint !== 'off' ? new URL(syncEndpoint) : null;
+if (syncUrl && ((syncUrl.protocol !== 'https:' && !(syncUrl.protocol === 'http:' && syncUrl.hostname === '127.0.0.1')) ||
+  syncUrl.href !== syncUrl.origin + '/')) throw new Error('SAVE_SYNC_URL must be an HTTPS origin or a loopback development origin');
 const version = args[0] || process.env.VERSION || 'dev';
 if (!/^(dev|v\d+\.\d+(\.\d+)?)$/.test(version)) throw new Error(`Bad version "${version}": expected vX.Y.Z`); // vX.Y: an old tag rebuilt
 // Which commit and day this is, for the About screen and the saves. Rebuilding one commit gives the same file.
@@ -69,10 +73,15 @@ function page(dev, bare) {
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
   const art = (bare ? ART.slice(0, 1) : ART).map(f => script(f));
   art.push(script('art-pins.js', looks('art-pins.js', bare, () => '')));
+  if (syncUrl && !dev) art.push(script('vendor/qrcode-generator.js', '/*\n' + read('vendor/qrcode-generator.LICENSE') + '*/\n' + read('vendor/qrcode-generator.js')));
   html = fill(html, '/*@@ART@@*/', art.join('\n'));
   const kind = [bare && 'bare', dev && 'dev'].filter(Boolean).join(' ') || 'release';
   let ui = fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off');
   for (const [k, v] of [['COMMIT', commit + (dirty ? '-dirty' : '')], ['DATE', date], ['KIND', kind]]) ui = fill(ui, `@@${k}@@`, v);
+  const sync = syncUrl && !dev
+    ? fill(script('device-sync.js'), '/*@@SAVE_SYNC_URL@@*/ null', JSON.stringify(syncUrl.origin))
+    : 'const deviceSync = { mark() {}, menu: () => [], pairing: () => false, pull() {}, push() {}, start() {} };';
+  ui = fill(ui, '/*@@DEVICE_SYNC@@*/', sync);
   // Keep release text inert inside the inline script, even when it contains HTML.
   ui = fill(ui, '/*@@RELEASE_NOTES@@*/ []', JSON.stringify(notes).replaceAll('<', '\\u003c'));
   html = fill(html, '/*@@UI@@*/', ui);
