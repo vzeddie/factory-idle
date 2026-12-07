@@ -1,6 +1,7 @@
 const MAX_SAVE = 512 * 1024;
 const PAIR_LIFETIME = 5 * 60 * 1000;
 const MAX_DEVICES = 16;
+const UTC_DAY_MS = 24 * 60 * 60 * 1000;
 const JSON_HEADERS = { 'Cache-Control': 'no-store' };
 const json = (data = {}, status = 200) => Response.json(data, { status, headers: JSON_HEADERS });
 const bytes = new TextEncoder();
@@ -62,12 +63,56 @@ export default {
     if (!(await env.REQUEST_LIMIT.limit({ key: ip })).success ||
       (create && !(await env.CREATE_LIMIT.limit({ key: ip })).success)) return respond(json({}, 429));
 
-    const slot = create ? secret(16) : match[1], action = create ? 'create' : match[2];
+    if (!create) {
+      const [, slot, action] = match;
+      const stub = env.SAVES.get(env.SAVES.idFromName(slot));
+      return respond(await stub.fetch(new Request('https://save-slot/' + action, request)));
+    }
+
+    let body;
+    try { body = await payload(request); } catch (error) {
+      if (error instanceof RangeError) return respond(json({}, 413));
+      throw error;
+    }
+    if (!validSave(body?.save)) return respond(json({}, 400));
+
+    const quota = env.SIGNUP_QUOTA.get(env.SIGNUP_QUOTA.idFromName('daily-signups'));
+    const reservation = await quota.fetch('https://signup-quota/', { method: 'POST' }).catch(() => json({}, 503));
+    if (!reservation.ok) return respond(reservation);
+
+    const slot = secret(16);
     const stub = env.SAVES.get(env.SAVES.idFromName(slot));
-    const response = await stub.fetch(new Request('https://save-slot/' + action, request));
-    return respond(create && response.ok ? json({ slot, ...await response.json() }, 201) : response);
+    const response = await stub.fetch('https://save-slot/create', {
+      method: 'POST', body: JSON.stringify({ save: body.save }),
+    });
+    return respond(response.ok ? json({ slot, ...await response.json() }, 201) : response);
   },
 };
+
+// Every Worker location shares this one object's counter. Replace yesterday's count on the first signup of a new UTC day.
+export class SignupQuota {
+  constructor(ctx, env) {
+    this.limit = /^\d+$/.test(env.SIGNUPS_PER_DAY) ? Number(env.SIGNUPS_PER_DAY) : NaN;
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS daily_signups (id INTEGER PRIMARY KEY, day INTEGER NOT NULL, used INTEGER NOT NULL)');
+  }
+
+  fetch(request) {
+    if (request.method !== 'POST') return json({}, 405);
+    if (!Number.isSafeInteger(this.limit)) return json({}, 503);
+    if (this.limit === 0) return json({ code: 'signup_cap' }, 429);
+    const day = Math.floor(Date.now() / UTC_DAY_MS);
+    // The check and increment are one SQLite statement, including when two locations try to take the last slot.
+    const result = this.sql.exec(`
+      INSERT INTO daily_signups (id, day, used) VALUES (1, ?, 1)
+      ON CONFLICT(id) DO UPDATE SET day = excluded.day,
+        used = CASE WHEN daily_signups.day = excluded.day THEN daily_signups.used + 1 ELSE 1 END
+      WHERE daily_signups.day < excluded.day OR (daily_signups.day = excluded.day AND daily_signups.used < ?)
+      RETURNING used
+    `, day, this.limit);
+    return result.toArray().length ? new Response(null, { status: 204 }) : json({ code: 'signup_cap' }, 429);
+  }
+}
 
 export class SaveSlot {
   constructor(ctx) {
