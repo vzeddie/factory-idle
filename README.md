@@ -6,6 +6,8 @@ A phone-first idle factory game about layout optimization and discovery. Purchas
 
 The easiest way: open <https://vzeddie.github.io/factory-idle/>. Every push to `main` updates it, and your save stays in that browser across updates. (Needs Settings → Pages → Source set to *GitHub Actions* once.)
 
+Use **Menu → Sync save** to optionally upload your latest factory and link another device with a one-time QR invitation. The game checks for newer saves when you return. [Cloud save setup](save-sync/README.md)
+
 Or download a file:
 
 Download `factory-idle-vX.Y.Z.html` from the latest release and open it in a browser. Progress is saved in that browser; **Menu → Copy save code** backs it up or moves it to another device. Browsers may treat each downloaded file separately, so copy the code before switching to a newer version.
