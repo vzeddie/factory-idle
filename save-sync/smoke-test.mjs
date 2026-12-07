@@ -52,7 +52,22 @@ assert.equal(conflict.revision, 2);
 await request(path + '/unlink', 'POST', 200, { token: paired.token });
 await request(path + '/save', 'GET', 401, { token: paired.token });
 assert.equal((await request(path + '/save', 'GET', 200, { token: original.token })).save, save(2));
+const linkAnother = async () => {
+  const { code } = await request(path + '/invite', 'POST', 200, { token: original.token });
+  return request(path + '/join', 'POST', 201, { data: { code } });
+};
+const otherDevices = [await linkAnother(), await linkAnother()];
+const { code: pending } = await request(path + '/invite', 'POST', 200, { token: original.token });
+await request(path + '/revoke-others', 'POST', 401, { token: paired.token });
+await request(path + '/revoke-others', 'POST', 200, { token: original.token });
+for (const other of otherDevices) {
+  await request(path + '/save', 'GET', 401, { token: other.token });
+}
+await request(path + '/join', 'POST', 404, { data: { code: pending } });
+assert.equal((await request(path + '/save', 'GET', 200, { token: original.token })).save, save(2));
+assert.equal((await linkAnother()).save, save(2));
+await request(path + '/revoke-others', 'POST', 200, { token: original.token });
 await request(path + '/unlink', 'POST', 200, { token: original.token });
 await request(path + '/save', 'GET', 401, { token: original.token });
-console.log('Save sync pairing, stale-write protection and unlinking passed.');
+console.log('Save sync pairing, stale-write protection, unlinking and device revocation passed.');
 if (checkCap) console.log('The last signup slot was granted once and linked devices still worked at the cap.');

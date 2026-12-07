@@ -81,7 +81,7 @@ const deviceSync = (() => {
       const message = {
         400: 'The save could not be accepted. A save must be under 512 KiB.',
         401: 'This device’s link has expired or been removed.',
-        404: 'That pairing link has expired or has already been used.',
+        404: path.endsWith('/join') ? 'That pairing link has expired or has already been used.' : 'This sync action is unavailable right now.',
         413: 'The save is too large for sync.',
         429: 'Sync limit reached. Try again in a minute.',
       }[response.status];
@@ -95,19 +95,17 @@ const deviceSync = (() => {
   async function task(work, quiet = false) {
     if (busy) return;
     busy = Promise.resolve().then(work);
-    let changedStatus = false;
     if (!quiet) render();
     try {
       await busy;
-      changedStatus = !!error;
       error = '';
     } catch (e) {
+      if (e.status === 401 && link) forgetLink();
       error = e.status ? e.message : 'Sync could not finish. Your progress is saved on this device.';
-      changedStatus = true;
       if (!quiet) toast(error);
     } finally {
       busy = null;
-      if (!quiet || changedStatus) render();
+      render();
     }
   }
 
@@ -121,7 +119,6 @@ const deviceSync = (() => {
     remember({ ...record, revision: data.revision, dirty: false });
     conflict = null;
     synced = Date.now();
-    render();
   }
 
   function receive(data) {
@@ -129,7 +126,6 @@ const deviceSync = (() => {
     if (link.dirty) {
       if (!conflict) toast('Two devices changed this save. Open Menu to choose which version to keep.');
       conflict = data;
-      render();
     } else apply(data, link, true);
   }
 
@@ -143,7 +139,6 @@ const deviceSync = (() => {
         const data = await request(slotPath(link.slot, 'save'), 'GET', undefined, link.token);
         receive(data);
         synced = Date.now();
-        render();
       }, true);
     } finally {
       checking = false;
@@ -160,7 +155,6 @@ const deviceSync = (() => {
     conflict = null;
     synced = Date.now();
     sent = synced;
-    if (!leaving) render();
   }
 
   function push(text, leaving) {
@@ -207,14 +201,36 @@ const deviceSync = (() => {
     });
   }
 
+  function forgetLink() {
+    try { remember(null); } catch { link = null; }
+    conflict = null;
+    synced = sent = attempted = 0;
+  }
+
   function disconnect() {
     void task(async () => {
       try { await request(slotPath(link.slot, 'unlink'), 'POST', undefined, link.token); }
       catch (e) { if (e.status !== 401) throw e; }
-      remember(null);
-      conflict = null;
-      synced = sent = attempted = 0;
+      forgetLink();
     });
+  }
+
+  function disconnectOthers() {
+    const record = link;
+    const modal = $('modal'), close = () => { modal.hidden = true; renderCoach(); };
+    modal.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Disconnect all other devices' },
+      el('h2', {}, 'Disconnect all other devices?'),
+      el('p', {}, 'This device stays linked. Other devices keep their local saves and need to pair again. Any unused pairing invitation will expire.'),
+      el('div', { class: 'row wrap' }, btn('Cancel', close), btn('Disconnect other devices', async () => {
+        close();
+        if (busy) await busy.catch(() => {});
+        if (!link || link.token !== record.token) return;
+        void task(async () => {
+          await request(slotPath(record.slot, 'revoke-others'), 'POST', undefined, record.token);
+          toast('All other devices disconnected.');
+        });
+      }, { class: 'danger' }))));
+    modal.hidden = false;
   }
 
   function showInvite(url) {
@@ -246,7 +262,8 @@ const deviceSync = (() => {
   function menu() {
     if (!enabled()) return [];
     const button = (text, fn) => btn(text, fn, { disabled: !!busy });
-    const out = [el('h3', { id: 'save-sync-heading' }, 'Sync save')];
+    const out = [el('h3', { id: 'save-sync-heading' }, 'Sync save'),
+      el('p', { class: 'dim' }, 'Cloud save sync is optional. This sends your save file to an external service and requires an internet connection. The rest of the game runs locally. The service operator can read hosted saves.')];
     if (error) out.push(el('p', { class: 'dim', role: 'status' }, error));
     if (!link && pendingPair) out.push(
       el('p', {}, 'Link this device and replace its current factory with the synced save? The current factory will be kept in Backups.'),
@@ -257,11 +274,10 @@ const deviceSync = (() => {
         else if (S.owed > 0) awayCard();
         else if (F.held(S)) toCharters();
       })));
-    else if (!link) out.push(
-      el('p', { class: 'dim' }, 'Sync uploads this factory to the game’s save service. The service operator can read hosted saves. You can still play offline.'),
-      button('Enable sync', enable));
+    else if (!link) out.push(button('Enable sync', enable));
     else {
-      out.push(el('p', { class: 'dim' }, busy ? 'Syncing…' : synced ? 'Last synced ' + ago(synced).toLowerCase() : 'This device is linked.'));
+      const status = busy ? 'Syncing…' : conflict ? 'Sync paused' : synced ? 'Last synced ' + ago(synced).toLowerCase() : 'This device is linked.';
+      out.push(el('p', { class: 'dim', id: 'save-sync-status', role: 'status' }, status));
       if (conflict) {
         const choose = remote => {
           if (!armed(remote ? 'sync-remote' : 'sync-local')) {
@@ -273,7 +289,9 @@ const deviceSync = (() => {
         out.push(el('p', {}, 'Two devices made changes. Select the version to keep, then tap it again to confirm.'),
           el('div', { class: 'row wrap' }, button('Keep this device’s save', () => choose(false)), button('Use synced save', () => choose(true))));
       }
-      out.push(el('div', { class: 'row wrap' }, button('Link another device', invite), button('Disconnect this device', disconnect)));
+      out.push(el('div', { class: 'row wrap' },
+        button('Link another device', invite), button('Disconnect this device', disconnect),
+        button('Disconnect all other devices except this one', disconnectOthers)));
     }
     return out;
   }
