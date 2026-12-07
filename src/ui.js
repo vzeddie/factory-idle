@@ -32,7 +32,6 @@ const ui = {
   ports: stored('ports') !== '0',
   warn: stored('warn') !== '0',
   look: false, // the Menu's Look sub-panel is open
-  access: false, // the Menu's Accessibility sub-panel is open
   menuLeft: stored('menuleft') === '1', // wide screens: the menu column on the left
   // Accessibility, for this device: text size, goods (and buildings) drawn plain, and calm animations.
   text: stored('text', 'normal'),
@@ -1156,7 +1155,7 @@ function drawBp(g, bp, x0, y0, alpha) {
     }
   }
 }
-/* A small picture of a blueprint, for telling them apart in the Menu. */
+/* A small picture of a blueprint, for telling them apart in the Journal. */
 function bpPreview(bp, box = 72) {
   const k = Math.min(box / (bp.w * T), box / (bp.h * T), 1);
   const c = el('canvas', { width: bp.w * T, height: bp.h * T, class: 'bp-preview', 'aria-hidden': 'true' });
@@ -1186,11 +1185,11 @@ function saveBps(list) { try { localStorage.setItem(BP_KEY, JSON.stringify(list)
 function saveArea() {
   const bp = F.capture(S, ui.area.r, ui.area), list = loadBps();
   if (!bp.cells.length) return toast('Nothing to save here');
-  if (list.length >= F.bpCap(S)) return toast(`All ${F.bpCap(S)} blueprint slots are full. Delete one in the Menu.`);
+  if (list.length >= F.bpCap(S)) return toast(`All ${F.bpCap(S)} blueprint slots are full. Delete one in Journal → Blueprints.`);
   let n = list.length + 1;
   while (list.some(b => b.name === 'Blueprint ' + n)) n++;
   list.push({ name: 'Blueprint ' + n, bp });
-  if (saveBps(list)) { toast(`Saved as Blueprint ${n}. Rename it in the Menu.`); buzz(); }
+  if (saveBps(list)) { toast(`Saved as Blueprint ${n}. Rename it in Journal → Blueprints.`); buzz(); }
 }
 function deleteArea() {
   if (!armed('area')) return renderContext();
@@ -1928,7 +1927,7 @@ function openPanel(id) {
   hideTip();
   if (ui.panel === 'research' && id !== 'research') ui.fresh.clear(); // new ideas have been seen
   if (id === 'journal') ui.jping = false;
-  ui.panel = id === 'floor' ? null : id; ui.look = false; ui.access = false; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
+  ui.panel = id === 'floor' ? null : id; ui.look = false; ui.sel = null; ui.stroke = null; ui.arm = null; ui.menu = null;
   renderInspector(); renderSheet(); renderTools(); renderPanel(); $('pbody').scrollTop = 0; renderTabs();
 }
 function renderTabs() {
@@ -2218,7 +2217,7 @@ function prestigeModal(force = false) {
 /* Before the floor is cleared: a nudge to save the layouts worth keeping as blueprints, which come along. */
 function bpNote() {
   const n = loadBps().length, cap = F.bpCap(S), next = F.bpCap(F.newState());
-  const review = () => { $('modal').hidden = true; openPanel('menu'); const h = $('blueprints'); if (h) h.scrollIntoView({ block: 'start' }); };
+  const review = () => { $('modal').hidden = true; ui.jtab = 'blueprints'; openPanel('journal'); };
   return el('div', { class: 'card' },
     el('b', {}, 'Like a layout? Save it first.'),
     el('p', { class: 'dim' }, `Blueprints come along (${n} of ${cap} slots used). With the Move tool, drag an area and tap Save. ` +
@@ -2226,7 +2225,7 @@ function bpNote() {
       (cap > next ? ` The next run starts with ${next} slots again: every blueprint stays and still places, but saving new ones waits until there are fewer than ${next}.` : '')),
     el('div', { class: 'row' },
       n < cap ? btn('Save some first', () => { $('modal').hidden = true; openPanel('floor'); setTool('move'); toast('Drag an area, then tap Save'); }) : null,
-      n ? btn('Review them', review) : null));
+      n ? btn('Review blueprints', review) : null));
 }
 function startOver(pressures, force) {
   const res = F.prestige(S, pressures, Date.now(), force);
@@ -2465,7 +2464,6 @@ function snap() {
   S.meta = { v: VERSION, commit: BUILD.commit, saved: Date.now(), first: (S.meta && S.meta.first) || { v: VERSION, commit: BUILD.commit } };
   return JSON.stringify(S);
 }
-const encode = () => 'FF1:' + btoa(unescape(encodeURIComponent(snap())));
 function decode(code) {
   const m = code.trim().match(/^FF1:([A-Za-z0-9+/=]+)$/);
   if (!m) return null;
@@ -2517,58 +2515,80 @@ function setting(k, on) {
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
   if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on === true ? '1' : on === false ? '0' : on); } catch (e) { /* kept for this session only */ }
-  renderPanel(); hud();
+  refreshSetting(k); hud();
 }
-const onOff = (k, text) => [el('p', { class: 'dim' }, text), el('div', { class: 'row' },
-  btn('Off', () => setting(k, false), { class: 'chip', 'aria-pressed': String(!ui[k]) }),
-  btn('On', () => setting(k, true), { class: 'chip', 'aria-pressed': String(ui[k]) }))];
-/* Menu → Accessibility: the settings about seeing and reading the game. */
-function accessBody() {
-  const out = [el('div', { class: 'row' }, btn('‹ Back', () => { ui.access = false; renderPanel(); $('pbody').scrollTop = 0; })), el('h3', {}, 'Accessibility'),
-    el('p', { class: 'dim' }, 'Text size: the menus, buttons, screens and messages. The {floor} zooms by itself.'),
-    el('div', { class: 'row' }, ...Object.keys(TEXT).map(t => btn(t[0].toUpperCase() + t.slice(1), () => setting('text', t), { class: 'chip', 'aria-pressed': String(ui.text === t) }))),
-    ...onOff('plain', 'Plain goods: every good drawn as a plain shape in a dull colour, the same in every look. The shape is how far along the chain it is (square: {raw} and waste, then circle, then diamond, and hexagon for the last goods) and a pattern tells goods of one shape apart without colour. Buildings become plain blocks, labelled with the start of their names.'),
-    ...onOff('calm', 'Calm animations: {belt/s}, {machine/s}, coins and sparks move at their first-run speed, whatever the game speed and bonuses. Goods on {belt/s} keep their real speed; while that is over three times the first-run speed, only every 2nd, 4th… good is drawn, each standing for several.'),
-    ...onOff('ports', 'Arrows on buildings: the arrowheads on their edges that show where goods go in and come out.'),
-    ...onOff('warn', 'Warnings on the {floor}: the marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong.'),
-    el('p', { class: 'dim' }, 'Interface: Compact is the build bar and menus as they have always been. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}): {tool:build} opens every building in a large window (hold one to read about it), and inspecting a tile opens it large too, with big side pickers.'),
-    el('div', { class: 'row' }, btn('Compact', () => setting('modals', false), { class: 'chip', 'aria-pressed': String(!ui.modals) }), btn('Modals', () => setting('modals', true), { class: 'chip', 'aria-pressed': String(ui.modals) }))];
-  if (WIDE.matches) out.push(el('p', { class: 'dim' }, 'Menu side: on a wide screen, which side of the {floor} the tools, menus and screens sit.'), el('div', { class: 'row' },
-    btn('Left', () => setting('menuLeft', true), { class: 'chip', 'aria-pressed': String(ui.menuLeft) }),
-    btn('Right', () => setting('menuLeft', false), { class: 'chip', 'aria-pressed': String(!ui.menuLeft) })));
-  return out;
+function refreshSetting(k) {
+  const selector = `[data-setting-control="${k}"]`;
+  const focused = document.activeElement?.matches(selector);
+  renderPanel();
+  if (focused) $('pbody').querySelector(selector)?.focus({ preventScroll: true });
+}
+function settingHelp(name, description) {
+  const picker = $('settings-help');
+  picker.replaceChildren(el('div', { class: 'card' },
+    el('h2', { id: 'settings-help-title' }, name), el('p', {}, description),
+    el('div', { class: 'row' }, btn('Close', () => picker.close(), { class: 'primary grow' }))));
+  picker.showModal();
+}
+function settingRow(name, summary, description, control) {
+  return el('div', { class: 'setting-row card' },
+    el('div', { class: 'setting-copy' },
+      el('h4', {}, name, btn('i', () => settingHelp(name, description), {
+        class: 'tip-i setting-info', 'aria-label': `About ${name}`, 'aria-haspopup': 'dialog',
+      })),
+      el('p', { class: 'dim' }, summary)),
+    control);
+}
+function settingSwitch(k, name, on, change, disabled = false) {
+  return btn(on ? 'On' : 'Off', () => change(!on), {
+    class: 'chip setting-switch' + (on ? ' primary' : ''), role: 'switch', 'aria-checked': String(on),
+    'aria-label': name, 'data-setting-control': k, disabled,
+  });
+}
+function settingChoices(k, name, choices) {
+  return el('select', { class: 'setting-choice', 'aria-label': name, 'data-setting-control': k,
+    onchange: e => setting(k, choices.find(([id]) => String(id) === e.currentTarget.value)[0]),
+  }, choices.map(([id, label]) => el('option', { value: String(id), selected: ui[k] === id }, label)));
+}
+function settingsBody() {
+  const toggle = (k, name, summary, description) =>
+    settingRow(name, summary, description, settingSwitch(k, name, ui[k], on => setting(k, on)));
+  const earned = F.feature(S, 'liftsale'), portals = F.MILESTONES.find(m => m.id === 'portals');
+  const liftSale = 'Each {build:lift/l} costs one cent less when this setting is on.';
+  const liftUnlock = `Earn ${portals.n} to unlock this setting.`;
+  return [
+    toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
+      'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
+    settingRow('Text size', 'Resize menus and messages.', 'Changes the size of menus, buttons, screens and messages. The {floor} zooms independently.',
+      settingChoices('text', 'Text size', Object.keys(TEXT).map(t => [t, FW.upperFirst(t)]))),
+    toggle('plain', 'Plain goods', 'Use shapes and patterns for goods.',
+      'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
+    toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
+      '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
+    toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
+      'Shows arrowheads on building edges so you can see where goods go in and come out.'),
+    toggle('warn', 'Warnings on the {floor}', 'Show warning marks and indicators.',
+      'Shows marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong when the warnings are hidden.'),
+    settingRow('Interface', 'Choose Compact or Modals.',
+      'Compact keeps the build bar and menus on screen. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}). {Tool:build} opens every building in a large window. Hold a building to read about it. Inspecting a tile opens it large too, with big side pickers.',
+      settingChoices('modals', 'Interface', [[false, 'Compact'], [true, 'Modals']])),
+    WIDE.matches && settingRow('Menu side', 'Place tools and menus left or right.',
+      'On a wide screen, chooses which side of the {floor} the tools, menus and screens sit on.',
+      settingChoices('menuLeft', 'Menu side', [[true, 'Left'], [false, 'Right']])),
+    settingRow('{Build:lift} sale', earned ? liftSale : liftUnlock, earned ? liftSale : liftSale + ' ' + liftUnlock,
+      settingSwitch('sale', '{Build:lift} sale', F.onSale(S), on => {
+        S.sale = on; changed(); refreshSetting('sale');
+      }, !earned)),
+  ];
 }
 function menuBody() {
   if (ui.look) return lookBody();
-  if (ui.access) return accessBody();
   const out = DEV ? devBody() : [];
-  out.push(el('h3', {}, 'Settings'),
-    ...onOff('heldMeters', 'Goods held in {machine/s}: when on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
-    el('div', { class: 'row' }, btn('Accessibility ›', () => { ui.access = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
-  // The lift sale lives in the save, as prices do; greyed until this run has earned it.
-  const earned = F.feature(S, 'liftsale'), portals = F.MILESTONES.find(m => m.id === 'portals');
-  out.push(el('p', { class: 'dim' }, earned ? '{Build:lift} sale: every {build:lift/l} costs a cent less.' : `{Build:lift} sale: earn ${portals.n} first.`), el('div', { class: 'row' },
-    btn('Off', () => { S.sale = false; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(earned && !F.onSale(S)) }),
-    btn('On', () => { S.sale = true; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(F.onSale(S)) })));
+  out.push(el('h3', {}, 'Settings'), ...settingsBody());
   if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
-  const area = el('textarea', { id: 'savecode', 'aria-label': 'Save code', placeholder: 'Save code' });
-  out.push(el('h3', {}, 'Your save'), el('p', { class: 'dim', id: 'savewhere' }, saveWhere()), area, el('div', { class: 'row' },
-    btn('Copy save code', () => {
-      area.value = encode(); area.select();
-      (navigator.clipboard ? navigator.clipboard.writeText(area.value) : Promise.reject()).then(() => toast('Save code copied'), () => toast('Select the code and copy it'));
-    }),
-    btn('Load code', () => {
-      const next = decode(area.value);
-      if (!next) return toast('That isn’t a valid save code');
-      if (!armed('load')) return toast('Tap Load code again to replace this {factory}');
-      next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    }),
-    btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
-      if (!armed('reset')) return renderPanel();
-      const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    }, { class: 'danger' })));
-  out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
+  out.push(el('h3', {}, 'Save file'),
+    (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
   out.push(...deviceSync.menu());
   out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
@@ -2584,11 +2604,19 @@ function menuBody() {
       if (!next) return toast('That backup can’t be read');
       backup(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor'); toast('Backup restored');
     })))));
+  out.push(el('div', { class: 'row' }, btn(FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '') + ' · About', aboutCard)),
+    el('div', { class: 'row' }, btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
+      if (!armed('reset')) return renderPanel();
+      const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
+    }, { class: 'danger grow' })));
+  return out;
+}
+function blueprintsBody() {
   const bps = loadBps();
   const cap = F.bpCap(S);
-  out.push(el('h3', { id: 'blueprints' }, 'Blueprints'), el('p', { class: 'dim' }, bps.length > cap
+  const out = [el('p', { class: 'dim' }, bps.length > cap
     ? `${bps.length} saved, room for ${cap}. They all still place; delete ${bps.length - cap + 1} to save a new one.`
-    : `${bps.length} of ${cap} slots. Drag an area with the Move tool to save one.`));
+    : `${bps.length} of ${cap} slots. Drag an area with the Move tool to save one.`)];
   bps.forEach((b, k) => out.push(el('div', { class: 'card' }, el('div', { class: 'row' },
     bpPreview(b.bp, 56),
     el('div', { class: 'grow' },
@@ -2599,7 +2627,6 @@ function menuBody() {
       if (!armed('bp' + k)) return renderPanel();
       const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
     }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
-  out.push(el('div', { class: 'row' }, btn(FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '') + ' · About', aboutCard)));
   return out;
 }
 function releaseNotes() {
@@ -2791,17 +2818,17 @@ function renderPanel() {
     body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
     tabs = subTabs(tabs, 'rtab');
   } else if (ui.panel === 'journal') {
-    tabs = [['goals', 'Goals'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}']].filter(Boolean);
+    tabs = [['goals', 'Goals'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], ['blueprints', 'Blueprints']].filter(Boolean);
     if (!tabs.some(x => x[0] === ui.jtab)) ui.jtab = 'goals';
-    body = ui.jtab === 'ledger' ? ledgerBody() : ui.jtab === 'charters' ? charterBody() : goalsBody();
-    tabs = tabs.length > 1 ? subTabs(tabs, 'jtab') : [];
+    const journalBody = { goals: goalsBody, ledger: ledgerBody, charters: charterBody, blueprints: blueprintsBody };
+    body = journalBody[ui.jtab]();
+    tabs = subTabs(tabs, 'jtab');
     const ch = tabs.find(b => b.dataset.tab === 'charters');
     if (ch) charterFlags(ch);
   } else body = ui.panel === 'staff' ? staffBody() : menuBody();
   $('ptabs').replaceChildren(...tabs);
-  const box = $('pbody'), top = box.scrollTop, code = $('savecode') ? $('savecode').value : '';
+  const box = $('pbody'), top = box.scrollTop;
   box.replaceChildren(...body.filter(Boolean));
-  if ($('savecode')) $('savecode').value = code;
   box.scrollTop = top; panelSig = panelSignature();
 }
 /* Progress bars and counts on the open panel, kept current without rebuilding it. */
@@ -2838,7 +2865,7 @@ const cloud = { doc: null, ready: false, busy: false, wrote: 0, unreadable: fals
 let touched = 0;
 for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touched = Date.now(); }, true);
 const saveWhere = () => cloud.ready ? 'Saved to your Claude account and this device'
-  : cloud.unreadable ? 'The account save could not be read and is being left alone. Saving on this device.' : 'Saved on this device only';
+  : 'The account save could not be read. Saving on this device.';
 const fresh = () => { const s = F.newState(); s.rng = (Math.random() * 1e9) | 0; s.born = Date.now(); return s; };
 const keep = (name, text) => { try { localStorage.setItem(`${LOCAL}-${name}`, text); } catch (e) { /* storage may be blocked */ } };
 function parse(text) {

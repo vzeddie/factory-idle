@@ -164,20 +164,25 @@ async function walk(browser, save) {
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
-  // Accessibility: its words, and with --dump a screenshot at each text size and of a room with plain goods.
+  // Settings help, and with --dump a screenshot at each text size and of a room with plain goods.
   const shot = async name => { if (DUMP) { fs.mkdirSync(DUMP, { recursive: true }); await page.screenshot({ path: path.join(DUMP, `${save.skin}-${name}.png`) }); } };
-  if (await press(await page.$('#panel button:has-text("Accessibility")'))) {
-    await grab('#panel');
-    const plainChip = async on => press(await (await page.$$('#panel .row'))[2].$(`button:has-text("${on}")`)); // rows: Back, text size, plain goods
-    for (const size of ['Small', 'Large', 'Normal']) { await press(await page.$(`#panel button:has-text("${size}")`)); await wait(200); await shot('text-' + size.toLowerCase()); }
-    await plainChip('On'); await press(await page.$('#pclose'));
-    await goRoom(1); await wait(300); await shot('plain');
-    await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel button:has-text("Accessibility")'));
-    await plainChip('Off'); await press(await page.$('#panel button:has-text("Back")'));
+  const settingChoice = async (key, value) => {
+    const field = await page.$(`#panel select[data-setting-control="${key}"]`);
+    if (!field) return false;
+    await field.selectOption(value);
+    return true;
+  };
+  await grab('#panel');
+  for (const info of await page.$$('#panel .setting-info')) {
+    await press(info); await grab('#settings-help'); await press(await page.$('#settings-help button'));
   }
+  for (const size of ['small', 'large', 'normal']) { await settingChoice('text', size); await wait(200); await shot('text-' + size); }
+  await press(await page.$('#panel [data-setting-control="plain"]')); await press(await page.$('#pclose'));
+  await goRoom(1); await wait(300); await shot('plain');
+  await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel [data-setting-control="plain"]'));
   // The Modals interface: its five tools, the Build window, a building held down, and a machine inspected over the
   // floor with its large side picker. Then back to Compact.
-  if (await press(await page.$('#panel button:has-text("Accessibility")')) && await press(await page.$('#panel button:has-text("Modals")'))) {
+  if (await settingChoice('modals', 'true')) {
     await press(await page.$('#pclose')); await goRoom(1);
     await press(await page.$('#tools button[data-tool="build"]')); await grab('#tools'); await grab('#sheet'); await shot('modals-build');
     const held = await page.$('#sheet .pick:has(.recipe) .tip-i');
@@ -186,9 +191,12 @@ async function walk(browser, save) {
     const pt = await page.evaluate(() => window.FoundryDebug.point(0, 0)); // the crusher
     await page.mouse.click(pt.x, pt.y); await wait(150); await grab('#inspector'); await shot('modals-inspect');
     await press(await page.$('#inspector button:has-text("Close")'));
-    await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel button:has-text("Accessibility")'));
-    await press(await page.$('#panel button:has-text("Compact")')); await press(await page.$('#panel button:has-text("Back")'));
+    await press(await page.$('#tabs button[data-tab="menu"]'));
+    await settingChoice('modals', 'false');
   }
+  await press(await page.$('#tabs button[data-tab="journal"]'));
+  await press(await page.$('#ptabs button[data-tab="blueprints"]')); await grab('#panel');
+  await press(await page.$('#tabs button[data-tab="menu"]'));
   if (await press(await page.$('#panel button:has-text("Show the tutorial again")')))
     for (let k = 0; k < 40; k++) { await grab('#coach'); if (!await press(await page.$('#coach button.primary'))) break; }
   await press(await page.$('#tabs button[data-tab="menu"]'));
