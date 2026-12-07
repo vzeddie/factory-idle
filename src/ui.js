@@ -2567,9 +2567,8 @@ function menuBody() {
       if (!armed('reset')) return renderPanel();
       const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
     }, { class: 'danger' })));
-  out.push(el('h3', {}, 'Save file'), el('div', { class: 'row wrap' },
-    btn('Download save', downloadSave), btn('Import save', () => $('importsave').click()),
-    saveQr.available() && btn('Show QR save', saveQr.show)));
+  out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
+    btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
   out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
     btn('Show the tutorial again', () => { S.tut = 0; F.replayTips(S); persist(true); openPanel('floor'); goRoom(0); renderCoach(); })));
   const baks = backups();
@@ -2830,7 +2829,6 @@ function liveMeters() {
 
 /* ================= saving and time away ================= */
 const cloud = { doc: null, ready: false, busy: false, wrote: 0, unreadable: false };
-/*@@SAVE_QR@@*/
 // Only a session someone is actually using writes to the account, so a forgotten tab can't overwrite newer play.
 let touched = 0;
 for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touched = Date.now(); }, true);
@@ -3125,7 +3123,6 @@ async function start(hot) {
   const remote = await Promise.race([pending, new Promise(res => setTimeout(() => res(null), 2500))]);
   const booted = local ? local.lastSeen : 0; // read before catching up moves it to now
   adopt(remote && (!local || remote.lastSeen > local.lastSeen) ? remote : local || fresh(), true);
-  void saveQr.openLink();
   persist(false); backup(); // a backup of the factory as it opened, before anything changes
 
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
