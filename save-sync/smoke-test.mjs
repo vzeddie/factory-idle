@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
-const worker = 'http://127.0.0.1:8790';
+const worker = 'http://127.0.0.1:' + (process.env.WORKER_TEST_PORT || '8790');
+const checkCap = process.argv.includes('--signup-cap');
 const origin = 'http://127.0.0.1:8791';
 const save = money => JSON.stringify({ v: 5, rooms: [], money });
 
@@ -14,12 +15,23 @@ async function request(path, method, status, { token, data, site = origin } = {}
     },
     body: data ? JSON.stringify(data) : undefined,
   });
-  assert.equal(response.status, status, method + ' ' + path);
+  if (Array.isArray(status)) assert.ok(status.includes(response.status), method + ' ' + path + ' returned ' + response.status);
+  else assert.equal(response.status, status, method + ' ' + path);
   return response.json();
 }
 
 await request('/slots', 'POST', 403, { site: 'https://example.net', data: { save: save(1) } });
-const original = await request('/slots', 'POST', 201, { data: { save: save(1) } });
+async function createSlot() {
+  if (!checkCap) return request('/slots', 'POST', 201, { data: { save: save(1) } });
+  await request('/slots', 'POST', 400, { data: { save: 'invalid' } });
+  const attempts = await Promise.all(Array.from({ length: 3 }, () =>
+    request('/slots', 'POST', [201, 429], { data: { save: save(1) } })));
+  const accepted = attempts.filter(result => result.token);
+  assert.equal(accepted.length, 1);
+  assert.equal(attempts.filter(result => result.code === 'signup_cap').length, 2);
+  return accepted[0];
+}
+const original = await createSlot();
 const path = '/slots/' + original.slot;
 await request(path + '/save', 'GET', 401);
 const { code } = await request(path + '/invite', 'POST', 200, { token: original.token });
@@ -43,3 +55,4 @@ assert.equal((await request(path + '/save', 'GET', 200, { token: original.token 
 await request(path + '/unlink', 'POST', 200, { token: original.token });
 await request(path + '/save', 'GET', 401, { token: original.token });
 console.log('Save sync pairing, stale-write protection and unlinking passed.');
+if (checkCap) console.log('The last signup slot was granted once and linked devices still worked at the cap.');

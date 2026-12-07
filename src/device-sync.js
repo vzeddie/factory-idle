@@ -72,6 +72,12 @@ const deviceSync = (() => {
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok && !(method === 'PUT' && response.status === 409)) {
+      if (response.status === 429) {
+        const data = await response.json().catch(() => null);
+        if (data?.code === 'signup_cap') {
+          throw Object.assign(new Error('New cloud save signups are full for now. Your save is still on this device.'), { status: 429 });
+        }
+      }
       const message = {
         400: 'The save could not be accepted. A save must be under 512 KiB.',
         401: 'This device’s link has expired or been removed.',

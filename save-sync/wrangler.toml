@@ -4,14 +4,23 @@ compatibility_date = "2025-04-01"
 
 [vars]
 SAVE_ORIGIN = "https://vzeddie.github.io"
+SIGNUPS_PER_DAY = "100"
 
 [[durable_objects.bindings]]
 name = "SAVES"
 class_name = "SaveSlot"
 
+[[durable_objects.bindings]]
+name = "SIGNUP_QUOTA"
+class_name = "SignupQuota"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SaveSlot"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SignupQuota"]
 
 [[ratelimits]]
 name = "REQUEST_LIMIT"
