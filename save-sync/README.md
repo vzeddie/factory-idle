@@ -17,7 +17,7 @@ The Worker creates its Durable Object storage on deployment. The configuration a
 
 To deploy from a terminal, use the same deploy command after signing in with `npx wrangler@4 login`.
 
-Deployment makes the Worker available at its HTTPS address. Save sync in the game requires a separate client integration. The existing save-file and QR transfers work independently.
+Deployment makes the Worker available at its HTTPS address. Save sync in the game requires a separate client integration. Players can transfer saves using Download save and Import save in the game menu.
 
 ## Test locally
 
