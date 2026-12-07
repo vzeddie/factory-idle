@@ -2465,7 +2465,6 @@ function snap() {
   S.meta = { v: VERSION, commit: BUILD.commit, saved: Date.now(), first: (S.meta && S.meta.first) || { v: VERSION, commit: BUILD.commit } };
   return JSON.stringify(S);
 }
-const encode = () => 'FF1:' + btoa(unescape(encodeURIComponent(snap())));
 function decode(code) {
   const m = code.trim().match(/^FF1:([A-Za-z0-9+/=]+)$/);
   if (!m) return null;
@@ -2552,23 +2551,8 @@ function menuBody() {
     btn('On', () => { S.sale = true; changed(); renderPanel(); }, { class: 'chip', disabled: !earned, 'aria-pressed': String(F.onSale(S)) })));
   if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
-  const area = el('textarea', { id: 'savecode', 'aria-label': 'Save code', placeholder: 'Save code' });
-  out.push(el('h3', {}, 'Your save'), el('p', { class: 'dim', id: 'savewhere' }, saveWhere()), area, el('div', { class: 'row' },
-    btn('Copy save code', () => {
-      area.value = encode(); area.select();
-      (navigator.clipboard ? navigator.clipboard.writeText(area.value) : Promise.reject()).then(() => toast('Save code copied'), () => toast('Select the code and copy it'));
-    }),
-    btn('Load code', () => {
-      const next = decode(area.value);
-      if (!next) return toast('That isn’t a valid save code');
-      if (!armed('load')) return toast('Tap Load code again to replace this {factory}');
-      next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    }),
-    btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
-      if (!armed('reset')) return renderPanel();
-      const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
-    }, { class: 'danger' })));
-  out.push(el('h3', {}, 'Save file'), el('div', { class: 'row' },
+  out.push(el('h3', {}, 'Save file'),
+    (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
   out.push(...deviceSync.menu());
   out.push(el('h3', {}, 'Help'), el('div', { class: 'row' },
@@ -2599,7 +2583,11 @@ function menuBody() {
       if (!armed('bp' + k)) return renderPanel();
       const l = loadBps(); l.splice(k, 1); saveBps(l); renderPanel();
     }, { class: 'danger', 'aria-label': 'Delete blueprint' })))));
-  out.push(el('div', { class: 'row' }, btn(FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '') + ' · About', aboutCard)));
+  out.push(el('div', { class: 'row' }, btn(FW.SKINS[FW.skinAt()].n + ' ' + VERSION + (DEV ? ' (dev build)' : '') + ' · About', aboutCard)),
+    el('div', { class: 'row' }, btn(ui.arm === 'reset' ? 'Tap again to erase everything' : 'Start over', () => {
+      if (!armed('reset')) return renderPanel();
+      const next = fresh(); next.lastSeen = Date.now(); adopt(next, false); persist(true); openPanel('floor');
+    }, { class: 'danger grow' })));
   return out;
 }
 function releaseNotes() {
@@ -2799,9 +2787,8 @@ function renderPanel() {
     if (ch) charterFlags(ch);
   } else body = ui.panel === 'staff' ? staffBody() : menuBody();
   $('ptabs').replaceChildren(...tabs);
-  const box = $('pbody'), top = box.scrollTop, code = $('savecode') ? $('savecode').value : '';
+  const box = $('pbody'), top = box.scrollTop;
   box.replaceChildren(...body.filter(Boolean));
-  if ($('savecode')) $('savecode').value = code;
   box.scrollTop = top; panelSig = panelSignature();
 }
 /* Progress bars and counts on the open panel, kept current without rebuilding it. */
@@ -2838,7 +2825,7 @@ const cloud = { doc: null, ready: false, busy: false, wrote: 0, unreadable: fals
 let touched = 0;
 for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touched = Date.now(); }, true);
 const saveWhere = () => cloud.ready ? 'Saved to your Claude account and this device'
-  : cloud.unreadable ? 'The account save could not be read and is being left alone. Saving on this device.' : 'Saved on this device only';
+  : 'The account save could not be read. Saving on this device.';
 const fresh = () => { const s = F.newState(); s.rng = (Math.random() * 1e9) | 0; s.born = Date.now(); return s; };
 const keep = (name, text) => { try { localStorage.setItem(`${LOCAL}-${name}`, text); } catch (e) { /* storage may be blocked */ } };
 function parse(text) {
