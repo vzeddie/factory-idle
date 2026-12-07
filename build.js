@@ -69,10 +69,12 @@ function page(dev, bare) {
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
   const art = (bare ? ART.slice(0, 1) : ART).map(f => script(f));
   art.push(script('art-pins.js', looks('art-pins.js', bare, () => '')));
+  art.push(script('vendor/qrcode-generator.js', '/*\n' + read('vendor/qrcode-generator.LICENSE') + '*/\n' + read('vendor/qrcode-generator.js')));
   html = fill(html, '/*@@ART@@*/', art.join('\n'));
   const kind = [bare && 'bare', dev && 'dev'].filter(Boolean).join(' ') || 'release';
   let ui = fill(fill(script('ui.js'), '@@VERSION@@', version), '@@DEV@@', dev ? 'on' : 'off');
   for (const [k, v] of [['COMMIT', commit + (dirty ? '-dirty' : '')], ['DATE', date], ['KIND', kind]]) ui = fill(ui, `@@${k}@@`, v);
+  ui = fill(ui, '/*@@SAVE_QR@@*/', script('save-qr.js'));
   // Keep release text inert inside the inline script, even when it contains HTML.
   ui = fill(ui, '/*@@RELEASE_NOTES@@*/ []', JSON.stringify(notes).replaceAll('<', '\\u003c'));
   html = fill(html, '/*@@UI@@*/', ui);
