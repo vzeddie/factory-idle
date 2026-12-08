@@ -132,6 +132,7 @@ button:disabled { filter: grayscale(.85); opacity: .6; cursor: default; }
 h2, h3 { letter-spacing: .01em; line-height: 1.15; }
 h2 { font-size: 22px; } h3 { font-size: 18px; }
 #app { height: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; position: relative; }
+@media (orientation: portrait) { #app { max-width: none; } }
 /* The Accessibility text size (--text, set by ui.js: 0.85, 1 or 1.2) scales everything but the floor, which fits itself. */
 #hud, #rooms, #pausebar, #lower, #tabs, #panel, #news, #toast, #modal, #lift-picker, #settings-help, #tip, #coach { zoom: var(--text, 1); }
 
