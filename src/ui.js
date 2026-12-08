@@ -37,6 +37,7 @@ const ui = {
   text: stored('text', 'normal'),
   plain: stored('plain') === '1',
   calm: stored('calm') === '1',
+  hints: stored('hints') !== '0', // the (i) tips in Inspect and Build: on until turned off
   // The interface, for this device: Compact (the build bar and panels, the default) or Modals (five big tools; Build
   // and Inspect open over the floor, larger).
   modals: stored('modals') === '1',
@@ -1055,7 +1056,7 @@ function renderSheet() {
   const card = t => {
     const cost = F.price(S, t, null, ui.room), go = () => setTool(t), name = F.BUILD[t].n;
     const open = build && (() => bigInfo(t, null, name, cost, go));
-    const i = F.isMachine(t) ? tipBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t), open) : HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner', undefined, open);
+    const i = F.isMachine(t) ? hintBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t), open) : HELP[t] && hintBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner', undefined, open);
     return pick(t, name, cost, ui.tool === t, go, null, F.isMachine(t) ? [recipe(t, 18), i] : i);
   };
   const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' }))], all = !menu;
@@ -1242,7 +1243,7 @@ function renderContext() {
   } else if (t === 'lift') {
     const rooms = liftDestinations(ui.room);
     kids.push(info('Tap an open tile for the entry',
-      rooms.length === 1 && el('span', {}, priceText(F.price(S, 'lift', null, ui.room, rooms[0]))), saleTag('lift')), tipBtn(TOOL_HINT.lift, 'chip'));
+      rooms.length === 1 && el('span', {}, priceText(F.price(S, 'lift', null, ui.room, rooms[0]))), saleTag('lift')), hintBtn(TOOL_HINT.lift, 'chip'));
   } else if (t === 'erase') {
     kids.push(...[['all', 'Everything'], ['belts', '{Belt/s} only'], ['buildings', 'Buildings only']].map(([k, n]) => chip(n, () => {
       ui.eraseFilter = k; try { localStorage.setItem(LOCAL + '-erase', k); } catch (e) { /* remembered for this session only */ }
@@ -1251,12 +1252,12 @@ function renderContext() {
   } else if (t === 'belt') {
     // New players see one switch; the side editor appears only once they ask for Manual.
     const manual = !!ui.piece;
-    kids.push(tipBtn(TOOL_HINT.belt, 'chip'),
+    kids.push(hintBtn(TOOL_HINT.belt, 'chip'),
       chip(manual ? 'Manual' : 'Auto', () => { ui.piece = manual ? null : { ins: [3], outs: [1] }; renderContext(); },
         { 'aria-pressed': String(manual), 'aria-label': manual ? 'Manual {belt/s}: tap for automatic' : 'Automatic {belt/s}: tap for manual' }),
       ...(manual ? sideEditor(ui.piece, 'belt', p => { ui.piece = p; renderContext(); }) : []));
-  } else if (F.BUILD[t]) kids.push(HELP[t] && tipBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.price(S, t, null, ui.room))}`)));
-  else if (TOOL_HINT[t] && !(t === 'move' && ui.moveFrom)) kids.unshift(tipBtn(TOOL_HINT[t], 'chip'));
+  } else if (F.BUILD[t]) kids.push(HELP[t] && hintBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'chip'), info(el('span', {}, `${F.BUILD[t].n} ${money(F.price(S, t, null, ui.room))}`)));
+  else if (TOOL_HINT[t] && !(t === 'move' && ui.moveFrom)) kids.unshift(hintBtn(TOOL_HINT[t], 'chip'));
   const keep = $('context').scrollLeft;
   $('context').classList.toggle('tall', t === 'move' && !!(ui.stamp || ui.area));
   $('context').replaceChildren(...kids.filter(Boolean)); $('context').scrollLeft = keep;
@@ -1415,7 +1416,7 @@ const plantHelp = t => {
 };
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap {belt/a} to turn it.'],
-  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that are queuing or backed up, and later to pick the emptiest line.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research lets you set each one to Smart, to skip lines that are queuing or backed up and later to pick the emptiest line. It starts Plain.'],
   ...Object.fromEntries(Object.entries(F.CACHE).map(([t, n]) => [t, [
     `Holds ${n} goods`,
     `Holds up to ${n} goods. Every outer edge except the outlet accepts goods by default. Turn it to aim, or configure individual edges with {research:retool2}. A {belt} gets goods in arrival order. An adjacent {machine} can take an ingredient from anywhere in the buffer. The one outlet runs at {belt} speed. Both sizes increase the price of the next one in this {room}. Clear goods empties the whole buffer.`,
@@ -1492,6 +1493,8 @@ function tipBtn(text, cls, note, open) { // `open`, if given, replaces the small
   return el('span', { class: 'tip-i' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0', 'aria-label': 'What is this?',
     onclick: e => { e.stopPropagation(); e.preventDefault(); open ? open() : toggleTip(e.currentTarget, text, note); } }, 'i');
 }
+/* tipBtn for Inspect and Build, which the Menu's Tips setting can hide. */
+const hintBtn = (...a) => ui.hints ? tipBtn(...a) : null;
 /* `note`, if any, shows in red under the text: where a fact, or a step, isn't pure biology (see FACTS in words.js). */
 function toggleTip(anchor, text, note) {
   const tip = $('tip');
@@ -1532,6 +1535,11 @@ function sideEditor(p, kind, onChange) {
 }
 /* Modals: a tile's four side chips round a large picture of it, each on its own side. Compact: in a row. */
 const cross = (mid, chips) => ui.modals ? el('div', { class: 'cross' }, el('span', { class: 'mid' }, mid), chips) : [mid, ...chips];
+/* What the splitter's Priority and Routing rows do, and how they work together. */
+const SPLIT_TIP = {
+  prio: 'Priority: one side gets every good it can take, always tried first. Only goods it cannot take are shared out among the other sides, in turn. It works whatever Routing is set to. With {research:sensing}, a priority line that is backed up is skipped while another is moving.',
+  route: 'Routing decides how the sides without priority are picked. Smart: {research:sensing} skips lines that are backed up while any other is moving; {research:balance} sends each good down the line with the most room for that good, machines before sellers and labs. Plain, the start: no skipping, no balancing, just turns. Priority is separate: it comes first either way.',
+};
 const PIECE_HINT = { belt: '{Belt/a} needs one way out and at least one way in', split: '{Build:split/la} needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
 // What a mode does to a machine of kind t in this run: only the effects that apply.
@@ -1613,7 +1621,7 @@ function renderInspector() {
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
-  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && tipBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
+  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => perkLine(p, 'dim')), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
@@ -1685,15 +1693,15 @@ function renderInspector() {
     }
     if (c.t === 'split' && F.feature(S, 'routing')) {
       const outs = F.splitLinks(S.rooms[r], r, i).outs;
-      kids.push(line(el('span', { class: 'dim' }, 'Priority'),
+      kids.push(line(el('span', { class: 'dim' }, 'Priority', hintBtn(SPLIT_TIP.prio)),
         btn('None', () => { if (result(F.setPrio(S, r, i, null))) changed(); }, { class: 'chip', 'aria-pressed': String(c.prio === undefined) }),
         [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
-    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing'),
-      btn('Smart', () => { if (result(F.setPlain(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.plain) }),
-      btn('Plain', () => { if (result(F.setPlain(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.plain) })),
-      line(el('span', { class: 'dim' }, c.plain ? 'Takes turns, whatever lies ahead'
+    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing', hintBtn(SPLIT_TIP.route)),
+      btn('Plain', () => { if (result(F.setSmart(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.smart) }),
+      btn('Smart', () => { if (result(F.setSmart(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.smart) })),
+      line(el('span', { class: 'dim' }, !c.smart ? 'Takes turns, whatever lies ahead'
         : F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room for it; sellers and labs get the rest' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
@@ -2519,13 +2527,14 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', modals: 'modals' };
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', modals: 'modals', hints: 'hints' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
   if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
   if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
+  if (k === 'hints') { hideTip(); toolSig = ''; renderTools(); renderSheet(); renderInspector(); }
   if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on === true ? '1' : on === false ? '0' : on); } catch (e) { /* kept for this session only */ }
   refreshSetting(k); hud();
@@ -2578,6 +2587,8 @@ function settingsBody() {
       'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
       '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
+    toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
+      'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
     toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
       'Shows arrowheads on building edges so you can see where goods go in and come out.'),
     toggle('warn', 'Warnings on the {floor}', 'Show warning marks and indicators.',

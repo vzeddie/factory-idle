@@ -1155,6 +1155,7 @@ function newState() {
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
     open: [], // per room, the partition tiles blasted away
     seats: 0, // bench seats bought beyond the first three
+    smartOpt: 1, // set once splitters' smart routing became opt-in: a save without it has every splitter smart
     tut: 0, // tutorial steps seen; a new run starts at the first
     tips: {}, // the card each topic tutorial has reached (see TOPICS); a topic not started has none
     nudge: {}, // the tick labs or staff opened, until the reminder (see nudges)
@@ -1843,13 +1844,13 @@ function setPrio(s, r, i, side) {
   c.prio = side;
   return { ok: true };
 }
-/* Turn a splitter's smart routing (Clog sensing, Load balancing) off, so it just takes turns, or back on. */
-function setPlain(s, r, i, on) {
+/* Turn a splitter's smart routing (Clog sensing, Load balancing) on, or back off so it just takes turns. Off to begin with. */
+function setSmart(s, r, i, on) {
   const c = s.rooms[r][i];
   if (!c || c.t !== 'split') return no('Not a splitter');
-  if (!on) { delete c.plain; return { ok: true }; }
+  if (!on) { delete c.smart; return { ok: true }; }
   if (!routeLevel(s)) return no('Needs {research:sensing}');
-  c.plain = true;
+  c.smart = true;
   return { ok: true };
 }
 function setOp(s, r, i, op) {
@@ -1953,7 +1954,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'plain', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'inAt', 'spill']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'smart', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'inAt', 'spill']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -2053,7 +2054,7 @@ function stamp(s, r, x, y, bp) {
     if (!res.ok) return res; // cannot happen once the checks above pass
     const c = s.rooms[r][i];
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
-    if (e.t === 'split' && e.plain === true && routeLevel(s)) c.plain = true;
+    if (e.t === 'split' && e.smart === true && routeLevel(s)) c.smart = true;
     if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
     if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
     if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
@@ -2979,10 +2980,10 @@ function landing(cells, r, i, d) {
    turns. With Clog sensing, lines backed up further on are left out while any other is moving; with Load
    balancing, the line with the most free room for the front good goes first, then lines ending in sellers or labs, and
    ties keep taking turns. A splitter
-   set to plain (`plain`) does neither. */
+   not set to smart (`smart`, off to begin with) does neither. */
 function splitOrder(s, r, i, L = routeLevel(s), memo = null) {
   const c = s.rooms[r][i], outs = splitLinks(s.rooms[r], r, i).outs, it = c.q[0] ? c.q[0].i : null;
-  if (c.plain) L = 0;
+  if (!c.smart) L = 0;
   const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, memo, it)])) : null;
   const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
   let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d));
@@ -3706,7 +3707,8 @@ function revive(raw) {
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
-      if (c.plain !== undefined && !(c.t === 'split' && c.plain === true)) delete c.plain;
+      if (c.t === 'split' && !raw.smartOpt) { if (!c.plain) c.smart = true; delete c.plain; } // before smart routing was opt-in, every splitter was smart
+      if (c.smart !== undefined && !(c.t === 'split' && c.smart === true)) delete c.smart;
       if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
       if (c.t === 'belt' && c.ins !== undefined && !(okSides(c.ins) && !c.ins.includes(c.d))) delete c.ins;
       if (c.t === 'split' && (c.ins !== undefined || c.outs !== undefined) && !(okSides(c.ins) && okSides(c.outs) && !c.ins.some(k => c.outs.includes(k)))) { delete c.ins; delete c.outs; }
@@ -3778,7 +3780,7 @@ const api = {
   tuneOpen, activeTune, setTuneLevel, tuneCost, buyTune, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setPlain, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,

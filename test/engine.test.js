@@ -2313,7 +2313,7 @@ test('blueprints carry open sides and retooling, and stamping pays for the retoo
 function deadEnd(research) {
   const s = rich(); delete s.research.sensing; delete s.research.balance;
   for (const id of research) s.research[id] = true;
-  dig(s, 0, 4, E); put(s, 1, 4, 'split', E); line(s, [[1, 3, N_], [1, 2, N_], [1, 1, N_]]); put(s, 2, 4, 'seller', 0);
+  dig(s, 0, 4, E); put(s, 1, 4, 'split', E); if (research.length) cell(s, 1, 4).smart = true; line(s, [[1, 3, N_], [1, 2, N_], [1, 1, N_]]); put(s, 2, 4, 'seller', 0);
   const sim = F.createSim(s); sim.run(40);
   return { stranded: [1, 2, 3].reduce((n, y) => n + cell(s, 1, y).q.length, 0), sold: sim.sold.iron_ore || 0 };
 }
@@ -2326,7 +2326,7 @@ test('with Clog sensing, a splitter stops feeding a line that has backed up', ()
 test('with Load balancing, each good goes down the line with the most room, and ties take turns', () => {
   const build = research => {
     const s = rich(); delete s.research.sensing; delete s.research.balance; for (const id of research) s.research[id] = true;
-    line(s, [[1, 2, E]]); put(s, 2, 2, 'split', E); line(s, [[2, 1, N_], [2, 0, N_], [2, 3, S], [2, 4, S]]);
+    line(s, [[1, 2, E]]); put(s, 2, 2, 'split', E); if (research.length) cell(s, 2, 2).smart = true; line(s, [[2, 1, N_], [2, 0, N_], [2, 3, S], [2, 4, S]]);
     cell(s, 2, 1).q = [Object.assign(goods('plate', 50), { p: 0.9, f: S }), Object.assign(goods('plate', 50), { p: 0.5, f: S })]; // the north line is part full
     cell(s, 2, 2).rr = N_; cell(s, 2, 2).q = [goods('wire', 50)];
     F.createSim(s).step();
@@ -2338,24 +2338,30 @@ test('with Load balancing, each good goes down the line with the most room, and 
   put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0); put(s, 0, 2, 'lab', 0);
   assert.strictEqual(ahead(E).room, ahead(Wd).room, 'sellers and labs never fill, so they tie');
 });
-test('Load balancing counts room for the good being routed, and a splitter can be set back to plain', () => {
+test('Load balancing counts room for the good being routed; splitters start plain and smart routing is opt-in', () => {
   const s = rich(); put(s, 1, 2, 'split', E); put(s, 2, 2, 'etcher', N_);
   cell(s, 2, 2).inv = { glass: Array(F.holdOf(cell(s, 2, 2), 'glass')).fill(50) };
   const room = it => F.branchAhead(s, 0, at(1, 2), E, 6, null, it).room;
   assert.strictEqual(room('glass'), 0, 'no room for more glass'); assert.strictEqual(room('wire'), F.holdOf(cell(s, 2, 2), 'wire'));
-  // The balancing layout above, with its splitter set to plain: it takes its turn north again.
-  line(s, [[1, 5, E]]); put(s, 2, 5, 'split', E); line(s, [[2, 4, N_], [2, 3, N_], [2, 6, S], [2, 7, S]]);
-  cell(s, 2, 4).q = [Object.assign(goods('plate', 50), { p: 0.9, f: S }), Object.assign(goods('plate', 50), { p: 0.5, f: S })];
-  cell(s, 2, 5).rr = N_; cell(s, 2, 5).q = [goods('wire', 50)];
-  assert(F.setPlain(s, 0, at(2, 5), true).ok);
+  // The balancing layout above: a new splitter takes its turn north (plain), and picks the emptier south line once set to smart.
+  line(s, [[3, 5, E]]); put(s, 4, 5, 'split', E); line(s, [[4, 4, N_], [4, 3, N_], [4, 6, S], [4, 7, S]]);
+  cell(s, 4, 4).q = [Object.assign(goods('plate', 50), { p: 0.9, f: S }), Object.assign(goods('plate', 50), { p: 0.5, f: S })];
+  cell(s, 4, 5).rr = N_; cell(s, 4, 5).q = [goods('wire', 50)];
+  assert(!cell(s, 4, 5).smart, 'plain to begin with');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(4, 5)].smart, undefined, 'and stays so through a save');
+  const turn = F.revive(JSON.parse(JSON.stringify(s))); F.createSim(turn).step();
+  assert(turn.rooms[0][at(4, 4)].q.some(g => g.i === 'wire') && !turn.rooms[0][at(4, 6)].q.some(g => g.i === 'wire'), 'plain takes its turn north');
+  assert(F.setSmart(s, 0, at(4, 5), true).ok);
   F.createSim(s).step();
-  assert(cell(s, 2, 4).q.some(g => g.i === 'wire') && !cell(s, 2, 6).q.some(g => g.i === 'wire'));
-  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 5)].plain, true, 'saves keep it');
+  assert(!cell(s, 4, 4).q.some(g => g.i === 'wire') && cell(s, 4, 6).q.some(g => g.i === 'wire'), 'smart picks the emptier south line');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(4, 5)].smart, true, 'saves keep it');
+  const old = JSON.parse(JSON.stringify(s)); delete old.smartOpt; old.rooms[0][at(1, 2)].plain = true; delete old.rooms[0][at(4, 5)].smart;
+  const kept = F.revive(old); assert(kept.rooms[0][at(4, 5)].smart === true && kept.rooms[0][at(1, 2)].smart === undefined && kept.rooms[0][at(1, 2)].plain === undefined, 'a save from before keeps every splitter smart, bar those set plain');
   const poor = rich(); delete poor.research.sensing; delete poor.research.balance; put(poor, 1, 1, 'split', E);
-  assert(!F.setPlain(poor, 0, at(1, 1), true).ok, 'only once splitters are smart');
+  assert(!F.setSmart(poor, 0, at(1, 1), true).ok, 'only once splitters can be smart');
 });
 test('Load balancing feeds a machine first and sends sellers and labs what it cannot use', () => {
-  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0);
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); cell(s, 1, 2).smart = true; put(s, 2, 2, 'seller', 0);
   line(s, [[1, 3, S], [1, 4, S]]); put(s, 1, 5, 'smelter', S); put(s, 1, 6, 'seller', 0);
   const sim = F.createSim(s); let busy = 0;
   for (let t = 0; t < 1200; t++) { sim.step(); if (cell(s, 1, 5).p !== null) busy++; }
