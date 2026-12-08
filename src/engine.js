@@ -697,10 +697,10 @@ const REPEAT = [
   { id: 'tick', base: 24000000, mult: 1.19, steep: 1.3, max: 6 },
   { id: 'scouts', base: 60000000, mult: 5, max: 2 },
 ];
-// Tuning one kind of machine, bought with money: level n costs `cost` times the machine's price, times `grow`^n.
+// Tuning one machine, bought with money: level n costs `cost` times its price, times `grow`^n (a scrubber kind, `scrub`).
 // It opens once that kind has run `after` cycles. Fine tuning (research) adds `fine` levels past `max`.
 for (const u of REPEAT) Words.named(u, 'upgrade', u.id, ['n', 'd']);
-const TUNE = { step: 0.12, max: 10, fine: 5, after: 50, cost: 10, grow: 1.45 };
+const TUNE = { step: 0.12, max: 10, fine: 5, after: 50, cost: 4.5, scrub: 10, grow: 1.45 };
 const tuneMax = s => TUNE.max + (feature(s, 'finetune') ? TUNE.fine : 0);
 // Keep the first two tiers affordable in the Annex and spread the final tiers across later play.
 const AWAY = [
@@ -1141,14 +1141,14 @@ function blast(s, r, i) {
   return { ok: true, cost: b.cost, tiles: b.tiles.length };
 }
 /* Tallies by item: `made` (produced or bought), `sales`, `study` (taken in by labs). `runs` counts machine
-   cycles by kind, `jammed` seconds spent jammed by kind of machine, `tune` holds tuning levels, `mile` the milestones reached, `told` what has been announced. */
+   cycles by kind, `jammed` seconds spent jammed by kind of machine, `tune` holds the best tuning level each kind has reached (a machine's own level is `tn`; scrubbers tune by kind), `mile` the milestones reached, `told` what has been announced. */
 const TALLIES = ['made', 'sales', 'study', 'runs', 'jammed'];
 function newState() {
   const s = {
     v: 5, money: 120, rp: 0, tick: 0, rng: 7, rooms: [emptyRoom(0)], research: {},
     rep: { belt: 0, depth: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0, scouts: 0 }, away: { cap: 0, eff: 0 },
     staff: [], applicants: null, hires: 0, nextId: 1, earned: 0,
-    made: {}, sales: {}, study: {}, runs: {}, jammed: {}, tripped: {}, scrubbed: {}, tune: {}, tuneActive: {}, mile: {}, best: 0,
+    made: {}, sales: {}, study: {}, runs: {}, jammed: {}, tripped: {}, scrubbed: {}, tune: {}, tuneOwn: 1, mile: {}, best: 0,
     told: { 'item:iron_ore': 1, 'item:iron_ingot': 1 }, // the starter line needs no introduction
     pick: { buyer: 'iron_ore', sorter: 40, sort: 'item' },
     lastSeen: 0,
@@ -1276,7 +1276,7 @@ const floorTiles = r => ROOMS[r].plan.join('').replace(/[#o]/g, '').length;
 const FLOOR_TILES = ROOMS.slice(0, BUYABLE).reduce((n, _, r) => n + floorTiles(r), 0);
 const filled = s => s.rooms.slice(0, BUYABLE).reduce((n, cells, r) => n + cells.slice(0, ROOMS[r].w * ROOMS[r].h).filter(c => c && c.t !== 'wall' && c.t !== 'pillar').length, 0);
 // Mastery: a kind of machine tuned all the way, fine tuning included. A collection in the journal, not a milestone.
-const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine;
+const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine; // by kind; a machine's own mark is masteredAt
 
 /* Milestones (the screen calls them achievements; ids and saves keep the old name). Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
    shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
@@ -2185,26 +2185,44 @@ function buyRepeat(s, id) {
   s.rp -= cost; s.rpSpent += cost; s.rep[id]++;
   return { ok: true };
 }
-// Purchased levels still drive costs and Mastery. Only store an override when running below them.
-const activeTune = (s, t) => s.tuneActive?.[t] ?? (s.tune[t] || 0);
-function setTuneLevel(s, t, level) {
+/* Each machine is tuned on its own: `tn` is the level it has bought, `ta` the lower one it runs at by choice (kept only
+   while below `tn`). `s.tune[kind]` remembers the best level any machine of the kind has reached: it opens milestones,
+   Mastery and the Journal, and is what a figure with no machine in hand (the build book, the pacing model) uses. */
+const levelOf = c => c.tn || 0;
+const activeTune = c => c.ta ?? levelOf(c);
+const masteredAt = c => levelOf(c) >= TUNE.max + TUNE.fine;
+function setTuneLevel(s, r, i, level) {
+  const c = s.rooms[r][anchorOf(s.rooms[r], i)];
   if (!feature(s, 'activetune')) return no('{Learn} {research:activetune} first');
-  const bought = s.tune[t] || 0;
-  if (!isMachine(t) || level < 1 || !int(level, bought)) return no('Choose a purchased tuning level');
-  if (level === bought) delete s.tuneActive[t];
-  else s.tuneActive[t] = level;
+  if (!c || !isMachine(c.t)) return no('Only {machine/s} are tuned one by one');
+  const bought = levelOf(c);
+  if (level < 1 || !int(level, bought)) return no('Choose a purchased tuning level');
+  if (level === bought) delete c.ta;
+  else c.ta = level;
   return { ok: true };
 }
-const tuneCost = (s, t) => Math.round(baseCost(t) * TUNE.cost * Math.pow(TUNE.grow, s.tune[t] || 0));
+// What the machine's next level costs: this machine's price, times `grow` for each level it has.
+const machineTuneCost = c => Math.round(baseCost(c.t) * TUNE.cost * Math.pow(TUNE.grow, levelOf(c)));
+const tuneCost = (s, t) => Math.round(baseCost(t) * (own(SCRUBBERS, t) ? TUNE.scrub : TUNE.cost) * Math.pow(TUNE.grow, s.tune[t] || 0)); // a kind's: the model's, and a scrubber's
 // Scrubbers tune too, once Scrubber tuning is researched, up to TUNE.max (fine tuning is for machines).
 const scrubTunable = (s, t) => own(SCRUBBERS, t) && feature(s, 'scrubtune') && unlocked(s, t);
 const tuneTop = (s, t) => isMachine(t) ? tuneMax(s) : TUNE.max;
-function buyTune(s, t) {
-  if (own(SCRUBBERS, t) ? !scrubTunable(s, t) : !isMachine(t) || !tuneOpen(s, t)) return no('Your crew needs more time with it');
+function buyTune(s, t) { // a kind of scrubber
+  if (!own(SCRUBBERS, t) || !scrubTunable(s, t)) return no('Your crew needs more time with it');
   if ((s.tune[t] || 0) >= tuneTop(s, t)) return no('Fully tuned');
   const cost = tuneCost(s, t);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
   pay(s, cost, 'tuning'); s.tune[t] = (s.tune[t] || 0) + 1;
+  return { ok: true, cost };
+}
+function tuneMachine(s, r, i) { // one machine, the one at tile i
+  const c = s.rooms[r][anchorOf(s.rooms[r], i)];
+  if (!c || !isMachine(c.t) || !tuneOpen(s, c.t)) return no('Your crew needs more time with it');
+  if (levelOf(c) >= tuneMax(s)) return no('Fully tuned');
+  const cost = machineTuneCost(c);
+  if (s.money < cost) return no('Need ' + Words.cash(cost));
+  pay(s, cost, 'tuning'); c.tn = levelOf(c) + 1; // a lower level it was set to run at stays
+  s.tune[c.t] = Math.max(s.tune[c.t] || 0, c.tn);
   return { ok: true, cost };
 }
 const awayCost = (s, u) => u.costs[s.away[u.id]] ?? 0;
@@ -2722,8 +2740,9 @@ const gapOf = s => 1 / slotsOf(s);
 const beltRate = s => beltSpeed(s) * slotsOf(s); // the most goods per second one belt can carry
 // `m` is a tile's staff boosts and `B` the research and milestone bonuses, worked out once a tick in the simulation.
 const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * clock(s) * (1 + (m ? m.speed : 0));
-const craftRate = (s, t, m, B = bonuses(s)) =>
-  (1 + 0.1 * s.rep.mach) * clock(s) * (1 + TUNE.step * activeTune(s, t)) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
+// `lvl` is the machine's tuning level; with none, the best level the kind has reached.
+const craftRate = (s, t, m, B = bonuses(s), lvl = s.tune[t] || 0) =>
+  (1 + 0.1 * s.rep.mach) * clock(s) * (1 + TUNE.step * lvl) * (1 + B.speed) * (1 + (m ? m.speed : 0)) / MACHINES[t].t;
 // Raw goods (anything a purchaser sells, byproduct coal and sand too) fetch and teach RAW of their worth.
 const RAW = 0.1, rawCut = it => own(BUY_COST, it) ? RAW : 1;
 const saleValue = (s, it, pu, m, B = bonuses(s)) => rawCut(it) * ITEMS[it].v * (pure(s) ? worth(pu) : ITEMS[it].std) * (1 + 0.1 * s.rep.market) * (1 + B.value) * (1 + (m ? m.value : 0)) * charterWorth(s, it, 'value');
@@ -3312,7 +3331,7 @@ function createSim(s) {
             c.wr = Math.max(0, Math.min(1, w + DT * ((busy ? wearRate(c.t, c.op) : 0) - w * fixRate(repaired(r, i)))));
           }
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B) * opOf(c).speed * sim.volt * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
+            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * opOf(c).speed * sim.volt * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
             c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT); draw(r, i, drawOf(c.t));
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
@@ -3600,10 +3619,12 @@ function revive(raw) {
   const counts = o => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every(n => Number.isFinite(n) && n >= 0);
   if (![...TALLIES, 'mile', 'told'].every(k => counts(s[k])) || !Number.isFinite(s.best)) return null;
   if (!Object.entries(s.tune).every(([t, n]) => (isMachine(t) || isScrubber(t)) && int(n, TUNE.max + TUNE.fine))) return null;
-  s.tuneActive = counts(s.tuneActive) ? Object.fromEntries(Object.entries(s.tuneActive)
+  // Before machines were tuned one by one, a kind had one level, and an active one it ran at: each machine takes them.
+  const kindActive = counts(s.tuneActive) ? Object.fromEntries(Object.entries(s.tuneActive)
     .filter(([t, n]) => isMachine(t) && n >= 1 && int(n, (s.tune[t] || 0) - 1))) : {};
+  delete s.tuneActive;
   // Players who already slowed a machine kind keep the ability to adjust it.
-  if (Object.keys(s.tuneActive).length && !s.research?.activetune) s.research = { ...s.research, activetune: true };
+  if (Object.keys(kindActive).length && !s.research?.activetune) s.research = { ...s.research, activetune: true };
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
@@ -3704,6 +3725,11 @@ function revive(raw) {
           && typeof t.clogged === 'boolean' && typeof t.stopped === 'boolean';
         if (!(Array.isArray(c.laneTraffic) && c.laneTraffic.length === 2 && c.laneTraffic.every(trafficOk))) delete c.laneTraffic;
       }
+      if (isMachine(c.t)) {
+        if (!raw.tuneOwn) { if (s.tune[c.t]) c.tn = s.tune[c.t]; if (kindActive[c.t]) c.ta = kindActive[c.t]; }
+        if (c.tn !== undefined && !(int(c.tn, TUNE.max + TUNE.fine) && c.tn > 0)) delete c.tn;
+        if (c.ta !== undefined && !(c.tn > 1 && int(c.ta, c.tn - 1) && c.ta > 0)) delete c.ta;
+      } else { delete c.tn; delete c.ta; }
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
@@ -3777,7 +3803,7 @@ function revive(raw) {
 const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
   prestigePins, MILESTONES, REDLINE, onSale, chained, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
-  tuneOpen, activeTune, setTuneLevel, tuneCost, buyTune, tuneMax, maxTune, blasted, upMax, completion,
+  tuneOpen, activeTune, levelOf, masteredAt, setTuneLevel, tuneCost, machineTuneCost, buyTune, tuneMachine, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,

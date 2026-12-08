@@ -251,7 +251,7 @@ function draw(alpha, time) {
       if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (ui.ports) A.plainLabel(sg, c); // over the arrows
       if (c.op) A.mode(sg, c.op);
-      if (F.isMachine(c.t) && F.mastered(S, c.t)) A.mastery(sg);
+      if (F.isMachine(c.t) && F.masteredAt(c)) A.mastery(sg);
       if (ui.warn) {
         if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
         if (mods[i]) { if (mods[i].by.some(b => !b.flaw && !b.charter)) A.boost(sg); if (mods[i].by.some(b => b.flaw && !b.charter)) A.flawMark(sg); } // a charter's reach is everywhere: no marks
@@ -841,7 +841,7 @@ const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
 const TYPES = [['buyer', '#ffb454'], ['smelt', '#ff6b5e'], ['parts', '#ffd23f'], ['combine', '#6bd96b'], ['assemble', '#5ec8ff'],
   ['seller', '#c78bff'], ['lab', '#ff8fd0'], ['belt', '#aab4bc'], ['fixer', '#ffffff']];
 const typeOf = t => TYPES.findIndex(([k]) => F.hits(k, t));
-const tuned = k => F.tuneOpen(S, k) || !!S.tune[k]; // a kind that can be tuned, or has been
+const tuned = c => F.tuneOpen(S, c.t) || !!F.levelOf(c); // a machine that can be tuned, or has been
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
     head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
@@ -858,13 +858,13 @@ const OVERLAYS = [
     legend: cells => TYPES.map(([k, ink], n) => [ink, n + 1, FW.upperFirst(tr(k === 'fixer' ? '{Build:fixer/s}' : targetName(k))), cells.filter(c => c && typeOf(c.t) === n).length]).filter(x => x[3]) },
   { id: 'tune', n: 'Tune', show: () => Object.keys(MACHINES).some(k => F.tuneOpen(S, k) || S.tune[k]),
     head: cells => {
-      const m = cells.filter(c => c && F.isMachine(c.t) && tuned(c.t)), max = F.tuneMax(S);
-      return m.length ? pct(m.reduce((n, c) => n + F.activeTune(S, c.t), 0) / m.length / max) : '';
+      const m = cells.filter(c => c && F.isMachine(c.t) && tuned(c)), max = F.tuneMax(S);
+      return m.length ? pct(m.reduce((n, c) => n + F.activeTune(c), 0) / m.length / max) : '';
     },
     say: head => `{Machine/s} in this {room} are tuned ${head || 'nowhere'} of the way, on average`,
     badge: c => { // the level each is running at: grey untuned, up to green at the top
-      if (!F.isMachine(c.t) || !tuned(c.t)) return null;
-      const n = F.activeTune(S, c.t), share = n / F.tuneMax(S);
+      if (!F.isMachine(c.t) || !tuned(c)) return null;
+      const n = F.activeTune(c), share = n / F.tuneMax(S);
       return [String(n), !n ? '#8a949b' : share >= 1 ? OK_INK : share >= 0.5 ? COOL_INK : MID_INK];
     } },
   { id: 'smog', n: '{Smog}', show: () => F.mech(S, 'pollution'),
@@ -1695,14 +1695,14 @@ function renderInspector() {
           el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the {belt} waits`)));
         else kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the {belt} waits`)));
       }
-      const bought = S.tune[c.t] || 0, canTune = F.tuneOpen(S, c.t);
-      if (canTune || bought) { // the chosen level applies to every machine of this kind
-        const all = MACHINES[c.t].n, max = F.tuneMax(S);
-        kids.push(line(el('span', {}, `Tuned ${bought}/${max}`), el('span', { class: 'dim' }, `Applies to every ${all}`)));
+      const bought = F.levelOf(c), canTune = F.tuneOpen(S, c.t);
+      if (canTune || bought) { // each machine is tuned on its own
+        const max = F.tuneMax(S);
+        kids.push(line(el('span', {}, `Tuned ${bought}/${max}`), el('span', { class: 'dim' }, 'This one only')));
         if (bought && F.feature(S, 'activetune')) {
-          const active = F.activeTune(S, c.t);
+          const active = F.activeTune(c);
           const level = el('select', { id: 'i-tuning', onchange: e => {
-            if (result(F.setTuneLevel(S, c.t, Number(e.target.value)))) {
+            if (result(F.setTuneLevel(S, r, i, Number(e.target.value)))) {
               const focused = document.activeElement === e.target;
               changed();
               persist(false);
@@ -1715,8 +1715,8 @@ function renderInspector() {
           kids.push(el('div', { class: 'row' }, el('label', { for: level.id }, 'Active tuning'), level));
         }
         if (canTune && bought < max) {
-          const cost = F.tuneCost(S, c.t);
-          actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.buyTune(S, c.t))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
+          const cost = F.machineTuneCost(c);
+          actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.tuneMachine(S, r, i))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
         }
       }
       if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t)));
@@ -2078,14 +2078,14 @@ function awayUpgrades() {
 }
 /* Every machine you can build, then every good, unknown ones as question marks. */
 function bookBody() {
-  const out = [], ratio = F.feature(S, 'ratios'), tunable = F.feature(S, 'activetune'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
+  const out = [], ratio = F.feature(S, 'ratios'), pu = F.PAR + 2 * S.rep.assay, at = F.pure(S) ? ` at ${pu}%` : '';
   if (!ratio) out.push(el('p', { class: 'dim' }, 'Rates are per {machine}. Somebody may yet work out how they fit together.'));
-  else out.push(el('p', { class: 'dim' }, `Each {machine} at full speed, with your {research} and tuning. {Purchaser/a} delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
+  else out.push(el('p', { class: 'dim' }, `Each {machine} at full speed, with your {research} and its best tuning. {Purchaser/a} delivers ${per(F.buyRate(S, null))} ore a second. How many of each to build is yours to work out.`));
   for (const t of Object.keys(MACHINES).filter(k => F.unlocked(S, k))) {
-    const m = MACHINES[t], lvl = F.activeTune(S, t);
+    const m = MACHINES[t];
     out.push(el('div', { class: 'card' },
       el('div', { class: 'row' }, buildIcon(t, 32), el('div', { class: 'grow' }, el('h3', {}, m.n),
-        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${S.tune[t] ? ` · ${tunable ? 'active tuning' : 'tuned'} ${lvl}/${tunable ? S.tune[t] : F.tuneMax(S)}` : ''}`))),
+        el('p', { class: 'dim' }, `Makes ${per(F.craftRate(S, t, null) * F.makes(m))}/s${m.out ? ` · ${money(F.saleValue(S, m.out, pu, null))} each${at}` : ''}${S.tune[t] ? ` · best tuned ${S.tune[t]}/${F.tuneMax(S)}` : ''}`))),
       recipe(t, 24), ratio && el('div', { class: 'row wrap' }, el('span', { class: 'dim' }, 'Eats'), ratios(t))));
   }
   const ids = Object.keys(ITEMS), known = ids.filter(k => F.seen(S, k));
