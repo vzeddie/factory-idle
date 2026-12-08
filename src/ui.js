@@ -965,7 +965,14 @@ function goRoom(k, lift = null) {
 /* The rooms bar: the run's chips, a button for each room and one to buy the next. If that runs past the edge of the
    screen (many rooms, large text), the rooms and the buy button fold into one "Rooms ▾" button that opens a picker. */
 function roomBar() {
-  const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k }));
+  const kids = S.rooms.map((_, k) => {
+    const b = btn(ROOMS[k].n, () => { if (!b.held) goRoom(k); }, { 'aria-pressed': String(k === ui.room), 'data-room': k });
+    let timer = 0; // a hold opens the room's menu (b.held stays set until the next press), and the click that ends it must not also go there
+    b.addEventListener('pointerdown', () => { b.held = false; clearTimeout(timer); timer = setTimeout(() => { b.held = true; roomMenu(k); }, 450); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(timer));
+    b.addEventListener('contextmenu', e => { e.preventDefault(); roomMenu(k); });
+    return b;
+  });
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
@@ -1000,7 +1007,7 @@ function roomPicker() {
   const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
   for (const b of list) {
     // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
-    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = `${n} jammed`; }
+    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', () => { if (!b.held) close(); }); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = `${n} jammed`; }
     else { b.classList.toggle('can', S.money >= F.roomCost(S, S.rooms.length)); b.addEventListener('click', () => { if (ui.arm === 'room') roomPicker(); else close(); }); }
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
@@ -1256,12 +1263,30 @@ function saveArea() {
   list.push({ name: 'Blueprint ' + n, bp });
   if (saveBps(list)) { toast(`Saved as Blueprint ${n}. Rename it in Journal → Blueprints.`); buzz(); }
 }
+function removeIn(a) { // delete every building in an area, refunds as for any delete
+  let refund = 0, n = 0;
+  for (const i of F.inArea(S, a.r, a)) { const res = F.remove(S, a.r, i); if (res.ok) { refund += res.refund; n++; } }
+  toast(n ? `Removed ${n} for +${money(refund)}` : 'Nothing to remove'); buzz();
+}
 function deleteArea() {
   if (!armed('area')) return renderContext();
-  let refund = 0, n = 0;
-  for (const i of F.inArea(S, ui.area.r, ui.area)) { const res = F.remove(S, ui.area.r, i); if (res.ok) { refund += res.refund; n++; } }
-  toast(n ? `Removed ${n} for +${money(refund)}` : 'Nothing to remove'); buzz();
+  removeIn(ui.area);
   ui.area = null; changed();
+}
+/* Holding a room's button: a card to delete everything in that room (two taps; Undo brings it back, like an area delete). */
+function roomMenu(k) {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
+  const key = 'wipe' + k;
+  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': ROOMS[k].n },
+    el('h2', {}, ROOMS[k].n),
+    btn(ui.arm === key ? 'Tap again to delete' : 'Delete everything here', () => {
+      if (!armed(key)) return roomMenu(k);
+      removeIn({ r: k, x0: 0, y0: 0, x1: ROOMS[k].w - 1, y1: ROOMS[k].h - 1 });
+      close(); changed();
+    }, { class: 'danger' }),
+    btn('Close', close)));
+  m.onclick = e => { if (e.target === m) close(); };
+  m.hidden = false;
 }
 function renderContext() {
   const t = ui.tool, kids = [];
