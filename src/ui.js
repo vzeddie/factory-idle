@@ -740,7 +740,12 @@ function hud() {
   $('eff').textContent = head; $('ovl').textContent = tr(face.n);
   $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
   $('loads').setAttribute('aria-pressed', String(!!ov));
-  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure.' : ''}`));
+  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
+  const lg = $('legend'), items = ov && ov.legend ? ov.legend(cells) : null, sig = items ? JSON.stringify(items) : '';
+  if (lg.dataset.sig !== sig) {
+    lg.dataset.sig = sig; lg.hidden = !items;
+    lg.replaceChildren(...(items || []).map(([ink, n, name, count]) => el('span', {}, el('i', { style: `background:${ink}` }, n), `${name} ${count}`)));
+  }
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
   const stopped = ui.paused || F.held(S); // a run with Charters on waits for its first pick
@@ -832,11 +837,36 @@ const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
 const OK_INK = '#8dff96', MID_INK = '#ffd23f', BAD_INK = '#ff8066', COOL_INK = '#8fd8ff';
 const smogFig = n => Math.abs(n) >= 9.95 ? String(Math.round(n)) : n.toFixed(1);
 const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
+// What staff can affect, by type: each gets a colour and a number, which the legend over the floor explains.
+const TYPES = [['buyer', '#ffb454'], ['smelt', '#ff6b5e'], ['parts', '#ffd23f'], ['combine', '#6bd96b'], ['assemble', '#5ec8ff'],
+  ['seller', '#c78bff'], ['lab', '#ff8fd0'], ['belt', '#aab4bc'], ['fixer', '#ffffff']];
+const typeOf = t => TYPES.findIndex(([k]) => F.hits(k, t));
+const tuned = k => F.tuneOpen(S, k) || !!S.tune[k]; // a kind that can be tuned, or has been
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
     head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
     say: head => `{Room} efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
+  { id: 'types', n: 'Types', show: () => true,
+    head: cells => String(cells.filter(c => c && typeOf(c.t) >= 0).length),
+    say: head => `${head} buildings {staff} can affect in this {room}, by type`,
+    badge: c => { const k = typeOf(c.t); return k < 0 ? null : [String(k + 1), TYPES[k][1]]; },
+    tint: (cells, r, paint) => cells.forEach((_, j) => { // a wash over every tile of each building, in its type's colour
+      const a = cells[F.anchorOf(cells, j)], k = a && !F.isFixed(a) ? typeOf(a.t) : -1;
+      if (k >= 0) paint(j, TYPES[k][1] + '50');
+    }),
+    legend: cells => TYPES.map(([k, ink], n) => [ink, n + 1, FW.upperFirst(tr(k === 'fixer' ? '{Build:fixer/s}' : targetName(k))), cells.filter(c => c && typeOf(c.t) === n).length]).filter(x => x[3]) },
+  { id: 'tune', n: 'Tune', show: () => Object.keys(MACHINES).some(k => F.tuneOpen(S, k) || S.tune[k]),
+    head: cells => {
+      const m = cells.filter(c => c && F.isMachine(c.t) && tuned(c.t)), max = F.tuneMax(S);
+      return m.length ? pct(m.reduce((n, c) => n + F.activeTune(S, c.t), 0) / m.length / max) : '';
+    },
+    say: head => `{Machine/s} in this {room} are tuned ${head || 'nowhere'} of the way, on average`,
+    badge: c => { // the level each is running at: grey untuned, up to green at the top
+      if (!F.isMachine(c.t) || !tuned(c.t)) return null;
+      const n = F.activeTune(S, c.t), share = n / F.tuneMax(S);
+      return [String(n), !n ? '#8a949b' : share >= 1 ? OK_INK : share >= 0.5 ? COOL_INK : MID_INK];
+    } },
   { id: 'smog', n: '{Smog}', show: () => F.mech(S, 'pollution'),
     head: cells => smogFig(cells.reduce((t, c) => t + (c && c.sm || 0), 0)),
     say: head => `This {room} makes ${head} {smog} a second`,
@@ -871,6 +901,20 @@ const OVERLAYS = [
     badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
 ];
 const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
+/* Hold the button (or press the menu key on it) to pick a figure instead of cycling to it. */
+function overlayPicker() {
+  const picker = $('overlay-picker');
+  if (picker.open) return;
+  const pick = id => { ui.overlay = id; picker.close(); buzz(); hud(); };
+  picker.replaceChildren(el('div', { class: 'card' },
+    el('h2', { id: 'overlay-picker-title' }, 'Show on the {floor}'),
+    el('div', { class: 'col' },
+      btn('Nothing', () => pick(null), { 'aria-pressed': String(!ui.overlay) }),
+      ...OVERLAYS.filter(o => o.show()).map(o => btn(o.n, () => pick(o.id), { 'aria-pressed': String(ui.overlay === o.id) }))),
+    btn('Cancel', () => picker.close())));
+  picker.onclick = e => { if (e.target === picker) picker.close(); };
+  hideTip(); picker.showModal();
+}
 function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
   const list = OVERLAYS.filter(o => o.show()), k = list.findIndex(o => o.id === ui.overlay);
   ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
@@ -2935,6 +2979,7 @@ async function connectCloud() {
 }
 function adopt(next, withAway) {
   if ($('lift-picker').open) $('lift-picker').close();
+  if ($('overlay-picker').open) $('overlay-picker').close();
   S = next; sim = F.createSim(S);
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
@@ -3164,7 +3209,14 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
   toast(res.n ? `Cleared ${res.n} ${res.n === 1 ? 'jam' : 'jams'}; threw away ${res.goods} ${res.goods === 1 ? 'good' : 'goods'}` : 'No jams here');
   hud();
 });
-$('loads').addEventListener('click', cycleOverlay);
+{
+  const loads = $('loads');
+  let holdTimer = 0, held = false; // a hold opens the picker, and the click that ends it must not also cycle
+  loads.addEventListener('pointerdown', () => { held = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = true; overlayPicker(); }, 450); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) loads.addEventListener(ev, () => clearTimeout(holdTimer));
+  loads.addEventListener('click', () => { if (held) held = false; else cycleOverlay(); });
+  loads.addEventListener('contextmenu', e => { e.preventDefault(); overlayPicker(); }); // right click, the menu key, and a long press on some phones
+}
 new ResizeObserver(() => resize()).observe(stageEl);
 window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
