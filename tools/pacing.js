@@ -26,8 +26,8 @@ const F = require('../src/engine.js');
 const Words = require('../src/words.js');
 const { ITEMS, MACHINES, BUY_COST, ROOMS, RESEARCH, MILESTONES, REPEAT, AWAY, TUNE } = F;
 
-// Production is calculated from steady rates, so the model has no queued goods to buffer.
-const productionResearch = RESEARCH.filter(t => !t.machines.some(F.isCache));
+// With steady production rates and no queues, the model saves optional storage for the completion run after buying the Hangar.
+const HANGAR = ROOMS.findIndex(r => r.n === 'Hangar');
 const HOUR = 3600, DAY = 24 * HOUR;
 // Sessions each day, as [starting hour, hours played]. The first day starts with the last session.
 const SCHEDULE = [[7.5, 0.5], [12.5, 0.5], [18, 2]];
@@ -293,7 +293,9 @@ function pace(opts = {}) {
     }
     return have;
   }
-  const pendingResearch = () => productionResearch.filter(t =>
+  const modelResearch = t => s.rooms.length > HANGAR || !t.machines.some(F.isCache);
+  const pendingResearch = () => RESEARCH.filter(t =>
+    modelResearch(t) &&
     F.live(s, t) && (t.room === undefined || s.rooms.length > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));
   function chase(dt) {
     const have = makeable();
@@ -461,7 +463,7 @@ function pace(opts = {}) {
   }
   function spendRp(r) {
     for (let guard = 0; guard < 100; guard++) {
-      const open = productionResearch.filter(t => F.ideaState(s, t) === 'open').sort((a, b) => a.cost - b.cost);
+      const open = RESEARCH.filter(t => modelResearch(t) && F.ideaState(s, t) === 'open').sort((a, b) => a.cost - b.cost);
       if (open.length && s.rp >= open[0].cost) { F.buyResearch(s, open[0].id); note('research', open[0].id, open[0].n); dirty(); continue; }
       const goal = rpGoal(), ups = REPEAT.filter(u => F.live(s, u) && F.upOpen(s, u.id) && s.rep[u.id] < u.max).sort((a, b) => F.repeatCost(s, a) - F.repeatCost(s, b));
       if (!ups.length) return;
