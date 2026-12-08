@@ -515,11 +515,16 @@ function footPorts(cells, r, a) {
    pillar or partition can't deliver, so those edges don't count. */
 function unfedEdges(cells, r, a) {
   return footPorts(cells, r, a).filter(({ j, side, kind }) => {
-    if (kind !== 'in' || isFixed(cells[nb(r, j, side)])) return false;
-    const m = beyond(cells, r, j, side);
-    return !(splitterAt(cells, m) ? splitLinks(cells, r, m).outs.includes(opp(side)) : delivers(cells, r, j, side));
+    return kind === 'in' && !isFixed(cells[nb(r, j, side)]) && !fedFrom(cells, r, j, side);
   }).length;
 }
+/* Does something deliver into side `side` of tile j? */
+function fedFrom(cells, r, j, side) {
+  const m = beyond(cells, r, j, side);
+  return splitterAt(cells, m) ? splitLinks(cells, r, m).outs.includes(opp(side)) : delivers(cells, r, j, side);
+}
+/* A small machine with several input sides but only one of them fed runs off one mixed line, like a mixed machine. */
+const oneFed = (cells, r, j) => !isBig(cells[j].t) && SIDES.filter(k => takesFrom(cells[j], k) && fedFrom(cells, r, j, k)).length <= 1;
 /* The tiles the building would cover, if they are all free (or already its own, for `self`), else null. */
 function fits(cells, r, i, t, d, self) {
   const tiles = footTiles(r, i, t, d);
@@ -1838,6 +1843,15 @@ function setPrio(s, r, i, side) {
   c.prio = side;
   return { ok: true };
 }
+/* Turn a splitter's smart routing (Clog sensing, Load balancing) off, so it just takes turns, or back on. */
+function setPlain(s, r, i, on) {
+  const c = s.rooms[r][i];
+  if (!c || c.t !== 'split') return no('Not a splitter');
+  if (!on) { delete c.plain; return { ok: true }; }
+  if (!routeLevel(s)) return no('Needs {research:sensing}');
+  c.plain = true;
+  return { ok: true };
+}
 function setOp(s, r, i, op) {
   const c = s.rooms[r][i];
   if (!c || !isMachine(c.t)) return no('Only {machine/s} have modes');
@@ -1939,7 +1953,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'inAt', 'spill']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'plain', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'inAt', 'spill']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -2039,6 +2053,7 @@ function stamp(s, r, x, y, bp) {
     if (!res.ok) return res; // cannot happen once the checks above pass
     const c = s.rooms[r][i];
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
+    if (e.t === 'split' && e.plain === true && routeLevel(s)) c.plain = true;
     if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
     if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
     if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
@@ -2873,7 +2888,7 @@ function blockedByFullInput(c, from, it) {
   return takesIn(rec, it) && (c.inv[it]?.length || 0) >= holdOf(c, it) &&
     (rec.in.some(x => (c.inv[x]?.length || 0) < need(rec, x)) || !!rec.wash && !washerOre(c));
 }
-const jamsOn = (c, from, it) => !!c && isMixed(c) && !c.spill && blockedByFullInput(c, from, it);
+const jamsOn = (c, from, it, one) => !!c && (isMixed(c) || one()) && !c.spill && blockedByFullInput(c, from, it);
 // With `soon`, a queue that is only waiting for its last good to move up counts as having room. `slack` is the points
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
 function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether purity is in play; without it, it is
@@ -2913,14 +2928,15 @@ function offering(c, d, tick) {
 }
 
 /* What lies down side d of the splitter at i, up to ROUTE_LOOK tiles along the belts: whether the line is
-   backed up, and how many free places it has. Splitters use this once Clog sensing / Load balancing is known. */
+   backed up, and how many free places it has. Splitters use this once Clog sensing / Load balancing is known.
+   Given good `it`, a machine counts only its free places for that good, so gold isn't sent to a fab with room for circuits. */
 const ROUTE_LOOK = 6;
-function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
+function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null, it = null) {
   const cells = s.rooms[r];
-  const key = memo && `${r}:${i}:${d}:${budget}`;
+  const key = memo && `${r}:${i}:${d}:${budget}:${it}`;
   if (memo && memo.has(key)) return memo.get(key);
   const slots = slotsOf(s), cap = slots * ROUTE_LOOK;
-  let at = i, dir = d, room = 0, clogged = false;
+  let at = i, dir = d, room = 0, clogged = false, sink = false;
   for (let n = 0; n < budget; n++) {
     const j = nb(r, at, dir), c = j >= 0 && cells[anchorOf(cells, j)];
     if (!c) break;
@@ -2929,19 +2945,21 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null) {
     if (c.t === 'split') { // look on through it, down its roomiest line
       room += slots - c.q.length; clogged = clogged || !!c.clogged;
       const rest = budget - n - 1;
-      if (rest > 0) room += Math.max(0, ...splitLinks(cells, r, j).outs.map(k => branchAhead(s, r, j, k, rest, memo).room));
+      const subs = rest > 0 ? splitLinks(cells, r, j).outs.map(k => branchAhead(s, r, j, k, rest, memo, it)) : [];
+      room += Math.max(0, ...subs.map(b => b.room));
+      sink = subs.length > 0 && subs.every(b => b.sink); // only sellers and labs further on
     } else if (isCache(c.t)) {
       if (landing(cells, r, at, dir)) room += CACHE[c.t] - c.q.length;
       clogged = clogged || !!c.clogged;
     } else if (c.q) { room += slots - c.q.length; clogged = clogged || !!c.clogged; } // a sorter or lift: the end of the look
     else if (isMachine(c.t)) { // the free places left in its input buffers
       const rec = MACHINES[c.t];
-      room += rec.in.reduce((t, x) => t + Math.max(0, holdOf(c, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
+      room += rec.in.filter(x => !it || x === it).reduce((t, x) => t + Math.max(0, holdOf(c, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
       clogged = clogged || !!c.clogged;
-    } else if (!isMaker(c.t)) room = cap; // sellers and labs never fill up
+    } else if (!isMaker(c.t)) { room = cap; sink = true; } // sellers and labs never fill up
     break;
   }
-  const out = { room: Math.min(room, cap), clogged }; // capped, so lines that all end in sellers count the same
+  const out = { room: Math.min(room, cap), clogged, sink }; // capped, so lines that all end in sellers count the same
   if (memo) memo.set(key, out);
   return out;
 }
@@ -2959,13 +2977,18 @@ function landing(cells, r, i, d) {
 }
 /* The sides the splitter at i tries for its front good, in order. A priority side comes first and the rest take
    turns. With Clog sensing, lines backed up further on are left out while any other is moving; with Load
-   balancing, the line with the most free room goes first, and ties keep taking turns. */
+   balancing, the line with the most free room for the front good goes first, then lines ending in sellers or labs, and
+   ties keep taking turns. A splitter
+   set to plain (`plain`) does neither. */
 function splitOrder(s, r, i, L = routeLevel(s), memo = null) {
-  const c = s.rooms[r][i], outs = splitLinks(s.rooms[r], r, i).outs;
-  const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, memo)])) : null;
+  const c = s.rooms[r][i], outs = splitLinks(s.rooms[r], r, i).outs, it = c.q[0] ? c.q[0].i : null;
+  if (c.plain) L = 0;
+  const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, memo, it)])) : null;
   const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
   let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d));
-  if (L >= 2) order = order.sort((a, b) => ahead.get(b).room - ahead.get(a).room);
+  // A seller or lab never fills, so it would win every time: it ranks just above a full line and gets what the rest can't use.
+  const room = d => ahead.get(d).sink ? 0.5 : ahead.get(d).room;
+  if (L >= 2) order = order.sort((a, b) => room(b) - room(a));
   return c.prio !== undefined && use.includes(c.prio) ? [c.prio, ...order] : order;
 }
 /* The side the splitter's front good is headed out of, so the floor draws it going where it will really go: the
@@ -3159,8 +3182,8 @@ function createSim(s) {
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
       // So does one being offered a good it has no use for: the line may stay stuck if the adjacent queue has nothing useful.
       else if (c && isMachine(c.t) && !takesIn(MACHINES[c.t], it) && (from < 0 || takesFrom(c, from))) { c.odd = s.tick; c.oddIt = it; c.oddAt = i; }
-      // And a mixed machine full of this good while what it lacks is stuck behind it.
-      else if (c && jamsOn(c, from, it)) { c.full = s.tick; c.fullIt = it; }
+      // And a mixed machine (or one fed on a single side) full of this good while what it lacks is stuck behind it.
+      else if (c && jamsOn(c, from, it, () => oneFed(cells, r, j))) { c.full = s.tick; c.fullIt = it; }
       return false;
     }
     // Merges take turns: of the waiting feeders, the next side clockwise from the last one served wins.
@@ -3683,6 +3706,7 @@ function revive(raw) {
       if (c.t === 'sorter' && !(THRESHOLDS.includes(c.min) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
+      if (c.plain !== undefined && !(c.t === 'split' && c.plain === true)) delete c.plain;
       if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
       if (c.t === 'belt' && c.ins !== undefined && !(okSides(c.ins) && !c.ins.includes(c.d))) delete c.ins;
       if (c.t === 'split' && (c.ins !== undefined || c.outs !== undefined) && !(okSides(c.ins) && okSides(c.outs) && !c.ins.some(k => c.outs.includes(k)))) { delete c.ins; delete c.outs; }
@@ -3754,7 +3778,7 @@ const api = {
   tuneOpen, activeTune, setTuneLevel, tuneCost, buyTune, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setPlain, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,

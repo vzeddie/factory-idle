@@ -1690,8 +1690,11 @@ function renderInspector() {
         [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
-    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' },
-      F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room' : 'Skips lines that are queuing or backed up')));
+    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing'),
+      btn('Smart', () => { if (result(F.setPlain(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.plain) }),
+      btn('Plain', () => { if (result(F.setPlain(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.plain) })),
+      line(el('span', { class: 'dim' }, c.plain ? 'Takes turns, whatever lies ahead'
+        : F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room for it; sellers and labs get the rest' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
     if (F.isScrubber(c.t)) { // reach and strength as facts; tuning is per kind, like machines'
