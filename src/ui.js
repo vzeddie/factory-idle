@@ -2416,12 +2416,12 @@ function totalsCard() {
     row('Time on the {floor}', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
     S.partial && el('p', { class: 'dim' }, 'This {factory} began before spending was counted, so it is counted from then.'));
 }
-/* Every building placed, by kind, and what the {factory} earns for each (money a second, as measured for "Right now"). */
+/* Every building placed, by kind, and how busy they are: the average load (the game's own efficiency) and how many that is of the ones that make things. */
 function placedCard() {
-  const by = Object.entries(F.placed(S)).sort((a, b) => b[1] - a[1]), n = sum(Object.fromEntries(by)), p = ui.proj;
+  const by = Object.entries(F.placed(S)).sort((a, b) => b[1] - a[1]), n = sum(Object.fromEntries(by)), e = F.efficiency(S.rooms.flat()), m = by.reduce((t, [k, c]) => t + (F.isMaker(k) ? c : 0), 0);
   const row = (name, value, cls) => el('div', { class: 'row' + (cls ? ' ' + cls : '') }, el('span', { class: 'grow' }, name), el('b', {}, value));
   return el('div', { class: 'card ledger totals' }, row('Buildings placed', fmt(n)),
-    p && n > 0 && row('Earned a second for each', cash(per(p.money / n))), ...by.map(([k, c]) => row(F.BUILD[k].n, fmt(c), 'sub')),
+    e !== null && row('Average load', pct(e)), e !== null && m > 0 && row('Busy', `${fmt(Math.round(e * m))} of ${fmt(m)}`), ...by.map(([k, c]) => row(F.BUILD[k].n, fmt(c), 'sub')),
     el('p', { class: 'dim' }, '{Build:belt/s}, {staff/s} and the extra tiles of big buildings are left out.'));
 }
 /* This run and every run before it, added up: money, research and goods. Runs from before goods were counted have
@@ -2436,33 +2436,32 @@ function allRunsCard() {
 }
 /* The run's history as a graph: what the factory earned a second on a log scale (money, research), or the share of
    {power} drawn and of {smog} against what the {air} clears, on a straight scale with a line at 100% (with those
-   {pressure/s} on), or, from the second {room}, the buildings placed and the money a second each one earns. Each step is the average over one stretch of the history, which keeps at most 120 points,
+   {pressure/s} on), or, from the second {room}, the buildings placed and their average load. Each step is the average over one stretch of the history, which keeps at most 120 points,
    thinning out as it grows. It starts afresh with every run. */
-const GRAPHS = [['money', 'Money', 1], ['rp', '{Research}', 2], ['power', '{Power}', 3], ['smog', '{Smog}', 4], ['placed', 'Buildings', 5], ['each', 'Per building', 6]];
+const GRAPHS = [['money', 'Money', 1], ['rp', '{Research}', 2], ['power', '{Power}', 3], ['smog', '{Smog}', 4], ['placed', 'Buildings', 5], ['load', 'Load', 6]];
 function historyCard() {
-  const key5 = id => id === 'placed' || id === 'each', kinds = GRAPHS.filter(([id]) => id === 'power' ? F.mech(S, 'power') : id === 'smog' ? F.mech(S, 'pollution') : key5(id) ? S.rooms.length > 1 : true);
-  const [id, , key] = kinds.find(([k]) => k === ui.graph) || kinds[0], share = key === 3 || key === 4, lin = key > 2 && key < 6, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
+  const key5 = id => id === 'placed' || id === 'load', kinds = GRAPHS.filter(([id]) => id === 'power' ? F.mech(S, 'power') : id === 'smog' ? F.mech(S, 'pollution') : key5(id) ? S.rooms.length > 1 : true);
+  const [id, , key] = kinds.find(([k]) => k === ui.graph) || kinds[0], share = key === 3 || key === 4 || key === 6, lin = key > 2, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
   const a = S.hist.sum, live = k => a[0] > 0 ? a[k] / a[0] : null; // the stretch so far
-  if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned, live(1), live(2), Object.values(F.placed(S)).reduce((a, b) => a + b, 0)]);
+  if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned, live(1), live(2), Object.values(F.placed(S)).reduce((a, b) => a + b, 0), F.efficiency(S.rooms.flat())]);
   const chips = el('div', { class: 'row' }, ...kinds.map(([k, n]) =>
     btn(n, () => { ui.graph = k; renderPanel(); }, { class: 'chip', 'aria-pressed': String(id === k) })));
   if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the {factory} runs: a point every few minutes.'));
   const steps = [];
   for (let k = 1; k < pts.length; k++) {
-    const rate = j => Math.max(0, (pts[k][j] - pts[k - 1][j]) / Math.max(1, pts[k][0] - pts[k - 1][0]));
-    const v = key === 6 ? (pts[k][5] > 0 ? rate(1) / pts[k][5] : null) : lin ? pts[k][key] : rate(key);
+    const v = lin ? pts[k][key] : Math.max(0, (pts[k][key] - pts[k - 1][key]) / Math.max(1, pts[k][0] - pts[k - 1][0]));
     if (v !== null && v !== undefined) steps.push([pts[k - 1][0], pts[k][0], v]); // a stretch from before shares were kept is a gap
   }
   const W = 300, H = 140, L = 44, R = 6, Tp = 8, B = 18, cv = el('canvas', { width: W, height: H, class: 'graph', role: 'img' }), g = cv.getContext('2d');
   const pos = steps.map(x => x[2]).filter(x => x > 0), lo = lin ? 0 : pos.length ? Math.floor(Math.log10(Math.min(...pos))) : 0;
   const top = Math.max(0, ...pos), mag = Math.pow(10, Math.floor(Math.log10(Math.max(1, top) / 4))), cstep = mag * [1, 2, 5, 10].find(m => top <= 5 * m * mag); // buildings: a tidy step
-  const hi = key === 5 ? Math.max(1, Math.ceil(top / cstep)) * cstep : share ? Math.max(1.5, Math.ceil(top * 2) / 2) : Math.max(lo + 1, Math.ceil(Math.log10(Math.max(1e-9, ...pos))));
+  const hi = key === 6 ? 1 : key === 5 ? Math.max(1, Math.ceil(top / cstep)) * cstep : share ? Math.max(1.5, Math.ceil(top * 2) / 2) : Math.max(lo + 1, Math.ceil(Math.log10(Math.max(1e-9, ...pos))));
   const t0 = pts[0][0], t1 = pts[pts.length - 1][0], X = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
   const Y = lin ? v => H - B - v / hi * (H - B - Tp) : v => v <= 0 ? H - B : H - B - (Math.log10(v) - lo) / (hi - lo) * (H - B - Tp);
   const label = d => { const v = d < 0 ? String(Number(Math.pow(10, d).toFixed(-d))) : fmt(Math.pow(10, d)).replace(/\.0+(?=\D|$)/, ''); return (key === 2 ? rp(v) : cash(v)) + '/s'; };
   const css = getComputedStyle(document.documentElement), inks = { grid: css.getPropertyValue('--graph-grid').trim(), text: css.getPropertyValue('--graph-text').trim(), line: css.getPropertyValue('--line').trim() };
   g.font = '11px "Jersey 15", monospace'; g.textBaseline = 'middle';
-  const gap = key === 5 ? cstep : hi > 3 ? 1 : 0.5;
+  const gap = key === 5 ? cstep : key === 6 ? 0.25 : hi > 3 ? 1 : 0.5;
   const lines = lin ? Array.from({ length: Math.round(hi / gap) + 1 }, (_, k) => [k * gap, share ? pct(k * gap) : fmt(k * gap)])
     : Array.from({ length: Math.floor((hi - lo) / Math.max(1, Math.ceil((hi - lo) / 5))) + 1 }, (_, k) => { const d = lo + k * Math.max(1, Math.ceil((hi - lo) / 5)); return [Math.pow(10, d), label(d)]; }); // at most six labelled lines
   for (const [v, text] of lines) {
@@ -2485,11 +2484,11 @@ function historyCard() {
   g.fillStyle = inks.text; g.textBaseline = 'alphabetic';
   g.textAlign = 'left'; g.fillText(dur(now - t0) + ' ago', L, H - 4);
   g.textAlign = 'right'; g.fillText('now', W - R, H - 4);
-  const what = { 1: 'Money a second', 2: '{Research} a second', 3: '{Power} drawn as a share of what is supplied', 4: '{Smog} as a share of what the {air} clears', 5: 'Buildings placed', 6: 'Money a second for each building placed' }[key];
+  const what = { 1: 'Money a second', 2: '{Research} a second', 3: '{Power} drawn as a share of what is supplied', 4: '{Smog} as a share of what the {air} clears', 5: 'Buildings placed', 6: 'Load: how busy the buildings are on average' }[key];
   cv.setAttribute('aria-label', tr(`${what} over ${dur(now - t0)}, ${share ? 'with a line at 100%' : lin ? 'on a straight scale' : 'on a log scale'}`));
   const note = { 1: 'Average earnings a second over each stretch, time away included.', 2: 'Average {research} a second over each stretch, time away included.',
     3: 'Average {power} drawn over each stretch, as a share of what is supplied: past 100% is a {brownout}.', 4: 'Average {smog} over each stretch, as a share of what the {air} clears: past 100%, the {levy} takes a share of sales.',
-    5: 'Buildings placed at the end of each stretch, {build:belt/sl} and {staff/s} left out.', 6: 'Average earnings a second over each stretch, divided by the buildings placed: how hard each one works.' }[key];
+    5: 'Buildings placed at the end of each stretch, {build:belt/sl} and {staff/s} left out.', 6: 'The average load across everything that works, at the end of each stretch: the share of time each building spent working. Buildings placed against load shows whether new ones earn their place.' }[key];
   return el('div', { class: 'card' }, chips, cv,
     el('p', { class: 'dim' }, `${note} ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills. Every run starts a new graph.`));
 }
