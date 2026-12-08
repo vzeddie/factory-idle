@@ -2338,6 +2338,33 @@ test('with Load balancing, each good goes down the line with the most room, and 
   put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0); put(s, 0, 2, 'lab', 0);
   assert.strictEqual(ahead(E).room, ahead(Wd).room, 'sellers and labs never fill, so they tie');
 });
+test('Load balancing counts room for the good being routed, and a splitter can be set back to plain', () => {
+  const s = rich(); put(s, 1, 2, 'split', E); put(s, 2, 2, 'etcher', N_);
+  cell(s, 2, 2).inv = { glass: Array(F.holdOf(cell(s, 2, 2), 'glass')).fill(50) };
+  const room = it => F.branchAhead(s, 0, at(1, 2), E, 6, null, it).room;
+  assert.strictEqual(room('glass'), 0, 'no room for more glass'); assert.strictEqual(room('wire'), F.holdOf(cell(s, 2, 2), 'wire'));
+  // The balancing layout above, with its splitter set to plain: it takes its turn north again.
+  line(s, [[1, 5, E]]); put(s, 2, 5, 'split', E); line(s, [[2, 4, N_], [2, 3, N_], [2, 6, S], [2, 7, S]]);
+  cell(s, 2, 4).q = [Object.assign(goods('plate', 50), { p: 0.9, f: S }), Object.assign(goods('plate', 50), { p: 0.5, f: S })];
+  cell(s, 2, 5).rr = N_; cell(s, 2, 5).q = [goods('wire', 50)];
+  assert(F.setPlain(s, 0, at(2, 5), true).ok);
+  F.createSim(s).step();
+  assert(cell(s, 2, 4).q.some(g => g.i === 'wire') && !cell(s, 2, 6).q.some(g => g.i === 'wire'));
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 5)].plain, true, 'saves keep it');
+  const poor = rich(); delete poor.research.sensing; delete poor.research.balance; put(poor, 1, 1, 'split', E);
+  assert(!F.setPlain(poor, 0, at(1, 1), true).ok, 'only once splitters are smart');
+});
+test('a machine with two input sides but only one fed jams like a mixed one', () => {
+  const s = rich(); put(s, 2, 1, 'belt', S); put(s, 2, 2, 'etcher', E); put(s, 3, 2, 'seller', 0);
+  const c = cell(s, 2, 2), belt = cell(s, 2, 1);
+  assert(!F.isMixed(c));
+  c.inv = { glass: Array(F.holdOf(c, 'glass')).fill(50) };
+  for (let n = 0; n < F.SLOTS; n++) belt.q.push({ ...goods('glass', 50), f: N_, p: 1 - n / F.SLOTS });
+  const sim = F.createSim(s); sim.run(2);
+  assert.strictEqual(F.stall(s, c), 'jammed'); assert.strictEqual(c.fullIt, 'glass');
+  delete c.full; put(s, 2, 3, 'belt', N_); sim.run(2);
+  assert.notStrictEqual(F.stall(s, c), 'jammed', 'its other side is fed, so the wire can still come that way');
+});
 
 /* ---------- undo ---------- */
 // Do an edit the way the interface does: remember the floor and the money, edit, and note what changed.
