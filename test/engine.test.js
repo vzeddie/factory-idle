@@ -2720,7 +2720,7 @@ test('the income history keeps at most 120 points, averaging as it thins out', (
 test('power and smog shares are averaged over each stretch of the history, and missing where off or from before', () => {
   const s = F.newState(); s.prestige = 3; s.pressures = ['pollution', 'power']; s.rooms[0] = F.emptyRoom(0); // nothing running
   const sim = F.createSim(s); F.record(s, 0);
-  assert.deepStrictEqual(s.hist.pts[0].slice(3), [null, null], 'nothing measured yet');
+  assert.deepStrictEqual(s.hist.pts[0].slice(3, 5), [null, null], 'nothing measured yet');
   s.pw.use = 1e4; s.smog = 1e4; sim.run(300); // a brownout and a smog cloud that clear long before the point is taken
   assert(F.record(s, 300)); const pt = s.hist.pts[1];
   assert(s.pw.use < 1 && s.smog < 1, 'both have settled by the time the point is taken');
@@ -2729,7 +2729,7 @@ test('power and smog shares are averaged over each stretch of the history, and m
   F.credit(s, 100, { money: 0, wages: 0, rp: 0, shares: [2, 0.5] }); F.record(s, 600); // time away counts at the measured shares
   near(s.hist.pts[2][3], 2, 1e-9); near(s.hist.pts[2][4], 0.5, 1e-9);
   const b = F.newState(); F.createSim(b).run(400); F.record(b, 0); F.record(b, 400);
-  assert.deepStrictEqual(b.hist.pts[1].slice(3), [null, null], 'off without power or pollution');
+  assert.deepStrictEqual(b.hist.pts[1].slice(3, 5), [null, null], 'off without power or pollution');
   // Thinning joins a dropped stretch's shares into the next one's, by length.
   const t = F.newState(); t.prestige = 3; t.pressures = ['power'];
   for (let k = 0; k <= F.HIST.max; k++) { t.hist.sum = [300, k % 2 ? 300 : 0, 0]; F.record(t, k * 300); }
@@ -2738,6 +2738,14 @@ test('power and smog shares are averaged over each stretch of the history, and m
   const old = JSON.parse(JSON.stringify(s)); old.hist.pts.unshift([-300, 0, 0]); delete old.hist.sum;
   const o = F.revive(old); assert.strictEqual(o.hist.pts.length, 4); assert.deepStrictEqual(o.hist.sum, [0, 0, 0]);
   old.hist.pts[1][3] = 'x'; assert.deepStrictEqual(F.revive(old).hist.pts, [], 'a broken point is not kept');
+});
+test('buildings placed are counted by kind (no belts, staff, big buildings\' extra tiles or a lift\'s far end) and kept in each history point', () => {
+  const s = F.newState(); s.rooms[0] = F.emptyRoom(0); const cells = s.rooms[0];
+  cells[0] = { t: 'buyer', d: 0, ore: 'iron_ore' }; cells[1] = { t: 'belt', d: 0 }; cells[2] = { t: 'seller', d: 0 }; cells[3] = { t: 'seller', d: 0 }; cells[4] = { t: 'sub', at: 3 };
+  assert.deepStrictEqual(F.placed(s), { buyer: 1, seller: 2 });
+  F.record(s, 0); assert.strictEqual(s.hist.pts[0][5], 3);
+  const old = JSON.parse(JSON.stringify(F.newState())); old.hist.pts = [[0, 0, 0, null, null, 3], [300, 0, 0, null, null]];
+  assert.strictEqual(F.revive(old).hist.pts.length, 2, 'points from before the count load');
 });
 /* ---------- prestige ---------- */
 const SMOGGY = F.LEVELS.findIndex(L => L.mech === 'pollution') + 1; // the first level with pollution
