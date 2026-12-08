@@ -1416,7 +1416,7 @@ const plantHelp = t => {
 };
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap {belt/a} to turn it.'],
-  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that are queuing or backed up, and later to pick the emptiest line.'],
+  split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research lets you set each one to Smart, to skip lines that are queuing or backed up and later to pick the emptiest line. It starts Plain.'],
   ...Object.fromEntries(Object.entries(F.CACHE).map(([t, n]) => [t, [
     `Holds ${n} goods`,
     `Holds up to ${n} goods. Every outer edge except the outlet accepts goods by default. Turn it to aim, or configure individual edges with {research:retool2}. A {belt} gets goods in arrival order. An adjacent {machine} can take an ingredient from anywhere in the buffer. The one outlet runs at {belt} speed. Both sizes increase the price of the next one in this {room}. Clear goods empties the whole buffer.`,
@@ -1538,7 +1538,7 @@ const cross = (mid, chips) => ui.modals ? el('div', { class: 'cross' }, el('span
 /* What the splitter's Priority and Routing rows do, and how they work together. */
 const SPLIT_TIP = {
   prio: 'Priority: one side gets every good it can take, always tried first. Only goods it cannot take are shared out among the other sides, in turn. It works whatever Routing is set to. With {research:sensing}, a priority line that is backed up is skipped while another is moving.',
-  route: 'Routing decides how the sides without priority are picked. Smart: {research:sensing} skips lines that are backed up while any other is moving; {research:balance} sends each good down the line with the most room for that good, machines before sellers and labs. Plain: no skipping, no balancing, just turns. Priority is separate: it comes first either way.',
+  route: 'Routing decides how the sides without priority are picked. Smart: {research:sensing} skips lines that are backed up while any other is moving; {research:balance} sends each good down the line with the most room for that good, machines before sellers and labs. Plain, the start: no skipping, no balancing, just turns. Priority is separate: it comes first either way.',
 };
 const PIECE_HINT = { belt: '{Belt/a} needs one way out and at least one way in', split: '{Build:split/la} needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
@@ -1699,9 +1699,9 @@ function renderInspector() {
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
     if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing', hintBtn(SPLIT_TIP.route)),
-      btn('Smart', () => { if (result(F.setPlain(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.plain) }),
-      btn('Plain', () => { if (result(F.setPlain(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.plain) })),
-      line(el('span', { class: 'dim' }, c.plain ? 'Takes turns, whatever lies ahead'
+      btn('Plain', () => { if (result(F.setSmart(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.smart) }),
+      btn('Smart', () => { if (result(F.setSmart(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.smart) })),
+      line(el('span', { class: 'dim' }, !c.smart ? 'Takes turns, whatever lies ahead'
         : F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room for it; sellers and labs get the rest' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
