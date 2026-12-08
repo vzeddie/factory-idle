@@ -2936,7 +2936,7 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null, it = null) {
   const key = memo && `${r}:${i}:${d}:${budget}:${it}`;
   if (memo && memo.has(key)) return memo.get(key);
   const slots = slotsOf(s), cap = slots * ROUTE_LOOK;
-  let at = i, dir = d, room = 0, clogged = false;
+  let at = i, dir = d, room = 0, clogged = false, sink = false;
   for (let n = 0; n < budget; n++) {
     const j = nb(r, at, dir), c = j >= 0 && cells[anchorOf(cells, j)];
     if (!c) break;
@@ -2945,7 +2945,9 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null, it = null) {
     if (c.t === 'split') { // look on through it, down its roomiest line
       room += slots - c.q.length; clogged = clogged || !!c.clogged;
       const rest = budget - n - 1;
-      if (rest > 0) room += Math.max(0, ...splitLinks(cells, r, j).outs.map(k => branchAhead(s, r, j, k, rest, memo, it).room));
+      const subs = rest > 0 ? splitLinks(cells, r, j).outs.map(k => branchAhead(s, r, j, k, rest, memo, it)) : [];
+      room += Math.max(0, ...subs.map(b => b.room));
+      sink = subs.length > 0 && subs.every(b => b.sink); // only sellers and labs further on
     } else if (isCache(c.t)) {
       if (landing(cells, r, at, dir)) room += CACHE[c.t] - c.q.length;
       clogged = clogged || !!c.clogged;
@@ -2954,10 +2956,10 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null, it = null) {
       const rec = MACHINES[c.t];
       room += rec.in.filter(x => !it || x === it).reduce((t, x) => t + Math.max(0, holdOf(c, x) - (c.inv[x] ? c.inv[x].length : 0)), 0);
       clogged = clogged || !!c.clogged;
-    } else if (!isMaker(c.t)) room = cap; // sellers and labs never fill up
+    } else if (!isMaker(c.t)) { room = cap; sink = true; } // sellers and labs never fill up
     break;
   }
-  const out = { room: Math.min(room, cap), clogged }; // capped, so lines that all end in sellers count the same
+  const out = { room: Math.min(room, cap), clogged, sink }; // capped, so lines that all end in sellers count the same
   if (memo) memo.set(key, out);
   return out;
 }
@@ -2975,7 +2977,8 @@ function landing(cells, r, i, d) {
 }
 /* The sides the splitter at i tries for its front good, in order. A priority side comes first and the rest take
    turns. With Clog sensing, lines backed up further on are left out while any other is moving; with Load
-   balancing, the line with the most free room for the front good goes first, and ties keep taking turns. A splitter
+   balancing, the line with the most free room for the front good goes first, then lines ending in sellers or labs, and
+   ties keep taking turns. A splitter
    set to plain (`plain`) does neither. */
 function splitOrder(s, r, i, L = routeLevel(s), memo = null) {
   const c = s.rooms[r][i], outs = splitLinks(s.rooms[r], r, i).outs, it = c.q[0] ? c.q[0].i : null;
@@ -2983,7 +2986,9 @@ function splitOrder(s, r, i, L = routeLevel(s), memo = null) {
   const ahead = L ? new Map(outs.map(d => [d, branchAhead(s, r, i, d, ROUTE_LOOK, memo, it)])) : null;
   const open = L ? outs.filter(d => !ahead.get(d).clogged) : outs, use = open.length ? open : outs;
   let order = SIDES.map(a => (c.rr + a) & 3).filter(d => d !== c.prio && use.includes(d));
-  if (L >= 2) order = order.sort((a, b) => ahead.get(b).room - ahead.get(a).room);
+  // A seller or lab never fills, so it would win every time: it ranks just above a full line and gets what the rest can't use.
+  const room = d => ahead.get(d).sink ? 0.5 : ahead.get(d).room;
+  if (L >= 2) order = order.sort((a, b) => room(b) - room(a));
   return c.prio !== undefined && use.includes(c.prio) ? [c.prio, ...order] : order;
 }
 /* The side the splitter's front good is headed out of, so the floor draws it going where it will really go: the

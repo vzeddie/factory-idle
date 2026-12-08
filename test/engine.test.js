@@ -2354,6 +2354,13 @@ test('Load balancing counts room for the good being routed, and a splitter can b
   const poor = rich(); delete poor.research.sensing; delete poor.research.balance; put(poor, 1, 1, 'split', E);
   assert(!F.setPlain(poor, 0, at(1, 1), true).ok, 'only once splitters are smart');
 });
+test('Load balancing feeds a machine first and sends sellers and labs what it cannot use', () => {
+  const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'split', E); put(s, 2, 2, 'seller', 0);
+  line(s, [[1, 3, S], [1, 4, S]]); put(s, 1, 5, 'smelter', S); put(s, 1, 6, 'seller', 0);
+  const sim = F.createSim(s); let busy = 0;
+  for (let t = 0; t < 1200; t++) { sim.step(); if (cell(s, 1, 5).p !== null) busy++; }
+  assert(busy > 900 && sim.sold.iron_ore > 0, JSON.stringify({ busy, sold: sim.sold }));
+});
 test('a machine with two input sides but only one fed jams like a mixed one', () => {
   const s = rich(); put(s, 2, 1, 'belt', S); put(s, 2, 2, 'etcher', E); put(s, 3, 2, 'seller', 0);
   const c = cell(s, 2, 2), belt = cell(s, 2, 1);
