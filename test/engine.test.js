@@ -2743,9 +2743,9 @@ test('buildings placed are counted by kind (no belts, staff, big buildings\' ext
   const s = F.newState(); s.rooms[0] = F.emptyRoom(0); const cells = s.rooms[0];
   cells[0] = { t: 'buyer', d: 0, ore: 'iron_ore' }; cells[1] = { t: 'belt', d: 0 }; cells[2] = { t: 'seller', d: 0 }; cells[3] = { t: 'seller', d: 0 }; cells[4] = { t: 'sub', at: 3 };
   assert.deepStrictEqual(F.placed(s), { buyer: 1, seller: 2 });
-  F.record(s, 0); assert.strictEqual(s.hist.pts[0][5], 3);
-  const old = JSON.parse(JSON.stringify(F.newState())); old.hist.pts = [[0, 0, 0, null, null, 3], [300, 0, 0, null, null]];
-  assert.strictEqual(F.revive(old).hist.pts.length, 2, 'points from before the count load');
+  s.rooms[0][0].u = 0.5; s.rooms[0][0].w = 1; F.record(s, 0); assert.strictEqual(s.hist.pts[0][5], 3); near(s.hist.pts[0][6], 0.5, 1e-9, 'the buyer is half busy');
+  const old = JSON.parse(JSON.stringify(F.newState())); old.hist.pts = [[0, 0, 0, null, null, 3, 0.4], [300, 0, 0, null, null, 3], [600, 0, 0, null, null]];
+  assert.strictEqual(F.revive(old).hist.pts.length, 3, 'points from before the load, and from before the count, load');
 });
 /* ---------- prestige ---------- */
 const SMOGGY = F.LEVELS.findIndex(L => L.mech === 'pollution') + 1; // the first level with pollution
