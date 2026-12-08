@@ -390,6 +390,8 @@ function pace(opts = {}) {
         s.open[r].push(...p.tiles); free += p.tiles.length;
       } });
     }
+    // Each machine is tuned and paid for on its own; the model tunes a whole kind together, so a step costs one price for every machine of the kind.
+    const kindCost = k => Math.max(1, Math.ceil(machinesOf(k) - 1e-9)) * F.tuneCost(s, k);
     // Tuning one kind frees the floor its machines took: the same lines then earn more per tile.
     for (const k of KINDS) {
       const lvl = s.tune[k] || 0;
@@ -397,7 +399,7 @@ function pace(opts = {}) {
       const f = (1 + TUNE.step * (lvl + 1)) / (1 + TUNE.step * lvl);
       let gain = 0;
       for (const G in tiles) { const p = list[G]; if (p && p.l.fl[k]) gain += tiles[G] * p.ipt * (p.l.floor / (p.l.floor - p.l.fl[k] * (1 - 1 / f)) - 1); }
-      out.push({ what: 'tune ' + k, cost: F.tuneCost(s, k), gain: gain * (1 - lab) + 1e-12, dS: 0, go: () => { s.tune[k] = lvl + 1; dirty(); } }); // smog and power go by time at work, so faster makes no more
+      out.push({ what: 'tune ' + k, cost: kindCost(k), gain: gain * (1 - lab) + 1e-12, dS: 0, go: () => { s.tune[k] = lvl + 1; dirty(); } }); // smog and power go by time at work, so faster makes no more
     }
     // Tuning the scrubbers at work takes more smog out: it earns what the levy it lifts gave.
     if (A.scrub && F.scrubTunable(s, A.scrub) && (s.tune[A.scrub] || 0) < TUNE.max) {
@@ -422,6 +424,12 @@ function pace(opts = {}) {
     if (smoggy() || powered()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC, x.dK, x.dM);
     return out;
   }
+  // How many machines of a kind the model's factory has, for what tuning them all costs.
+  function machinesOf(k) {
+    const list = prod(); let n = 0;
+    for (const G in tiles) { const p = list[G]; if (p && p.l.mach[k]) n += tiles[G] * p.l.mach[k] / p.l.floor; }
+    return n;
+  }
   const income = () => { let m = 0; const list = prod(); for (const G in tiles) if (list[G]) m += tiles[G] * list[G].ipt; return m * (1 - lab); };
   const awayPerDay = () => gapsOf(o.schedule).reduce((t, g) => t + Math.min(g, F.awayHours(s) * HOUR) * F.awayRate(s), 0);
   const priceOf = x => x.price !== undefined ? x.price : x.cost;
@@ -444,7 +452,7 @@ function pace(opts = {}) {
         dirty();
       } });
     }
-    for (const k of KINDS) if (F.unlocked(s, k) && F.tuneOpen(s, k) && (s.tune[k] || 0) < F.tuneMax(s)) out.push({ cost: F.tuneCost(s, k), go: () => { s.tune[k] = (s.tune[k] || 0) + 1; dirty(); } });
+    for (const k of KINDS) if (F.unlocked(s, k) && F.tuneOpen(s, k) && (s.tune[k] || 0) < F.tuneMax(s)) out.push({ cost: Math.max(1, Math.ceil(machinesOf(k) - 1e-9)) * F.tuneCost(s, k), go: () => { s.tune[k] = (s.tune[k] || 0) + 1; dirty(); } });
     // Net zero wants the smog taken out: tuning the scrubbers at work gets there, levy or not.
     const sk = smoggy() && !s.mile.netzero && air().scrub;
     if (sk && F.scrubTunable(s, sk) && (s.tune[sk] || 0) < TUNE.max) out.push({ cost: F.tuneCost(s, sk), go: () => { s.tune[sk] = (s.tune[sk] || 0) + 1; dirty(); } });
