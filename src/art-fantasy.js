@@ -431,6 +431,7 @@ const HELPER_INK = { figure: GNOME, w: '#f0ece0', y: '#c0392b', s: '#d8a878', e:
 
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GLOW });
 A.addSkin('fantasy', {
+  cacheArt: ['#8f62ae', ['..oooooo..', '.olmmmmdo.', 'olmmgmmmdo', 'ommlglmmdo', 'omggwggmdo', 'ommlglmddo', 'odmmgmdddo', '.oddddddo.', '..oooooo..', '..........']],
   line: L, gold: '#b88cff', glow: GLOW,
   belt: { surface: '#2f2346', chevron: '#9ff0d0', rail: '#7d7466', railHi: '#b9ad98' },
   deck: ['#c9b89a', '#7a6a50'],

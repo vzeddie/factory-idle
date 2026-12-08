@@ -509,6 +509,7 @@ function pigeon(g, time, o) { // a carrier pigeon, wings beating; what it carrie
 const HELPER_INK = { figure: FARMHAND, y: STRAW, s: '#e0a878', e: '#1b1210', b: '#4a6a9a', B: '#34507a', k: '#6a4a2a', r: '#b08040', m: OAK, l: '#d8d8e0' };
 
 A.addSkin('agrarian', {
+  cacheArt: ['#b6824a', ['....oo....', '...ollo...', '..olmmdo..', '.olmmmddo.', 'ooooogoooo', '.omomomdo.', '.omolomdo.', '.odomoddo.', '.oooooooo.', '..........']],
   line: L, gold: '#e8b23a', glow: SUN, ink: { e: LEAF },
   belt: { surface: '#7a5a38', chevron: '#e8d4a0', rail: '#5a8a3a', railHi: '#8ab85a' },
   deck: ['#d8b07a', '#8a5e2e'],

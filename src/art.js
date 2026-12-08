@@ -341,6 +341,22 @@ function stash(g, c, rec, x, y, w) {
     if (cap <= 4 && seg >= cap * 2) for (let u = 1; u < cap; u++) px(g, sx + Math.round(seg * u / cap), y, 1, 2, LINE);
   });
 }
+/* A routing buffer shows stored volume below its hatch. */
+function cacheTile(g, c, fw, fh) {
+  const W = fw * T, H = fh * T, k = F.CACHE[c.t] === 50 ? 2 : 1;
+  const bw = W - 12, by = H - 6, load = Math.round(bw * c.q.length / F.CACHE[c.t]);
+  const body = cached(`storage:${c.t}:${fw}`, W, H, p => {
+    const [color, shape] = S.cacheArt, x = W / 2, y = Math.floor(H / 2) - 1;
+    S.bigBody(p, color, W, H);
+    px(p, x - 6 * k, y - 6 * k, 12 * k, 12 * k, LINE);
+    px(p, x - 6 * k + 1, y - 6 * k + 1, 12 * k - 2, 12 * k - 2, dark(color, .5));
+    rows(p, shape, { o: LINE, l: light(color, .6), m: color, d: dark(color, .32), g: GOLD, w: '#faf4df' }, x - 5 * k, y - 5 * k, k);
+    px(p, 5, by - 1, bw + 2, 4, LINE);
+    px(p, 6, by, bw, 2, dark(color, .55));
+  });
+  g.drawImage(body, 0, 0);
+  if (load) px(g, 6, by, load, 2, GOLD);
+}
 /* A big building: its machinery repeated on every tile, and a wide hatch showing the product in the middle. */
 function bigTile(g, c, o, fw, fh) {
   const look = S.looks[c.t], W = fw * T, H = fh * T, time = o.time || 0, on = !!o.working;
@@ -855,7 +871,10 @@ function tile(g, c, o) {
   if (c.t === 'partition') return S.partition(g);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (plainShown && plainBlock(g, c, o)) return;
-  if (F.isBig(c.t)) { const [fw, fh] = F.footSize(c.t, c.d); return bigTile(g, c, o, fw, fh); } // its arrows are drawn by the floor
+  if (F.isBig(c.t)) {
+    const [fw, fh] = F.footSize(c.t, c.d);
+    return F.isCache(c.t) ? cacheTile(g, c, fw, fh) : bigTile(g, c, o, fw, fh);
+  } // its arrows are drawn by the floor
   if (c.t === 'split') {
     S.split(g, c);
     if (o.ports !== false) ports(g, c, o);
@@ -1163,6 +1182,7 @@ function industrialTextures() {
 // hatch, a look for every machine (and the lab and big buildings), the special buildings, staff, floors for every
 // room, walls, page textures, and the colour smog hangs over the floor in.
 const INDUSTRIAL = {
+  cacheArt: ['#b67a47', ['..........', '.ooooooo..', '.olmlmlo..', '.omdmddooo', '.ooooooolo', '..olmlomdo', '..omdmoodo', '..ooooooo.', '..........', '..........']],
   line: '#241410', gold: '#ffd23f', glow: '#ffd23f',
   belt: { surface: '#4b465c', chevron: '#b6acd8', rail: '#a7b0c2', railHi: '#dde3ee' },
   deck: ['#ffe58a', '#d99b16'],

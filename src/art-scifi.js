@@ -369,6 +369,7 @@ const HELPER_INK = { y: '#e8eef6', s: '#e8eef6', e: GLOW, b: '#b8c4d6', B: '#7d8
 
 const palette = () => ({ o: L, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6de', b: '#4fb4ff', r: '#ef5a43', g: GLOW });
 A.addSkin('scifi', {
+  cacheArt: ['#5f9cab', ['..oooooo..', '.ollllllo.', 'olmmmmmmlo', 'omomoomomo', 'omomoomomo', 'ommmmmmmdo', 'odldlldddo', '.oddddddo.', '..oooooo..', '..........']],
   line: L, gold: GLOW, glow: GLOW,
   belt: { surface: '#1b2440', chevron: '#59dcff', rail: '#5b6c8f', railHi: '#a6c4ea' },
   deck: ['#a6c4ea', '#3a6aa0'],

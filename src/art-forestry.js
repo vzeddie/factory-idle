@@ -458,6 +458,7 @@ const RANGER = ['...oooo...', '..onnnno..', '.onnnnnno.', 'oooooooooo', '..osess
 const HELPER_INK = { figure: RANGER, n: '#8a6a3a', y: '#d8b860', s: '#e0a878', e: '#1b1210', b: '#3a6a3a', B: '#2a4e2a', k: '#4a3a2a', r: '#c8323a', m: TIMBER, l: TIMBER_HI };
 
 A.addSkin('forestry', {
+  cacheArt: ['#729350', ['.oooooooo.', '.ommmmmoo.', '.olglgolo.', '.oooooooo.', '.ommmmmoo.', '.olglgolo.', '.oooooooo.', '.od....do.', '.oo....oo.', '..........']],
   line: L, gold: '#a8e05a', glow: '#c8f080', ink: { e: LEAF, n: POT },
   belt: { surface: '#6a4e32', chevron: '#d8c08a', rail: '#4a7a32', railHi: '#7aaa4a' },
   deck: ['#c8b080', '#6a5232'],

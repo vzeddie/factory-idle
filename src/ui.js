@@ -1010,7 +1010,7 @@ const PINNED = ['select', 'move', 'erase', 'belt']; // named in the dictionary's
 const MENUS = [
   { id: 'ores', show: 'buyer', list: () => ['buyer'] }, // named in the dictionary's `menu`
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
-  { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'lift', 'fixer'] },
+  { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'cache', 'bigcache', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
   { id: 'plant', show: null, list: () => [...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
 ];
@@ -1416,6 +1416,10 @@ const plantHelp = t => {
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap {belt/a} to turn it.'],
   split: ['Shares goods out', 'Takes goods from whatever feeds it and shares them out, in turn, to every other side something is connected to. In the inspector you can set each side yourself (closed, in or out) instead. Research teaches it to skip lines that are queuing or backed up, and later to pick the emptiest line.'],
+  ...Object.fromEntries(Object.entries(F.CACHE).map(([t, n]) => [t, [
+    `Holds ${n} goods`,
+    `Holds up to ${n} goods. Every outer edge except the outlet accepts goods by default. Turn it to aim, or configure individual edges with {research:retool2}. A {belt} gets goods in arrival order. An adjacent {machine} can take an ingredient from anywhere in the buffer. The one outlet runs at {belt} speed. Both sizes increase the price of the next one in this {room}. Clear goods empties the whole buffer.`,
+  ]])),
   sorter: ['Sends matches ahead', 'Goods that match go out of the front; everything else goes out of the grey side arrow. Set what matches below.'],
   bridge: ['Lets two {belt/s} cross', 'Two {belt/s} cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between {room/s}', 'Goods fed in here come out of its exit in the @ROOM. {Build:lift/s} come in pairs: the entry in one {room}, the exit in another.'],
@@ -1435,7 +1439,7 @@ const HELP = {
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
-  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the {belt} is full and the other is stuck behind it, the line jams until you clear it or balance the {belt}. {research:routing} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
+  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; it can take eligible goods from anywhere in the adjacent queue. If no usable ingredient reaches that queue, the line can jam. {research:routing} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
@@ -1556,7 +1560,7 @@ function status(c, r, i) {
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
     const m = MACHINES[c.t], short = m.in.filter(k => !(c.inv[k] && c.inv[k].length >= F.need(m, k))).map(lower);
-    return [`Jammed: full of ${lower(c.fullIt)}, ${andList(short)} stuck behind`, 'bad'];
+    return [`Jammed: full of ${lower(c.fullIt)}, needs ${andList(short)}`, 'bad'];
   }
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
@@ -1586,7 +1590,7 @@ function status(c, r, i) {
     return ['Backed up: the line ahead has stopped', 'bad'];
   }
   if (c.clogged) return ['Queuing: moving, but slower than goods arrive', 'accent'];
-  return [q.length ? 'Carrying' : 'Empty', 'dim'];
+  return [q.length ? (F.isCache(c.t) ? 'Holding goods' : 'Carrying') : 'Empty', 'dim'];
 }
 /* The goods a tile is holding, as [item, purity] pairs. */
 function holding(c) {
@@ -1605,7 +1609,7 @@ function renderInspector() {
   if (ui.modals && staff && !ui.sel.open) { box.hidden = true; inspectorScroll(); return; } // selected: only the floor shows their reach
   const title = staff ? `${who(staff)}, ${F.staffTitle(staff)}` : c.t === 'exit' ? '{build:exit}' : c.t === 'buyer' ? ITEMS[c.ore].n + ' {buys}' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff)}`)
-    : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' }));
+    : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' + (F.isCache(c.t) ? ' cache-goods' : '') }));
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
@@ -1753,8 +1757,9 @@ function renderInspector() {
       kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), cross(ui.modals && icon(64, x => A.tile(x, c)), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k, c)}`, () => tap(k),
         { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) })))));
     }
-    if (F.isMachine(c.t) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
-      const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0, three = F.feature(S, 'retool3'), inMode = three && ui.edgeMode === 'in';
+    if (F.isCache(c.t)) kids.push(line(el('span', { id: 'i-cache' }), el('span', { class: 'dim' }, `· Up to ${per(F.beltRate(S))} /s`)));
+    if ((F.isMachine(c.t) || F.isCache(c.t)) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
+      const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0, three = F.isCache(c.t) || F.feature(S, 'retool3'), inMode = three && ui.edgeMode === 'in';
       const cellAt = (x, y, kid) => el('span', { style: `grid-column:${x + 2};grid-row:${y + 2}` }, kid);
       const body = F.footTiles(r, i, c.t, c.d).map(j => cellAt(j % W - x0, ((j / W) | 0) - y0, el('span', { class: 'foot' })));
       const edges = F.footPorts(S.rooms[r], r, i).map(p => cellAt(p.j % W - x0 + F.DX[p.side], ((p.j / W) | 0) - y0 + F.DY[p.side],
@@ -1786,10 +1791,14 @@ function renderInspector() {
     if (c.trip) actions.unshift(btn('{Reboot}', () => { if (result(F.reboot(S, r, i))) changed(); }, { class: 'primary', 'data-act': 'reboot' })); // free, paused too
     if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     // A line stuck behind a good nothing ahead will take, or a machine full of the wrong mix, can be emptied by hand. The goods are lost.
-    if (c.q || c.lanes || F.isMachine(c.t)) actions.push(btn('Clear goods', () => {
-      const res = F.clearGoods(S, r, i);
-      if (result(res)) { toast(res.n ? `Threw away ${res.n} ${res.n === 1 ? 'good' : 'goods'}` : 'Nothing to clear'); changed(); }
-    }, { 'data-act': 'clear' }));
+    if (c.q || c.lanes || F.isMachine(c.t)) {
+      const clearKey = `clear:${r}:${i}`;
+      actions.push(btn('Clear goods', () => {
+        if (F.isCache(c.t) && c.q.length && !armed(clearKey)) return toast('Tap Clear goods again to empty this buffer');
+        const res = F.clearGoods(S, r, i);
+        if (result(res)) { toast(res.n ? `Threw away ${res.n} ${res.n === 1 ? 'good' : 'goods'}` : 'Nothing to clear'); changed(); }
+      }, { 'data-act': 'clear' }));
+    }
     if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
     if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
@@ -1898,6 +1907,7 @@ function liveInspector() {
   e.textContent = tr(text); e.style.color = `var(--${tone})`;
   if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
   if ($('i-wear')) $('i-wear').textContent = tr(wearText(c, ui.sel.r, ui.sel.i));
+  if ($('i-cache')) $('i-cache').textContent = `${c.q.length} / ${F.CACHE[c.t]} goods stored`;
   if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
   if ($('i-flux')) { // a depot burns any Shape good: name the one burning and its repair tier (1 to 3)
     const b = F.BURNERS[c.t], now = c.t === 'depot' && ITEMS[c.fi] ? `${ITEMS[c.fi].n}, tier ${F.REPAIR[c.fi]}` : '';
@@ -1909,7 +1919,7 @@ function liveInspector() {
   if (sig === goodsSig) return;
   goodsSig = sig;
   // A machine holding a lot shows each good once with a count (and the average purity) so the row still fits.
-  if (held.length > 8) {
+  if (F.isCache(c.t) || held.length > 8) {
     const by = {};
     for (const [k, pu] of held) (by[k] || (by[k] = [])).push(pu);
     box.replaceChildren(...Object.keys(by).map(k => el('span', {}, itemIcon(k, 20, Math.round(by[k].reduce((a, b) => a + b, 0) / by[k].length)),

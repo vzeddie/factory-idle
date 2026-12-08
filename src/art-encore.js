@@ -435,6 +435,7 @@ const ROADIE = ['...oooo...', '..okkkko..', '.okkkkkko.', '.oooooooo.', '..osess
 const HELPER_INK = { figure: ROADIE, n: AMBER, y: '#5a4a3a', s: '#e0a878', e: '#1b1210', b: '#5ab8f0', B: '#2a5a7a', k: '#1e1a22', r: RED, m: ALU_LO, l: ALU };
 
 A.addSkin('encore', {
+  cacheArt: ['#7d788e', ['..oooooo..', '.ollllllo.', 'olommoomlo', 'omoggogodo', 'omommoomdo', 'omoooooodo', 'odmlmmlddo', '.oooooooo.', '..oo..oo..', '..........']],
   line: L, gold: AMBER, glow: GLOW, ink: { e: RED, n: AMBER, a: CREAM },
   belt: { surface: '#2a2630', chevron: '#ff5a6a', rail: '#8a8e98', railHi: '#c8ccd4' },
   deck: ['#4a4654', '#1e1a22'],
