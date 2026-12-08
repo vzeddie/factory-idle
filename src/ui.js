@@ -17,7 +17,7 @@ const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const stored = (k, d) => { try { return localStorage.getItem(LOCAL + '-' + k) || d; } catch (e) { return d; } }; // a per-device setting, or `d`
 const ui = {
-  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, moveFrom: null, staffId: null, lift: null,
+  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, types: new Set(), typeOn: null, moveFrom: null, staffId: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time (2x is free until the Foundry), half speed is free
@@ -744,7 +744,13 @@ function hud() {
   const lg = $('legend'), items = ov && ov.legend ? ov.legend(cells) : null, sig = items ? JSON.stringify(items) : '';
   if (lg.dataset.sig !== sig) {
     lg.dataset.sig = sig; lg.hidden = !items;
-    lg.replaceChildren(...(items || []).map(([ink, n, name, count]) => el('span', {}, el('i', { style: `background:${ink}` }, n), `${name} ${count}`)));
+    // Each is a switch (a tap on the legend must not reach the floor under it); the touch handlers there swallow clicks, so a tap acts on pointerdown and a keyboard press on click.
+    lg.replaceChildren(...(items || []).map(([ink, n, name, count, on, flip]) => {
+      const b = el('button', { type: 'button', class: on === false ? 'off' : '', 'aria-pressed': String(on !== false) }, el('i', { style: `background:${ink}` }, n), `${name} ${count}`);
+      b.addEventListener('pointerdown', e => { e.stopPropagation(); flip(); });
+      b.addEventListener('click', e => { if (e.detail === 0) flip(); });
+      return b;
+    }));
   }
   for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
@@ -841,6 +847,12 @@ const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
 const TYPES = [['buyer', '#ffb454'], ['smelt', '#ff6b5e'], ['parts', '#ffd23f'], ['combine', '#6bd96b'], ['assemble', '#5ec8ff'],
   ['seller', '#c78bff'], ['lab', '#ff8fd0'], ['belt', '#aab4bc'], ['fixer', '#ffffff']];
 const typeOf = t => TYPES.findIndex(([k]) => F.hits(k, t));
+/* The types the Types figure shows: the ones picked in the legend that this room has, or all of them when none are. */
+const typeOn = cells => {
+  const here = new Set(cells.map(c => c ? typeOf(c.t) : -1)), picked = [...ui.types].filter(k => here.has(k));
+  return ui.typeOn = picked.length ? new Set(picked) : null;
+};
+const typeShown = k => k >= 0 && (!ui.typeOn || ui.typeOn.has(k));
 const tuned = c => F.tuneOpen(S, c.t) || !!F.levelOf(c); // a machine that can be tuned, or has been
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
@@ -848,14 +860,22 @@ const OVERLAYS = [
     say: head => `{Room} efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
   { id: 'types', n: 'Types', show: () => true,
-    head: cells => String(cells.filter(c => c && typeOf(c.t) >= 0).length),
+    head: cells => { typeOn(cells); return String(cells.filter(c => c && typeShown(typeOf(c.t))).length); },
     say: head => `${head} buildings {staff} can affect in this {room}, by type`,
-    badge: c => { const k = typeOf(c.t); return k < 0 ? null : [String(k + 1), TYPES[k][1]]; },
-    tint: (cells, r, paint) => cells.forEach((_, j) => { // a wash over every tile of each building, in its type's colour
-      const a = cells[F.anchorOf(cells, j)], k = a && !F.isFixed(a) ? typeOf(a.t) : -1;
-      if (k >= 0) paint(j, TYPES[k][1] + '50');
-    }),
-    legend: cells => TYPES.map(([k, ink], n) => [ink, n + 1, FW.upperFirst(tr(k === 'fixer' ? '{Build:fixer/s}' : targetName(k))), cells.filter(c => c && typeOf(c.t) === n).length]).filter(x => x[3]) },
+    badge: c => { const k = typeOf(c.t); return typeShown(k) ? [String(k + 1), TYPES[k][1]] : null; },
+    tint: (cells, r, paint) => { // a wash over every tile of each building, in its type's colour
+      typeOn(cells);
+      cells.forEach((_, j) => {
+        const a = cells[F.anchorOf(cells, j)], k = a && !F.isFixed(a) ? typeOf(a.t) : -1;
+        if (typeShown(k)) paint(j, TYPES[k][1] + '50');
+      });
+    },
+    // Tap a type to show only it (and any others tapped); tap again to let it go.
+    legend: cells => {
+      typeOn(cells);
+      return TYPES.map(([k, ink], n) => [ink, n + 1, FW.upperFirst(tr(k === 'fixer' ? '{Build:fixer/s}' : targetName(k))), cells.filter(c => c && typeOf(c.t) === n).length,
+        !ui.typeOn || ui.typeOn.has(n), () => { ui.types.has(n) ? ui.types.delete(n) : ui.types.add(n); hud(); }]).filter(x => x[3]);
+    } },
   { id: 'tune', n: 'Tune', show: () => Object.keys(MACHINES).some(k => F.tuneOpen(S, k) || S.tune[k]),
     head: cells => {
       const m = cells.filter(c => c && F.isMachine(c.t) && tuned(c)), max = F.tuneMax(S);
