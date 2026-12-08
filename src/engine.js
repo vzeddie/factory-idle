@@ -1584,7 +1584,7 @@ const no = err => ({ ok: false, err: Words.tr(err) }); // a refusal, in the word
 const SPENT = {};
 for (const k of ['build', 'rooms', 'tuning', 'contracts', 'staff', 'wages', 'levy', 'night', 'fixes', 'look']) Object.defineProperty(SPENT, k, { get: () => Words.word('spent', k), enumerable: true });
 function pay(s, cost, kind) { s.money -= cost; s.spent[kind] = (s.spent[kind] || 0) + cost; }
-/* Income history for the ledger's graph: [time, money earned, research earned, power share, smog share] every
+/* Income history for the ledger's graph: [time, money earned, research earned, power share, smog share, buildings placed] every
    `every` seconds. Once there are more than HIST.max points, every other one is dropped and the spacing doubles:
    totals are cumulative, so the rate across a gap is the average of the two it replaced, and a month fits in the same
    number of points as an hour. The shares are averages over the stretch a point closes (power drawn ÷ supplied, smog
@@ -1595,11 +1595,17 @@ function pay(s, cost, kind) { s.money -= cost; s.spent[kind] = (s.spent[kind] ||
 const HIST = { every: 300, max: 120, cap: 10 }; // `cap`: a share is never drawn past 1000%
 const shareOf = (a, b) => b > 0 ? Math.min(HIST.cap, a / b) : a > 0 ? HIST.cap : 0;
 function addShares(s, seconds, pw, smog) { const a = s.hist.sum; a[0] += seconds; a[1] += pw * seconds; a[2] += smog * seconds; }
+/* Every building placed, by kind: belts, staff, walls and pillars, the extra tiles of big buildings and a lift's far end are not counted (only kinds in BUILD are). */
+function placed(s) {
+  const o = {};
+  for (const cells of s.rooms) for (const c of cells) if (c && c.t !== 'belt' && own(BUILD, c.t)) o[c.t] = (o[c.t] || 0) + 1;
+  return o;
+}
 function record(s, now) {
   const t = Math.round(now + s.skew), h = s.hist, last = h.pts[h.pts.length - 1];
   if (last && t - last[0] < h.every) return false;
   const a = h.sum, avg = (m, k) => mech(s, m) && a[0] > 0 ? a[k] / a[0] : null;
-  h.pts.push([t, s.earned, s.rpEarned, avg('power', 1), avg('pollution', 2)]); h.sum = [0, 0, 0];
+  h.pts.push([t, s.earned, s.rpEarned, avg('power', 1), avg('pollution', 2), Object.values(placed(s)).reduce((a, b) => a + b, 0)]); h.sum = [0, 0, 0];
   if (h.pts.length > HIST.max) {
     const p = h.pts, n = p.length;
     for (let k = 1; k < n - 1; k += 2) for (const j of [3, 4]) { // a dropped point's stretch joins the next one's
@@ -3666,7 +3672,7 @@ function revive(raw) {
   if (!(s.spent && typeof s.spent === 'object' && !Array.isArray(s.spent) && Object.values(s.spent).every(Number.isFinite))) s.spent = {};
   const okShare = x => x === null || (Number.isFinite(x) && x >= 0); // points from before the shares have none
   const okHist = h => h && Number.isFinite(h.every) && h.every > 0 && Array.isArray(h.pts) && h.pts.length <= HIST.max + 1
-    && h.pts.every(p => Array.isArray(p) && (p.length === 3 || p.length === 5) && p.slice(0, 3).every(Number.isFinite) && p.slice(3).every(okShare));
+    && h.pts.every(p => Array.isArray(p) && (p.length === 3 || p.length === 5 || p.length === 6) && p.slice(0, 3).every(Number.isFinite) && p.slice(3).every(okShare));
   if (!okHist(s.hist)) s.hist = { every: HIST.every, pts: [] };
   if (!(Array.isArray(s.hist.sum) && s.hist.sum.length === 3 && s.hist.sum.every(n => Number.isFinite(n) && n >= 0))) s.hist.sum = [0, 0, 0];
   if (!Array.isArray(s.open)) s.open = [];
@@ -3785,7 +3791,7 @@ const api = {
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
-  createSim, project, projector, fastForward, credit, record, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
