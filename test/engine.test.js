@@ -632,9 +632,11 @@ function makeable(have) {
   }
   return made;
 }
+const openTestRooms = s => { s.money = 1e15; while (s.rooms.length < 5) assert(F.buyRoom(s).ok); };
 const everywhere = s => { for (const k of ['made', 'sales', 'study']) for (const it in F.ITEMS) s[k][it] = 1e6; s.jammed.converter = 1e6; s.tripped.smelter = 1e6; s.scrubbed.scrub1 = 1e6; s.seats = F.SEATS.max; };
 test('research tree is fully reachable and every new building can be supplied', () => {
   const s = F.newState(); s.rp = 1e12; everywhere(s); s.prestige = F.LEVELS.length; s.pressures = null; // every mechanic's research too
+  openTestRooms(s);
   let progress = true;
   while (progress) { progress = false; for (const t of F.RESEARCH) if (F.buyResearch(s, t.id).ok) progress = true; }
   assert(F.RESEARCH.every(t => s.research[t.id]));
@@ -645,7 +647,7 @@ test('research tree is fully reachable and every new building can be supplied', 
 });
 test('each pressure stands alone: its research opens, its buildings can be fed, and a small factory earns under it', () => {
   for (const L of F.LEVELS) {
-    const s = F.newState(); s.prestige = 1; s.pressures = [L.mech]; s.rp = 1e12; everywhere(s);
+    const s = F.newState(); s.prestige = 1; s.pressures = [L.mech]; s.rp = 1e12; everywhere(s); openTestRooms(s);
     let progress = true;
     while (progress) { progress = false; for (const t of F.ideas(s)) if (F.buyResearch(s, t.id).ok) progress = true; }
     assert(F.ideas(s).every(t => s.research[t.id]), `${L.mech} alone: every live idea can be researched`);
@@ -1738,22 +1740,22 @@ test('a recipe waits for the full amount of each input, and can make more than o
   F.createSim(t).run(10);
   assert.deepStrictEqual(b.out, [60, 60]); assert.strictEqual(t.made.beam, 2);
 });
-test('a good a machine has no use for blocks its line, says so, and can be cleared', () => {
-  // A stray iron ingot at the head of a steel line: the beam mill can never take it, so steel queues behind it.
+test('a machine takes goods behind a stray item, which can still be cleared from the router', () => {
   const s = rich(); line(s, [[0, 1, E], [1, 1, E]]); put(s, 2, 1, 'beammill', E, { side: 1 }); put(s, 3, 1, 'seller', Wd);
   put(s, 2, 2, 'seller', N_);
   cell(s, 1, 1).q.push(goods('iron_ingot', 50), Object.assign(goods('steel', 50), { p: 0.6 }));
   cell(s, 0, 1).q.push(goods('steel', 50), Object.assign(goods('steel', 50), { p: 0.6 }));
   const sim = F.createSim(s); sim.run(10);
   const mill = cell(s, 2, 1);
-  assert.strictEqual(mill.inv.steel ? mill.inv.steel.length : 0, 0, 'no steel gets past the ingot');
-  assert.strictEqual(cell(s, 1, 1).q[0].i, 'iron_ingot');
+  assert(F.tally(s, 'make', 'beam') > 0, 'steel gets past the ingot');
+  assert.deepStrictEqual(cell(s, 1, 1).q.map(g => g.i), ['iron_ingot']);
   assert.strictEqual(F.stall(s, mill), 'wrong'); assert(F.refusing(s, mill)); assert.strictEqual(mill.oddIt, 'iron_ingot');
   const res = F.clearGoods(s, 0, at(1, 1));
-  assert(res.ok); assert.strictEqual(res.n, 3, 'the ingot and the steel queued behind it'); assert.strictEqual(cell(s, 1, 1).q.length, 0);
+  assert(res.ok); assert.strictEqual(res.n, 1); assert.strictEqual(cell(s, 1, 1).q.length, 0);
   sim.run(10);
   assert(!F.refusing(s, mill), 'the warning goes once nothing is turned away');
-  assert.strictEqual(mill.inv.steel.length, 1, 'the steel left behind gets through');
+  cell(s, 1, 1).q.push(goods('steel', 50)); sim.step();
+  assert.strictEqual(mill.inv.steel.length, 1, 'new steel moves after the queue is cleared');
   const out = mill.out.length, emptied = F.clearGoods(s, 0, at(2, 1));
   assert(emptied.ok && emptied.n === 1, 'a machine can be cleared too: ' + JSON.stringify(emptied));
   assert.strictEqual(mill.inv.steel ? mill.inv.steel.length : 0, 0); assert.strictEqual(mill.out.length, out, 'finished goods stay');
@@ -1871,6 +1873,73 @@ test('a splitter tries its other outlets for the front good before bypassing it'
   assert.strictEqual(split.q[0].i, 'iron_ingot');
   assert.deepStrictEqual(c.inv.iron_ingot, [80]);
 });
+test('Cache research opens in the Mill and Hangar, with shared price scaling confined to each room', () => {
+  const s = rich(2); delete s.research.buffers; delete s.research.bulkstorage;
+  s.money = 1e12; s.rp = 1e9; s.study.motor = 25; s.study.titanium = 30;
+  assert(!F.buyResearch(s, 'buffers').ok);
+  assert(F.buyRoom(s).ok); assert(F.buyResearch(s, 'buffers').ok);
+  assert(!F.buyResearch(s, 'bulkstorage').ok);
+  assert(F.buyRoom(s).ok); assert(F.buyRoom(s).ok); assert(F.buyResearch(s, 'bulkstorage').ok);
+  const small = F.price(s, 'cache', null, 0), large = F.price(s, 'bigcache', null, 0);
+  put(s, 1, 1, 'cache', E);
+  assert.strictEqual(F.price(s, 'bigcache', null, 0), large * 1.25);
+  put(s, 4, 1, 'bigcache', E);
+  assert.strictEqual(F.price(s, 'cache', null, 0), small * 1.25 ** 2);
+  assert.strictEqual(F.price(s, 'cache', null, 1), small);
+  const bp = F.capture(s, 0, { x0: 1, y0: 1, x1: 5, y1: 2 });
+  const before = s.money, cost = F.stampCost(s, bp, 1);
+  assert(F.stamp(s, 1, 1, 1, bp).ok);
+  assert.strictEqual(cost, small + large * 1.25);
+  assert.strictEqual(before - s.money, cost);
+});
+test('each Cache takes multiple input edges, saves its full inventory, and can empty it in one action', () => {
+  for (const t of ['cache', 'bigcache']) {
+    const s = rich(), qty = F.CACHE[t], a = at(2, 2);
+    s.prestige = 1; s.pressures.push('rust');
+    put(s, 2, 2, t, E);
+    put(s, 1, 2, 'belt', E);
+    put(s, 3, 1, 'belt', S);
+    const c = cell(s, 2, 2), west = cell(s, 1, 2).q, north = cell(s, 3, 1).q;
+    c.q.push(...Array.from({ length: qty - 2 }, () => goods('coal', 50)));
+    west.push(goods('iron_ingot', 77));
+    north.push({ ...goods('steel', 88), f: N_, w: 3, l: 2 });
+    const sim = F.createSim(s);
+    sim.step();
+    assert.strictEqual(c.q.length, qty);
+    assert(c.q.some(g => g.i === 'steel' && g.pu === 88 && g.w === 3 && g.l === 2));
+    assert(c.q.some(g => g.i === 'iron_ingot' && g.pu === 77));
+    west.push(goods('coal', 50)); sim.step(); assert.strictEqual(west.length, 1);
+    assert(F.setOut(s, 0, a, at(3, 2), N_).ok);
+    assert(F.setIn(s, 0, a, a, Wd).ok);
+    assert(F.turn(s, 0, a).ok);
+    const r = F.revive(JSON.parse(JSON.stringify(s))), saved = cell(r, 2, 2);
+    assert.deepStrictEqual(saved.q, c.q);
+    assert.deepStrictEqual(F.footPorts(r.rooms[0], 0, a), F.footPorts(s.rooms[0], 0, a));
+    assert.strictEqual(F.clearGoods(r, 0, a).n, qty);
+    assert.deepStrictEqual(saved.q, []);
+  }
+});
+test('Cache outputs preserve arrival order at belt speed and let adjacent machines choose ingredients', () => {
+  const s = rich(); put(s, 2, 2, 'cache', E); put(s, 4, 2, 'belt', E); put(s, 5, 2, 'seller', Wd);
+  const c = cell(s, 2, 2), arrivals = ['coal', 'steel', 'iron_ingot', 'coal'];
+  c.q.push(...arrivals.map((it, j) => goods(it, 65 + j)));
+  const seen = [], sim = F.createSim(s);
+  for (let i = 0; i < 100; i++) {
+    const n = c.q.length;
+    sim.step();
+    if (c.q.length < n) seen.push([i, cell(s, 4, 2).q.at(-1).i]);
+  }
+  assert.deepStrictEqual(seen.map(x => x[1]), arrivals);
+  assert(seen.at(-1)[0] - seen[0][0] >= Math.floor((arrivals.length - 1) / (F.beltRate(s) * 0.1)));
+  assert(F.remove(s, 0, at(4, 2)).ok);
+  put(s, 4, 2, 'converter', E);
+  const machine = cell(s, 4, 2);
+  machine.inv = { coal: [50, 50], iron_ingot: [50] };
+  c.q.push(...['steel', 'coal', 'iron_ingot', 'coal'].map(it => goods(it, 80)));
+  sim.step();
+  assert.deepStrictEqual(machine.inv.iron_ingot, [50, 80]);
+  assert.deepStrictEqual(c.q.map(g => g.i), ['steel', 'coal', 'coal']);
+});
 test('a missing ingredient still needs the right outlet and purity', () => {
   for (const caseName of ['sorter outlet', 'purity']) {
     const sorter = caseName === 'sorter outlet', s = rich();
@@ -1944,7 +2013,9 @@ test('a jam is a machine that cannot recover by itself; clearing a room frees th
   // A stray ingot at the head of a beam mill's line is the other kind.
   line(s, [[1, 5, E]]); put(s, 2, 5, 'beammill', E, { side: 1 }); put(s, 3, 5, 'seller', Wd); put(s, 2, 6, 'seller', N_);
   const mill = cell(s, 2, 5); mill.inv = { steel: [50] };
-  cell(s, 1, 5).q.push(goods('iron_ingot', 50), Object.assign(goods('steel', 50), { p: 0.6 }));
+  line(s, [[0, 5, E]]);
+  cell(s, 1, 5).q.push(...[1, 0.66, 0.33].map(p => ({ ...goods('iron_ingot', 50), p })));
+  cell(s, 0, 5).q.push(goods('steel', 50));
   // An ordinary back-up is not: a smelter whose output has nowhere to go.
   put(s, 5, 1, 'smelter', E); cell(s, 5, 1).out = [50, 50];
   const sim = F.createSim(s); sim.run(5);
@@ -1953,10 +2024,15 @@ test('a jam is a machine that cannot recover by itself; clearing a room frees th
   const money = s.money, res = F.clearJams(s, 0);
   assert(res.ok && res.n === 2, JSON.stringify(res)); assert.strictEqual(s.money, money, 'by hand it is free');
   assert.deepStrictEqual(c.inv, {}, 'every good in the jammed converter goes'); assert.deepStrictEqual(mill.inv, {});
-  assert.strictEqual(cell(s, 1, 5).q[0].i, 'steel', 'the stray ingot went; the steel behind it stays');
+  assert.strictEqual(cell(s, 1, 5).q.length, 2, 'only the front stray ingot was cleared');
+  assert.strictEqual(cell(s, 0, 5).q[0].i, 'steel', 'the steel upstream stays');
   assert.strictEqual(res.goods, F.MIX_HOLD + 1 + 1 + 1);
   sim.run(5);
-  assert(!F.jamAt(s, c) && !F.jamAt(s, mill) && F.jamsIn(s, 0).length === 0);
+  assert(!F.jamAt(s, c));
+  assert(F.jamAt(s, mill), 'the remaining stray goods still block the upstream steel');
+  assert.strictEqual(F.clearGoods(s, 0, at(1, 5)).n, 2);
+  sim.run(5);
+  assert.strictEqual(F.jamsIn(s, 0).length, 0);
 });
 test('Troubleshooting is found by having machines jammed for 10 seconds; away, at a sixtieth of the time', () => {
   const s = rich(); delete s.research.fixing; s.jammed = {};

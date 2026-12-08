@@ -356,6 +356,7 @@ const TRIP = ['00100', '00100', '11111', '01110', '01110', '11011', '10001']; //
 const HELPER_INK = { y: '#ffd23f', s: '#e0a878', e: '#1b1210', b: '#5a7ad8', B: '#2a3a8a', k: '#2a2a4a', r: '#e8322a', m: '#8a8aa8', l: '#d8d8f0' };
 
 A.addSkin('stardust', {
+  cacheArt: ['#7664bd', ['.......g..', '....oo....', '..oolmoo..', '.olomdgoo.', 'ooolwgldoo', 'oolwowoloo', '.ogddoool.', '..oodooo..', '....oo....', '.g........']],
   line: L, gold: '#ffd27a', glow: '#c8e8ff', ink: { n: NIGHT, e: EMBER, v: VIOLET },
   belt: { surface: '#1e2658', chevron: '#a8c8ff', rail: '#4a5a9a', railHi: '#c8d8ff' },
   deck: ['#2a3266', '#10142e'],

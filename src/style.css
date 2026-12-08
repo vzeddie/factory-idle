@@ -222,6 +222,7 @@ html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 
 .goods { display: flex; gap: 6px; font-size: 13px; min-width: 0; overflow: hidden; }
 .perks .dim { line-height: 1.05; }
 .goods > span { display: flex; align-items: center; gap: 1px; }
+.goods.cache-goods { flex-wrap: wrap; max-height: 112px; overflow-y: auto; }
 .grow { flex: 1; min-width: 0; }
 .dim { color: var(--dim); font-size: 15px; }
 .off { opacity: .55; } /* a staff perk or flaw resting: its pressure is off this run */

@@ -401,6 +401,7 @@ const DIVER = ['...oooo...', '..okkkko..', '.oyyyyyyo.', '.oybbbbyo.', '.oyyyyyy
 const HELPER_INK = { figure: DIVER, n: '#ffd23f', y: '#ffd23f', s: '#e0a878', e: '#1b1210', b: '#5ac8e8', B: '#2a5a7a', k: '#1e2a3a', r: '#e8322a', m: PVC, l: '#ffffff' };
 
 A.addSkin('reef', {
+  cacheArt: ['#3e96a8', ['..........', '.oooooooo.', 'ollllllllo', 'omgmmmmgmo', 'omlgmlgmoo', 'odmmmmdmdo', '.oddddddo.', '..oooooo..', '..........', '..........']],
   line: L, gold: '#ffb07a', glow: '#a8f4ff', ink: { e: CORAL, n: SAND, a: WATER },
   belt: { surface: '#2a7a9a', chevron: '#c8f4ff', rail: '#d8e0e4', railHi: '#ffffff' },
   deck: ['#e8d4a0', '#7a6a52'],
