@@ -2588,7 +2588,7 @@ function settingsBody() {
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
       '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
-      'Shows an (i) button beside buildings, tools and splitter settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
+      'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
     toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
       'Shows arrowheads on building edges so you can see where goods go in and come out.'),
     toggle('warn', 'Warnings on the {floor}', 'Show warning marks and indicators.',
