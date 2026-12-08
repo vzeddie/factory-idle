@@ -388,7 +388,7 @@ html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 
 .setting-copy { min-width: 0; }
 .setting-copy h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 17px; }
 .setting-copy p { font-size: 15px; }
-.setting-info { margin-left: 0; padding: 0; box-shadow: none; }
+.setting-info { min-height: 0; margin-left: 0; padding: 0; box-shadow: none; }
 .setting-switch { min-width: 52px; min-height: 40px; justify-content: center; }
 .setting-choice { max-width: 100%; min-height: 40px; padding: 4px; font: inherit; color: var(--ink); background: var(--cream);
   border: 2px solid var(--line); border-radius: 3px; }
