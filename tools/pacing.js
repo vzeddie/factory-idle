@@ -26,6 +26,8 @@ const F = require('../src/engine.js');
 const Words = require('../src/words.js');
 const { ITEMS, MACHINES, BUY_COST, ROOMS, RESEARCH, MILESTONES, REPEAT, AWAY, TUNE } = F;
 
+// Production is calculated from steady rates, so the model has no queued goods to buffer.
+const productionResearch = RESEARCH.filter(t => !t.machines.some(F.isCache));
 const HOUR = 3600, DAY = 24 * HOUR;
 // Sessions each day, as [starting hour, hours played]. The first day starts with the last session.
 const SCHEDULE = [[7.5, 0.5], [12.5, 0.5], [18, 2]];
@@ -291,10 +293,11 @@ function pace(opts = {}) {
     }
     return have;
   }
+  const pendingResearch = () => productionResearch.filter(t =>
+    F.live(s, t) && (t.room === undefined || s.rooms.length > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));
   function chase(dt) {
     const have = makeable();
-    for (const t of F.ideas(s)) {
-      if (s.research[t.id] || !F.reqs(s, t).every(q => s.research[q])) continue;
+    for (const t of pendingResearch()) {
       for (const [kind, item, n] of t.clue) {
         // Even a strong player jams a converter now and then: a few seconds of it, soon after Alloys.
         if (kind === 'jam') { if (F.unlocked(s, 'converter')) s.jammed.converter = Math.min(n, (s.jammed.converter || 0) + P.trickle * dt); continue; }
@@ -450,7 +453,7 @@ function pace(opts = {}) {
 
   /* ---- research points: research first, then the cheapest upgrade, saving up when research is near ---- */
   function rpGoal() { // the cheapest open research; else the cheapest whose clue is still to meet, unless already afforded
-    const ideas = F.ideas(s).filter(t => !s.research[t.id] && F.reqs(s, t).every(q => s.research[q])).sort((a, b) => a.cost - b.cost);
+    const ideas = pendingResearch().sort((a, b) => a.cost - b.cost);
     const goal = ideas.find(t => F.clueMet(s, t)) || ideas.find(t => t.cost > s.rp);
     if (goal) return { cost: goal.cost, research: true };
     const ups = REPEAT.filter(u => F.live(s, u) && F.upOpen(s, u.id) && s.rep[u.id] < u.max).map(u => F.repeatCost(s, u));
@@ -458,7 +461,7 @@ function pace(opts = {}) {
   }
   function spendRp(r) {
     for (let guard = 0; guard < 100; guard++) {
-      const open = RESEARCH.filter(t => F.ideaState(s, t) === 'open').sort((a, b) => a.cost - b.cost);
+      const open = productionResearch.filter(t => F.ideaState(s, t) === 'open').sort((a, b) => a.cost - b.cost);
       if (open.length && s.rp >= open[0].cost) { F.buyResearch(s, open[0].id); note('research', open[0].id, open[0].n); dirty(); continue; }
       const goal = rpGoal(), ups = REPEAT.filter(u => F.live(s, u) && F.upOpen(s, u.id) && s.rep[u.id] < u.max).sort((a, b) => F.repeatCost(s, a) - F.repeatCost(s, b));
       if (!ups.length) return;
