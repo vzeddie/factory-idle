@@ -2745,8 +2745,8 @@ const lately = (s, t) => t !== undefined && s.tick - t >= 0 && s.tick - t < 6;
 const refusing = (s, c) => !!c && isMachine(c.t) && lately(s, c.odd);
 const jammed = (s, c) => !!c && isMachine(c.t) && lately(s, c.full);
 /* A jam: a machine that can't get going again by itself. A good it has no use for blocks its line (refusing), or a
-   mixed machine is full of the good at the head of its belt while what it lacks is stuck behind (jammed). An
-   ordinary back-up, output with nowhere to go, clears itself and isn't one. */
+   mixed machine is full of the front good and can't find its missing ingredient in the adjacent queue (jammed).
+   An ordinary output back-up clears itself and isn't a jam. */
 const jamAt = (s, c) => refusing(s, c) || jammed(s, c);
 /* Free a jammed machine: throw away every good it holds and, if a stray good blocks it, that good at the head of the
    line feeding it. Returns how many goods went and what they would have sold for. */
@@ -2838,13 +2838,15 @@ function efficiency(cells) {
 const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= holdOf(c, it));
 /* Would a mixed machine set to spill take this good only to pass it straight on? */
 const spills = (c, from, it) => isMachine(c.t) && isMixed(c) && byDir(c) >= 0 && !!c.spill && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
-/* Would turning this good away leave a mixed machine stuck for good? It has a full store of it and can't start
-   for want of another input, which can only be behind it on the same belt. */
-function jamsOn(c, from, it) {
-  if (!isMachine(c.t) || !isMixed(c) || c.spill || c.p !== null || !(from < 0 || takesFrom(c, from))) return false;
+const washerOre = c => Object.keys(c.inv).find(k => WASHABLE(k) && c.inv[k].length);
+/* A full input blocks the front good while an idle machine is short of another ingredient. */
+function blockedByFullInput(c, from, it) {
+  if (!c || !isMachine(c.t) || c.p !== null || !(from < 0 || takesFrom(c, from))) return false;
   const rec = MACHINES[c.t];
-  return takesIn(rec, it) && !!c.inv[it] && c.inv[it].length >= holdOf(c, it) && rec.in.some(x => !(c.inv[x] && c.inv[x].length >= need(rec, x)));
+  return takesIn(rec, it) && (c.inv[it]?.length || 0) >= holdOf(c, it) &&
+    (rec.in.some(x => (c.inv[x]?.length || 0) < need(rec, x)) || !!rec.wash && !washerOre(c));
 }
+const jamsOn = (c, from, it) => !!c && isMixed(c) && !c.spill && blockedByFullInput(c, from, it);
 // With `soon`, a queue that is only waiting for its last good to move up counts as having room. `slack` is the points
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
 function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether purity is in play; without it, it is
@@ -3148,6 +3150,28 @@ function createSim(s) {
     give(r, j, from, it, pu, carry, g0);
     return true;
   }
+  // Rescue an idle machine by taking a missing ingredient from this tile's queue. Ordinary transfers keep
+  // their order, and a sorter may only send a candidate down the outlet its own rule selects.
+  function takeMissing(r, i, router, q, d) {
+    if (q.length < 2) return 0;
+    const cells = s.rooms[r], to = landing(cells, r, i, d);
+    if (!to) return 0;
+    const c = cells[to.j], front = q[0];
+    if (!blockedByFullInput(c, to.from, front.i)) return 0;
+    const rec = MACHINES[c.t], min = minPu(s, c.t) - gradeSlack(sim.mods, r, to.j);
+    const needsOre = !!rec.wash && !washerOre(c);
+    for (let n = 1; n < q.length; n++) {
+      const g = q[n];
+      const needed = rec.in.includes(g.i) ? (c.inv[g.i]?.length || 0) < need(rec, g.i) : needsOre && WASHABLE(g.i);
+      if (!needed || g.m === s.tick || g.pu < min) continue;
+      if (router.t === 'sorter' && d !== (sortsAhead(router, g.i, g.pu) ? router.d : sideDir(router))) continue;
+      if (router.t === 'bridge' && opp(g.f) !== d) continue;
+      give(r, to.j, to.from, g.i, g.pu, 0, g);
+      delete c.full; delete c.fullIt;
+      return n;
+    }
+    return 0;
+  }
   function buy(c, m) {
     const range = purityRange(s, c.g);
     const pu = !sim.pure ? PAR : Math.max(0, Math.min(100, Math.round(range[0] + random(s) * (range[1] - range[0]) + (m ? m.purity * PURITY_POINTS : 0))));
@@ -3206,12 +3230,11 @@ function createSim(s) {
           if (c.out.length) src.push(r, i, 0);
         } else if (isMachine(c.t)) {
           const rec = MACHINES[c.t];
-          const ore = () => rec.wash ? Object.keys(c.inv).find(k => WASHABLE(k) && c.inv[k].length) : null;
           const refine = sim.pure && m ? Math.round(m.refine * PURITY_POINTS) : 0; // a Refiner in reach adds points, a Sloppy one takes them
-          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length >= need(rec, x)) && (!rec.wash || !!ore()) && (!isBig(c.t) || !unfedEdges(s.rooms[r], r, i));
+          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length >= need(rec, x)) && (!rec.wash || !!washerOre(c)) && (!isBig(c.t) || !unfedEdges(s.rooms[r], r, i));
           const start = p => { // what comes out is as pure as the average of what went in
             if (rec.wash) { // a washer passes the ore on, cleaner: the flux is used up, not averaged in
-              const k = ore(); c.inv.flux.shift();
+              const k = washerOre(c); c.inv.flux.shift();
               c.curIt = k; c.cur = Math.min(100, Math.max(0, c.inv[k].shift() + rec.wash + opOf(c).pure + refine)); c.p = p;
               return;
             }
@@ -3289,22 +3312,34 @@ function createSim(s) {
         } else {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
-          if (c.t === 'belt' || c.t === 'exit') ok = push(r, i, c.d, g.i, g.pu, carryOf(g), g);
-          else if (c.t === 'bridge') ok = push(r, i, opp(g.f), g.i, g.pu, carryOf(g), g);
-          else if (c.t === 'sorter') ok = push(r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g.i, g.pu, carryOf(g), g);
-          else if (c.t === 'split') {
-            // A priority side gets everything it can take; only the overflow is shared out, in turn.
-            for (const d of splitOrder(s, r, i, sim.route, sim.ahead)) if (push(r, i, d, g.i, g.pu, carryOf(g), g)) {
-              if (d !== c.prio) c.rr = (d + 1) & 3;
-              ok = true; break;
+          let picked = 0;
+          if (c.t === 'split') {
+            // Try all eligible outlets for the front good before looking farther back.
+            const order = splitOrder(s, r, i, sim.route, sim.ahead);
+            let sent;
+            for (const d of order) {
+              if (push(r, i, d, g.i, g.pu, carryOf(g), g)) { sent = d; break; }
+            }
+            if (sent === undefined) for (const d of order) {
+              picked = takeMissing(r, i, c, q, d);
+              if (picked) { sent = d; break; }
+            }
+            if (sent !== undefined) {
+              if (sent !== c.prio) c.rr = (sent + 1) & 3;
+              ok = true;
             }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
             if (e && e.t === 'exit' && hasRoom(e.q, slots)) {
               enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), step, slots); ok = true; c.sent = (c.sent || 0) + 1;
             }
+          } else {
+            const d = c.t === 'bridge' ? opp(g.f) : c.t === 'sorter' && !sortsAhead(c, g.i, g.pu) ? sideDir(c) : c.d;
+            ok = push(r, i, d, g.i, g.pu, carryOf(g), g);
+            if (!ok) { picked = takeMissing(r, i, c, q, d); ok = picked > 0; }
           }
-          if (ok) q.shift();
+          if (picked) q.splice(picked, 1);
+          else if (ok) q.shift();
         }
         if (ok) { src[n] = -1; moved = true; }
       }

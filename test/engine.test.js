@@ -514,7 +514,7 @@ test('blast furnace ingots and coal can share one belt into a steel converter', 
   let sim = F.createSim(s); sim.run(60);
   assert(sim.sold.steel <= 4 && F.stall(s, cell(s, 3, 2)) === 'choked', 'with nowhere for slag it chokes: ' + JSON.stringify(sim.sold));
   put(s, 3, 3, 'seller', 0); sim.refresh(); sim.sold = {}; sim.run(120);
-  // The belt runs rich in coal: once the converter's store of coal is full and the ingots are stuck behind, it jams.
+  // The belt runs rich in coal: once coal fills both the converter and its adjacent belt, it jams.
   assert.strictEqual(F.stall(s, cell(s, 3, 2)), 'jammed'); assert.strictEqual(cell(s, 3, 2).fullIt, 'coal');
   // Set to spill, the coal it has no room for passes out of the side instead.
   assert(F.setSpill(s, 0, at(3, 2), true).ok); sim.sold = {}; sim.run(60);
@@ -1812,22 +1812,97 @@ test('a steel converter takes a mixed belt from behind, and once set to spill, s
   const back = F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)];
   assert.deepStrictEqual(back.pass, c.pass); assert.deepStrictEqual(back.inv, c.inv); assert.strictEqual(back.spill, true);
 });
-test('a mixed machine stores more of each input, then backs its belt up, and jams only when what it lacks is stuck behind', () => {
-  const s = rich(); line(s, [[1, 2, E]]); put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'seller', 0);
-  const c = cell(s, 2, 2), rec = F.MACHINES.converter;
+test('an idle mixed machine takes a missing ingredient from the queue directly feeding it', () => {
+  for (const router of ['belt', 'split', 'sorter', 'bridge', 'exit']) {
+    const r = router === 'exit' ? 1 : 0;
+    const s = rich(r + 1);
+    if (r) put(s, 0, 0, 'lift', E, { to: r, at: at(1, 2, r) });
+    else put(s, 1, 2, router, E, router === 'sorter' ? { mode: 'purity', min: F.THRESHOLDS[0] } : {});
+    put(s, 2, 2, 'converter', E, {}, r);
+    put(s, 3, 2, 'seller', Wd, {}, r);
+    const upstream = cell(s, 1, 2, r), c = cell(s, 2, 2, r);
+    const q = router === 'bridge' ? upstream.lanes[1] : upstream.q;
+    const first = goods('coal', 80), middle = { ...goods('iron_ingot', 80), p: 0.6 }, last = { ...goods('coal', 50), p: 0.25 };
+    q.push(first, middle, last);
+    c.inv = { coal: Array(F.MIX_HOLD).fill(80), iron_ingot: [80] };
+    const sim = F.createSim(s);
+    sim.step();
+    assert.deepStrictEqual(c.inv.iron_ingot, [80, 80], router);
+    assert.deepStrictEqual(q, [first, last], router + ': the other goods keep their order');
+    assert(!F.jamAt(s, c), router);
+    sim.run(5);
+    assert.strictEqual(sim.sold.steel, 1, router);
+  }
+});
+test('a machine with multiple intake sides can pull a missing ingredient from one of them', () => {
+  const s = rich();
+  put(s, 1, 2, 'belt', E); put(s, 2, 2, 'chipfab', N_);
+  const c = cell(s, 2, 2), q = cell(s, 1, 2).q;
+  assert(!F.isMixed(c));
+  c.inv = { circuit: Array(F.holdOf(c, 'circuit')).fill(90) };
+  q.push(goods('circuit', 90), { ...goods('gold_ingot', 90), p: 0.55 });
+  F.createSim(s).step();
+  assert.deepStrictEqual(c.inv.gold_ingot, [90]);
+  assert.deepStrictEqual(q.map(g => g.i), ['circuit']);
+});
+test('a washer can take ore from behind excess flux in the adjacent queue', () => {
+  const s = rich();
+  put(s, 1, 2, 'belt', E); put(s, 2, 2, 'washer', N_);
+  const c = cell(s, 2, 2), q = cell(s, 1, 2).q;
+  c.inv = { flux: Array(F.holdOf(c, 'flux')).fill(60) };
+  q.push(goods('flux', 60), { ...goods('copper_ore', 50), p: 0.55 });
+  const sim = F.createSim(s);
+  sim.step();
+  assert.deepStrictEqual(c.inv.copper_ore, [50]);
+  assert.deepStrictEqual(q.map(g => g.i), ['flux']);
+  sim.step();
+  assert.strictEqual(c.curIt, 'copper_ore');
+});
+test('a splitter tries its other outlets for the front good before bypassing it', () => {
+  const s = rich();
+  put(s, 1, 2, 'split', E); put(s, 2, 2, 'converter', E); put(s, 1, 3, 'seller', N_);
+  const split = cell(s, 1, 2), c = cell(s, 2, 2);
+  split.prio = E;
+  c.inv = { coal: Array(F.MIX_HOLD).fill(80), iron_ingot: [80] };
+  split.q.push(goods('coal', 80), { ...goods('iron_ingot', 80), p: 0.5 });
+  const sim = F.createSim(s);
+  sim.step();
+  assert.strictEqual(sim.sold.coal, 1);
+  assert.strictEqual(split.q[0].i, 'iron_ingot');
+  assert.deepStrictEqual(c.inv.iron_ingot, [80]);
+});
+test('a missing ingredient still needs the right outlet and purity', () => {
+  for (const caseName of ['sorter outlet', 'purity']) {
+    const sorter = caseName === 'sorter outlet', s = rich();
+    put(s, 1, 2, sorter ? 'sorter' : 'belt', E, sorter ? { mode: 'item', item: 'coal' } : {});
+    put(s, 2, 2, sorter ? 'converter' : 'chipfab', E);
+    if (!sorter) assert(F.setSides(s, 0, at(2, 2), ['closed', 'out', 'waste', 'in']).ok);
+    const c = cell(s, 2, 2), q = cell(s, 1, 2).q;
+    const full = sorter ? 'coal' : 'circuit', missing = sorter ? 'iron_ingot' : 'gold_ingot';
+    c.inv = { [full]: Array(F.MIX_HOLD).fill(90) };
+    const g = { ...goods(missing, sorter ? 90 : 30), p: 0.55 };
+    q.push(goods(full, 90), g);
+    F.createSim(s).step();
+    assert(!c.inv[missing], caseName);
+    assert.strictEqual(q[1], g, caseName);
+    assert(F.jamAt(s, c), caseName);
+  }
+});
+test('a mixed machine still jams when the missing ingredient is farther upstream', () => {
+  const s = rich(); line(s, [[0, 2, E], [1, 2, E]]); put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 3, 2, 'seller', 0); put(s, 2, 3, 'seller', 0);
+  const c = cell(s, 2, 2);
   assert.strictEqual(F.holdOf(c, 'coal'), F.MIX_HOLD); assert.strictEqual(F.holdOf({ t: 'motorshop' }, 'gear'), 6, 'other machines still hold two cycles');
   c.inv = { coal: Array(F.MIX_HOLD - 1).fill(50) };
   assert(F.canTake(c, Wd, 'coal', 50)); c.inv.coal.push(50);
   assert(!F.canTake(c, Wd, 'coal', 50), 'full of coal, and not set to spill');
-  // Coal at the head of the belt, ingots behind it: nothing can move.
-  const sim = F.createSim(s), belt = cell(s, 1, 2);
-  belt.q.push(Object.assign(goods('coal', 50), { p: 0.9 }), Object.assign(goods('iron_ingot', 50), { p: 0.5 }));
+  const sim = F.createSim(s), belt = cell(s, 1, 2), feeder = cell(s, 0, 2);
+  for (let n = 0; n < F.SLOTS; n++) belt.q.push({ ...goods('coal', 50), p: 1 - n / F.SLOTS });
+  feeder.q.push(goods('iron_ingot', 50));
   sim.run(10);
-  assert.strictEqual(F.stall(s, c), 'jammed'); assert.strictEqual(c.fullIt, 'coal'); assert.strictEqual(belt.q.length, 2);
-  // Clearing the machine throws its store away; the coal and ingots on the belt then go in and it makes steel.
+  assert.strictEqual(F.stall(s, c), 'jammed'); assert.strictEqual(c.fullIt, 'coal'); assert.strictEqual(belt.q.length, F.SLOTS);
   const res = F.clearGoods(s, 0, at(2, 2));
   assert(res.ok && res.n === F.MIX_HOLD, JSON.stringify(res));
-  belt.q.push(Object.assign(goods('iron_ingot', 50), { p: 0.1 }));
+  feeder.q.push({ ...goods('iron_ingot', 50), p: 0.5 });
   sim.run(10);
   assert(sim.sold.steel >= 1 && F.stall(s, c) !== 'jammed', JSON.stringify(sim.sold));
   // A full store while it is still short of nothing is ordinary back-pressure, not a jam.
@@ -1854,12 +1929,14 @@ test('spilling is a choice Smart routing unlocks, for mixed machines only, and b
 });
 
 /* ---------- jams and fixers ---------- */
-// A converter full of coal with coal at the head of its belt and ingots behind: jammed for good.
+// The converter and adjacent belt are full of coal, with an ingot waiting one tile farther back.
 function jamConverter(s, x = 2, y = 2) {
   put(s, x - 1, y, 'belt', E); put(s, x, y, 'converter', E, { side: 1 }); put(s, x + 1, y, 'seller', 0); put(s, x, y + 1, 'seller', 0);
+  put(s, x - 2, y, 'belt', E);
   const c = cell(s, x, y), belt = cell(s, x - 1, y);
   c.inv = { coal: Array(F.MIX_HOLD).fill(50), iron_ingot: [50] };
-  belt.q.push(Object.assign(goods('coal', 50), { p: 0.9 }), Object.assign(goods('iron_ingot', 50), { p: 0.5 }));
+  for (let n = 0; n < F.SLOTS; n++) belt.q.push({ ...goods('coal', 50), p: 1 - n / F.SLOTS });
+  cell(s, x - 2, y).q.push(goods('iron_ingot', 50));
   return c;
 }
 test('a jam is a machine that cannot recover by itself; clearing a room frees them all for nothing', () => {

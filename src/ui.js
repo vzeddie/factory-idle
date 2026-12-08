@@ -1435,7 +1435,7 @@ const HELP = {
 };
 // Machines that work differently from the rest say how.
 const MACHINE_HELP = {
-  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; when the one at the front of the {belt} is full and the other is stuck behind it, the line jams until you clear it or balance the {belt}. {research:routing} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
+  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; when the front good’s buffer is full, it can take a missing ingredient from the adjacent queue. If none is there, the line jams until you clear it or balance the {belt}. {research:routing} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
@@ -1556,7 +1556,7 @@ function status(c, r, i) {
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
     const m = MACHINES[c.t], short = m.in.filter(k => !(c.inv[k] && c.inv[k].length >= F.need(m, k))).map(lower);
-    return [`Jammed: full of ${lower(c.fullIt)}, ${andList(short)} stuck behind`, 'bad'];
+    return [`Jammed: full of ${lower(c.fullIt)}, needs ${andList(short)}`, 'bad'];
   }
   if (rejecting(c)) return [`Rejecting ${c.rejPu}% ${lower(c.rejIt)}: needs ${MACHINES[c.t].min}%+`, 'bad'];
   const why = F.isMaker(c.t) && c.clogged ? c.why : null;
