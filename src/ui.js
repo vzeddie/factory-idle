@@ -1058,10 +1058,9 @@ function recipe(t, size) {
     m.by && [el('i', { class: 'by' }, '+'), goodIcon(m.by, size)], min ? minTag(min) : null);
 }
 /* ---- rates, once Time and motion has been researched ---- */
-/* What one machine of kind t eats each second at full speed. How many of each to build is left to the player:
+/* What one machine of kind t eats each second at full speed (or at `rate` runs a second, for one in hand). How many of each to build is left to the player:
    the book gives every machine's rates, never the answer. */
-function ratios(t) {
-  const rate = F.craftRate(S, t, null);
+function ratios(t, rate = F.craftRate(S, t, null)) {
   return MACHINES[t].in.map(k => el('span', { class: 'ratio' }, itemIcon(k, 18), `${per(rate * F.need(MACHINES[t], k))}/s`));
 }
 /* The five purity tiers with a contract's range marked on them. */
@@ -1702,7 +1701,8 @@ function renderInspector() {
     }
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
-      kids.push(rate(F.craftRate(S, c.t, mod) * F.opOf(c).speed * F.makes(MACHINES[c.t])));
+      const runs = F.craftRate(S, c.t, mod, undefined, F.activeTune(c)) * F.opOf(c).speed; // the level it runs at, not the kind's best
+      kids.push(rate(runs * F.makes(MACHINES[c.t])));
       const ops = Object.keys(F.OPS).filter(k => F.opFits(S, c.t, k));
       if (F.feature(S, 'modes') && ops.length > 1) { // no buttons when every mode would only change speed
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
@@ -1739,7 +1739,7 @@ function renderInspector() {
           actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.tuneMachine(S, r, i))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
         }
       }
-      if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t)));
+      if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t, runs)));
     }
     if (c.t === 'sorter') {
       const item = c.mode === 'item';
