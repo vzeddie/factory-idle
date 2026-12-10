@@ -32,6 +32,7 @@ const ui = {
   ports: stored('ports') !== '0',
   warn: stored('warn') !== '0',
   look: false, // the Menu's Look sub-panel is open
+  moreSettings: false, // the Menu lists every setting, not only the accessibility ones
   menuLeft: stored('menuleft') === '1', // wide screens: the menu column on the left
   // Accessibility, for this device: text size, goods (and buildings) drawn plain, and calm animations.
   text: stored('text', 'normal'),
@@ -1744,7 +1745,7 @@ function renderInspector() {
           const tune = target => { if (result(F.tuneMachine(S, r, i, target))) { buzz(); changed(); } };
           actions.push(
             btn(`Tune +1 ${money(cost)}`, () => tune(), { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }),
-            btn(`Max ${money(total)}`, () => tune(max), { class: 'primary', 'data-cost': total, 'data-act': 'tune-max',
+            btn(`Max ${money(total)}`, () => tune(max), { 'data-cost': total, 'data-act': 'tune-max', // one primary per row: Tune +1 stands out
               'aria-label': `Tune to level ${max} for ${money(total)}`, disabled: S.money < total }));
         }
       }
@@ -1909,10 +1910,11 @@ function renderInspector() {
     if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
-  actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));
-  actions.push(staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
-    : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' }));
-  kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
+  // Move and Delete sit last, apart from the building's own buttons: the toolbar has both, and the facts above them stay in view.
+  kids.push(el('div', { class: 'row actions tile' }, btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }),
+    staff ? btn('Send to bench', () => { if (result(F.remove(S, r, i))) { ui.sel = null; changed(); } })
+      : btn(`Delete +${money(F.refundOf(S, c))}`, () => { F.remove(S, r, i); ui.sel = null; changed(); }, { class: 'danger' })));
+  if (actions.length) kids.splice(1, 0, el('div', { class: 'row actions' }, actions));
   if (ui.modals) {
     inspectorFloor = makeInspectorFloor(c, r, i, staff);
     kids.splice(2, 0, inspectorFloor.node);
@@ -2741,18 +2743,11 @@ function settingChoices(k, name, choices) {
 function settingsBody() {
   const toggle = (k, name, summary, description) =>
     settingRow(name, summary, description, settingSwitch(k, name, ui[k], on => setting(k, on)));
-  const earned = F.feature(S, 'liftsale'), portals = F.MILESTONES.find(m => m.id === 'portals');
-  const liftSale = 'Each {build:lift/l} costs one cent less when this setting is on.';
-  const liftUnlock = `Earn ${portals.n} to unlock this setting.`;
-  return [
+  const earned = F.feature(S, 'liftsale'), liftSale = 'Each {build:lift/l} costs one cent less when this setting is on.';
+  // Accessibility first and always shown; the rest wait behind More settings, and the lift sale until it is earned.
+  const more = [
     toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
       'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
-    settingRow('Text size', 'Resize menus and messages.', 'Changes the size of menus, buttons, screens and messages. The {floor} zooms independently.',
-      settingChoices('text', 'Text size', Object.keys(TEXT).map(t => [t, FW.upperFirst(t)]))),
-    toggle('plain', 'Plain goods', 'Use shapes and patterns for goods.',
-      'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
-    toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
-      '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
       'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
     toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
@@ -2765,10 +2760,21 @@ function settingsBody() {
     WIDE.matches && settingRow('Menu side', 'Place tools and menus left or right.',
       'On a wide screen, chooses which side of the {floor} the tools, menus and screens sit on.',
       settingChoices('menuLeft', 'Menu side', [[true, 'Left'], [false, 'Right']])),
-    settingRow('{Build:lift} sale', earned ? liftSale : liftUnlock, earned ? liftSale : liftSale + ' ' + liftUnlock,
+    earned && settingRow('{Build:lift} sale', liftSale, liftSale,
       settingSwitch('sale', '{Build:lift} sale', F.onSale(S), on => {
         S.sale = on; changed(); refreshSetting('sale');
-      }, !earned)),
+      })),
+  ].filter(Boolean);
+  return [
+    settingRow('Text size', 'Resize menus and messages.', 'Changes the size of menus, buttons, screens and messages. The {floor} zooms independently.',
+      settingChoices('text', 'Text size', Object.keys(TEXT).map(t => [t, FW.upperFirst(t)]))),
+    toggle('plain', 'Plain goods', 'Use shapes and patterns for goods.',
+      'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
+    toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
+      '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
+    btn(`${ui.moreSettings ? 'Fewer' : 'More'} settings (${more.length}) ${ui.moreSettings ? '▴' : '▾'}`, () => { ui.moreSettings = !ui.moreSettings; renderPanel(); },
+      { class: 'more-settings', 'aria-expanded': String(!!ui.moreSettings) }),
+    ...(ui.moreSettings ? more : []),
   ];
 }
 function menuBody() {
