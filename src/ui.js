@@ -1586,7 +1586,9 @@ function cycleSide(p, k, kind) {
   return { ins: ins.sort(), outs: outs.sort() };
 }
 const ARROW_IN = ['↓', '←', '↑', '→'], ARROW_OUT = ['↑', '→', '↓', '←'];
-const ROLES = ['in', 'out', 'waste', 'closed'], ROLE_MARK = { in: k => ARROW_IN[k] + ' in', out: k => ARROW_OUT[k] + ' out', waste: (k, c) => ARROW_OUT[k] + (c && c.t === 'sorter' ? ' aside' : ' waste'), closed: () => '–' };
+const ROLE_ORDER = ['in', 'waste', 'closed', 'out'];
+const ROLE_MARK = { in: k => ARROW_IN[k] + ' in', out: k => ARROW_OUT[k] + ' out',
+  waste: (k, name) => ARROW_OUT[k] + ' ' + name, closed: () => '–' };
 /* The editor: a preview of a belt piece, then a chip for each side showing and cycling its state. */
 function sideEditor(p, kind, onChange) {
   const chips = [0, 1, 2, 3].map(k => {
@@ -1816,21 +1818,43 @@ function renderInspector() {
     }
     const fee = () => c.retooled ? 'Sides' : `Sides · {research:retool/l} ${money(F.retoolCost(S, c.t))} once`;
     if (F.retoolable(c.t) && F.feature(S, 'retool')) {
-      const roles = F.sidesOf(c);
-      const tap = k => { // the next role for side k that makes a working machine: alone, or swapped with the side that had it
-        // 'out' comes last: moving the output onto a side always works, so offering it first would hide 'closed'
-        const order = ['in', 'waste', 'closed', 'out'];
-        for (let n = 1; n < 4; n++) {
-          const x = order[(order.indexOf(roles[k]) + n) % 4], plain = roles.slice(), o = roles.findIndex((y, j) => j !== k && y === x);
-          plain[k] = x;
-          const swap = plain.slice(); if (o >= 0) swap[o] = roles[k];
-          const p = [plain, swap].find(q => !F.sidesErr(S, c, q));
-          if (p) { if (result(F.setSides(S, r, i, p))) changed(); return; }
-        }
-        toast('That side can’t change');
+      const roles = F.sidesOf(c), sides = [0, 1, 2, 3];
+      const ins = sides.filter(k => roles[k] === 'in'), closed = sides.filter(k => roles[k] === 'closed');
+      const waste = roles.indexOf('waste'), sorter = c.t === 'sorter', byproduct = !sorter && !!MACHINES[c.t].by;
+      const fixedWaste = sorter || byproduct, wasteName = sorter ? 'aside' : byproduct ? 'waste' : 'spares';
+      const cost = c.retooled ? 0 : F.retoolCost(S, c.t);
+      const apply = next => { if (result(F.setSides(S, r, i, next))) changed(); };
+      const swapSide = k => {
+        // Swap existing roles. Changing which side is an input must preserve the number of inputs and outlets.
+        const at = ROLE_ORDER.indexOf(roles[k]);
+        const role = ROLE_ORDER.slice(at + 1).concat(ROLE_ORDER.slice(0, at)).find(role => roles.includes(role));
+        const other = roles.indexOf(role), next = roles.slice();
+        next[k] = role;
+        next[other] = roles[k];
+        apply(next);
       };
-      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()), cross(ui.modals && icon(64, x => A.tile(x, c)), [0, 1, 2, 3].map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k, c)}`, () => tap(k),
-        { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k]}. Tap to change`, 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) })))));
+      kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, fee()),
+        cross(ui.modals && icon(64, x => A.tile(x, c)), sides.map(k => btn(`${SIDE_NAME[k]} ${ROLE_MARK[roles[k]](k, wasteName)}`, () => swapSide(k),
+          { class: 'chip side ' + roles[k], 'aria-label': `${SIDE_NAME[k]} side: ${roles[k] === 'waste' ? wasteName : roles[k]}. Tap to change`, 'data-cost': cost })))));
+      if (F.feature(S, 'retool2')) {
+        const setInputCount = count => {
+          if (count === ins.length) return;
+          // Keep current inputs where possible. Repurpose the optional outlet only after using the closed sides.
+          const available = ins.concat(closed, !fixedWaste && waste >= 0 ? [waste] : []);
+          const next = roles.slice();
+          for (const k of available) next[k] = 'closed';
+          for (const k of available.slice(0, count)) next[k] = 'in';
+          apply(next);
+        };
+        kids.push(line(el('span', { class: 'dim' }, 'Input sides'), (fixedWaste ? [1, 2] : [1, 2, 3]).map(n =>
+          btn(String(n), () => setInputCount(n), { class: 'chip', 'aria-label': `${n} input ${n === 1 ? 'side' : 'sides'}`,
+            'aria-pressed': String(n === ins.length), 'data-cost': n === ins.length ? 0 : cost }))));
+        if (!fixedWaste && F.isMixed(c)) kids.push(line(btn('Spare outlet', () => {
+          const next = roles.slice();
+          next[waste >= 0 ? waste : closed[0]] = waste >= 0 ? 'closed' : 'waste';
+          apply(next);
+        }, { class: 'chip', 'aria-pressed': String(waste >= 0), 'data-cost': cost })));
+      }
     }
     if (F.isCache(c.t)) kids.push(line(el('span', { id: 'i-cache' }), el('span', { class: 'dim' }, `· Up to ${per(F.beltRate(S))} /s`)));
     if ((F.isMachine(c.t) || F.isCache(c.t)) && F.isBig(c.t) && F.feature(S, 'retool2')) { // a map of its edges: tap one to send goods out there, or with Retooling III to open or close it
