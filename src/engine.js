@@ -342,11 +342,12 @@ const defaultRel = t => [[2], [1, 3], [1, 2, 3]][portsOf(t) - 1];
 /* The side waste leaves by, counted from the output: a one-input machine's flippable side; else one chosen with
    Retooling (`bySide`); else the side its inputs leave over (behind, before retooling). */
 const byRel = c => portsOf(c.t) === 1 ? c.side : c.bySide !== undefined ? c.bySide : c.inRel ? [1, 2, 3].find(k => !c.inRel.includes(k)) : 2;
-// A machine without a byproduct has a waste side only when fed on one side (Retooling II), for spilling spares.
+// Retooling II can assign an unused side for spares on a machine with no byproduct.
 const wasteDir = c => c.t === 'sorter' ? sideDir(c) : !isMachine(c.t) || !(MACHINES[c.t].by || c.bySide !== undefined) ? -1 : (c.d + byRel(c)) & 3;
-const byDir = c => isMachine(c.t) && !MACHINES[c.t].by && !c.spill ? -1 : wasteDir(c);
+const byDir = c => isMachine(c.t) && !MACHINES[c.t].by && !c.spill && !c.pass?.length ? -1 : wasteDir(c);
 /* A machine fed on one side (a big one, on one edge: Retooling III) though its recipe takes several goods is mixed, like a converter. */
 const isMixed = c => isMachine(c.t) && (!!MACHINES[c.t].mixed || (portsOf(c.t) > 1 && (c.inRel || c.inAt || []).length === 1));
+const canSpill = c => isMachine(c.t) && !isBig(c.t) && (isMixed(c) || portsOf(c.t) > 1) && wasteDir(c) >= 0;
 const retoolable = t => t === 'sorter' || (isMachine(t) && !isBig(t)); // the pieces whose sides Retooling picks
 const baseCost = t => (isMachine(t) ? MACHINES : BUILD)[t].cost;
 const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && portsOf(t) === 1);
@@ -1768,7 +1769,8 @@ function payRetool(s, c) {
   pay(s, cost, 'build'); c.retooled = true;
   return null;
 }
-const syncPass = c => { if (isMixed(c)) { if (!c.pass) c.pass = []; } else delete c.pass; }; // the few spares passing through are lost
+const keepsPass = c => isMixed(c) || c.spill || (c.pass?.length && canSpill(c));
+const syncPass = c => { if (keepsPass(c)) c.pass ??= []; else delete c.pass; };
 /* Retooling: each side of a small machine or a sorter is in, out, waste or closed. Retooling I keeps the number of inputs;
    Retooling II allows one to three, and one makes it mixed. Paid for once per machine. */
 const ROLES = ['in', 'out', 'waste', 'closed'];
@@ -1777,8 +1779,9 @@ function sidesErr(s, c, roles) {
   if (!Array.isArray(roles) || roles.length !== 4 || !roles.every(x => ROLES.includes(x))) return 'Not an arrangement';
   const n = x => roles.filter(y => y === x).length, ins = n('in'), want = portsOf(c.t), by = c.t === 'sorter' || MACHINES[c.t].by; // a sorter's reject lane is its waste side
   if (n('out') !== 1) return 'One side sends goods out';
-  if (feature(s, 'retool2') ? ins < 1 : ins !== want) return feature(s, 'retool2') ? 'At least one side takes goods in' : `It takes goods in on ${want} side${want > 1 ? 's' : ''}`;
-  if (by ? n('waste') !== 1 : n('waste') > (want > 1 && ins === 1 ? 1 : 0)) return by ? 'Its waste needs a side' : 'It makes no waste';
+  const two = feature(s, 'retool2');
+  if (two ? ins < 1 : ins !== want) return two ? 'At least one side takes goods in' : `It takes goods in on ${want} side${want > 1 ? 's' : ''}`;
+  if (by ? n('waste') !== 1 : n('waste') > (two && want > 1 ? 1 : 0)) return by ? 'Its waste needs a side' : 'It makes no waste';
   return null;
 }
 function applySides(c, roles) {
@@ -1787,8 +1790,8 @@ function applySides(c, roles) {
   c.inRel = SIDES.filter(k => roles[k] === 'in').map(rel).sort();
   delete c.bySide;
   if (w >= 0) { if (portsOf(c.t) === 1) c.side = rel(w); else c.bySide = rel(w); }
+  if (!canSpill(c)) { delete c.spill; delete c.pass; }
   syncPass(c);
-  if (c.spill && !(isMixed(c) && wasteDir(c) >= 0)) delete c.spill;
 }
 function setSides(s, r, i, roles) {
   const c = s.rooms[r][i];
@@ -1871,14 +1874,14 @@ function setOp(s, r, i, op) {
   if (op === 'std') delete c.op; else c.op = op;
   return { ok: true };
 }
-/* Smart routing (with its sorters): a mixed machine set to spill passes goods it has no room for out of its byproduct side,
-   so an unbalanced belt wastes a little instead of backing up. Off, the belt backs up. */
+/* Smart routing: an overflowing ingredient can leave through a spare or byproduct outlet. */
 function setSpill(s, r, i, on) {
   const c = s.rooms[r][i];
-  if (!c || !isMachine(c.t) || !isMixed(c)) return no('Only {machine/s} fed by one mixed {belt} can spill');
+  if (!c || !isMachine(c.t) || isBig(c.t) || !(isMixed(c) || portsOf(c.t) > 1)) return no('Only small {machine/s} with multiple ingredients can spill');
   if (on && !feature(s, 'routing')) return no('Needs {research:routing}');
-  if (on && wasteDir(c) < 0) return no('Give it a waste side first');
+  if (on && !canSpill(c)) return no('Give it a spare outlet first');
   if (on) c.spill = true; else delete c.spill;
+  syncPass(c);
   return { ok: true };
 }
 function flip(s, r, i) {
@@ -2081,7 +2084,7 @@ function stamp(s, r, x, y, bp) {
     if (isMachine(e.t) && isBig(e.t) && edgeOk(e.t, e.outAt)) { c.outAt = e.outAt.slice(); c.retooled = true; }
     if (isMachine(e.t) && isBig(e.t) && feature(s, 'retool3') && inAtOk(e.t, e.inAt, outEdge(c))) { c.inAt = e.inAt.map(x => x.slice()); c.retooled = true; syncPass(c); }
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && opFits(s, e.t, e.op)) c.op = e.op;
-    if (isMachine(e.t) && isMixed(c) && wasteDir(c) >= 0 && e.spill === true && feature(s, 'routing')) c.spill = true;
+    if (e.spill === true && canSpill(c) && feature(s, 'routing')) { c.spill = true; syncPass(c); }
   }
   return { ok: true, cost, n: use.cells.length, skip: use.skip };
 }
@@ -2907,8 +2910,8 @@ function efficiency(cells) {
 
 /* Would this machine take the item here, purity aside? */
 const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= holdOf(c, it));
-/* Would a mixed machine set to spill take this good only to pass it straight on? */
-const spills = (c, from, it) => isMachine(c.t) && isMixed(c) && byDir(c) >= 0 && !!c.spill && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
+/* Would a machine set to spill take this good only to pass it straight on? */
+const spills = (c, from, it) => !!c.spill && canSpill(c) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
 const washerOre = c => Object.keys(c.inv).find(k => WASHABLE(k) && c.inv[k].length);
 /* A full input blocks the front good while an idle machine is short of another ingredient. */
 function blockedByFullInput(c, from, it) {
@@ -3197,7 +3200,7 @@ function createSim(s) {
       }
       case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': c.fx++; if (c.fq) c.fq.push(it); break;
       default:
-        if (isMixed(c) && c.inv[it] && c.inv[it].length >= holdOf(c, it)) c.pass.push([it, pu]); // no room: on it goes
+        if (c.spill && c.inv[it] && c.inv[it].length >= holdOf(c, it)) c.pass.push([it, pu]); // no room: on it goes
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
   }
@@ -3767,12 +3770,14 @@ function revive(raw) {
       if ((isMachine(c.t) || c.t === 'sorter') && c.inRel !== undefined && !(okSides(c.inRel) && !c.inRel.includes(0) && !isBig(c.t)
         && !(hasSide(c.t) && c.inRel.includes(c.side)) && !((c.t === 'sorter' || MACHINES[c.t].by) && c.inRel.length === 3))) delete c.inRel;
       if ((isMachine(c.t) || c.t === 'sorter') && !c.inRel && c.side === 2) c.side = 1;
-      if (isMachine(c.t) && c.bySide !== undefined && !(c.inRel && portsOf(c.t) > 1 && [1, 2, 3].includes(c.bySide) && !c.inRel.includes(c.bySide) && (MACHINES[c.t].by || isMixed(c)))) delete c.bySide;
+      if (isMachine(c.t) && c.bySide !== undefined && !(c.inRel && portsOf(c.t) > 1 && [1, 2, 3].includes(c.bySide) && !c.inRel.includes(c.bySide) && (MACHINES[c.t].by || c.inRel.length <= 2))) delete c.bySide;
       if ((isMachine(c.t) || isCache(c.t)) && c.outAt !== undefined && !(isBig(c.t) && edgeOk(c.t, c.outAt))) delete c.outAt;
       if ((isMachine(c.t) || isCache(c.t)) && c.inAt !== undefined && !(isBig(c.t) && inAtOk(c.t, c.inAt, outEdge(c)))) delete c.inAt;
-      if (isMachine(c.t) && c.spill !== undefined && !(c.spill === true && isMixed(c) && wasteDir(c) >= 0)) delete c.spill;
-      if (isMachine(c.t) && isMixed(c) && !(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) c.pass = [];
-      if (isMachine(c.t) && !isMixed(c)) delete c.pass;
+      if (isMachine(c.t) && c.spill !== undefined && !(c.spill === true && canSpill(c))) delete c.spill;
+      if (isMachine(c.t)) {
+        if (!(Array.isArray(c.pass) && c.pass.length <= 4 && c.pass.every(g => Array.isArray(g) && own(ITEMS, g[0]) && int(g[1], 100)))) delete c.pass;
+        syncPass(c);
+      }
       if (isDoor(c.t) && c.ins === undefined) c.ins = [0, 1, 2, 3]; // from before sellers had sides: leave its belts working
       if (isDoor(c.t) && !(Array.isArray(c.ins) && c.ins.length >= 1 && c.ins.length <= 4 && c.ins.every(k => int(k, 3)) && new Set(c.ins).size === c.ins.length)) c.ins = [c.d];
       if (c.t === 'lift' || c.t === 'exit') {
@@ -3815,7 +3820,7 @@ const api = {
   tuneOpen, activeTune, levelOf, masteredAt, setTuneLevel, tuneCost, machineTuneCost, buyTune, tuneMachine, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,

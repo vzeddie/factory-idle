@@ -1990,7 +1990,7 @@ test('a mixed machine still jams when the missing ingredient is farther upstream
   c.inv = { coal: Array(F.MIX_HOLD).fill(50), iron_ingot: [50, 50] }; c.p = null; delete c.full;
   assert(!F.canTake(c, Wd, 'coal', 50)); sim.step(); assert.notStrictEqual(F.stall(s, c), 'jammed');
 });
-test('spilling is a choice Smart routing unlocks, for mixed machines only, and blueprints carry it', () => {
+test('spilling is a choice Smart routing unlocks for machines with multiple ingredients, and blueprints carry it', () => {
   const s = rich(); delete s.research.routing;
   put(s, 2, 2, 'converter', E, { side: 1 }); put(s, 4, 4, 'smelter', E);
   assert(!F.setSpill(s, 0, at(2, 2), true).ok, 'needs the research');
@@ -2229,7 +2229,7 @@ test('every legal arrangement routes as its sides say, keeps waste off the input
   }
   // 4 outputs × the ways to place its inputs (and waste) on the other three sides.
   assert.deepStrictEqual(counts, { 'I press': 12, 'I converter': 24, 'I etcher': 12, 'I chipfab': 12, 'I washer': 12, 'I fuelplant': 4,
-    'II press': 28, 'II converter': 36, 'II etcher': 52, 'II chipfab': 36, 'II washer': 52, 'II fuelplant': 52 }); // one input side may add a waste side, for spilling
+    'II press': 28, 'II converter': 36, 'II etcher': 64, 'II chipfab': 36, 'II washer': 64, 'II fuelplant': 64 }); // a spare outlet fits with one or two inputs
 });
 test('Retooling II: one input side makes a machine mixed; it takes both goods, then backs up when one runs rich', () => {
   const s = rich(); delete s.research.retool2;
@@ -2252,6 +2252,47 @@ test('Retooling II: one input side makes a machine mixed; it takes both goods, t
   for (let t = 0; t < 300; t++) { if (!belt.q.length) belt.q.push(goods('glass', 60)); sim.step(); }
   assert(sim.sold.glass >= 5, 'spare glass spills out of the waste side: ' + JSON.stringify(sim.sold));
   assert(F.setSides(s, 0, at(2, 2), ['in', 'out', 'closed', 'in']).ok); assert(!F.isMixed(c) && !c.spill && !c.pass, 'two input sides: an ordinary machine again');
+});
+test('a Tree Pit spills a full ingredient through its spare outlet with both inputs connected', () => {
+  const s = rich(), i = at(2, 2), roles = ['in', 'out', 'in', 'waste'];
+  s.skin = 'forestry';
+  put(s, 2, 2, 'bench', E);
+  assert(!F.setSpill(s, 0, i, true).ok, 'requires an outlet');
+  assert(F.setSides(s, 0, i, roles).ok);
+  assert(F.setSpill(s, 0, i, true).ok);
+  const c = cell(s, 2, 2);
+  assert(!F.isMixed(c));
+  const copy = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(F.sidesOf(copy.rooms[0][i]), roles);
+  assert.strictEqual(copy.rooms[0][i].spill, true);
+  const bp = F.cleanBp(F.capture(s, 0, { x0: 2, y0: 2, x1: 2, y1: 2 }));
+  assert(F.stamp(s, 0, 5, 5, bp).ok);
+  assert.deepStrictEqual(F.sidesOf(cell(s, 5, 5)), roles);
+  assert.strictEqual(cell(s, 5, 5).spill, true);
+
+  line(s, [[2, 1, S], [2, 3, N_]]);
+  put(s, 3, 2, 'seller', Wd); put(s, 1, 2, 'seller', E);
+  const north = cell(s, 2, 1), south = cell(s, 2, 3), sim = F.createSim(s);
+  for (let tick = 0; tick < 650; tick++) {
+    if (!north.q.length) north.q.push(goods('lens', 70));
+    if (tick % 120 === 0 && !south.q.length) south.q.push(goods('chip', 70));
+    sim.step();
+  }
+  assert(sim.sold.sensor > 0, 'finished goods leave the main output');
+  assert(sim.sold.lens > 0, 'surplus lenses leave the spare outlet');
+  assert(!sim.sold.chip, 'the slower ingredient is kept for production');
+
+  assert(F.setSpill(s, 0, i, false).ok);
+  for (let tick = 0; tick < 10; tick++) sim.step();
+  const sold = sim.sold.lens;
+  for (let tick = 0; tick < 20; tick++) sim.step();
+  assert.strictEqual(sim.sold.lens, sold, 'back up stops admitting surplus');
+  assert.deepStrictEqual(F.outDirs(c), [E]);
+  assert(F.setSpill(s, 0, i, true).ok);
+  assert(F.setSides(s, 0, i, ['in', 'out', 'in', 'in']).ok);
+  assert(!c.spill && !c.pass, 'the third input takes the spare outlet');
+  assert(!F.setSpill(s, 0, i, true).ok, 'all four sides are occupied');
+  assert.deepStrictEqual(F.outDirs(c), [E]);
 });
 test('Retooling II moves a big machine\'s output to any outside edge, and blueprints carry it', () => {
   const s = rich(); delete s.research.retool2; put(s, 2, 2, 'motorshop', E); // covers (2,2) and (3,2); out east of (3,2)
