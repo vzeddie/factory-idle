@@ -1517,7 +1517,7 @@ const factNote = (id, t) => [id && FW.fact('item', id), t && FW.fact('machine', 
 function machineTip(t, c) {
   const m = MACHINES[t], qty = k => { const n = F.need(m, k); return (n > 1 ? n + ' × ' : '1 ') + lower(k); };
   const byName = m.by && (F.seen(S, m.by) ? '1 ' + lower(m.by) : 'something you haven\'t seen yet');
-  const mixed = c ? F.isMixed(c) : m.mixed, waste = m.by ? `, waste${mixed && c && c.spill ? ' and spare goods' : ''}` : '';
+  const mixed = c ? F.isMixed(c) : m.mixed, waste = m.by ? `, waste${c && c.spill ? ' and spare goods' : ''}` : '';
   const product = m.out ? lower(m.out) : 'the washed ore';
   const lines = [];
   if (m.wash) lines.push(`Eats: 1 {item:flux/l} and 1 of any ore per run`, `Makes: the same ore, ${m.wash}% {purer}`);
@@ -1536,6 +1536,7 @@ function machineTip(t, c) {
     const ins = [0, 1, 2, 3].filter(k => F.takesFrom(c, k)).map(k => SIDE_NAME[k]);
     lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${mixed ? ', everything on one {belt}' : ''}`);
     lines.push(`Out: ${product} on the ${SIDE_NAME[c.d]}${m.by ? waste + ' on the ' + SIDE_NAME[F.byDir(c)] : ''}`);
+    if (!m.by && c.spill) lines.push(`Spill: spare goods on the ${SIDE_NAME[F.byDir(c)]}`);
   } else {
     const rel = F.portsOf(t) === 1 ? [2] : F.portsOf(t) === 2 ? [1, 3] : [1, 2, 3];
     lines.push(`In: from ${andList(rel.map(k => REL_NAME[k]))}${m.mixed ? ', everything on one {belt}' : ''}`);
@@ -1710,13 +1711,11 @@ function renderInspector() {
         kids.push(line(ops.map(k => btn(F.OPS[k].n, () => { if (result(F.setOp(S, r, i, k))) changed(); }, { class: 'chip', 'aria-pressed': String((c.op || 'std') === k) })),
           el('span', { class: 'dim' }, opText(c.t, c.op || 'std'))));
       }
-      if (F.isMixed(c)) { // what happens to a good it has no room for
-        if (F.feature(S, 'routing') && !F.isBig(c.t)) kids.push(line( // a big one has no waste side to spill from
-          btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
-          btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
-          el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : `Holds ${F.MIX_HOLD} of each, then the {belt} waits`)));
-        else kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the {belt} waits`)));
-      }
+      if (F.feature(S, 'routing') && F.canSpill(c)) kids.push(line(
+        btn('Back up', () => { if (result(F.setSpill(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.spill) }),
+        btn('Spill', () => { if (result(F.setSpill(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.spill) }),
+        el('span', { class: 'dim' }, c.spill ? 'Spare goods leave by the side' : 'When an input fills, its {belt} waits')));
+      else if (F.isMixed(c)) kids.push(line(el('span', { class: 'dim' }, `Holds up to ${F.MIX_HOLD} of each input, then the {belt} waits`)));
       const bought = F.levelOf(c), canTune = F.tuneOpen(S, c.t);
       if (canTune || bought) { // each machine is tuned on its own
         const max = F.tuneMax(S);
@@ -1840,7 +1839,7 @@ function renderInspector() {
         const setInputCount = count => {
           if (count === ins.length) return;
           // Keep current inputs where possible. Repurpose the optional outlet only after using the closed sides.
-          const available = ins.concat(closed, !fixedWaste && waste >= 0 ? [waste] : []);
+          const available = ins.concat(closed, !fixedWaste && waste >= 0 && count === 3 ? [waste] : []);
           const next = roles.slice();
           for (const k of available) next[k] = 'closed';
           for (const k of available.slice(0, count)) next[k] = 'in';
@@ -1849,7 +1848,7 @@ function renderInspector() {
         kids.push(line(el('span', { class: 'dim' }, 'Input sides'), (fixedWaste ? [1, 2] : [1, 2, 3]).map(n =>
           btn(String(n), () => setInputCount(n), { class: 'chip', 'aria-label': `${n} input ${n === 1 ? 'side' : 'sides'}`,
             'aria-pressed': String(n === ins.length), 'data-cost': n === ins.length ? 0 : cost }))));
-        if (!fixedWaste && F.isMixed(c)) kids.push(line(btn('Spare outlet', () => {
+        if (!fixedWaste && F.portsOf(c.t) > 1 && ins.length < 3) kids.push(line(btn('Spare outlet', () => {
           const next = roles.slice();
           next[waste >= 0 ? waste : closed[0]] = waste >= 0 ? 'closed' : 'waste';
           apply(next);
