@@ -1280,7 +1280,10 @@ const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine; // by kind;
 
 /* Milestones (the screen calls them achievements; ids and saves keep the old name). Reaching one gives something: a feature, an upgrade to buy, or a lasting bonus. A milestone
    shows in the journal once `show` holds; what it gives stays a surprise until it is reached. */
-const Mi = (id, unit, progress, show, gives) => Words.named({ id, unit, progress, show, gives }, 'milestone', id, ['n', 'goal']);
+const Mi = (id, unit, progress, show, gives) => {
+  const research = typeof show === 'string' ? show : null;
+  return Words.named({ id, unit, progress, show: research ? s => !!s.research[research] : show, gives, research }, 'milestone', id, ['n', 'goal']);
+};
 const after = id => s => !!s.mile[id];
 // Next-door pairs of rooms you can buy joined by at least one lift, for Full chain.
 const chained = s => new Set(s.rooms.flatMap((cells, r) => cells.filter(c => c && c.t === 'lift').map(c => Math.min(r, c.to))).filter(r => r < BUYABLE - 1)).size;
@@ -1305,15 +1308,15 @@ const MILESTONES = [
   Mi('trader', '$', s => [s.earned, 25000], after('payroll'), { up: 'market' }),
   Object.assign(Mi('pristine', '%', s => [s.best, 85], after('fine'), { bonus: { value: 0.1 } }), { mech: 'purity' }),
   Mi('star', '', s => [s.staff.some(a => a.rar === RARITY.length - 1) ? 1 : 0, 1], after('payroll'), { bonus: { rp: 0.1 } }),
-  Mi('waste', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], s => !!s.research.recycling, { bonus: { speed: 0.05 } }),
+  Mi('waste', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], 'recycling', { bonus: { speed: 0.05 } }),
   ...ROOMS.slice(0, BUYABLE).map((def, r) => Mi('flawless_' + def.id, 's', s => [Math.min(FLAWLESS.hold, Math.floor(s.flow[r] || 0)), FLAWLESS.hold],
     s => s.rooms.length > r && !!s.mile.clock, { bonus: { speed: 0.02 } })),
   Mi('professor', '', s => [researched(s), 15], after('scholar'), { bonus: { rp: 0.15 } }),
   Mi('tycoon', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
-  Mi('automaton', '', s => [s.made.robot || 0, 1], s => !!s.research.robotics, { bonus: { speed: 0.05 } }),
-  Mi('liftoff', '', s => [s.made.satellite || 0, 1], s => !!s.research.orbital, { bonus: { value: 0.15 } }),
-  Object.assign(Mi('washed', '', s => [s.runs.washer || 0, 200], s => !!s.research.fluxing, { bonus: { value: 0.05 } }), { mech: 'purity' }),
-  Mi('peer', '', s => [REPORTS.reduce((n, k) => n + (s.study[k] || 0), 0), 50], s => !!s.research.reports, { bonus: { rp: 0.1 } }),
+  Mi('automaton', '', s => [s.made.robot || 0, 1], 'robotics', { bonus: { speed: 0.05 } }),
+  Mi('liftoff', '', s => [s.made.satellite || 0, 1], 'orbital', { bonus: { value: 0.15 } }),
+  Object.assign(Mi('washed', '', s => [s.runs.washer || 0, 200], 'fluxing', { bonus: { value: 0.05 } }), { mech: 'purity' }),
+  Mi('peer', '', s => [REPORTS.reduce((n, k) => n + (s.study[k] || 0), 0), 50], 'reports', { bonus: { rp: 0.1 } }),
   Mi('magnate', '$', s => [s.earned, 1e8], after('tycoon'), { bonus: { value: 0.2 } }),
   // The long haul: each of these takes days, and the last of them weeks.
   Mi('mass', '', s => [goodsMade(s), 1e7], after('line'), { bonus: { speed: 0.05 } }),
@@ -1323,7 +1326,7 @@ const MILESTONES = [
   Mi('perfectionist', '', s => [maxTune(s), TUNE.max], after('tinker'), { bonus: { speed: 0.05 } }),
   Mi('clockmaker', '', s => [tunedTo(s, 5), kindsOf(s).length], after('perfectionist'), { bonus: { speed: 0.1 } }),
   Mi('virtuoso', '', s => [tunedTo(s, TUNE.max), kindsOf(s).length], after('clockmaker'), { bonus: { value: 0.2 } }),
-  Mi('grandmaster', '', s => [tunedTo(s, TUNE.max + TUNE.fine), kindsOf(s).length], s => feature(s, 'finetune'), { bonus: { speed: 0.15 } }),
+  Mi('grandmaster', '', s => [tunedTo(s, TUNE.max + TUNE.fine), kindsOf(s).length], 'finetune', { bonus: { speed: 0.15 } }),
   Mi('dreamteam', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
   Mi('estate', '', s => [Math.min(s.rooms.length, BUYABLE), BUYABLE], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
   Mi('fullchain', '', s => [chained(s), BUYABLE - 1], after('estate'), { bonus: { value: 0.02 } }),
@@ -1336,24 +1339,24 @@ const MILESTONES = [
   Mi('polymath', '', s => [researched(s), ideas(s).length], after('professor'), { bonus: { rp: 0.2 } }),
   Mi('maxed', '', s => [upLevels(s), upMax(s)], after('scholar'), { bonus: { rp: 0.1 } }),
   Mi('thinktank', '', s => [total(s.study), 1e6], after('peer'), { bonus: { rp: 0.15 } }),
-  Mi('archivist', '', s => [s.study.dossier || 0, 500], s => !!s.research.analytics, { bonus: { rp: 0.15 } }),
+  Mi('archivist', '', s => [s.study.dossier || 0, 500], 'analytics', { bonus: { rp: 0.15 } }),
   Mi('zerowaste', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 1e6], after('waste'), { bonus: { speed: 0.05 } }),
   Object.assign(Mi('sweep', '', s => [s.runs.washer || 0, 1e6], after('washed'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
-  Mi('swarm', '', s => [s.made.drone || 0, 1000], s => !!s.research.drones, { bonus: { value: 0.05 } }),
+  Mi('swarm', '', s => [s.made.drone || 0, 1000], 'drones', { bonus: { value: 0.05 } }),
   Mi('workforce', '', s => [s.made.robot || 0, 1000], after('automaton'), { bonus: { speed: 0.05 } }),
   Mi('constellation', '', s => [s.made.satellite || 0, 500], after('liftoff'), { bonus: { value: 0.1 } }),
-  Mi('titanic', '', s => [s.made.titanium || 0, 1e4], s => !!s.research.titanium, { bonus: { speed: 0.05 } }),
+  Mi('titanic', '', s => [s.made.titanium || 0, 1e4], 'titanium', { bonus: { speed: 0.05 } }),
   Mi('industry', '$', s => [s.earned, 1e11], after('magnate'), { bonus: { value: 0.1 } }),
   Mi('mogul', '$', s => [s.earned, 1e12], after('industry'), { bonus: { value: 0.15 } }),
-  Mi('escape', '', s => [s.made.rocket || 0, 1], s => !!s.research.rocketry, { bonus: { value: 0.15 } }),
+  Mi('escape', '', s => [s.made.rocket || 0, 1], 'rocketry', { bonus: { value: 0.15 } }),
   Mi('program', '', s => [s.made.rocket || 0, 1000], after('escape'), { bonus: { speed: 0.1 } }),
   Mi('armada', '', s => [s.made.rocket || 0, 1e5], after('program'), { bonus: { value: 0.25 } }),
   // Pollution, at prestige levels that have it.
   Object.assign(Mi('blueskies', '', s => [smogUnder(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'pollution' }),
-  Object.assign(Mi('freshair', '', s => [(s.runs.scrubber || 0) + (s.runs.scrub3 || 0), 1000], s => !!s.research.scrubbing, { bonus: { smog: 0.1 } }), { mech: 'pollution' }),
+  Object.assign(Mi('freshair', '', s => [(s.runs.scrubber || 0) + (s.runs.scrub3 || 0), 1000], 'scrubbing', { bonus: { smog: 0.1 } }), { mech: 'pollution' }),
   // Power.
   Object.assign(Mi('lightson', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'power' }),
-  Object.assign(Mi('sunny', '', s => [owned(s, 'solar'), 40], s => !!s.research.solar, { bonus: { speed: 0.03 } }), { mech: 'power' }),
+  Object.assign(Mi('sunny', '', s => [owned(s, 'solar'), 40], 'solar', { bonus: { speed: 0.03 } }), { mech: 'power' }),
   Object.assign(Mi('redline', 's', s => [Math.min(REDLINE.hold, Math.floor(s.red || 0)), REDLINE.hold], s => s.rooms.length >= 3, { bonus: { mains: REDLINE.mains } }), { mech: 'power' }),
   Object.assign(Mi('surplus', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.05 } }), { mech: 'power' }),
   // Rust.
