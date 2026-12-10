@@ -2288,6 +2288,11 @@ test('a Tree Pit spills a full ingredient through its spare outlet with both inp
   for (let tick = 0; tick < 20; tick++) sim.step();
   assert.strictEqual(sim.sold.lens, sold, 'back up stops admitting surplus');
   assert.deepStrictEqual(F.outDirs(c), [E]);
+  assert(F.setSpill(s, 0, i, true).ok);
+  assert(F.setSides(s, 0, i, ['in', 'out', 'in', 'in']).ok);
+  assert(!c.spill && !c.pass, 'the third input takes the spare outlet');
+  assert(!F.setSpill(s, 0, i, true).ok, 'all four sides are occupied');
+  assert.deepStrictEqual(F.outDirs(c), [E]);
 });
 test('Retooling II moves a big machine\'s output to any outside edge, and blueprints carry it', () => {
   const s = rich(); delete s.research.retool2; put(s, 2, 2, 'motorshop', E); // covers (2,2) and (3,2); out east of (3,2)
