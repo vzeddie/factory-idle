@@ -2213,8 +2213,13 @@ function setTuneLevel(s, r, i, level) {
   else c.ta = level;
   return { ok: true };
 }
-// What the machine's next level costs: this machine's price, times `grow` for each level it has.
-const machineTuneCost = c => Math.round(baseCost(c.t) * TUNE.cost * Math.pow(TUNE.grow, levelOf(c)));
+// Each level is rounded separately, so buying a batch costs the same as buying the levels one at a time.
+function machineTuneCost(c, target = levelOf(c) + 1) {
+  const base = baseCost(c.t) * TUNE.cost;
+  let cost = 0;
+  for (let level = levelOf(c); level < target; level++) cost += Math.round(base * Math.pow(TUNE.grow, level));
+  return cost;
+}
 const tuneCost = (s, t) => Math.round(baseCost(t) * (own(SCRUBBERS, t) ? TUNE.scrub : TUNE.cost) * Math.pow(TUNE.grow, s.tune[t] || 0)); // a kind's: the model's, and a scrubber's
 // Scrubbers tune too, once Scrubber tuning is researched, up to TUNE.max (fine tuning is for machines).
 const scrubTunable = (s, t) => own(SCRUBBERS, t) && feature(s, 'scrubtune') && unlocked(s, t);
@@ -2227,13 +2232,16 @@ function buyTune(s, t) { // a kind of scrubber
   pay(s, cost, 'tuning'); s.tune[t] = (s.tune[t] || 0) + 1;
   return { ok: true, cost };
 }
-function tuneMachine(s, r, i) { // one machine, the one at tile i
+function tuneMachine(s, r, i, target) { // one machine, the one at tile i
   const c = s.rooms[r][anchorOf(s.rooms[r], i)];
   if (!c || !isMachine(c.t) || !tuneOpen(s, c.t)) return no('Your crew needs more time with it');
-  if (levelOf(c) >= tuneMax(s)) return no('Fully tuned');
-  const cost = machineTuneCost(c);
+  const bought = levelOf(c), max = tuneMax(s);
+  if (bought >= max) return no('Fully tuned');
+  if (target === undefined) target = bought + 1;
+  if (!int(target, max) || target <= bought) return no('Choose a higher tuning level');
+  const cost = machineTuneCost(c, target);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
-  pay(s, cost, 'tuning'); c.tn = levelOf(c) + 1; // a lower level it was set to run at stays
+  pay(s, cost, 'tuning'); c.tn = target; // a lower level it was set to run at stays
   s.tune[c.t] = Math.max(s.tune[c.t] || 0, c.tn);
   return { ok: true, cost };
 }

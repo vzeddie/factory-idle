@@ -752,7 +752,11 @@ function hud() {
       return b;
     }));
   }
-  for (const b of document.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.money < +b.dataset.cost);
+  for (const b of document.querySelectorAll('[data-cost]')) {
+    const poor = S.money < +b.dataset.cost;
+    b.classList.toggle('poor', poor);
+    if (b.dataset.act === 'tune-max') b.disabled = poor;
+  }
   for (const b of document.querySelectorAll('[data-rp]')) b.classList.toggle('poor', S.rp < +b.dataset.rp);
   const stopped = ui.paused || F.held(S); // a run with Charters on waits for its first pick
   $('pausebar').hidden = !stopped; $('app').classList.toggle('paused', stopped);
@@ -1736,8 +1740,12 @@ function renderInspector() {
           kids.push(el('div', { class: 'row' }, el('label', { for: level.id }, 'Active tuning'), level));
         }
         if (canTune && bought < max) {
-          const cost = F.machineTuneCost(c);
-          actions.push(btn(`Tune +${pct(F.TUNE.step)} ${money(cost)}`, () => { if (result(F.tuneMachine(S, r, i))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
+          const cost = F.machineTuneCost(c), total = F.machineTuneCost(c, max);
+          const tune = target => { if (result(F.tuneMachine(S, r, i, target))) { buzz(); changed(); } };
+          actions.push(
+            btn(`Tune +1 ${money(cost)}`, () => tune(), { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }),
+            btn(`Max ${money(total)}`, () => tune(max), { class: 'primary', 'data-cost': total, 'data-act': 'tune-max',
+              'aria-label': `Tune to level ${max} for ${money(total)}`, disabled: S.money < total }));
         }
       }
       if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t, runs)));
