@@ -250,7 +250,10 @@ html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 
 .card .row { flex-wrap: nowrap; }
 .card canvas { flex: none; }
 .unlocks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
-.unlocks > span { display: flex; align-items: center; gap: 4px; }
+.unlocks .reward { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; text-align: left;
+  background: transparent; border: 1px solid currentColor; box-shadow: none; padding: 4px 7px; }
+.unlocks .reward canvas { flex: none; }
+.unlocks .reward:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .tag { font-size: 14px; }
 
 #tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding: 5px 8px calc(5px + env(safe-area-inset-bottom, 0px)); border-top: 2px solid var(--line); min-height: 47px; background: var(--board-bg); flex: none; }

@@ -2037,10 +2037,69 @@ function gifts(g) {
   if (!out.length) out.push('Bragging rights'); // the look achievements
   return out;
 }
-const unlocks = t => el('div', { class: 'unlocks' },
-  t.ores.map(o => el('span', {}, buildIcon('buyer', 28, o), ITEMS[o].n)),
-  t.machines.filter(m => F.live(S, F.BUILD[m]) && !F.unlocked(S, m)).map(m => el('span', {}, buildIcon(m, 28), F.BUILD[m].n)),
-  gifts(t).map(text => el('span', { class: 'gift' }, '✦ ' + text)));
+/* Reward buttons open the same details on a tap, keyboard activation, or a hold. */
+function rewardPreview(name, icon, text, note, cls = '') {
+  let timer, x, y;
+  const cancel = () => clearTimeout(timer);
+  const open = source => {
+    cancel();
+    const m = $('modal');
+    if (!m.hidden || !source.isConnected) return;
+    hideTip();
+    const close = () => { m.hidden = true; source.focus(); renderCoach(); };
+    const done = btn('Close', close);
+    m.replaceChildren(el('div', { class: 'card info', role: 'dialog', 'aria-modal': 'true', 'aria-label': name,
+      onkeydown: e => {
+        if (e.key === 'Escape') close();
+        if (e.key === 'Tab') e.preventDefault(); // Close is the dialog's only focusable element.
+      } },
+      el('div', { class: 'row' }, icon && icon(48), el('h2', { class: 'grow' }, name)),
+      el('p', { class: 'text' }, text), note && el('p', { class: 'note' }, note), done));
+    m.hidden = false;
+    done.focus();
+  };
+  return btn([icon && icon(24), name], e => open(e.currentTarget), {
+    class: 'reward ' + cls, 'aria-haspopup': 'dialog',
+    onpointerdown: e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      cancel();
+      x = e.clientX; y = e.clientY;
+      const currentTarget = e.currentTarget;
+      timer = setTimeout(() => open(currentTarget), 450);
+    },
+    onpointermove: e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 8) cancel(); },
+    onpointerup: cancel, onpointerleave: cancel, onpointercancel: cancel,
+    oncontextmenu: e => { e.preventDefault(); open(e.currentTarget); },
+  });
+}
+const FEATURE_DETAILS = {
+  reroll: ['Reroll job applicants', 'Bank a reroll on the {tab:staff} screen. Spend it to get three new applicants immediately. It refills after the normal wait for the next batch.'],
+  seats25: ['Up to 25 {staff} seats', 'You can buy up to 25 seats from the {tab:staff} screen.'],
+  seats50: ['Up to 50 {staff} seats', 'You can buy up to 50 seats from the {tab:staff} screen.'],
+  seats100: ['Up to 100 {staff} seats', 'You can buy up to 100 seats from the {tab:staff} screen.'],
+  scrubtune: ['Tune {build:scrubber/sl}', 'Buy tuning levels in a scrubber’s inspector to make it more effective.'],
+  crews: ['{Build:depot/s} reach further', 'A {build:depot} can repair {machine/s} up to three tiles away.'],
+  coated: ['{Belt/s} {rustverb} more slowly', 'Goods can travel twice as many {belt} tiles before losing a point of {purity}.'],
+  sealed: ['{Belt/s} {rustverb} even more slowly', 'Goods can travel twice as many {belt} tiles as with coated {belt/s} before losing a point of {purity}.'],
+};
+function unlocks(t) {
+  const buildings = t.machines.filter(m => F.live(S, F.BUILD[m]) && !F.unlocked(S, m));
+  const upgrades = t.ups.map(id => F.REPEAT.find(u => u.id === id)).filter(u => F.live(S, u));
+  const achievements = F.goals(S).filter(m => m.research === t.id && !F.mileShown(S, m));
+  const feature = FEATURE_DETAILS[t.feature], effect = FEATURE_NAME[t.feature];
+  return el('div', { class: 'unlocks' },
+    t.ores.map(o => rewardPreview(ITEMS[o].n, size => buildIcon('buyer', size, o),
+      ['{Purchaser/a} can buy and deliver this good. Choose it in the {menu:ores} build menu.', factOf(o)].filter(Boolean).join('\n\n'), factNote(o))),
+    buildings.map(m => rewardPreview(F.BUILD[m].n, size => buildIcon(m, size),
+      F.isMachine(m) ? machineTip(m) : HELP[m][1], F.isMachine(m) ? factNote(MACHINES[m].out, m) : '')),
+    upgrades.map(u => rewardPreview(u.n, null, `${u.d}\n\nBuy up to ${u.max} levels in {Upgrade/s}.`, null, 'gift')),
+    feature && rewardPreview(feature[0], null, feature[1], null, 'gift'),
+    effect && rewardPreview(effect, null, 'This takes effect when you complete the {research}.', null, 'gift'),
+    t.bonus && gifts({ bonus: t.bonus }).map(text =>
+      rewardPreview(text, null, 'This bonus applies for the rest of this run after you complete the {research}.', null, 'gift')),
+    achievements.map(m => rewardPreview(m.n, size => pinIcon(m.id, FW.skin(), true, size),
+      `This {milestone} becomes visible in the Journal.\n\n${m.goal}\n\nReward: ${gifts(m.gives).join(', ')}`, null, 'gift')));
+}
 /* One line of a clue: the good, what to do with it, and how far along it is. Kept current by liveMeters. */
 function clueLine([kind, item, n]) {
   const key = [kind, item, n].join('|'), have = Math.min(n, F.tally(S, kind, item));
@@ -2068,6 +2127,7 @@ function treeBody() {
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, F.knownIdea(S, t.id) ? t.n : '???'), el('span', { class: 'tag' }, F.knownIdea(S, t.id) ? 'Known from an earlier run' : 'An idea is forming')), t.clue.map(clueLine));
   const known = t => el('div', { class: 'card locked' }, el('h3', {}, t.n), unlocks(t), el('p', { class: 'dim' }, 'Needs earlier {research} first'));
   const out = [el('p', { class: 'dim' }, `Ideas found: ${found} of ${list.length}. {Build:lab/s} turn goods into {rp}, and studying new goods gives people ideas.`)];
+  if (by.open.length || by.known.length) out.push(el('p', { class: 'dim' }, 'Tap or hold a reward to see what it does.'));
   if (by.open.length) out.push(el('h3', {}, 'Ready to research'), ...by.open.map(open));
   if (by.clue.length) out.push(el('h3', {}, 'Ideas forming'), ...by.clue.map(clue));
   if (by.known.length) out.push(el('h3', {}, 'Waiting'), ...by.known.map(known));
@@ -2124,8 +2184,8 @@ const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floo
 // For a Flawless milestone, how its room stands now, so a timer stuck at 0:00 says why.
 const flowNow = m => { if (m.id === 'redline') { const sup = F.supplied(S); return S.pw.use > 0 && sup > 0 ? `Now: ${Math.floor(S.pw.use / sup * 100)}% of your {power} in use` : ''; } const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= S.rooms.length) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
 const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
-function pinIcon(id, look, outline = false) {
-  const c = icon(48, g => g.drawImage(A.pin(id, look, outline), 0, 0), 96);
+function pinIcon(id, look, outline = false, size = 48) {
+  const c = icon(size, g => g.drawImage(A.pin(id, look, outline), 0, 0), 96);
   c.className = 'enamel-pin';
   return c;
 }
