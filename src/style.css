@@ -455,7 +455,11 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
   #pause { min-width: 34px; padding: 0 2px 2px; }
   .stat b { font-size: 20px; }
   html[data-text="xlarge"] #hud { zoom: 1.2; } /* Extra large text: the figures bar stays at Large so it fits */
+  html[lang^="zh"] .stat b { font-size: 17px; } /* Chinese characters are wider than the pixel font's */
+  html[lang^="zh"] #tools { overflow-x: auto; scrollbar-width: none; } /* and the tools scroll, as with large text */
+  html[lang^="zh"] .tool { flex: 1 0 auto; min-width: 40px; padding: 0 3px 3px; }
 }
+html[lang^="zh"] .tool { font-size: 12px; white-space: nowrap; } /* a Chinese tool name stays on one line */
 .chip.side.in { background: #c6f2cf; box-shadow: inset 0 -3px 0 #6fbf80; }
 .chip.side.out { background: #ffe58a; box-shadow: inset 0 -3px 0 #d0a92e; }
 .chip.side.closed { opacity: .75; }

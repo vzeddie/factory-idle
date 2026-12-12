@@ -4207,4 +4207,41 @@ test('old counted runs use the loaded look once, and an old abandoned run awards
   const back = F.revive(s); back.skin = 'encore';
   assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(back)))), [[2, 'forestry']]);
 });
+
+/* ---------- Chinese (src/zh.js) ---------- */
+require('../src/zh.js');
+test('Chinese names everything the first look names, with the same fields', () => {
+  for (const [t, v] of Object.entries(FW.DICT)) {
+    if (Array.isArray(v)) continue;
+    for (const [k, e] of Object.entries(v)) {
+      const z = FW.ZH.dict[t] && FW.ZH.dict[t][k];
+      assert(z, `no Chinese for ${t}.${k}`);
+      assert.strictEqual([].concat(z).length, [].concat(e[0]).length, `${t}.${k}: fields`);
+    }
+  }
+  for (const t in FW.ZH.dict) for (const k in FW.ZH.dict[t]) assert(FW.DICT[t] && FW.DICT[t][k], `Chinese for nothing: ${t}.${k}`);
+  assert.strictEqual(FW.ZH.names.length, FW.DICT.names[0].length);
+});
+test('every Chinese line keeps its holes and tokens fill in', () => {
+  for (const [en, zh] of Object.entries(FW.ZH.TEXT)) {
+    const holes = s => (s.match(/\{\d\}/g) || []).sort().join();
+    assert.strictEqual(holes(zh), holes(en), en);
+    for (const [, a, key] of zh.matchAll(FW.TOKEN)) assert(FW.resolve(a, key), `${en}: unknown token in ${zh}`);
+  }
+});
+test('Chinese shows the first look and puts the chosen one back', () => {
+  FW.use('fantasy');
+  assert.strictEqual(FW.setLang('zh'), 'zh');
+  assert.strictEqual(FW.skin(), 'industrial');
+  FW.use('scifi'); assert.strictEqual(FW.skin(), 'industrial'); // a save's look can't take over while Chinese is in use
+  assert.strictEqual(F.ITEMS.iron_ore.n, '铁矿石');
+  assert.strictEqual(FW.tr('{Belt/s} only'), '只有传送带');
+  assert.strictEqual(FW.tr('Undo (3 of 15)'), '撤销（3/15）'); // a pattern, its holes filled
+  assert.strictEqual(FW.tr('Clear goods\nNothing to clear'), '清空货物\n没有可清空的东西'); // line by line
+  assert.strictEqual(FW.tr('Not a phrase anyone wrote'), 'Not a phrase anyone wrote'); // unlisted text stays English
+  assert.strictEqual(FW.setLang('en'), 'en'); FW.use('scifi');
+  assert.strictEqual(FW.skin(), 'scifi');
+  assert.strictEqual(FW.tr('{Belt/s} only'), FW.upperFirst(FW.plural('term', 'belt')) + ' only');
+  FW.use('industrial');
+});
 console.log(passed, 'tests passed');

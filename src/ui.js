@@ -42,16 +42,29 @@ const ui = {
   // The interface, for this device: Modals (five big tools; Build and Inspect open over the floor, larger; the default)
   // or Compact (the build bar and panels).
   modals: stored('modals', '1') === '1',
+  // The language, for this device: English, or Chinese (which shows the first look only); a Chinese browser starts in Chinese.
+  lang: FW.setLang(stored('lang', /^zh/i.test(navigator.language || '') ? 'zh' : 'en')),
   belt: 0, // how far the belts' chevrons have moved, in tiles: like anim, but at the belts' (capped) speed
   thin: 1, // calm animations at speed: goods on belts drawn one in this many
 };
 const TEXT = { small: 0.85, normal: 1, large: 1.2, xlarge: 1.4 };
+const TEXT_ATTRS = new Set(['aria-label', 'title', 'placeholder']);
 // The wide layout in style.css (floor on one side, menus on the other) uses this same query.
 const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
 A.showStash(ui.heldMeters); A.showPlain(ui.plain);
 document.documentElement.style.setProperty('--text', TEXT[ui.text] || 1); document.documentElement.dataset.text = ui.text;
 $('app').dataset.side = ui.menuLeft ? 'left' : 'right';
 $('app').dataset.ui = ui.modals ? 'modals' : 'compact';
+/* The page's own words (index.html), kept in English so a change of language can put them back. */
+const STATIC = [];
+for (const e of [$('app'), ...$('app').querySelectorAll('*')]) {
+  for (const a of TEXT_ATTRS) if (e.hasAttribute(a)) STATIC.push([e, a, e.getAttribute(a)]);
+  for (const t of e.childNodes) if (t.nodeType === 3 && t.textContent.trim()) STATIC.push([t, null, t.textContent]);
+}
+function staticWords() {
+  document.documentElement.lang = ui.lang === 'zh' ? 'zh-Hans' : 'en';
+  for (const [e, a, text] of STATIC) if (a) e.setAttribute(a, tr(text)); else e.textContent = tr(text);
+}
 WIDE.addEventListener('change', () => { if (!S) return; renderSheet(); if (ui.panel === 'menu') renderPanel(); });
 
 /* ================= formatting and DOM ================= */
@@ -72,7 +85,6 @@ const title = (key, many) => many ? FW.plural('perk', key) : FW.word('perk', key
 const per = n => n < 10 ? n.toFixed(2) : n < 100 ? n.toFixed(1) : fmt(n);
 const pct = n => Math.round(n * 100) + '%';
 const range = r => `${r[0]}–${r[1]}%`;
-const TEXT_ATTRS = new Set(['aria-label', 'title', 'placeholder']);
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const k in props || {}) {
@@ -741,7 +753,7 @@ function hud() {
   $('eff').textContent = head; $('ovl').textContent = tr(face.n);
   $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
   $('loads').setAttribute('aria-pressed', String(!!ov));
-  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${face.say(head)}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
+  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
   const lg = $('legend'), items = ov && ov.legend ? ov.legend(cells) : null, sig = items ? JSON.stringify(items) : '';
   if (lg.dataset.sig !== sig) {
     lg.dataset.sig = sig; lg.hidden = !items;
@@ -768,12 +780,12 @@ function hud() {
   $('unjam').disabled = !here; $('unjamn').textContent = here || ''; $('unjam').setAttribute('aria-label', tr(`Clear jams in this {room} (${here})`));
   for (const b of $('rooms').querySelectorAll('[data-room]')) {
     const n = F.jamsIn(S, +b.dataset.room).length;
-    b.classList.toggle('jammed', ui.warn && n > 0); b.title = ui.warn && n ? `${n} jammed` : '';
+    b.classList.toggle('jammed', ui.warn && n > 0); b.title = ui.warn && n ? tr(`${n} jammed`) : '';
   }
   const fold = $('rooms').querySelector('.roompick'); // the folded bar: marked if any room has a jam
   if (fold) fold.classList.toggle('jammed', ui.warn && S.rooms.some((_, k) => F.jamsIn(S, k).length > 0));
-  $('redo').setAttribute('aria-label', `Redo (${ui.redo.length})`);
-  $('undo').setAttribute('aria-label', `Undo (${ui.undo.length} of ${F.undoCap(S)})`);
+  $('redo').setAttribute('aria-label', tr(`Redo (${ui.redo.length})`));
+  $('undo').setAttribute('aria-label', tr(`Undo (${ui.undo.length} of ${F.undoCap(S)})`));
   const shown = F.roomShown(S);
   if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
   smogMeter(); powerMeter();
@@ -786,13 +798,13 @@ function hud() {
   $('rpstat').hidden = !researching();
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
-  $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : free ? 'free' : 'speed';
+  $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : tr(free ? 'free' : 'speed');
   $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
   if (free && !S.told.fast && !DEV) { S.told.fast = 1; toast(`2× speed is free until you buy the ${ROOMS[F.FAST.rooms - 1].n}: tap the speed button`); }
   $('pausex').textContent = stopped ? '▶' : '⏸';
   $('warnoff').hidden = ui.warn;
   $('pause').setAttribute('aria-pressed', String(stopped));
-  $('pause').setAttribute('aria-label', stopped ? 'Resume' : 'Pause');
+  $('pause').setAttribute('aria-label', tr(stopped ? 'Resume' : 'Pause'));
   const ready = F.ideas(S).some(t => F.ideaState(S, t) === 'open' && S.rp >= F.ideaCost(S, t));
   const tab = $('tabs').querySelector('[data-tab="research"]');
   if (tab) tab.classList.toggle('ping', ready);
@@ -840,7 +852,7 @@ function smogTip() {
     `{Machine:recycler/s}, {machine:crusher/sl} and {machine:fluxmill/sl} take {smog} out, ${F.OPS.clean.n} mode halves {machine/a}'s, {build:scrubber/sl} (three tiers) cut it in the square around them, and every {room} adds {air}. ` +
     `${title('smog:all', true)} {onstaff} cut the {smog} of the buildings around them, and ${FW.article(title('air:room'))} clears more in their {room}.`);
 }
-const warpText = sec => sec < 60 ? Math.ceil(sec) + 's' : span(sec);
+const warpText = sec => sec < 60 ? Math.ceil(sec) + unit('s') : span(sec);
 /* ---- overlays: the Loads button cycles through them, then off ---- */
 // Each puts one figure on every building it applies to, with a headline for the room on the button. A mechanic that
 // gives every building a figure of its own (power, wear, rust) adds an entry; `show` keeps it out of the cycle until
@@ -1005,7 +1017,7 @@ function roomPicker() {
   const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
   for (const b of list) {
     // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
-    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = `${n} jammed`; }
+    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`); }
     else { b.classList.toggle('can', S.money >= F.roomCost(S, S.rooms.length)); b.addEventListener('click', () => { if (ui.arm === 'room') roomPicker(); else close(); }); }
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
@@ -1512,10 +1524,10 @@ const MACHINE_HELP = {
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
-const nth = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+const nth = n => ui.lang === 'zh' ? String(n) : n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
 const REL_NAME = ['the front', 'its right side', 'behind', 'its left side'];
-const an = w => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
-const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+const an = w => ui.lang === 'zh' ? w : (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
+const andList = a => ui.lang === 'zh' ? a.join('、') : a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 /* An educational skin's fact for a good, and the red note for it and for the machine that makes it. */
 const factOf = id => { const f = id && FW.fact('item', id); return f ? f[0] : ''; };
 const factNote = (id, t) => [id && FW.fact('item', id), t && FW.fact('machine', t)].filter(f => f && f[1]).map(f => f[1]).join(' ');
@@ -1538,15 +1550,15 @@ function machineTip(t, c) {
     const [w, h] = F.FOOT[t];
     lines.push(`Size: ${w} × ${h} tiles`, `In: any outer edge`, `Out: ${product}${waste} from the front-right corner`);
   } else if (c) {
-    const ins = [0, 1, 2, 3].filter(k => F.takesFrom(c, k)).map(k => SIDE_NAME[k]);
+    const ins = [0, 1, 2, 3].filter(k => F.takesFrom(c, k)).map(k => tr(SIDE_NAME[k])); // each side's name already in the language, so the line reads as one
     lines.push(`In: ${andList(ins)} side${ins.length > 1 ? 's' : ''}${mixed ? ', everything on one {belt}' : ''}`);
-    lines.push(`Out: ${product} on the ${SIDE_NAME[c.d]}${m.by ? waste + ' on the ' + SIDE_NAME[F.byDir(c)] : ''}`);
-    if (!m.by && c.spill) lines.push(`Spill: spare goods on the ${SIDE_NAME[F.byDir(c)]}`);
+    lines.push(`Out: ${product} on the ${tr(SIDE_NAME[c.d])}${m.by ? waste + ' on the ' + tr(SIDE_NAME[F.byDir(c)]) : ''}`);
+    if (!m.by && c.spill) lines.push(`Spill: spare goods on the ${tr(SIDE_NAME[F.byDir(c)])}`);
   } else {
     const rel = F.portsOf(t) === 1 ? [2] : F.portsOf(t) === 2 ? [1, 3] : [1, 2, 3];
-    lines.push(`In: from ${andList(rel.map(k => REL_NAME[k]))}${m.mixed ? ', everything on one {belt}' : ''}`);
+    lines.push(`In: from ${andList(rel.map(k => tr(REL_NAME[k])))}${m.mixed ? ', everything on one {belt}' : ''}`);
     const side = F.portsOf(t) === 1 ? 'a side' : F.portsOf(t) === 2 ? 'behind' : 'the side left over';
-    lines.push(`Out: ${product} from the front${m.by ? waste + ' from ' + side : ''}`);
+    lines.push(`Out: ${product} from the front${m.by ? waste + ' from ' + tr(side) : ''}`);
   }
   if (MACHINE_HELP[t]) lines.push('', MACHINE_HELP[t]);
   if (factOf(m.out)) lines.push('', factOf(m.out));
@@ -2029,10 +2041,10 @@ function liveInspector() {
   if (!c || !e) return;
   const [text, tone] = status(c, ui.sel.r, ui.sel.i);
   e.textContent = tr(text); e.style.color = `var(--${tone})`;
-  if ($('i-load')) $('i-load').textContent = 'busy ' + pct(F.load(c));
+  if ($('i-load')) $('i-load').textContent = tr('busy ' + pct(F.load(c)));
   if ($('i-wear')) $('i-wear').textContent = tr(wearText(c, ui.sel.r, ui.sel.i));
-  if ($('i-cache')) $('i-cache').textContent = `${c.q.length} / ${F.CACHE[c.t]} goods stored`;
-  if ($('i-flow')) $('i-flow').textContent = `${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`;
+  if ($('i-cache')) $('i-cache').textContent = tr(`${c.q.length} / ${F.CACHE[c.t]} goods stored`);
+  if ($('i-flow')) $('i-flow').textContent = tr(`${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`);
   if ($('i-flux')) { // a depot burns any Shape good: name the one burning and its repair tier (1 to 3)
     const b = F.BURNERS[c.t], now = c.t === 'depot' && ITEMS[c.fi] ? `${ITEMS[c.fi].n}, tier ${F.REPAIR[c.fi]}` : '';
     $('i-flux').textContent = tr(`${c.t === 'depot' ? '{Shaped/s}' : ITEMS[b.fuel].n} ${c.fx} of ${b.hold}${F.burning(c) ? ` · ${now ? now + ', ' : ''}${Math.ceil(c.burn)}s left on this one` : ''}`);
@@ -2296,7 +2308,7 @@ const charterRun = c => (c.now ? c.term : c.len * 3600) + F.CHARTER.grace;
 const charterMark = () => { const c = F.charterOf(S), ph = F.charterPhase(S); return ph === 'penalty' ? 1 - RED / 2 : ph === 'held' ? 0 : (1 - RED) * (1 - c.left / charterRun(c)); };
 const at = x => (x * 100).toFixed(2) + '%';
 function charterBar(c) {
-  const g = (1 - RED) * (charterRun(c) - F.CHARTER.grace) / charterRun(c), y = 1 - RED - g, hours = h => `${h}h`;
+  const g = (1 - RED) * (charterRun(c) - F.CHARTER.grace) / charterRun(c), y = 1 - RED - g, hours = h => h + unit('h');
   const seg = (k, w, label) => [el('i', { class: k, style: `width:${at(w)}` }), el('span', { style: `width:${at(w)}` }, label)];
   const [gi, gl] = seg('g', g, hours((charterRun(c) - F.CHARTER.grace) / 3600)), [yi, yl] = seg('y', y, hours(F.CHARTER.grace / 3600)), [ri, rl] = seg('r', RED, 'penalty');
   return el('div', { class: 'cbar', 'aria-hidden': 'true' }, el('div', { class: 'cbar-track' }, gi, yi, ri, el('b', { 'data-cmark': 1, style: `left:${at(charterMark())}` })), el('div', { class: 'cbar-lab dim' }, gl, yl, rl));
@@ -2313,7 +2325,7 @@ const clauseList = list => el('div', { class: 'clauses' },
   ...list.filter(c => c.m < 0).map(c => el('p', { class: 'bad' }, '− ' + F.clauseText(c))));
 function charterLength(c) {
   const [lo, hi] = F.CHARTER.lens, hs = [];
-  for (let h = lo; h <= hi; h++) hs.push(btn(h + 'h', () => { if (result(F.setCharterLen(S, h))) { buzz(); renderPanel(); } }, { class: h === c.len ? 'primary' : '', 'aria-pressed': String(h === c.len) }));
+  for (let h = lo; h <= hi; h++) hs.push(btn(h + unit('h'), () => { if (result(F.setCharterLen(S, h))) { buzz(); renderPanel(); } }, { class: h === c.len ? 'primary' : '', 'aria-pressed': String(h === c.len) }));
   return el('div', { class: 'card' }, el('div', { class: 'row' }, el('h3', { class: 'grow' }, 'Next {charter} runs'), ...hs),
     el('p', { class: 'dim' }, 'From your next pick. Whatever its length, the penalty comes 3 hours after it ends.'));
 }
@@ -2509,7 +2521,7 @@ function conditionsCard(p) {
   return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;
 }
 const signed = n => n < 0 ? '−' + money(-n) : money(n);
-const dur = sec => sec >= 86400 ? `${Math.floor(sec / 86400)}d ${Math.floor(sec % 86400 / 3600)}h` : span(sec);
+const dur = sec => sec >= 86400 ? `${Math.floor(sec / 86400)}${unit('d')} ${Math.floor(sec % 86400 / 3600)}${unit('h')}` : span(sec);
 const sum = o => Object.values(o).reduce((t, n) => t + n, 0);
 /* Everything earned and spent since the factory began, and the goods and time that went into it. */
 function totalsCard() {
@@ -2519,7 +2531,7 @@ function totalsCard() {
   return el('div', { class: 'card ledger totals' },
     row('Money earned', money(S.earned)), S.seed.money > 0 && row('{Seed}', seedText(S.seed)), row('Money spent', signed(sum(Object.fromEntries(spent)))),
     ...spent.map(([n, v]) => row(n, signed(v), 'sub')),
-    S.lost.rust >= 0.5 && row('Lost to {rust} at {build:seller/sl}', money(S.lost.rust)), S.lost.brown >= 1 && row('Full output lost to {brownout/s}', S.lost.brown < 60 ? Math.round(S.lost.brown) + 's' : dur(S.lost.brown)),
+    S.lost.rust >= 0.5 && row('Lost to {rust} at {build:seller/sl}', money(S.lost.rust)), S.lost.brown >= 1 && row('Full output lost to {brownout/s}', S.lost.brown < 60 ? Math.round(S.lost.brown) + unit('s') : dur(S.lost.brown)),
     row('{Research} earned', rp(fmt(S.rpEarned))), row('{Research} spent', rp(fmt(S.rpSpent))),
     row('Goods made', fmt(made)), row('Goods sold', fmt(sum(S.sales))), row('Goods studied', fmt(sum(S.study))),
     row('Time on the {floor}', dur(S.tick * DT)), row('Time away', dur(S.awayTime)), S.born > 0 && row('Started', dur((Date.now() - S.born) / 1000) + ' ago'),
@@ -2595,8 +2607,8 @@ function historyCard() {
   }
   if (share) { const y = Math.round(Y(1)); g.fillStyle = css.getPropertyValue('--bad').trim() || '#c0392b'; for (let x = L; x < W - R; x += 6) g.fillRect(x, y - 1, 3, 2); } // where the {brownout} or the {levy} starts
   g.fillStyle = inks.text; g.textBaseline = 'alphabetic';
-  g.textAlign = 'left'; g.fillText(dur(now - t0) + ' ago', L, H - 4);
-  g.textAlign = 'right'; g.fillText('now', W - R, H - 4);
+  g.textAlign = 'left'; g.fillText(tr(dur(now - t0) + ' ago'), L, H - 4);
+  g.textAlign = 'right'; g.fillText(tr('now'), W - R, H - 4);
   const what = { 1: 'Money a second', 2: '{Research} a second', 3: '{Power} drawn as a share of what is supplied', 4: '{Smog} as a share of what the {air} clears', 5: 'Buildings placed', 6: 'Load: how busy the buildings are on average' }[key];
   cv.setAttribute('aria-label', tr(`${what} over ${dur(now - t0)}, ${share ? 'with a line at 100%' : lin ? 'on a straight scale' : 'on a log scale'}`));
   const note = { 1: 'Average earnings a second over each stretch, time away included.', 2: 'Average {research} a second over each stretch, time away included.',
@@ -2715,7 +2727,7 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints' };
+const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
@@ -2724,6 +2736,7 @@ function setting(k, on) {
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
   if (k === 'hints') { hideTip(); toolSig = ''; renderTools(); renderSheet(); renderInspector(); }
   if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
+  if (k === 'lang') { ui[k] = on = FW.setLang(on); staticWords(); if (on === 'zh') ui.look = false; applySkin(); }
   try { localStorage.setItem(LOCAL + '-' + SETTING_KEY[k], on === true ? '1' : on === false ? '0' : on); } catch (e) { /* kept for this session only */ }
   refreshSetting(k); hud();
 }
@@ -2767,6 +2780,8 @@ function settingsBody() {
   const liftSale = 'Each {build:lift/l} costs one cent less when this setting is on.';
   const liftUnlock = `Earn ${portals.n} to unlock this setting.`;
   return [
+    settingRow('Language · 语言', 'English or Chinese.', 'Changes the language of the whole game. Chinese (中文) uses the Foundry Floor look only; your chosen look comes back when you switch to English.',
+      settingChoices('lang', 'Language', FW.LANGS)),
     toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
       'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
     settingRow('Text size', 'Resize menus and messages.', 'Changes the size of menus, buttons, screens and messages. The {floor} zooms independently.',
@@ -2800,7 +2815,8 @@ function menuBody() {
   if (ui.look) return lookBody();
   const out = DEV ? devBody() : [];
   out.push(el('h3', {}, 'Settings'), ...settingsBody());
-  if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
+  if (skinsHere().length > 1 && ui.lang === 'zh') out.push(el('h3', {}, 'Look'), el('p', { class: 'dim' }, 'Chinese uses the Foundry Floor look only. Switch the language to English to use other looks.'));
+  else if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
   out.push(el('h3', {}, 'Save file'),
     (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
@@ -2900,7 +2916,7 @@ function lookCard(k, attrs, ...extra) {
     k.edu && el('span', { class: 'edu', role: 'img', 'aria-label': 'Educational', title: 'Educational: every good comes with a true fact' }, '🧠'),
     el('div', { class: 'row' }, buildIcon('buyer', 24, 'iron_ore'), buildIcon('smelter', 24), buildIcon('seller', 24)),
     el('h3', {}, k.n), ...extra);
-  FW.use(S.skin); A.useSkin(S.skin);
+  FW.use(S.skin); A.useSkin(FW.skin());
   return card;
 }
 /* The Menu's Look sub-panel. Switching costs money (F.skinCost, more each time this run); the first paid switch ever
@@ -2931,7 +2947,7 @@ function switchLook(id) {
    settles it. The grid fits five looks on a phone; the chosen one's line and goods show below it. */
 function skinPicker() {
   const m = $('modal'), first = skinsHere().filter(k => k.first);
-  if (first.length < 2) { F.chooseSkin(S, S.skin, true); return; }
+  if (first.length < 2 || ui.lang === 'zh') { F.chooseSkin(S, ui.lang === 'zh' ? FW.SKINS[0].id : S.skin, true); return; }
   const pick = id => { if (S.skin !== id && result(F.chooseSkin(S, id))) { applySkin(); draw(); } };
   const draw = () => {
     const looks = first.map(k => lookCard(k, { role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
@@ -2952,7 +2968,7 @@ function skinPicker() {
 function applySkin() {
   FW.use(S.skin);
   // The art draws in the skin if it has art of its own (a skin without, in the dev build, keeps the industrial art).
-  const drawn = A.useSkin(S.skin) ? S.skin : 'industrial', root = document.documentElement;
+  const drawn = A.useSkin(FW.skin()) ? FW.skin() : 'industrial', root = document.documentElement;
   if (root.dataset.skin !== drawn) {
     root.dataset.skin = drawn; // the stylesheet's colours for the skin
     for (const [k, v] of Object.entries(A.textures())) root.style.setProperty('--tx-' + k, v);
@@ -2988,7 +3004,7 @@ function backup() { // newest first: each slot moves down one and the oldest dro
     backedUp = Date.now();
   } catch (e) { /* storage full or blocked: the main save still stands */ }
 }
-const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'Just now' : m < 60 ? m + 'm ago' : span(m * 60) + ' ago'; };
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'Just now' : m < 60 ? tr(`${m + unit('m')} ago`) : tr(`${span(m * 60)} ago`); };
 function downloadSave() {
   const name = `foundry-floor-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`, text = snap();
   if (window.FFAndroid && window.FFAndroid.saveFile) { window.FFAndroid.saveFile(name, text); return; } // the app asks where to put it
@@ -3139,7 +3155,8 @@ function adopt(next, withAway) {
   if (!S.chosen && !deviceSync.pairing()) skinPicker(); // a new factory picks its look first
   else if (F.held(S)) toCharters();
 }
-const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
+const unit = k => (ui.lang === 'zh' ? { h: '小时', m: '分', d: '天', s: '秒' } : { h: 'h', m: 'm', d: 'd', s: 's' })[k]; // time units, as the language writes them
+const span = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}${unit('h')} ${Math.floor(sec % 3600 / 60)}${unit('m')}` : `${Math.floor(sec / 60)}${unit('m')}`;
 /* A short absence is simply played through. A long one is owed until the player picks how to take it. */
 function catchUp() {
   const now = Date.now(), gap = S.lastSeen ? (now - S.lastSeen) / 1000 : 0;
@@ -3393,7 +3410,7 @@ bars.observe($('hud')); bars.observe($('tabs'));
 $('pclose').addEventListener('click', () => openPanel('floor'));
 
 async function start(hot) {
-  resize();
+  resize(); staticWords();
   const local = (!DEV && hot && hot.v && F.revive(hot)) || readLocal();
   let settled = false;
   const pending = connectCloud().catch(() => null).finally(() => { settled = true; });

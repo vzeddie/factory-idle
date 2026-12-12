@@ -69,7 +69,7 @@ const ART = ['art.js', 'art-scifi.js', 'art-fantasy.js', 'art-agrarian.js', 'art
 function page(dev, bare) {
   let html = read('index.html');
   html = fill(html, '/*@@CSS@@*/', `${notice}\n${fonts}\n${looks('style.css', bare, () => '')}`);
-  html = fill(html, '/*@@WORDS@@*/', script('words.js', looks('words.js', bare, firstLook)));
+  html = fill(html, '/*@@WORDS@@*/', script('words.js', looks('words.js', bare, firstLook)) + '\n' + script('zh.js', looks('zh.js', bare, () => '')));
   html = fill(html, '/*@@ENGINE@@*/', script('engine.js'));
   const art = (bare ? ART.slice(0, 1) : ART).map(f => script(f));
   art.push(script('art-pins.js', looks('art-pins.js', bare, () => '')));

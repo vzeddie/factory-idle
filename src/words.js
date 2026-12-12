@@ -901,13 +901,22 @@ const fact = (table, id) => { const f = FACTS[SKINS[at].id]; return (f && f[tabl
 /* ---------- looking things up ---------- */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 let at = 0; // the skin in use
+/* The language: English, or Chinese (zh.js, which sets api.ZH). Chinese names only the first look, so while it is in
+   use every look shows as the first. */
+const LANGS = [['en', 'English'], ['zh', '中文']];
+let lang = 'en';
+const zh = () => lang === 'zh';
+function setLang(id) { lang = id === 'zh' && api.ZH ? 'zh' : 'en'; if (zh()) at = 0; return lang; }
+const language = () => lang;
 const skin = () => SKINS[at].id;
 const skinAt = () => at;
 /* Changes the skin in use; an unknown id means the first. Returns the id now in use. */
-function use(id) { const k = SKINS.findIndex(s => s.id === id); at = k < 0 ? 0 : k; return SKINS[at].id; }
+function use(id) { const k = zh() ? 0 : SKINS.findIndex(s => s.id === id); at = k < 0 ? 0 : k; return SKINS[at].id; }
 const raw = (table, key, field = 0, k = at) => {
   const e = DICT[table] && DICT[table][key];
   if (!e) throw new Error(`No ${table} "${key}" in the dictionary`);
+  const z = zh() && k === 0 && api.ZH.dict[table], c = z && own(z, key) && [].concat(z[key])[field];
+  if (c) return c;
   const v = e[k];
   return Array.isArray(v) ? v[field] : v;
 };
@@ -919,19 +928,21 @@ const canon = (table, key, field = 0) => word(table, key, field, 0);
 /* Plural of a name or term: its own "|plural" if it gives one, otherwise the usual English endings. */
 function plural(table, key, field = 0, k = at) {
   const v = raw(table, key, field, k), bar = v.indexOf('|');
+  if (zh()) return head(v); // Chinese has no plural forms
   return bar >= 0 ? v.slice(bar + 1) : pluralOf(v);
 }
 function pluralOf(w) {
+  if (zh()) return w;
   if (/(s|x|z|ch|sh)$/.test(w)) return w + 'es';
   if (/[^aeiou]y$/.test(w)) return w.slice(0, -1) + 'ies';
   return w + 's';
 }
-const names = (k = at) => DICT.names[k];
+const names = (k = at) => zh() && k === 0 ? api.ZH.names : DICT.names[k];
 /* A staff member's name in the skin in use, from the industrial name a save keeps. */
-const staffName = name => { const i = DICT.names[0].indexOf(name); return i >= 0 ? DICT.names[at][i] : name; };
+const staffName = name => { const i = DICT.names[0].indexOf(name); return i >= 0 ? names()[i] : name; };
 const cash = text => DICT.money[at][0] + text + DICT.money[at][1];
-const rpUnit = () => DICT.rp[at];
-const article = w => (/^[aeiouAEIOU]/.test(w) && !/^(uni|eu|one)/i.test(w) ? 'an ' : 'a ') + w;
+const rpUnit = () => zh() ? api.ZH.rp : DICT.rp[at];
+const article = w => zh() ? w : (/^[aeiouAEIOU]/.test(w) && !/^(uni|eu|one)/i.test(w) ? 'an ' : 'a ') + w;
 const lowerFirst = w => w && w[0].toLowerCase() + w.slice(1);
 const upperFirst = w => w && w[0].toUpperCase() + w.slice(1);
 
@@ -939,12 +950,15 @@ const upperFirst = w => w && w[0].toUpperCase() + w.slice(1);
    typo shows on screen and the tests catch it. */
 const TOKEN = /\{([A-Za-z][\w]*)(?::([\w*]+))?(?:\/([sla]+))?\}/g;
 function tr(text) {
-  if (typeof text !== 'string' || text.indexOf('{') < 0) return text;
+  if (typeof text !== 'string') return text;
+  if (zh()) text = api.ZH.say(text); // the sentence in Chinese, its tokens still to fill
+  if (text.indexOf('{') < 0) return text;
   return text.replace(TOKEN, (all, a, key, mods) => resolve(a, key, mods) || all);
 }
 function resolve(a, key, mods = '') {
   // A capital first letter ({Belt}, {Build:split}) asks for a capital at the start of what comes out.
   const name = own(DICT, a) || own(DICT.term, a) ? a : lowerFirst(a), cap = name !== a;
+  if (zh()) mods = mods.replace(/[la]/g, ''); // no articles or capitals in Chinese; plural() gives the one form
   let w;
   if (key !== undefined) {
     if (!own(DICT, name) || !own(DICT[name], key) || name === 'term') return null;
@@ -965,7 +979,7 @@ function named(obj, table, key, fields) {
   return obj;
 }
 
-const api = { SKINS, DICT, FACTS, fact, use, skin, skinAt, word, canon, plural, pluralOf, names, staffName, cash, rpUnit, article, lowerFirst, upperFirst, tr, resolve, named, TOKEN };
+const api = { SKINS, DICT, FACTS, LANGS, setLang, language, fact, use, skin, skinAt, word, canon, plural, pluralOf, names, staffName, cash, rpUnit, article, lowerFirst, upperFirst, tr, resolve, named, TOKEN };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FW = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
