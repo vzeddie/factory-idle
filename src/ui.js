@@ -2780,7 +2780,7 @@ function settingsBody() {
   const liftSale = 'Each {build:lift/l} costs one cent less when this setting is on.';
   const liftUnlock = `Earn ${portals.n} to unlock this setting.`;
   return [
-    settingRow('Language · 语言', 'English or Chinese. The Chinese is AI-translated.', 'Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly. Chinese (中文) uses the Foundry Floor look only; your chosen look comes back when you switch to English.',
+    settingRow('Language · 语言', 'English or Chinese. The Chinese is AI-translated.', 'Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly.' + (zhLooks.length < FW.SKINS.length ? ` Chinese (中文) has these looks so far: ${andList(zhLooks.map(k => k.n))}. Any other look shows as ${FW.SKINS[0].n} until you switch back to English.` : ''),
       settingChoices('lang', 'Language', FW.LANGS)),
     toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
       'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
@@ -2815,9 +2815,9 @@ function menuBody() {
   if (ui.look) return lookBody();
   const out = DEV ? devBody() : [];
   out.push(el('h3', {}, 'Settings'), ...settingsBody());
-  if (skinsHere().length > 1 && ui.lang === 'zh') out.push(el('h3', {}, 'Look'), el('p', { class: 'dim' }, 'Chinese uses the Foundry Floor look only. Switch the language to English to use other looks.'));
-  else if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
-    btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })));
+  if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
+    btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })),
+    ui.lang === 'zh' && el('p', { class: 'dim' }, `Chinese has these looks so far: ${andList(skinsHere().map(k => k.n))}. Switch the language to English to use the others.`));
   out.push(el('h3', {}, 'Save file'),
     (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
@@ -2902,8 +2902,9 @@ function aboutCard() {
 /* ---- skins ---- */
 // A new factory picks one of the first skins (`first` in words.js); the rest open together with the first prestige,
 // so none is worth more than another. The dev build has them all from the start. A skin whose art isn't drawn yet
-// (`ready` false in words.js) shows only in the dev build.
-const skinsHere = () => FW.SKINS.filter(k => k.ready || DEV);
+// (`ready` false in words.js) shows only in the dev build, and one the language doesn't name (FW.speaks) not at all.
+const skinsHere = () => FW.SKINS.filter(k => (k.ready || DEV) && FW.speaks(k.id));
+const zhLooks = FW.ZH ? FW.SKINS.filter(k => FW.ZH.looks[k.id]) : []; // the looks Chinese names
 const skinOpen = id => DEV || F.skinOpen(S, id);
 const COSMETIC = 'A look is purely cosmetic: it has no effect on gameplay, only on how the game looks and what everything is called.';
 // Looks that open later, counted but never named: the first prestige's card names them.
@@ -2925,9 +2926,9 @@ function lookCard(k, attrs, ...extra) {
 function lookBody() {
   const list = skinsHere(), open = list.filter(k => skinOpen(k.id)), cost = F.skinCost(S);
   return [el('div', { class: 'row' }, btn('‹ Back', () => { ui.look = false; renderPanel(); $('pbody').scrollTop = 0; })), el('h3', {}, 'Look'),
-    el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look. ${FW.SKINS[0].n} is always free. A look you buy is yours for good: switch back to it any time for free. The next one costs ${money(cost)}, then ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))}, and less again after a fresh start.`),
+    el('p', { class: 'dim' }, COSMETIC, ' ', `Any save works with any look. ${FW.SKINS[0].n} is always free. A look you buy is yours for good: switch back to it any time for free. The next one costs ${money(cost)}, then ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))}, and less again after a fresh start.`),
     el('div', { class: 'looks' }, open.map(k => lookCard(k, {}, el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)')),
-      S.skin === k.id ? btn('In use', null, { class: 'primary', disabled: true })
+      FW.skin() === k.id ? btn('In use', null, { class: 'primary', disabled: true })
         : F.owns(S, k.id) ? btn('Use · free', () => switchLook(k.id), { class: 'primary' })
         : btn(ui.arm === 'look:' + k.id ? `Tap again · ${money(cost)}` : `Buy · ${money(cost)}`, () => switchLook(k.id), { class: 'primary', 'data-cost': cost })))),
     laterLine(list.length - open.length)];
@@ -2935,7 +2936,7 @@ function lookBody() {
 function switchLook(id) {
   const cost = F.skinCost(S), k = FW.SKINS.find(x => x.id === id), owned = F.owns(S, id);
   if (!owned && S.money < cost) return toast(`Buying a look costs ${money(cost)}`);
-  const go = () => { if (result(F.chooseSkin(S, id))) { persist(true); applySkin(); toast(owned ? k.n : `${k.n} for ${money(cost)}`); } };
+  const go = () => { if (result(F.chooseSkin(S, id))) { persist(true); applySkin(); toast(owned ? k.n : `${k.n} · ${money(cost)}`); } };
   if (owned) return go();
   if (S.legacy.skinWarned) { if (armed('look:' + id)) go(); else renderPanel(); return; }
   const m = $('modal'); // the first purchase ever: say what it costs, and what the next will
@@ -2950,7 +2951,7 @@ function switchLook(id) {
    settles it. The grid fits five looks on a phone; the chosen one's line and goods show below it. */
 function skinPicker() {
   const m = $('modal'), first = skinsHere().filter(k => k.first);
-  if (first.length < 2 || ui.lang === 'zh') { F.chooseSkin(S, ui.lang === 'zh' ? FW.SKINS[0].id : S.skin, true); return; }
+  if (first.length < 2) { F.chooseSkin(S, FW.skin(), true); return; }
   const pick = id => { if (S.skin !== id && result(F.chooseSkin(S, id))) { applySkin(); draw(); } };
   const draw = () => {
     const looks = first.map(k => lookCard(k, { role: 'radio', tabindex: 0, 'aria-checked': String(S.skin === k.id), onclick: () => pick(k.id),
@@ -2960,7 +2961,7 @@ function skinPicker() {
       el('h2', {}, 'Choose a look'),
       el('p', {}, `Pick the one you like. ${COSMETIC}`),
       el('div', { role: 'radiogroup', 'aria-label': 'Looks', class: 'looks' }, looks),
-      el('p', { class: 'dim' }, `${k.d} ${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}.`),
+      el('p', { class: 'dim' }, k.d, ' ', `${ITEMS.iron_ore.n} → ${ITEMS.iron_ingot.n}, sold for ${money(ITEMS.iron_ingot.v)}.`),
       laterLine(skinsHere().length - first.length),
       btn('Start', () => { F.chooseSkin(S, S.skin, true); persist(true); m.hidden = true; renderPanel(); renderCoach(); }, { class: 'primary' })));
     m.hidden = false; renderCoach(); // the tutorial waits behind it

@@ -901,21 +901,23 @@ const fact = (table, id) => { const f = FACTS[SKINS[at].id]; return (f && f[tabl
 /* ---------- looking things up ---------- */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 let at = 0; // the skin in use
-/* The language: English, or Chinese (zh.js, which sets api.ZH). Chinese names only the first look, so while it is in
-   use every look shows as the first. */
+/* The language: English, or Chinese (zh.js, which sets api.ZH). Chinese names only the looks in ZH.looks, so while
+   it is in use any other look shows as the first. */
 const LANGS = [['en', 'English'], ['zh', '中文（AI 翻译）']]; // the Chinese was translated by AI, and says so where it is chosen
 let lang = 'en';
 const zh = () => lang === 'zh';
-function setLang(id) { lang = id === 'zh' && api.ZH ? 'zh' : 'en'; if (zh()) at = 0; return lang; }
+function setLang(id) { lang = id === 'zh' && api.ZH ? 'zh' : 'en'; if (!speaks(SKINS[at].id)) at = 0; return lang; }
+/* Whether the language in use names this look: English names every one. */
+const speaks = id => !zh() || own(api.ZH.looks, id);
 const language = () => lang;
 const skin = () => SKINS[at].id;
 const skinAt = () => at;
 /* Changes the skin in use; an unknown id means the first. Returns the id now in use. */
-function use(id) { const k = zh() ? 0 : SKINS.findIndex(s => s.id === id); at = k < 0 ? 0 : k; return SKINS[at].id; }
-const raw = (table, key, field = 0, k = at) => {
+function use(id) { const k = speaks(id) ? SKINS.findIndex(s => s.id === id) : 0; at = k < 0 ? 0 : k; return SKINS[at].id; }
+const raw = (table, key, field = 0, k = at, local = zh()) => { // local: in the language in use, else English
   const e = DICT[table] && DICT[table][key];
   if (!e) throw new Error(`No ${table} "${key}" in the dictionary`);
-  const z = zh() && k === 0 && api.ZH.dict[table], c = z && own(z, key) && [].concat(z[key])[field];
+  const L = local && api.ZH.looks[SKINS[k].id], z = L && L[table], c = z && own(z, key) && [].concat(z[key])[field];
   if (c) return c;
   const v = e[k];
   return Array.isArray(v) ? v[field] : v;
@@ -923,8 +925,10 @@ const raw = (table, key, field = 0, k = at) => {
 const head = s => s.split('|')[0];
 /* A name in the skin in use: word('item', 'iron_ore') is "Iron ore" in the industrial skin. */
 const word = (table, key, field = 0, k = at) => head(raw(table, key, field, k));
-/* The industrial name: what a save keeps where it keeps a name at all (staff names and titles). */
-const canon = (table, key, field = 0) => word(table, key, field, 0);
+/* The industrial name in English: what a save keeps where it keeps a name at all (staff names and titles). */
+const canon = (table, key, field = 0) => head(raw(table, key, field, 0, false));
+/* A name in the look in use, in English whatever the language: for the pixel font, which has Latin letters only. */
+const english = (table, key, field = 0) => head(raw(table, key, field, at, false));
 /* Plural of a name or term: its own "|plural" if it gives one, otherwise the usual English endings. */
 function plural(table, key, field = 0, k = at) {
   const v = raw(table, key, field, k), bar = v.indexOf('|');
@@ -937,11 +941,11 @@ function pluralOf(w) {
   if (/[^aeiou]y$/.test(w)) return w.slice(0, -1) + 'ies';
   return w + 's';
 }
-const names = (k = at) => zh() && k === 0 ? api.ZH.names : DICT.names[k];
+const names = (k = at) => zh() && own(api.ZH.looks, SKINS[k].id) ? api.ZH.names : DICT.names[k];
 /* A staff member's name in the skin in use, from the industrial name a save keeps. */
 const staffName = name => { const i = DICT.names[0].indexOf(name); return i >= 0 ? names()[i] : name; };
 const cash = text => DICT.money[at][0] + text + DICT.money[at][1];
-const rpUnit = () => zh() ? api.ZH.rp : DICT.rp[at];
+const rpUnit = () => zh() ? api.ZH.rp[skin()] : DICT.rp[at];
 const article = w => zh() ? w : (/^[aeiouAEIOU]/.test(w) && !/^(uni|eu|one)/i.test(w) ? 'an ' : 'a ') + w;
 const lowerFirst = w => w && w[0].toLowerCase() + w.slice(1);
 const upperFirst = w => w && w[0].toUpperCase() + w.slice(1);
@@ -979,7 +983,7 @@ function named(obj, table, key, fields) {
   return obj;
 }
 
-const api = { SKINS, DICT, FACTS, LANGS, setLang, language, fact, use, skin, skinAt, word, canon, plural, pluralOf, names, staffName, cash, rpUnit, article, lowerFirst, upperFirst, tr, resolve, named, TOKEN };
+const api = { SKINS, DICT, FACTS, LANGS, setLang, language, fact, use, skin, skinAt, word, canon, english, speaks, plural, pluralOf, names, staffName, cash, rpUnit, article, lowerFirst, upperFirst, tr, resolve, named, TOKEN };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FW = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

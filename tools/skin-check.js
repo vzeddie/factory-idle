@@ -166,7 +166,7 @@ async function walk(browser, save, lang = 'en') {
     await press(await page.$('#pause')); await grab('#toast'); await grab('#hud');
   }
   await press(await page.$('#tabs button[data-tab="menu"]'));
-  if (await press(await page.$('#panel button:has-text("Look:")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("Back")')); }
+  if (await press(await page.$('#panel button:has-text("Look:"), #panel button:has-text("外观：")'))) { await grab('#panel'); await press(await page.$('#panel button:has-text("‹")')); }
   // Settings help, and with --dump a screenshot at each text size and of a room with plain goods.
   const shot = async name => { if (DUMP) { fs.mkdirSync(DUMP, { recursive: true }); await page.screenshot({ path: path.join(DUMP, `${save.skin}-${name}.png`) }); } };
   const settingChoice = async (key, value) => {
@@ -288,15 +288,17 @@ function bannedFor(k) {
     for (const f of [...new Set(found)]) console.log('  ' + f);
     bad += found.length;
   }
-  // Chinese: every line in Chinese but for names kept in English (the game's and the looks') and units.
-  {
-    const { lines, errors, missed } = await walk(browser, Object.assign({}, save, { skin: W.SKINS[2].id }), 'zh');
-    if (DUMP) { fs.writeFileSync(path.join(DUMP, 'zh.txt'), lines.join('\n') + '\n'); fs.writeFileSync(path.join(DUMP, 'zh-missed.txt'), missed.join('\n') + '\n'); }
-    const KEEP = /Language · 语言|\bEnglish\b|\bII+\b|Foundry Floor|Anthropic|Claude Code|OpenAI|ChatGPT Codex|Jersey 15|SIL Open Font License|HTML|KiB|(?<=\d)(K|M|B|T|Qa|Qi)\b|\b(kW|fps|dev|v\d[\w.-]*|QR|ID|OK)\b/g;
+  // Chinese, in each look it names (and a save in a look it doesn't, which shows as the first): every line in Chinese
+  // but for names kept in English (the game's and the looks') and units.
+  for (const id of [W.SKINS[2].id, ...Object.keys(require('../src/zh.js').looks).slice(1)]) {
+    const { lines, errors, missed } = await walk(browser, Object.assign({}, save, { skin: id }), 'zh');
+    if (DUMP) { fs.writeFileSync(path.join(DUMP, `zh-${id}.txt`), lines.join('\n') + '\n'); fs.writeFileSync(path.join(DUMP, `zh-${id}-missed.txt`), missed.join('\n') + '\n'); }
+    const KEEP = /Language · 语言|\bEnglish\b|\bII+\b|\bAI\b|Anthropic|Claude Code|OpenAI|ChatGPT Codex|Jersey 15|SIL Open Font License|HTML|KiB|(?<=\d)(K|M|B|T|Qa|Qi)\b|\b(kW|fps|dev|v\d[\w.-]*|QR|ID|OK)\b/g;
+    const LOOKS = new RegExp(W.SKINS.map(k => k.n).join('|'), 'g'); // the looks' names stay English
     const found = errors.map(e => 'page error: ' + e)
       .concat(lines.filter(l => /\{[A-Za-z]/.test(l)).map(l => 'unfilled token: ' + l))
-      .concat(lines.filter(l => /[A-Za-z]{2,}/.test(l.replace(/^\[[a-z-]+\] /, '').replace(KEEP, '')) && !ownLine(l)).map(l => 'English: ' + l.slice(0, 140)));
-    console.log(`zh: ${lines.length} lines of text, ${found.length ? found.length + ' problems' : 'clean'}`);
+      .concat(lines.filter(l => /[A-Za-z]{2,}/.test(l.replace(/^\[[a-z-]+\] /, '').replace(LOOKS, '').replace(KEEP, ''))).map(l => 'English: ' + l.slice(0, 140)));
+    console.log(`zh (${id}): ${lines.length} lines of text, ${found.length ? found.length + ' problems' : 'clean'}`);
     for (const f of [...new Set(found)]) console.log('  ' + f);
     bad += found.length;
   }

@@ -4214,16 +4214,22 @@ test('old counted runs use the loaded look once, and an old abandoned run awards
 
 /* ---------- Chinese (src/zh.js) ---------- */
 require('../src/zh.js');
-test('Chinese names everything the first look names, with the same fields', () => {
-  for (const [t, v] of Object.entries(FW.DICT)) {
-    if (Array.isArray(v)) continue;
-    for (const [k, e] of Object.entries(v)) {
-      const z = FW.ZH.dict[t] && FW.ZH.dict[t][k];
-      assert(z, `no Chinese for ${t}.${k}`);
-      assert.strictEqual([].concat(z).length, [].concat(e[0]).length, `${t}.${k}: fields`);
+test('Chinese names everything Foundry Floor and Harvest Home name, with the same fields', () => {
+  assert.deepStrictEqual(Object.keys(FW.ZH.looks), ['industrial', 'agrarian']);
+  for (const [id, Z] of Object.entries(FW.ZH.looks)) {
+    const col = FW.SKINS.findIndex(k => k.id === id);
+    for (const [t, v] of Object.entries(FW.DICT)) {
+      if (Array.isArray(v)) continue;
+      for (const [k, e] of Object.entries(v)) {
+        const z = Z[t] && Z[t][k];
+        assert(z, `no Chinese for ${id} ${t}.${k}`);
+        assert.strictEqual([].concat(z).length, [].concat(e[col]).length, `${id} ${t}.${k}: fields`);
+      }
     }
+    for (const t in Z) for (const k in Z[t]) assert(FW.DICT[t] && FW.DICT[t][k], `Chinese for nothing: ${id} ${t}.${k}`);
+    assert(FW.ZH.rp[id], `${id}: research points`);
   }
-  for (const t in FW.ZH.dict) for (const k in FW.ZH.dict[t]) assert(FW.DICT[t] && FW.DICT[t][k], `Chinese for nothing: ${t}.${k}`);
+  assert.strictEqual(FW.ZH.looks.industrial, FW.ZH.dict);
   assert.strictEqual(FW.ZH.names.length, FW.DICT.names[0].length);
 });
 test('every Chinese line keeps its holes and tokens fill in', () => {
@@ -4233,11 +4239,22 @@ test('every Chinese line keeps its holes and tokens fill in', () => {
     for (const [, a, key] of zh.matchAll(FW.TOKEN)) assert(FW.resolve(a, key), `${en}: unknown token in ${zh}`);
   }
 });
-test('Chinese shows the first look and puts the chosen one back', () => {
+test('Chinese shows Foundry Floor or Harvest Home, any other look as the first, and puts the chosen one back', () => {
   FW.use('fantasy');
   assert.strictEqual(FW.setLang('zh'), 'zh');
   assert.strictEqual(FW.skin(), 'industrial');
-  FW.use('scifi'); assert.strictEqual(FW.skin(), 'industrial'); // a save's look can't take over while Chinese is in use
+  FW.use('scifi'); assert.strictEqual(FW.skin(), 'industrial'); // a look Chinese doesn't name shows as the first
+  assert(!FW.speaks('scifi') && FW.speaks('agrarian'));
+  FW.use('agrarian'); assert.strictEqual(FW.skin(), 'agrarian');
+  assert.strictEqual(F.ITEMS.iron_ore.n, '小麦');
+  assert.strictEqual(FW.tr('{Belt/s} only'), '只有车道');
+  assert.strictEqual(F.ITEMS.slag.n, '草屑');
+  assert.strictEqual(FW.word('upgrade', 'scouts', 1), '库存重抽次数 +1', 'what reads the same in English takes the first look\'s Chinese');
+  assert.strictEqual(FW.rpUnit(), '年鉴笔记');
+  const hired = F.makeStaff(F.newState(), 0, seeded(7));
+  assert(FW.DICT.names[0].includes(hired.name) && hired.title === FW.canon('perk', hired.perks[0].k + ':' + hired.perks[0].t) && /^[A-Za-z ]+$/.test(hired.title), 'a hire in Chinese still saves English');
+  assert.strictEqual(FW.english('machine', 'smelter'), 'Grist mill', 'the pixel font gets the look\'s English');
+  FW.use('industrial');
   assert.strictEqual(F.ITEMS.iron_ore.n, '铁矿石');
   assert.strictEqual(FW.tr('{Belt/s} only'), '只有传送带');
   assert.strictEqual(FW.tr('Undo (3 of 15)'), '撤销（3/15）'); // a pattern, its holes filled

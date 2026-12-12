@@ -1,6 +1,7 @@
-/* Chinese (简体中文). It names things in the first look only (Foundry Floor), so while Chinese is in use every look
-   shows as the first (words.js: setLang). Three parts:
-     dict   names by table and id, as in words.js's DICT (an array where the entry has several fields)
+/* Chinese (简体中文). It names things in the looks listed in `looks`; while Chinese is in use any other look shows
+   as the first (words.js: speaks). Three parts:
+     dict   names by table and id in the first look, as in words.js's DICT (an array where the entry has several
+            fields); looks has the same for each look it names
      names  the staff names, by position
      TEXT   the interface's sentences: English as the code writes it (tokens and all) → Chinese, tokens kept. A {0},
             {1}… in the English stands for any text there (a number, a name); the Chinese puts it where it goes.
@@ -168,13 +169,183 @@ const dict = {
     rusts: '锈蚀',
   },
 };
-/*@@LOOKS@@*/ // build.js leaves the other looks' achievements out of the bare build, which has only the first look
+/* The looks Chinese names, by id; any other shows as the first while Chinese is in use (words.js: speaks). A look's
+   column lists what it calls differently from the first look; what it calls the same in English takes the first
+   look's Chinese (fill). */
+const looks = { industrial: dict }, rp = { industrial: '研究点' };
+function fill(id, own) {
+  const k = FW.SKINS.findIndex(s => s.id === id);
+  for (const t in dict) for (const key in dict[t]) {
+    const e = FW.DICT[t][key];
+    if (!(own[t] && key in own[t]) && JSON.stringify(e[k]) === JSON.stringify(e[0])) (own[t] = own[t] || {})[key] = dict[t][key];
+  }
+  return own;
+}
+/*@@LOOKS@@*/ // build.js leaves the other looks out of the bare build, which has only the first look
 Object.assign(dict.milestone, {
   look_scifi: ['工程师', '使用 Star Foundry 外观时拥有铸造厂'], look_fantasy: ['巫师', '使用 Arcane Works 外观时拥有铸造厂'],
   look_agrarian: ['农夫', '使用 Harvest Home 外观时拥有铸造厂'], look_forestry: ['林务员', '使用 Greenwood 外观时拥有铸造厂'],
   look_reef: ['海洋生物学家', '使用 Living Reef 外观时拥有铸造厂'], look_encore: ['摇滚明星', '使用 Encore 外观时拥有铸造厂'],
   look_stardust: ['天文学家', '使用 Stardust 外观时拥有铸造厂'],
 });
+looks.agrarian = fill('agrarian', { // Harvest Home
+  item: {
+    iron_ore: '小麦', copper_ore: '葡萄', coal: '柴火', sand: '牛奶', gold_ore: '蜂巢', bauxite: '苹果', lithium: '黄瓜',
+    titanium_ore: '木材', rare_earth: '鸡蛋', slag: '草屑', scrap: '面包屑', iron_ingot: '面粉', copper_ingot: '葡萄原汁',
+    glass: '黄油', gold_ingot: '蜂蜜', aluminium: '苹果酒', plate: '面团', wire: '葡萄酒', gear: '面包', lens: '奶酪', foil: '醋',
+    steel: '饼干', beam: '馅饼', motor: '野餐篮', circuit: '酱汁', cell: '腌黄瓜', chip: '蜜汁', engine: '礼篮', sensor: '奶酪拼盘',
+    computer: '烤肉', drone: '野餐', robot: '宴会', satellite: '自助餐', flux: '堆肥', assay_report: '食谱', stress_report: '烹饪书',
+    dossier: '农事年鉴', titanium: '木板', magnet: '面糊', frame: '长桌', servo: '蛋糕', fuel: '引火柴', thruster: '篝火',
+    avionics: '茶具', rocket: '丰收宴',
+  },
+  machine: {
+    smelter: '石磨', blast: '辊磨机', crucible: '葡萄榨机', kiln: '黄油搅拌桶', refinery: '榨蜜机', electro: '苹果榨汁机',
+    crusher: '挤奶栏', recycler: '碎屑磨', press: '揉面槽', drawer: '酿酒缸', cutter: '面包炉', grinder: '奶酪压榨机',
+    roller: '醋桶', beammill: '馅饼炉', converter: '平底煎锅', winder: '编篮台', etcher: '汤锅', chipfab: '蜜汁锅',
+    cellplant: '腌菜坛', bench: '奶酪台', motorshop: '礼篮打包台', compute: '烤肉叉', dronebay: '野餐布', robotshop: '宴会灶台',
+    satbay: '自助餐台', fluxmill: '堆肥堆', washer: '堆肥床', assaylab: '食谱桌', stresslab: '烹饪台', analytics: '印刷机',
+    tifurnace: '锯台', magnetizer: '面糊碗', welder: '木工台', fuelplant: '劈柴墩', servoline: '裱花台', thrusterworks: '篝火架',
+    avionics: '茶炊', rocketyard: '庆典长桌',
+  },
+  build: {
+    belt: '车道', buyer: '农产箱', seller: '农产摊', lab: '品鉴桌', split: '路标', cache: '储物柜', bigcache: '粮囤', bridge: '跨梯',
+    sorter: '分拣桌', lift: '吊篮', exit: '吊篮落点', center: '农会长桌', bigsell: '农夫市集摊', biglab: '品鉴长桌',
+    scrub1: '鸟箱', scrubber: '喂鸟台', scrub3: '鸽笼', gen1: '固定式蒸汽机', generator: '牵引蒸汽机', gen3: '巡游蒸汽机',
+    depot: '工具架', solar: '踏车', fixer: '铃柱', rebooter: '饮水槽',
+  },
+  room: {
+    garage: '农舍', annex: '谷仓', mill: '粮仓', foundry: '围墙花园', hangar: '什一税仓', yard: '牧场', works: '马厩院',
+    launch: '村中草地', hidden: '地窖',
+  },
+  upgrade: {
+    belt: ['更快的推车', '车道速度 +25%'], depth: ['更大的推车', '每格车道 +1 件货物，排得更紧'],
+    buy: ['更忙的农田', '农产箱速度 +10%'], assay: ['更好的种子', '作物新鲜度 +2%'], mach: ['更好的工具', '每个工作台速度 +10%'],
+    market: ['更好的买卖', '售价 +10%'], labs: ['更灵的味觉', '诀窍 +15%'],
+    tick: ['早起的人', '农产箱、工作台和车道速度一律 +5%'], scouts: ['口口相传', '库存重抽次数 +1'],
+  },
+  away: { cap: ['掌灯', '离开时长 +4 小时'], eff: ['看家狗', '离开收益率 +12.5%'] },
+  level: {
+    purity: ['新鲜度', '作物并不都一样。仔细看看农产箱运来的东西，有些会比其余的值钱得多。',
+      '每件货物现在都有新鲜度，从 0 到 100%。越新鲜的货物卖得越贵、品鉴价值越高，最多可达 2.3 倍；精细的工作台会拒收低于其最低新鲜度的货物。更好的买卖能买到更新鲜的作物，分拣桌可以按新鲜度分流车道，堆肥床能让作物更新鲜。',
+      '新帮工来应聘：保鲜师让周围工作台的货物更新鲜，拾荒者让这些工作台接收低于最低新鲜度的货物。', '货物有新鲜度，越新鲜越值钱。'],
+    pollution: ['害虫', '有东西在啃。下一座农场的活计会招来老鼠和害虫，也会有人要你赔偿损失。',
+      '农产箱、工作台和农产摊工作时会招来害虫。超出地块里野生动物能清除的害虫会从每笔销售中抽成。把废料堆肥、有机模式和喂鸟台可以减少害虫。',
+      '新帮工来应聘：捕鼠人减少周围建筑的害虫，庄头或乡绅级的猎场看守能让整个地块的野生动物清除更多害虫。', '活计会招来害虫，野生动物清除不了的会从销售中抽成。'],
+    power: ['马力', '马累了。下一座农场需要的比马厩能给的更多。',
+      '农产箱和工作台工作时要用马力。每个地块从马厩获得一点马力；踏车和牵引蒸汽机能提供更多。场地需要的超过已有的时，一切都会按比例变慢：这就是乏力。超出得越多，农产箱或工作台就越常罢工并停三分钟，除非你去饮马。',
+      '新帮工来应聘：马夫减少周围建筑用的马力，庄头或乡绅级的马术师能提高整个地块的马厩。', '工作台要用马力；不够时，一切都会变慢并罢工。'],
+    wear: ['风化', '东西开始吱吱作响。下一座农场的工作台不会一直崭新。',
+      '工作台用着用着就会风化，风化的工作台慢四分之一；这需要几分钟的工作。工具架只要喂入任何备料，就能维护周围的工作台，把风化的修复如新。后期工作台风化更快，越靠后的货物修得越快。',
+      '新帮工来应聘：铁匠让风化对周围工作台的速度影响更小，庄头或乡绅级的铁匠师傅能为整个地块这样做。', '工作台用着会风化变慢；工具架能修好它们。'],
+    rust: ['变质', '东西会坏。在下一座农场，货物在车道上放不了多久就不新鲜了。',
+      '货物在运送途中会损失新鲜度：每经过 3 格车道损失一点（路标、分拣桌、吊篮和跨梯都算）。短线路能保持货物新鲜；钻研出的带篷推车和冷藏室能减缓变质。如果没有新鲜度机制，每损失一点改为损失货物价值的 2%。',
+      '新帮工来应聘：送冰人减缓周围车道上的变质，庄头或乡绅级的窖藏师能为整个地块的车道这样做。', '货物在车道上走得越远，损失的新鲜度或价值就越多。'],
+    charters: ['租约', '条件由别人定。下一座农场要按租约经营，每隔几个小时就要续租。',
+      '农场按租约经营：随机抽取的若干补贴和至少一项义务，规模与你拥有的地块相当。它会等你选出第一份，在 日记 > 租约 中三选一（可重抽一次，以后会有更多次）。一份租约持续 3 小时（钻研后 2 到 6 小时）；然后就拖欠了：新的报价开放，旧租约再维持 3 小时。到时还没选，惩罚就开始：旧租约结束，整座农场半速运行，货物的售价和品鉴价值减半，直到你选择为止。离开的时间也算。',
+      '没有新帮工来应聘，但租约可能让你的一些帮工干活能力大大提升或下降。', '按一份有补贴也有义务的租约经营，每 3 小时续租。'],
+  },
+  rarity: { 0: '劳工', 1: '自耕农', 2: '管家', 3: '庄头', 4: '乡绅' },
+  perk: {
+    'speed:buyer': '赶畜人', 'speed:smelt': '磨坊工', 'speed:parts': '面包师', 'speed:combine': '厨师', 'speed:assemble': '宴席师',
+    'speed:room': '场院主管', 'speed:any': '老把式', 'yield:buyer': '拾穗人', 'yield:smelt': '打谷工', 'yield:parts': '糕点师',
+    'yield:combine': '酱汁师', 'yield:assemble': '品尝师', 'value:seller': '商贩', 'rp:lab': '农学家', 'purity:buyer': '采摘工',
+    'refine:machine': '保鲜师', 'grade:machine': '拾荒者', 'smog:all': '捕鼠人', 'power:all': '马夫', 'wear:machine': '铁匠',
+    'rust:belt': '送冰人', 'air:room': '猎场看守', 'mains:room': '马术师', 'wear:room': '铁匠师傅', 'rust:room': '窖藏师',
+    'fix:fixer': '杂工',
+  },
+  flaw: {
+    'value:seller': '好骗', 'rp:lab': '白日梦', 'speed:buyer': '磨蹭鬼', 'speed:smelt': '磨蹭鬼', 'speed:parts': '磨蹭鬼',
+    'speed:combine': '磨蹭鬼', 'speed:assemble': '磨蹭鬼', 'wage:self': '要价贵', 'refine:machine': '毛躁', 'smog:all': '邋遢鬼',
+    'power:all': '喂太多', 'wear:machine': '笨拙', 'rust:belt': '迷糊', 'fix:fixer': '手拙',
+  },
+  tier: { 0: '磕伤', 1: '普通', 2: '良好', 3: '上选', 4: '获奖' },
+  op: { std: '从容', clean: '有机', over: '赶工' },
+  group: { smelt: ['压榨', '压榨', '压榨'], parts: ['备料', '备料', '备料'], combine: ['调和', '调和', '调和'], assemble: ['上菜', '上菜', '上菜'] },
+  spent: { rooms: '地块与篱笆', contracts: '买卖', staff: '帮工与床铺', levy: '害虫损失', night: '掌灯', fixes: '零工报酬' },
+  part: { research: '诀窍', rooms: '地块', walls: '推倒的篱笆', ups: '改良', night: '掌灯', seats: '床铺' },
+  tab: { floor: '农场', research: '年鉴', staff: '帮工', journal: '日记' },
+  menu: { ores: '农田', make: '烹饪', route: '车道', sell: '市集', plant: '场院' },
+  tool: { select: '查看', erase: '清除', belt: '车道' },
+  clue: { study: '品尝', jam: '卡住秒数', trip: '罢工次数', scrub: '吃掉的害虫' },
+  tutorial: {
+    0: ['农产箱', '这是一个农产箱。小麦从田里运进来，从黄色箭头送到车道上。更多农产箱在“农田”里；每个都比上一个贵一点。用“车道”工具拖动来把东西连起来。'],
+    1: ['工作台', '石磨把小麦磨成面粉。货物从绿色箭头进，从黄色箭头出。一个农产箱能让两台石磨保持忙碌，所以这条线还能再放一台。所有工作台都在“烹饪”里。'],
+    2: ['农产摊', '农产摊会为到达它开口一侧的任何货物付钱。每多一步加工，货物就更值钱。你的钱和每秒收入显示在顶部。'],
+    3: ['暂停与速度', '⏸ 让农场停下，方便你规划：你仍然可以建造和清除，并撤销或重做最近的几次编辑。速度按钮可以半速运行。离开的时间也有收益，之后你可以把它存成日光，以 2× 或 4× 回放。'],
+    4: ['解锁更多', '游戏的大部分内容一开始是隐藏的。成就会出现在日记里，达成一个就会解锁新东西，从品鉴桌开始。品鉴桌把货物变成年鉴笔记，新点子会以 ??? 线索的形式出现，等你去追寻。点任何 i 查看帮助。'],
+  },
+  term: {
+    factory: '农场', floor: '场地', room: '地块', wall: '篱笆', blast: '推倒', blasted: '已推倒', belt: '车道', machine: '工作台',
+    staff: '帮工', staffer: '帮工', member: '雇工', onstaff: '在农场', scrubbing: '捕猎', charter: '租约', boon: '补贴', demerit: '义务',
+    lapse: '拖欠', seat: '床铺', raw: '农产原料', experience: '只为管吃管住而干活', purchaser: '农产箱', buys: '农产箱', smelter: '磨',
+    generator: '蒸汽机', panel: '踏车', depot: '工具架', shaped: '备料', dossier: '年鉴', partition: '树篱', nightshift: '掌灯',
+    learn: '钻研', contract: '买卖', research: '诀窍', rp: '年鉴笔记', pressure: '难处', upgrade: '改良', warp: '日光',
+    seed: '遗产', purity: '新鲜度', pure: '新鲜', purer: '更新鲜', smog: '害虫', air: '野生动物', levy: '损失', power: '马力',
+    kW: '马力', mains: '马厩', brownout: '乏力', trip: '罢工', tripped: '罢工', reboot: '饮马', wear: '风化', worn: '风化',
+    rust: '变质', rustverb: '变质', rusts: '变质',
+  },
+  research: {
+    shaping: '揉面', copper: '葡萄园', logistics: '车道', fixing: '零活', fixarm: '抓叉', fixdrone: '信鸽', assaying: '熟度检验',
+    turbo: '水力', wire: '酿酒', gears: '烘焙', routing: '立路标', buffers: '仓储', bulkstorage: '粮仓', sensing: '看道',
+    dock1: '侧门', dock2: '车位', dock3: '宽门', dock4: '敞开的摊位', timing: '田间笔记', undo2: '重新想想', retool: '重新布置',
+    retool2: '重新布置 II', retool3: '重新布置 III', drafting: '图样册', recycling: '拾穗', alloys: '烤炉', lube: '鹅油',
+    modes: '耕作方法', glass: '制乳', motors: '编篮', beams: '做馅饼', ledger: '农场账目', circuits: '酱汁', gold: '蜂蜜与蜜汁',
+    undo3: '好记性', archives: '种子目录', balance: '均匀分担', assembly: '礼篮', appraisal: '生意眼光', aluminium: '果园',
+    computing: '烤肉', batteries: '腌菜', optics: '奶酪拼盘', fluxing: '堆肥', reports: '食谱', testing: '烹饪书',
+    analytics: '年鉴', precision: '厨艺精湛', headhunting: '招工集市', drones: '野餐', robotics: '宴会', orbital: '自助餐',
+    titanium: '林地', magnetics: '家禽', propellant: '引火柴', airframes: '长桌', servos: '蛋糕', thrust: '篝火', avionics: '茶会',
+    rocketry: '丰收节', finetune: '精益求精', personnel: '农场办公室', quarters: '工棚', township: '村庄', scrubbing: '喂鸟台',
+    scrubbing3: '鸽笼', scrubtune: '喂鸟', catalysts: '香草花境', stacks: '树篱', solar: '踏车', breakers: '饮马',
+    coalpower: '牵引蒸汽机', fuelcells: '巡游蒸汽机', drives: '减轻负担', grid: '更大的马厩', hardened: '上油的工具',
+    crews: '游方铁匠', coating: '带篷推车', terms: '季度结算日', negotiation: '讨价还价', lobbying: '庄园里的朋友', sealed: '冷藏室',
+  },
+  milestone: {
+    black: ['第一笔买卖', '累计赚到 £250'], supply: ['存货充足', '拥有 4 个农产箱'], curious: ['好品味', '让品鉴桌品尝 40 件货物'],
+    payroll: ['发工钱', '累计赚到 £2,000'], line: ['厨房忙碌', '用工作台制造 1,000 件货物'], elbow: ['更多土地', '开放第二个地块'],
+    fine: ['好收成', '卖出一件良好新鲜度（55%+）的货物'], clock: ['井井有条', '让一个有 8+ 个工作台的地块保持 90% 忙碌'],
+    scholar: ['绿手指', '完成 6 项钻研'], tinker: ['手巧', '把一种工作台调校到 3 级'], trader: ['赶集日', '累计赚到 £25,000'],
+    pristine: ['获奖农产', '卖出一件获奖新鲜度（85%+）的货物'], star: ['乡绅', '帮工中有一名乡绅'],
+    waste: ['勤俭农场', '让挤奶栏和碎屑磨运行 300 次'],
+    flawless_garage: ['顺利丰收：农舍', '让农舍里 3+ 种共 6+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_annex: ['顺利丰收：谷仓', '让谷仓里 4+ 种共 12+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_mill: ['顺利丰收：粮仓', '让粮仓里 6+ 种共 18+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_foundry: ['顺利丰收：围墙花园', '让围墙花园里 8+ 种共 24+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_hangar: ['顺利丰收：什一税仓', '让什一税仓里 10+ 种共 30+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_yard: ['顺利丰收：牧场', '让牧场里 12+ 种共 36+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_works: ['顺利丰收：马厩院', '让马厩院里 14+ 种共 40+ 个工作台保持 95% 忙碌 5 分钟'],
+    flawless_launch: ['顺利丰收：村中草地', '让村中草地里 16+ 种共 45+ 个工作台保持 95% 忙碌 5 分钟'],
+    professor: ['智慧农夫', '完成 15 项钻研'], tycoon: ['地主', '累计赚到 £1M'], automaton: ['第一场宴会', '做出一场宴会'],
+    liftoff: ['第一顿自助餐', '做出一顿自助餐'], washed: ['堆过肥', '用堆肥让 200 份作物更新鲜'],
+    peer: ['再问问别人', '让品鉴桌读 50 份食谱和烹饪书'], magnate: ['庄园主', '累计赚到 £100M'],
+    mass: ['大丰收', '用工作台制造 10M 件货物'], topgrade: ['最好的种子', '让一个农产箱使用最好的买卖'],
+    perfect: ['今早刚摘', '卖出一件新鲜度 100% 的货物'], symphony: ['丰收之歌', '让一个有 40+ 个工作台的地块保持 97% 忙碌'],
+    perfectionist: ['挑剔', '把一种工作台调校到 10 级'], clockmaker: ['运转顺畅', '把每种工作台都调校到 5 级'],
+    virtuoso: ['手艺大师', '把每种工作台都调校到 10 级'], grandmaster: ['蓝绶带', '把每种工作台都调校到 15 级'],
+    dreamteam: ['士绅', '帮工中有 3 名乡绅'], estate: ['整片庄园', '拥有所有地块'],
+    portals: ['你开始用吊篮思考了！', '建造一个吊篮'], room_mill: ['存粮', '开放粮仓'], room_foundry: ['秘密花园', '开放围墙花园'],
+    room_hangar: ['众人盖仓', '开放什一税仓'], room_yard: ['更绿的牧场', '开放牧场'], room_works: ['马厩帮手', '开放马厩院'],
+    room_launch: ['乡村游园会', '开放村中草地'], fullchain: ['一吊到底', '拥有所有地块，并且每个都用吊篮连到下一个'],
+    redline: ['全力以赴', '使用 95–100% 的马力 10 分钟而不罢工'], openplan: ['开阔田野', '推倒所有树篱'],
+    walltowall: ['每道犁沟', '在每个地块的每一格上都种上东西'], nightowl: ['点灯人', '把两项掌灯改良都升满'],
+    collector: ['满满的储藏室', '发现所有货物'], polymath: ['万事通', '完成所有钻研'], maxed: ['全面改良', '把所有诀窍改良都升满'],
+    thinktank: ['美食家', '让品鉴桌品尝 1M 件货物'], archivist: ['博览群书', '让品鉴桌读 500 本农事年鉴'],
+    zerowaste: ['一点不浪费', '让挤奶栏和碎屑磨运行 1M 次'], sweep: ['沃土', '用堆肥让 1M 份作物更新鲜'],
+    swarm: ['野餐季', '做出 1,000 次野餐'], workforce: ['宴饮之日', '做出 1,000 场宴会'], constellation: ['随便吃', '做出 500 顿自助餐'],
+    titanic: ['木料场', '做出 10,000 块木板'], industry: ['绅士农夫', '累计赚到 £100B'], mogul: ['一郡之主', '累计赚到 £1T'],
+    escape: ['第一场盛宴', '做出一场丰收宴'], program: ['节庆季', '做出 1,000 场丰收宴'], armada: ['富饶之地', '做出 100,000 场丰收宴'],
+    blueskies: ['干净的谷仓', '在野生动物能清除全部害虫时拥有 20 个工作台'], freshair: ['鸟鸣', '给喂鸟台喂 1,000 份堆肥'],
+    lightson: ['人手齐全', '在不乏力的情况下拥有 20 个工作台'], sunny: ['转啊转', '拥有 40 台踏车'],
+    surplus: ['精神的马', '拥有 40+ 个工作台时，马力达到用量的两倍'], spotless: ['农场直送', '卖出 10,000 件途中没有损失新鲜度的货物'],
+    tightship: ['短途', '拥有 30 个工作台，它们的货物到达时新鲜度损失不到一点'],
+    wellkept: ['干净利落', '拥有 20 个工作台，且没有一个风化超过 10%'], crewchief: ['忙碌的铁匠铺', '在工具架用掉 1,000 份备料'],
+    overhaul: ['工具村', '同时有 10 个工具架在工作'], netzero: ['平衡', '拥有 40+ 个工作台时清除你招来的全部害虫'],
+    look_industrial: ['铸造师', '使用 Foundry Floor 外观时拥有围墙花园'], look_scifi: ['工程师', '使用 Star Foundry 外观时拥有围墙花园'],
+    look_fantasy: ['巫师', '使用 Arcane Works 外观时拥有围墙花园'], look_agrarian: ['农夫', '使用 Harvest Home 外观时拥有围墙花园'],
+    look_forestry: ['林务员', '使用 Greenwood 外观时拥有围墙花园'], look_reef: ['海洋生物学家', '使用 Living Reef 外观时拥有围墙花园'],
+    look_encore: ['摇滚明星', '使用 Encore 外观时拥有围墙花园'], look_stardust: ['天文学家', '使用 Stardust 外观时拥有围墙花园'],
+  },
+});
+rp.agrarian = '年鉴笔记';
 /*@@LOOKS@@*/
 const names = ['阿达', '布拉姆', '克莉奥', '达里奥', '伊迪', '费萨尔', '格蕾塔', '霍利斯', '伊内丝', '朱诺', '科菲', '卢佩',
   '米洛', '妮娅', '奥托', '皮拉尔', '奎因', '拉菲', '桑妮', '特奥', '乌玛', '薇拉', '雷恩', '优素福', '泽德', '玛格丝',
@@ -929,7 +1100,8 @@ const TEXT = {
   "Earn {0} to unlock this setting.": "赚到 {0} 才能解锁这个设置。",
   "Language · 语言": "Language · 语言",
   "English or Chinese. The Chinese is AI-translated.": "English 或中文。中文由 AI 翻译。",
-  "Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly. Chinese (中文) uses the Foundry Floor look only; your chosen look comes back when you switch to English.": "更改整个游戏的语言。中文译文由 AI 翻译，部分语句可能不太通顺。中文只使用 Foundry Floor 外观；切换回 English 后，你选的外观会回来。",
+  "Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly.": "更改整个游戏的语言。中文译文由 AI 翻译，部分语句可能不太通顺。",
+  "Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly. Chinese (中文) has these looks so far: {0}. Any other look shows as {1} until you switch back to English.": "更改整个游戏的语言。中文译文由 AI 翻译，部分语句可能不太通顺。中文目前有这些外观：{0}。其他外观会显示为 {1}，切换回 English 后会回来。",
   "Language": "语言",
   "Goods held in {machine/s}": "{machine}里存放的货物",
   "Show what idle {machine/s} are holding.": "显示闲置{machine}存放了什么。",
@@ -1016,21 +1188,26 @@ const TEXT = {
   "Educational": "教育",
   "Educational: every good comes with a true fact": "教育：每件货物都附带一条真实知识",
   "‹ Back": "‹ 返回",
-  "{0} Any save works with any look. Switching costs {1} now, {2} the time after, and less again after a fresh start.": "{0} 任何存档都适用于任何外观。现在切换要花 {1}，下一次 {2}，全新开始后又会变便宜。",
+  "Any save works with any look. {0} is always free. A look you buy is yours for good: switch back to it any time for free. The next one costs {1}, then {2}, and less again after a fresh start.": "任何存档都适用于任何外观。{0} 永远免费。买下的外观永远归你：随时都能免费切换回来。下一个要花 {1}，再下一个 {2}，全新开始后又会变便宜。",
+  "Use · free": "使用 · 免费",
+  "Buy · {0}": "购买 · {0}",
+  "{0} → {1}, sold for {2}.": "{0} → {1}，售价 {2}。",
+  "Brick, timber and furnaces: the factory as it began.": "砖墙、木梁和熔炉：工厂最初的样子。",
+  "A farm estate of fields, presses and ovens, laying on harvest feasts.": "一座有田地、压榨机和烤炉的农庄，操办丰收宴席。",
+  "Chinese has these looks so far: {0}. Switch the language to English to use the others.": "中文目前有这些外观：{0}。把语言切换为 English 才能使用其他外观。",
   " (names only so far)": " （目前只有名称）",
   "In use": "使用中",
   "Tap again · {0}": "再点一次 · {0}",
   "Use · {0}": "使用 · {0}",
-  "Switching looks costs {0}": "切换外观要花 {0}",
+  "Buying a look costs {0}": "购买外观要花 {0}",
   "{0} for {1}": "{0}，花费 {1}",
-  "Switch look": "切换外观",
-  "Switch to {0}?": "切换到 {0}？",
-  "Switching costs {0}. The next switch this run will cost {1}.": "切换要花 {0}。这一轮下一次切换要花 {1}。",
-  "Switch": "切换",
+  "Buy look": "购买外观",
+  "Buy {0}?": "购买 {0}？",
+  "It costs {0} and is yours for good: switching back to it later is free. The next look this run will cost {1}.": "要花 {0}，买下就永远归你：以后切换回来免费。这一轮下一个外观要花 {1}。",
+  "Buy": "购买",
   "Choose a look": "选择外观",
   "Pick the one you like. {0}": "选你喜欢的。{0}",
   "Looks": "外观",
-  "{0} {1} → {2}, sold for {3}.": "{0}{1} → {2}，售价 {3}。",
   "{Factory} {floor}": "{Factory}{floor}",
   "Just now": "刚刚",
   "Save downloaded": "存档已下载",
@@ -1131,7 +1308,7 @@ const TEXT = {
   "No {partition} there": "那里没有{partition}",
   "No such look": "没有这种外观",
   "That look opens at prestige 1": "那个外观在声望 1 开放",
-  "Switching looks costs ": "切换外观要花 ",
+  "Buying a look costs ": "购买外观要花 ",
   "No such level": "没有这个等级",
   "Buy the {0} first": "先购买{0}",
   "No such {pressure}": "没有这种{pressure}",
@@ -1458,6 +1635,7 @@ const TEXT = {
   "New {upgrade}: {0}": "新{upgrade}：{0}",
   "free": "免费",
   "{0} · About": "{0} · 关于",
+  "{0} (dev build) · About": "{0}（开发版）· 关于",
 };
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1527,7 +1705,7 @@ function say(text) {
   cache.set(text, out);
   return out;
 }
-const api = { dict, names, rp: '研究点', TEXT, say, missed };
+const api = { dict, looks, names, rp, TEXT, say, missed };
 FW.ZH = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis.FW : this.FW);
