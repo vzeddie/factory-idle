@@ -1691,7 +1691,7 @@ function renderInspector() {
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
-  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
+  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, F.isMachine(c.t) && el('span', { class: 'dim' }, ` · ${F.GROUPS.find(g => g[0] === MACHINES[c.t].group)[1]}`), help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => perkLine(p, 'dim')), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
