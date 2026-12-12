@@ -1680,7 +1680,7 @@ function holding(c) {
 /* The Types figure's chip for a building (its number in that type's colour, then the type), so its colours can be learned. */
 function typeChip(t) {
   const k = typeOf(t);
-  return k >= 0 && el('span', { class: 'tchip' }, el('i', { style: `background:${TYPES[k][1]}` }, k + 1), FW.upperFirst(tr(TYPES[k][0] === 'fixer' ? '{Build:fixer/s}' : targetName(TYPES[k][0]))));
+  return k >= 0 && el('span', { class: 'tchip' }, '•', el('i', { style: `background:${TYPES[k][1]}` }, k + 1), FW.upperFirst(tr(TYPES[k][0] === 'fixer' ? '{Build:fixer/s}' : targetName(TYPES[k][0]))));
 }
 function renderInspector() {
   const box = $('inspector'), previousFloor = inspectorFloor;
