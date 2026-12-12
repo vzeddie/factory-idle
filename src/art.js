@@ -634,13 +634,15 @@ const LOOK = {
 /* A purchaser is a delivery hatch. Its trim and gold studs show how good its contract is. */
 const TRIM = ['#e2cba8', '#e39a5c', '#dfe8f2', '#ffd23f', '#9ff6ff', '#ff9ff0'];
 function buyer(g, c, time, on) {
-  body(g, '#8d6440');
   const trim = S.trim[c.g || 0];
-  for (let k = 0; k < 4; k++) { px(g, 2 + k, 2 + k, 1, 1, trim); px(g, 21 - k, 2 + k, 1, 1, trim); }
-  for (const x of [2, 20]) px(g, x, 6, 2, 12, dark(trim, .25));
-  px(g, 2, 2, 20, 1, trim);
-  hatch(g, '#2b1b14');
-  for (const x of [7, 10, 13, 16]) px(g, x, 5, 1, 12, '#4a3226'); // chute slats
+  g.drawImage(cached('buyer:' + trim, T, T, g => { // the crate under the falling ore is still: painted once a trim
+    body(g, '#8d6440');
+    for (let k = 0; k < 4; k++) { px(g, 2 + k, 2 + k, 1, 1, trim); px(g, 21 - k, 2 + k, 1, 1, trim); }
+    for (const x of [2, 20]) px(g, x, 6, 2, 12, dark(trim, .25));
+    px(g, 2, 2, 20, 1, trim);
+    hatch(g, '#2b1b14');
+    for (const x of [7, 10, 13, 16]) px(g, x, 5, 1, 12, '#4a3226'); // chute slats
+  }), 0, 0);
   const drop = on ? step(time, 10, 6) : 5;
   item(g, c.ore, 12, 6 + drop);
   px(g, 5, 4, 14, 2, LINE); px(g, 6, 4, 12, 1, trim);
@@ -852,13 +854,15 @@ function liftLabel(g, c, col, x = 0, y = 0) { // shared: every skin numbers its 
   for (const [dx, ink] of [[1, LINE], [0, col]]) { text(g, mark, 5 + dx + x, 9 + dx + y, ink, 1); text(g, label, 12 + dx + x, 6 + dx + y, ink, 2); } // clear of the edge arrows
 }
 function seller(g, c, time) {
-  body(g, '#e0a21c');
-  for (let x = 2; x < 22; x++) {
-    const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e';
-    px(g, x, 2, 1, 4, col); if ((x - 2) % 4 === 1 || (x - 2) % 4 === 2) px(g, x, 6, 1, 1, col);
-  }
-  px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
-  rows(g, COIN, basePalette, 7, 8);
+  g.drawImage(cached('seller', T, T, g => { // all but the glint is still: painted once
+    body(g, '#e0a21c');
+    for (let x = 2; x < 22; x++) {
+      const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e';
+      px(g, x, 2, 1, 4, col); if ((x - 2) % 4 === 1 || (x - 2) % 4 === 2) px(g, x, 6, 1, 1, col);
+    }
+    px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
+    rows(g, COIN, basePalette, 7, 8);
+  }), 0, 0);
   if (Math.floor(time * 2) % 4 === 0) px(g, 9, 10, 1, 2, '#ffffff');
 }
 
@@ -867,8 +871,8 @@ function tile(g, c, o) {
   o = o || {};
   const time = o.time || 0, on = !!o.working;
   if (c.t === 'wall') return;
-  if (c.t === 'pillar') return S.crate(g);
-  if (c.t === 'partition') return S.partition(g);
+  // Pillars and partitions never change: painted once, pixel by pixel, then copied (hundreds of rectangles a tile otherwise).
+  if (c.t === 'pillar' || c.t === 'partition') return g.drawImage(cached('fixed:' + c.t, T, T, x => c.t === 'pillar' ? S.crate(x) : S.partition(x)), 0, 0);
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (plainShown && plainBlock(g, c, o)) return;
   if (F.isBig(c.t)) {
@@ -893,7 +897,7 @@ function tile(g, c, o) {
   else {
     const look = S.looks[c.t];
     if (!look) return;
-    S.body(g, look[0]);
+    g.drawImage(cached('body:' + look[0], T, T, x => S.body(x, look[0])), 0, 0); // still: painted once a colour
     look[2](g, time, on);
     S.hatch(g, look[1]);
     if (c.t === 'lab') rows(g, S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
