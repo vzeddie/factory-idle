@@ -1677,10 +1677,16 @@ function holding(c) {
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   return q ? q.map(x => [x.i, x.pu]) : [];
 }
-/* The Types figure's chip for a building (its number in that type's colour, then the type), so its colours can be learned. */
+/* The Types figure's chip for a building: its type on that type's colour, with black or white writing, whichever shows better. */
+const inkOn = hex => { // WCAG relative luminance; 0.179 is where black and white contrast equally
+  const [r, g, b] = [1, 3, 5].map(n => { const v = parseInt(hex.slice(n, n + 2), 16) / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#111' : '#fff';
+};
 function typeChip(t) {
   const k = typeOf(t);
-  return k >= 0 && el('span', { class: 'tchip' }, '•', el('i', { style: `background:${TYPES[k][1]}` }, k + 1), FW.upperFirst(tr(TYPES[k][0] === 'fixer' ? '{Build:fixer/s}' : targetName(TYPES[k][0]))));
+  if (k < 0) return false;
+  const [type, ink] = TYPES[k];
+  return el('span', { class: 'tchip' }, '•', el('span', { class: 'pill', style: `background:${ink};color:${inkOn(ink)}` }, FW.upperFirst(tr(type === 'fixer' ? '{Build:fixer/s}' : targetName(type)))));
 }
 function renderInspector() {
   const box = $('inspector'), previousFloor = inspectorFloor;
