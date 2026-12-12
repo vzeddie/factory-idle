@@ -37,6 +37,7 @@ const ui = {
   text: stored('text', 'normal'),
   plain: stored('plain') === '1',
   calm: stored('calm') === '1',
+  fps: stored('fps', 'auto'), // the floor's frame rate: 'auto' (60, or 30 on a device that can't keep up), '60' or '30'
   hints: stored('hints') !== '0', // the (i) tips in Inspect and Build: on until turned off
   // The interface, for this device: Compact (the build bar and panels, the default) or Modals (five big tools; Build
   // and Inspect open over the floor, larger).
@@ -367,7 +368,7 @@ function workProject() { // a few milliseconds of measuring per frame, so big fa
   if (!projJob) return;
   const start = performance.now();
   let res = null;
-  do res = projJob(5); while (!res && performance.now() - start < 4);
+  do res = projJob(1); while (!res && performance.now() - start < 4); // one tick at a time: in a big factory five overshot the 4 ms
   if (!res) return;
   projJob = null;
   const prev = ui.proj; ui.proj = res; ui.projN++;
@@ -2714,7 +2715,7 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', modals: 'modals', hints: 'hints' };
+const SETTING_KEY = { heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
@@ -2774,6 +2775,9 @@ function settingsBody() {
       'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
       '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
+    settingRow('Frame rate', 'Draw the {floor} less often to save battery.',
+      'How often the {floor} is redrawn. Auto draws 60 times a second, or 30 on a device that can’t keep up. 30 saves battery and keeps slower tablets smooth; the {factory} runs at the same speed either way.',
+      settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
       'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
     toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
@@ -3123,7 +3127,7 @@ async function connectCloud() {
 function adopt(next, withAway) {
   if ($('lift-picker').open) $('lift-picker').close();
   if ($('overlay-picker').open) $('overlay-picker').close();
-  S = next; sim = F.createSim(S);
+  S = next; sim = F.createSim(S); behind = 0;
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
   FW.use(S.skin);
@@ -3141,7 +3145,7 @@ function catchUp() {
   const now = Date.now(), gap = S.lastSeen ? (now - S.lastSeen) / 1000 : 0;
   S.lastSeen = now;
   if (gap > 300) S.owed += gap;
-  else if (gap > 0.5) sim.run(gap);
+  else if (gap > 0.5) behind += Math.round(gap / DT); // run over the next frames (see frame)
   if (S.owed > 0) awayCard();
 }
 function awayCard() {
@@ -3286,6 +3290,10 @@ function noticed(news) {
 
 /* ================= loop and boot ================= */
 let last = 0, acc = 0, slow = 0, saveAt = 0, syncing = false, lag = 0;
+let behind = 0; // ticks owed from a short absence, run a few milliseconds' worth a frame so coming back doesn't freeze
+// Frame pacing: never more than 60 draws a second (120 Hz screens would double the work), and in Auto a device that
+// can't hold 60 for two 2-second windows draws a steady 30 for the rest of the session.
+let drawAt = 0, winAt = 0, winN = 0, slowWins = 0, saver = false;
 const ANIM_MAX = 5; // the fastest the floor's animations run, whatever the game speed and bonuses, against the first run's
 function frame(now) {
   requestAnimationFrame(frame);
@@ -3317,8 +3325,20 @@ function frame(now) {
   }
   ui.anim += Math.min(dt, 0.25) * pace; // a long gap between frames doesn't jump the animations
   ui.belt += Math.min(dt, 0.25) * beltPace * F.BELT;
-  draw(acc / DT, ui.anim);
-  workProject();
+  if (behind > 0) { const end = performance.now() + 6; while (behind > 0 && performance.now() < end) { sim.step(); behind--; } }
+  const cap = ui.fps === 'auto' ? (saver ? 30 : 60) : +ui.fps;
+  if (now >= drawAt - 2) { // on schedule, so a 90 Hz screen still averages 60
+    drawAt = Math.max(drawAt + 1000 / cap, now);
+    if (ui.panel && !WIDE.matches) winAt = 0; // a screen covers the floor: nothing to draw
+    else {
+      F.memoLinks(() => draw(acc / DT, ui.anim)); // the layout holds still for a frame
+      if (ui.fps === 'auto' && !saver) {
+        if (!winAt || dt > 0.25) { winAt = now; winN = 0; }
+        else if (++winN && now - winAt >= 2000) { slowWins = winN < 90 ? slowWins + 1 : 0; saver = slowWins >= 2; winAt = now; winN = 0; }
+      }
+    }
+    workProject(); // on drawn frames only: on a 120 Hz screen, every frame would be twice the measuring
+  }
   if (now - slow > 250) {
     slow = now; noticed(F.discover(S)); topics(); hud(); liveInspector();
     if (S.owed <= 0) F.record(S, Date.now() / 1000); // not while time away waits to be collected: it would read as a lull
@@ -3329,7 +3349,8 @@ function frame(now) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { ui.paused = false; hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true, true); return; }
+  // What wasn't caught up yet is owed again on return.
+  if (document.hidden) { if (S) S.lastSeen -= behind * DT * 1000; behind = 0; ui.paused = false; hiddenAt = S ? S.lastSeen : 0; ui.stroke = null; ui.erasing = false; gesture = null; pointers.clear(); persist(true, true); return; }
   if (!cloud.ready) return deviceSync.pull();
   syncing = true; // check whether another device played while this one was in the background
   try {

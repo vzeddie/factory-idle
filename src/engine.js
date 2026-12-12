@@ -400,6 +400,8 @@ function delivers(cells, r, i, k) {
 }
 /* The splitters touching tile i, directly or through each other, each numbered by how far it is from a supply. */
 function groupDepth(cells, r, i) {
+  const kept = linkMemo && memoOf(cells).depth;
+  if (kept && kept.has(i)) return kept.get(i);
   const group = [i], seen = new Set(group);
   for (let n = 0; n < group.length; n++) for (const k of SIDES) {
     const m = beyond(cells, r, group[n], k);
@@ -416,10 +418,29 @@ function groupDepth(cells, r, i) {
     }
     ring = [...next];
   }
-  return j => depth.has(j) ? depth.get(j) : Infinity;
+  const at = j => depth.has(j) ? depth.get(j) : Infinity;
+  if (kept) for (const j of group) kept.set(j, at); // the same answer for every splitter in the group
+  return at;
 }
+/* Splitter links depend only on the layout, which can't change during a tick or a drawn frame, but each is asked for
+   many times in one, and works through its whole splitter group: a long chain cost its length squared. While
+   `linkMemo` is on (see memoLinks), answers are kept, per room; callers must not change what they get. */
+let linkMemo = null;
+function memoLinks(fn) {
+  const outer = linkMemo;
+  linkMemo = outer || new Map();
+  try { return fn(); } finally { linkMemo = outer; }
+}
+const memoOf = cells => linkMemo.get(cells) || linkMemo.set(cells, { links: new Map(), depth: new Map() }).get(cells);
 /* The sides of the splitter at i that bring goods in, and the sides it sends them out of. */
 function splitLinks(cells, r, i) {
+  if (!linkMemo) return linkedSides(cells, r, i);
+  const m = memoOf(cells).links;
+  let v = m.get(i);
+  if (!v) m.set(i, v = linkedSides(cells, r, i));
+  return v;
+}
+function linkedSides(cells, r, i) {
   const me = cells[i];
   if (me && me.ins && me.outs) return { ins: me.ins.slice(), outs: me.outs.slice() }; // set by hand: exactly that
   const depth = groupDepth(cells, r, i);
@@ -2928,7 +2949,7 @@ function blockedByFullInput(c, from, it) {
   return takesIn(rec, it) && (c.inv[it]?.length || 0) >= holdOf(c, it) &&
     (rec.in.some(x => (c.inv[x]?.length || 0) < need(rec, x)) || !!rec.wash && !washerOre(c));
 }
-const jamsOn = (c, from, it, one) => !!c && (isMixed(c) || one()) && !c.spill && blockedByFullInput(c, from, it);
+const jamsOn = (c, from, it, one) => !!c && !c.spill && blockedByFullInput(c, from, it) && (isMixed(c) || one()); // the cheap tests first
 // With `soon`, a queue that is only waiting for its last good to move up counts as having room. `slack` is the points
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
 function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether purity is in play; without it, it is
@@ -3282,7 +3303,8 @@ function createSim(s) {
     if (c.acc >= 1) { c.acc -= 1; c.out.push(pu); }
   }
 
-  sim.step = function () {
+  sim.step = () => memoLinks(tick);
+  function tick() {
     if (held(s)) return; // a run with Charters on waits for its first pick
     const ch = charterNow(s); // a new pick, or the penalty ending the old charter, changes what buildings get
     if (sim.mods.length !== s.rooms.length || ch !== sim.ch) { sim.ch = ch; sim.refresh(); }
@@ -3514,7 +3536,7 @@ function createSim(s) {
     }
     if (sim.dirty) s.smog += (sim.smog / DT - s.smog) * DT / SMOG.ease;
     if (sim.powered) { s.pw.use += (sim.use - s.pw.use) * DT / POWER.ease; s.pw.gen += (sim.gen - s.pw.gen) * DT / POWER.ease; }
-  };
+  }
   sim.run = seconds => { for (let n = Math.round(seconds / DT); n > 0; n--) sim.step(); };
   return sim;
 }
@@ -3826,7 +3848,7 @@ const api = {
   DT, DX, DY, opp, nb, isFixed, ITEMS, MACHINES, GROUPS, BUILD, BUY_COST, MAX_GRADE, TIERS, THRESHOLDS, ROOMS, BUYABLE, RESEARCH, REPEAT, AWAY, RARITY, PERKS, MAX_REACH, staffReach, RAW, PURITY_POINTS,
   prestigePins, MILESTONES, REDLINE, onSale, chained, FLAWLESS, roomFlow, flowOK, filled, FLOOR_TILES, mastered, TUNE, tally, clueMet, ideaState, seen, discover, bonuses, feature, upOpen, roomShown, hiddenReady, mileShown, roomLoad, owned,
   tuneOpen, activeTune, levelOf, masteredAt, setTuneLevel, tuneCost, machineTuneCost, buyTune, tuneMachine, tuneMax, maxTune, blasted, upMax, completion,
-  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
+  isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, memoLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
