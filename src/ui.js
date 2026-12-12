@@ -1747,6 +1747,12 @@ function renderInspector() {
             btn(`Max ${money(total)}`, () => tune(max), { class: 'primary', 'data-cost': total, 'data-act': 'tune-max',
               'aria-label': `Tune to level ${max} for ${money(total)}`, disabled: S.money < total }));
         }
+      } else { // not open yet: show what is coming, locked
+        const max = F.tuneMax(S), lock = `Opens after ${F.TUNE.after} runs (${Math.min(F.TUNE.after, S.runs[c.t] || 0)} so far)`;
+        kids.push(line(el('span', {}, `Tuned 0/${max}`), el('span', { class: 'dim' }, lock)));
+        actions.push(
+          btn(`Tune +1 ${money(F.machineTuneCost(c))}`, () => {}, { class: 'primary', disabled: true }),
+          btn(`Max ${money(F.machineTuneCost(c, max))}`, () => {}, { class: 'primary', disabled: true }));
       }
       if (F.feature(S, 'ratios')) kids.push(line(el('span', { class: 'dim' }, 'Eats'), ratios(c.t, runs)));
     }
