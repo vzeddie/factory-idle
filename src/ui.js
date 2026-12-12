@@ -1677,6 +1677,11 @@ function holding(c) {
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   return q ? q.map(x => [x.i, x.pu]) : [];
 }
+/* The Types figure's chip for a building (its number in that type's colour, then the type), so its colours can be learned. */
+function typeChip(t) {
+  const k = typeOf(t);
+  return k >= 0 && el('span', { class: 'tchip' }, el('i', { style: `background:${TYPES[k][1]}` }, k + 1), FW.upperFirst(tr(TYPES[k][0] === 'fixer' ? '{Build:fixer/s}' : targetName(TYPES[k][0]))));
+}
 function renderInspector() {
   const box = $('inspector'), previousFloor = inspectorFloor;
   inspectorFloor = null;
@@ -1691,7 +1696,7 @@ function renderInspector() {
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
-  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, F.isMachine(c.t) && el('span', { class: 'dim' }, ` · ${F.GROUPS.find(g => g[0] === MACHINES[c.t].group)[1]}`), help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
+  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, !staff && typeChip(c.t), help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => perkLine(p, 'dim')), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
