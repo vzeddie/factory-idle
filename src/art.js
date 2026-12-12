@@ -101,6 +101,13 @@ function cached(key, w, h, paint) {
   if (!c) { c = surface(w, h); paint(c.getContext('2d')); cache.set(key, c); }
   return c;
 }
+/* Art that never changes, painted once at tile size and then copied. Drawn scaled (a small tier, an icon), it is painted
+   afresh: a scaled copy would not match rectangles drawn at that scale. */
+function still(g, key, paint) {
+  const m = g.getTransform();
+  if (m.a !== 1 || m.d !== 1 || m.b || m.c) return paint(g);
+  g.drawImage(cached(key, T, T, paint), 0, 0);
+}
 function rows(g, art, pal, x, y, k) {
   x = x || 0; y = y || 0; k = k || 1;
   art.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (col) px(g, x + i * k, y + j * k, k, k, col); } });
@@ -635,14 +642,14 @@ const LOOK = {
 const TRIM = ['#e2cba8', '#e39a5c', '#dfe8f2', '#ffd23f', '#9ff6ff', '#ff9ff0'];
 function buyer(g, c, time, on) {
   const trim = S.trim[c.g || 0];
-  g.drawImage(cached('buyer:' + trim, T, T, g => { // the crate under the falling ore is still: painted once a trim
+  still(g, 'buyer:' + trim, g => { // the crate under the falling ore
     body(g, '#8d6440');
     for (let k = 0; k < 4; k++) { px(g, 2 + k, 2 + k, 1, 1, trim); px(g, 21 - k, 2 + k, 1, 1, trim); }
     for (const x of [2, 20]) px(g, x, 6, 2, 12, dark(trim, .25));
     px(g, 2, 2, 20, 1, trim);
     hatch(g, '#2b1b14');
     for (const x of [7, 10, 13, 16]) px(g, x, 5, 1, 12, '#4a3226'); // chute slats
-  }), 0, 0);
+  });
   const drop = on ? step(time, 10, 6) : 5;
   item(g, c.ore, 12, 6 + drop);
   px(g, 5, 4, 14, 2, LINE); px(g, 6, 4, 12, 1, trim);
@@ -650,9 +657,11 @@ function buyer(g, c, time, on) {
 }
 /* A scrubber: a green filter housing with louvres, a fan that turns while it burns flux, and a gauge of the flux it holds. */
 function scrubber(g, c, time, on) {
-  body(g, '#4f8a72');
-  for (let y = 4; y <= 16; y += 3) { px(g, 4, y, 16, 2, '#2f5e4c'); px(g, 4, y, 16, 1, '#78b89c'); }
-  px(g, 7, 6, 10, 10, LINE); px(g, 8, 7, 8, 8, '#25463a');
+  still(g, 'scrubber', g => { // the housing and louvres
+    body(g, '#4f8a72');
+    for (let y = 4; y <= 16; y += 3) { px(g, 4, y, 16, 2, '#2f5e4c'); px(g, 4, y, 16, 1, '#78b89c'); }
+    px(g, 7, 6, 10, 10, LINE); px(g, 8, 7, 8, 8, '#25463a');
+  });
   const blade = on ? '#d6fff0' : '#7fa898';
   if (!on || step(time, 8, 2) === 0) { px(g, 11, 8, 2, 6, blade); px(g, 9, 10, 6, 2, blade); }
   else for (let k = -2; k <= 2; k += 2) { px(g, 11 + k, 10 + k, 2, 2, blade); px(g, 11 - k, 10 + k, 2, 2, blade); }
@@ -684,7 +693,7 @@ function plantTier(g, c, time, on) {
 }
 /* A coal generator: a squat boiler with a chimney, a firebox that glows while it burns, and a gauge of the coal it holds. */
 function generator(g, c, time, on) {
-  body(g, '#4d4f5c');
+  still(g, 'body:#4d4f5c', g => body(g, '#4d4f5c'));
   stack(g, 17, '#6b5a55', on, step(time, 7, 3));
   px(g, 4, 6, 11, 11, LINE); px(g, 5, 7, 9, 9, '#2b2d36');
   if (on) { const f = step(time, 9, 3); px(g, 6, 11 + (f === 1), 7, 4, '#ff7a1a'); px(g, 7 + f, 10, 3, 3, GOLD); px(g, 8, 13, 2, 1, '#fff3b0'); }
@@ -694,18 +703,22 @@ function generator(g, c, time, on) {
 }
 /* A maintenance depot: a tool cabinet with a wrench on its door, a lamp that blinks while it works, and its gears. */
 function depot(g, c, time, on) {
-  body(g, '#c08a3e');
-  px(g, 4, 4, 16, 13, LINE); px(g, 5, 5, 14, 11, '#8a5a28'); px(g, 5, 5, 14, 1, '#d9a860');
-  for (let k = 0; k < 5; k++) px(g, 7 + k * 2, 13 - k * 2, 2, 2, '#d7dde2'); // the wrench
-  px(g, 6, 13, 3, 3, '#d7dde2'); px(g, 15, 5, 3, 3, '#d7dde2'); px(g, 16, 6, 1, 1, '#8a5a28');
+  still(g, 'depot', g => {
+    body(g, '#c08a3e');
+    px(g, 4, 4, 16, 13, LINE); px(g, 5, 5, 14, 11, '#8a5a28'); px(g, 5, 5, 14, 1, '#d9a860');
+    for (let k = 0; k < 5; k++) px(g, 7 + k * 2, 13 - k * 2, 2, 2, '#d7dde2'); // the wrench
+    px(g, 6, 13, 3, 3, '#d7dde2'); px(g, 15, 5, 3, 3, '#d7dde2'); px(g, 16, 6, 1, 1, '#8a5a28');
+  });
   px(g, 3, 1, 4, 3, LINE); px(g, 4, 2, 2, 1, on && step(time, 3, 2) ? '#ffd23f' : '#6b4a2a'); // the lamp
   for (let k = 0; k < F.BURNERS.depot.hold; k++) px(g, 6 + k * 3, 18, 2, 2, k < (c.fx || 0) ? '#d7dde2' : '#6b4a2a');
 }
 /* A solar panel: a tilted grid of blue cells in a frame, with a glint that crosses it. */
 function solar(g, time) {
-  px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
-  px(g, 1, 3, 22, 18, LINE); px(g, 2, 4, 20, 16, '#c9d2d8');
-  for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) { px(g, 3 + x * 5, 5 + y * 5, 4, 4, '#1f4f9a'); px(g, 3 + x * 5, 5 + y * 5, 4, 1, '#3f7fd8'); }
+  still(g, 'solar', g => { // the panel, without its glint
+    px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)');
+    px(g, 1, 3, 22, 18, LINE); px(g, 2, 4, 20, 16, '#c9d2d8');
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) { px(g, 3 + x * 5, 5 + y * 5, 4, 4, '#1f4f9a'); px(g, 3 + x * 5, 5 + y * 5, 4, 1, '#3f7fd8'); }
+  });
   const k = step(time, 2, 12);
   if (k < 4) for (let y = 0; y < 3; y++) px(g, 3 + k * 5, 6 + y * 5, 1, 1, '#ffffff');
   px(g, 10, 20, 4, 3, LINE); px(g, 11, 20, 2, 2, '#757986'); // the post
@@ -854,7 +867,7 @@ function liftLabel(g, c, col, x = 0, y = 0) { // shared: every skin numbers its 
   for (const [dx, ink] of [[1, LINE], [0, col]]) { text(g, mark, 5 + dx + x, 9 + dx + y, ink, 1); text(g, label, 12 + dx + x, 6 + dx + y, ink, 2); } // clear of the edge arrows
 }
 function seller(g, c, time) {
-  g.drawImage(cached('seller', T, T, g => { // all but the glint is still: painted once
+  still(g, 'seller', g => { // all but the glint
     body(g, '#e0a21c');
     for (let x = 2; x < 22; x++) {
       const col = ((x - 2) >> 2) % 2 ? '#fff1cc' : '#d8432e';
@@ -862,7 +875,7 @@ function seller(g, c, time) {
     }
     px(g, 2, 7, 20, 1, 'rgba(0,0,0,.18)');
     rows(g, COIN, basePalette, 7, 8);
-  }), 0, 0);
+  });
   if (Math.floor(time * 2) % 4 === 0) px(g, 9, 10, 1, 2, '#ffffff');
 }
 
@@ -872,7 +885,7 @@ function tile(g, c, o) {
   const time = o.time || 0, on = !!o.working;
   if (c.t === 'wall') return;
   // Pillars and partitions never change: painted once, pixel by pixel, then copied (hundreds of rectangles a tile otherwise).
-  if (c.t === 'pillar' || c.t === 'partition') return g.drawImage(cached('fixed:' + c.t, T, T, x => c.t === 'pillar' ? S.crate(x) : S.partition(x)), 0, 0);
+  if (c.t === 'pillar' || c.t === 'partition') return still(g, 'fixed:' + c.t, x => c.t === 'pillar' ? S.crate(x) : S.partition(x));
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
   if (plainShown && plainBlock(g, c, o)) return;
   if (F.isBig(c.t)) {
@@ -897,7 +910,7 @@ function tile(g, c, o) {
   else {
     const look = S.looks[c.t];
     if (!look) return;
-    g.drawImage(cached('body:' + look[0], T, T, x => S.body(x, look[0])), 0, 0); // still: painted once a colour
+    still(g, 'body:' + look[0], x => S.body(x, look[0]));
     look[2](g, time, on);
     S.hatch(g, look[1]);
     if (c.t === 'lab') rows(g, S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
