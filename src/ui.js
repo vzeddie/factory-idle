@@ -2537,7 +2537,11 @@ function historyCard() {
   if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned, live(1), live(2), Object.values(F.placed(S)).reduce((a, b) => a + b, 0), F.efficiency(S.rooms.flat())]);
   const chips = el('div', { class: 'row' }, ...kinds.map(([k, n]) =>
     btn(n, () => { ui.graph = k; renderPanel(); }, { class: 'chip', 'aria-pressed': String(id === k) })));
-  if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the {factory} runs: a point every few minutes.'));
+  const clear = S.hist.pts.length ? btn('Reset graphs', () => {
+    if (!armed('graphs')) { buzz(); return toast('Wipe every graph and start them again? Tap it again.'); }
+    S.hist = { every: F.HIST.every, pts: [], sum: [0, 0, 0] }; persist(true); renderPanel();
+  }) : null;
+  if (pts.length < 3) return el('div', { class: 'card' }, chips, el('p', { class: 'dim' }, 'The graph fills in as the {factory} runs: a point every few minutes.'), clear);
   const steps = [];
   for (let k = 1; k < pts.length; k++) {
     const v = lin ? pts[k][key] : Math.max(0, (pts[k][key] - pts[k - 1][key]) / Math.max(1, pts[k][0] - pts[k - 1][0]));
@@ -2581,7 +2585,7 @@ function historyCard() {
     3: 'Average {power} drawn over each stretch, as a share of what is supplied: past 100% is a {brownout}.', 4: 'Average {smog} over each stretch, as a share of what the {air} clears: past 100%, the {levy} takes a share of sales.',
     5: 'Buildings placed at the end of each stretch, {build:belt/sl} and {staff/s} left out.', 6: 'The average load across everything that works, at the end of each stretch: the share of time each building spent working. Buildings placed against load shows whether new ones earn their place.' }[key];
   return el('div', { class: 'card' }, chips, cv,
-    el('p', { class: 'dim' }, `${note} ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills. Every run starts a new graph.`));
+    el('p', { class: 'dim' }, `${note} ${S.hist.pts.length} of ${F.HIST.max} points, ${span(S.hist.every)} apart; older stretches merge as it fills. Every run starts a new graph.`), clear);
 }
 function staffCard(a, ...actions) {
   return el('div', { class: 'card' },
