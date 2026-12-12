@@ -2765,7 +2765,7 @@ function settingsBody() {
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
       '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
     settingRow('Frame rate', 'Draw the {floor} less often to save battery.',
-      'How often the {floor} is redrawn. Auto draws 60 times a second, or 30 on a device that can’t keep up. 30 saves battery and keeps slower tablets smooth; the factory runs at the same speed either way.',
+      'How often the {floor} is redrawn. Auto draws 60 times a second, or 30 on a device that can’t keep up. 30 saves battery and keeps slower tablets smooth; the {factory} runs at the same speed either way.',
       settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
       'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
