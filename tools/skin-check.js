@@ -60,13 +60,16 @@ function lateGame() {
 }
 
 /* Everything the page shows on every screen it can reach, one line of text (or aria-label/title) each. */
-async function walk(browser, save) {
+async function walk(browser, save, lang = 'en') {
   const page = await browser.newPage({ viewport: { width: 420, height: 860 } });
   const errors = [], seen = new Set(), lines = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(text => {
-    if (!sessionStorage.getItem('seeded')) { localStorage.setItem('foundry-floor-dev-save', text); sessionStorage.setItem('seeded', '1'); }
-  }, JSON.stringify(save));
+  await page.addInitScript(([text, lang]) => {
+    if (!sessionStorage.getItem('seeded')) {
+      localStorage.setItem('foundry-floor-dev-save', text); localStorage.setItem('foundry-floor-dev-save-modals', '0');
+      localStorage.setItem('foundry-floor-dev-save-lang', lang); sessionStorage.setItem('seeded', '1');
+    }
+  }, [JSON.stringify(save), lang]);
   await page.goto('file://' + HTML);
   await page.waitForTimeout(1200);
   // Exercise even the secret or pressure-specific achievements that the fixture cannot show together.
@@ -176,7 +179,7 @@ async function walk(browser, save) {
   for (const info of await page.$$('#panel .setting-info')) {
     await press(info); await grab('#settings-help'); await press(await page.$('#settings-help button'));
   }
-  for (const size of ['small', 'large', 'normal']) { await settingChoice('text', size); await wait(200); await shot('text-' + size); }
+  for (const size of ['small', 'large', 'xlarge', 'normal']) { await settingChoice('text', size); await wait(200); await shot('text-' + size); }
   await press(await page.$('#panel [data-setting-control="plain"]')); await press(await page.$('#pclose'));
   await goRoom(1); await wait(300); await shot('plain');
   await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel [data-setting-control="plain"]'));
@@ -203,8 +206,9 @@ async function walk(browser, save) {
   await press(await page.$('#panel button.danger:has-text("Prestige now")')); // the start-over menu, then the new run's welcome
   await grab('#modal'); await press(await page.$('#modal button.primary')); await grab('#modal');
   await press(await page.$('#modal button.danger')); await grab('#modal');
+  const missed = await page.evaluate(() => window.FW.ZH ? [...window.FW.ZH.missed] : []);
   await page.close();
-  return { lines, errors };
+  return { lines, errors, missed };
 }
 
 /* A new player at prestige 0, in the release build: the new-game picker and the Look sub-panel may count the looks
@@ -281,6 +285,18 @@ function bannedFor(k) {
     for (const l of lines) if (/\{[A-Za-z]/.test(l)) found.push('unfilled token: ' + l);
     if (k > 0) for (const [re, p, from] of bannedFor(k)) for (const l of lines) if (re.test(l) && !ALLOW.some(a => a.test(l)) && !ownLine(l)) found.push(`"${p}" (${from}): ${l.slice(0, 140)}`);
     console.log(`${id}: ${lines.length} lines of text, ${found.length ? found.length + ' problems' : 'clean'}`);
+    for (const f of [...new Set(found)]) console.log('  ' + f);
+    bad += found.length;
+  }
+  // Chinese: every line in Chinese but for names kept in English (the game's and the looks') and units.
+  {
+    const { lines, errors, missed } = await walk(browser, Object.assign({}, save, { skin: W.SKINS[2].id }), 'zh');
+    if (DUMP) { fs.writeFileSync(path.join(DUMP, 'zh.txt'), lines.join('\n') + '\n'); fs.writeFileSync(path.join(DUMP, 'zh-missed.txt'), missed.join('\n') + '\n'); }
+    const KEEP = /Language · 语言|\bEnglish\b|\bII+\b|Foundry Floor|Anthropic|Claude Code|OpenAI|ChatGPT Codex|Jersey 15|SIL Open Font License|HTML|KiB|(?<=\d)(K|M|B|T|Qa|Qi)\b|\b(kW|fps|dev|v\d[\w.-]*|QR|ID|OK)\b/g;
+    const found = errors.map(e => 'page error: ' + e)
+      .concat(lines.filter(l => /\{[A-Za-z]/.test(l)).map(l => 'unfilled token: ' + l))
+      .concat(lines.filter(l => /[A-Za-z]{2,}/.test(l.replace(/^\[[a-z-]+\] /, '').replace(KEEP, '')) && !ownLine(l)).map(l => 'English: ' + l.slice(0, 140)));
+    console.log(`zh: ${lines.length} lines of text, ${found.length ? found.length + ' problems' : 'clean'}`);
     for (const f of [...new Set(found)]) console.log('  ' + f);
     bad += found.length;
   }

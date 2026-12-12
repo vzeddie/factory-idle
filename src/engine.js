@@ -1188,7 +1188,7 @@ function newState() {
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [], sum: [0, 0, 0] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
-    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {} }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a paid look switch was ever confirmed, and the pressures whose demo line has been laid (see DEMOS)
+    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {}, looks: [] }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a look purchase was ever confirmed, the pressures whose demo line has been laid (see DEMOS), and the looks owned
     red: 0, // seconds Red Lining has held (see REDLINE)
     sale: true, // the lift sale, once earned: a setting (see onSale)
     flow: [], // per room, seconds it has held Flawless's busy rule in a row (see flowOK)
@@ -1200,7 +1200,7 @@ function newState() {
     pressures: null, // the pressures (mechanics, see LEVELS) this run plays under, chosen at its start and locked; null: all its level allows (the dev build's level switch)
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
     chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
-    skinBuys: 0, // looks switched to this run, which sets the next switch's price (see skinCost)
+    skinBuys: 0, // looks bought this run, which sets the next one's price (see skinCost)
   };
   const c = s.rooms[0], at = (x, y) => y * ROOMS[0].w + x;
   c[at(1, 1)] = newCell('buyer', 1, { ore: 'iron_ore' });
@@ -1457,24 +1457,26 @@ const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate; // the Hangar is owned
 const counts = s => canPrestige(s) && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
 const canStartOver = s => level(s) >= 1 || canPrestige(s); // from prestige 1, giving up is allowed at any time
-/* Skins (words.js). A new factory picks one of the first skins (`first`) for free. After that, switching costs money
-   at every level, more each time in a run (SKIN_COST); before the first prestige only the first skins can be switched
-   to, and after it every skin opens at once, none worth more than another. Whether a skin's art is drawn (`ready`) is
-   the page's business: the dev build offers the rest too. */
-const SKIN_COST = [5e4, 5e5, 5e6, 5e7]; // the 1st, 2nd, 3rd, and 4th and later switch in a run
+/* Skins (words.js). A new factory picks one of the first skins (`first`) for free, and owns it. Any other look is
+   bought once, for money, more each time in a run (SKIN_COST), and is owned for good (legacy.looks): switching
+   between owned looks is free, and the first skin (Foundry Floor) is always owned. Before the first prestige only the
+   first skins can be bought; after it every skin opens at once, none worth more than another. Whether a skin's art is
+   drawn (`ready`) is the page's business: the dev build offers the rest too. */
+const SKIN_COST = [5e4, 5e5, 5e6, 5e7]; // the 1st, 2nd, 3rd, and 4th and later look bought in a run
 const skinCost = s => SKIN_COST[Math.min(s.skinBuys, SKIN_COST.length - 1)];
 const skinsOpen = s => level(s) >= 1 || s.legacy.runs.length > 0;
 const skinOpen = (s, id) => skinsOpen(s) || id === s.skin || Words.SKINS.some(k => k.id === id && k.first);
+const owns = (s, id) => id === Words.SKINS[0].id || id === s.skin || s.legacy.looks.includes(id);
 function chooseSkin(s, id, final = false) { // `final` settles a new factory's pick, which (like trying looks before it) is free
   if (!Words.SKINS.some(k => k.id === id)) return no('No such look');
   if (!skinOpen(s, id)) return no('That look opens at prestige 1');
-  if (s.chosen && id !== s.skin) {
+  if (s.chosen && !owns(s, id)) {
     const cost = skinCost(s);
-    if (s.money < cost) return no('Switching looks costs ' + Words.cash(cost));
-    pay(s, cost, 'look'); s.skinBuys++; s.legacy.skinWarned = true;
+    if (s.money < cost) return no('Buying a look costs ' + Words.cash(cost));
+    pay(s, cost, 'look'); s.skinBuys++; s.legacy.skinWarned = true; s.legacy.looks.push(id);
   }
   s.skin = id;
-  if (final) s.chosen = true;
+  if (final) { s.chosen = true; if (!s.legacy.looks.includes(id)) s.legacy.looks.push(id); }
   return { ok: true };
 }
 const speedOf = n => Math.min(PRESTIGE.speedMax, 1 + PRESTIGE.speed * n);
@@ -1542,7 +1544,7 @@ function prestige(s, pressures = [], now = 0, force = false) {
     mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, sold: total(s.sales), studied: total(s.study), born: s.born, end: now, share: completion(s).share,
       pressures: pressuresOf(s), counted: up, finished: force || canPrestige(s), skin: s.skin }]),
-    skinWarned: L.skinWarned, demos: L.demos, ...(L.goodsFrom ? { goodsFrom: L.goodsFrom } : {}),
+    skinWarned: L.skinWarned, demos: L.demos, looks: L.looks, ...(L.goodsFrom ? { goodsFrom: L.goodsFrom } : {}),
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, tips: doneTips(s), born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
@@ -3710,6 +3712,8 @@ function revive(raw) {
       .map(x => { for (const k of ['sold', 'studied']) if (!(Number.isFinite(x[k]) && x[k] >= 0)) delete x[k]; return x; }) // runs from before goods were counted have none
       .map(x => Object.assign(x, { pressures: MECHS.filter(id => Array.isArray(x.pressures) ? x.pressures.includes(id) : MECHS.indexOf(id) < full(x.level)), counted: x.counted !== false,
         finished: x.finished === true || x.counted !== false, skin: typeof x.skin === 'string' && x.skin ? x.skin : s.skin })) : [],
+    // A factory from before owned looks owns the ones it has played in.
+    looks: [...new Set((Array.isArray(L.looks) ? L.looks : [s.skin, ...(Array.isArray(L.runs) ? L.runs.map(x => x && x.skin) : [])]).filter(id => Words.SKINS.some(k => k.id === id)))],
     skinWarned: L.skinWarned === true, ...(typeof L.goodsFrom === 'string' ? { goodsFrom: L.goodsFrom.slice(0, 24) } : {}), // the version that began counting goods sold and studied per run
     // A factory from before demos has had the pressures it plays under now, and every one below its level.
     demos: L.demos && typeof L.demos === 'object' && !Array.isArray(L.demos) ? Object.fromEntries(MECHS.filter(m => L.demos[m] === 1).map(m => [m, 1]))
@@ -3857,7 +3861,7 @@ const api = {
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
-  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
+  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

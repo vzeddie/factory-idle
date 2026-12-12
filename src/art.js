@@ -966,7 +966,8 @@ function labelOf(t) {
     labels = {};
     const used = new Set();
     for (const id in F.BUILD) {
-      const w = F.BUILD[id].n.normalize('NFD').toUpperCase().replace(/[^A-Z0-9 ]/g, '').split(' ').filter(Boolean).map(x => x[0] + x.slice(1).replace(/[AEIOU]/g, ''));
+      const n = F.BUILD[id].n, latin = /[\u3400-\u9fff]/.test(n) ? root.FW.canon(MACHINES[id] ? 'machine' : 'build', id) : n; // the pixel font has Latin capitals only
+      const w = latin.normalize('NFD').toUpperCase().replace(/[^A-Z0-9 ]/g, '').split(' ').filter(Boolean).map(x => x[0] + x.slice(1).replace(/[AEIOU]/g, ''));
       let l = (w.length > 1 ? w[0].slice(0, 2) + w[1].slice(0, 2) : w[0] || 'X').slice(0, 4);
       for (let n = 2; used.has(l); n++) l = l.slice(0, 3) + n;
       used.add(l); labels[id] = l;

@@ -133,7 +133,7 @@ h2, h3 { letter-spacing: .01em; line-height: 1.15; }
 h2 { font-size: 22px; } h3 { font-size: 18px; }
 #app { height: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; position: relative; }
 @media (orientation: portrait) { #app { max-width: none; } }
-/* The Accessibility text size (--text, set by ui.js: 0.85, 1 or 1.2) scales everything but the floor, which fits itself. */
+/* The Accessibility text size (--text, set by ui.js: 0.85, 1, 1.2 or 1.4) scales everything but the floor, which fits itself. */
 #hud, #rooms, #pausebar, #lower, #tabs, #panel, #news, #toast, #modal, #lift-picker, #overlay-picker, #settings-help, #tip, #coach { zoom: var(--text, 1); }
 
 #hud { display: flex; align-items: center; gap: 10px; padding: 2px 10px 5px; height: 48px; flex: none; background: var(--board-bg); border-bottom: 2px solid var(--line); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .3); }
@@ -191,8 +191,8 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 
 #tools { display: flex; gap: 3px; padding: 1px 6px 6px; }
 /* Large text: the tools keep room for their names, and the bar scrolls sideways if they don't all fit. */
-html[data-text="large"] #tools { overflow-x: auto; scrollbar-width: none; }
-html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 3px; }
+html[data-text="large"] #tools, html[data-text="xlarge"] #tools { overflow-x: auto; scrollbar-width: none; }
+html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 3px; }
 .tool { flex: 1 1 0; min-width: 0; height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 0 3px; font-size: 13px; line-height: 1; background: var(--cream); box-shadow: inset 0 2px 0 var(--cream-hi), inset 0 -3px 0 var(--cream-lo); }
 .tool:active:not(:disabled) { padding: 2px 0 1px; }
 .tool canvas { width: 28px; height: 28px; flex: none; }
@@ -434,7 +434,7 @@ html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 
    finger tapping undo again and again. */
 #pausebar { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; padding: 4px 10px 2px; }
 #pausebar .label { color: var(--cream); font-size: 17px; text-shadow: 2px 2px 0 var(--line); padding: 0 6px 2px; }
-#pausebar button { flex: 0 1 96px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; font-size: 17px; line-height: 1; }
+#pausebar button { flex: 0 1 96px; min-width: 0; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; font-size: 17px; line-height: 1; }
 #pausebar button b { font-size: 19px; }
 #unjam:not(:disabled) b { color: #ff4f3d; text-shadow: 1px 1px 0 var(--line); }
 /* A room with a jammed machine: a red flag with "!" on its button, like the one on the machine. */
@@ -454,7 +454,12 @@ html[data-text="large"] .tool { flex: 1 0 auto; min-width: 46px; padding: 0 3px 
   #loads, #speed { min-width: 48px; padding: 0 3px 2px; }
   #pause { min-width: 34px; padding: 0 2px 2px; }
   .stat b { font-size: 20px; }
+  html[data-text="xlarge"] #hud, html[data-text="xlarge"] #pausebar { zoom: 1.2; } /* Extra large text: the figures bar and the undo bar stay at Large so they fit */
+  html[lang^="zh"] .stat b { font-size: 17px; } /* Chinese characters are wider than the pixel font's */
+  html[lang^="zh"] #tools { overflow-x: auto; scrollbar-width: none; } /* and the tools scroll, as with large text */
+  html[lang^="zh"] .tool { flex: 1 0 auto; min-width: 40px; padding: 0 3px 3px; }
 }
+html[lang^="zh"] .tool { font-size: 12px; white-space: nowrap; } /* a Chinese tool name stays on one line */
 .chip.side.in { background: #c6f2cf; box-shadow: inset 0 -3px 0 #6fbf80; }
 .chip.side.out { background: #ffe58a; box-shadow: inset 0 -3px 0 #d0a92e; }
 .chip.side.closed { opacity: .75; }
