@@ -434,7 +434,7 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
    finger tapping undo again and again. */
 #pausebar { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; padding: 4px 10px 2px; }
 #pausebar .label { color: var(--cream); font-size: 17px; text-shadow: 2px 2px 0 var(--line); padding: 0 6px 2px; }
-#pausebar button { flex: 0 1 96px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; font-size: 17px; line-height: 1; }
+#pausebar button { flex: 0 1 96px; min-width: 0; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; font-size: 17px; line-height: 1; }
 #pausebar button b { font-size: 19px; }
 #unjam:not(:disabled) b { color: #ff4f3d; text-shadow: 1px 1px 0 var(--line); }
 /* A room with a jammed machine: a red flag with "!" on its button, like the one on the machine. */
@@ -454,7 +454,7 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
   #loads, #speed { min-width: 48px; padding: 0 3px 2px; }
   #pause { min-width: 34px; padding: 0 2px 2px; }
   .stat b { font-size: 20px; }
-  html[data-text="xlarge"] #hud { zoom: 1.2; } /* Extra large text: the figures bar stays at Large so it fits */
+  html[data-text="xlarge"] #hud, html[data-text="xlarge"] #pausebar { zoom: 1.2; } /* Extra large text: the figures bar and the undo bar stay at Large so they fit */
   html[lang^="zh"] .stat b { font-size: 17px; } /* Chinese characters are wider than the pixel font's */
   html[lang^="zh"] #tools { overflow-x: auto; scrollbar-width: none; } /* and the tools scroll, as with large text */
   html[lang^="zh"] .tool { flex: 1 0 auto; min-width: 40px; padding: 0 3px 3px; }

@@ -2919,28 +2919,31 @@ function lookCard(k, attrs, ...extra) {
   FW.use(S.skin); A.useSkin(FW.skin());
   return card;
 }
-/* The Menu's Look sub-panel. Switching costs money (F.skinCost, more each time this run); the first paid switch ever
-   asks in a dialog, later ones take two taps. */
+/* The Menu's Look sub-panel. Owned looks (F.owns: Foundry Floor, the new-game pick and every look bought) switch for
+   free; buying one costs money (F.skinCost, more each time this run). The first purchase ever asks in a dialog, later
+   ones take two taps. */
 function lookBody() {
   const list = skinsHere(), open = list.filter(k => skinOpen(k.id)), cost = F.skinCost(S);
   return [el('div', { class: 'row' }, btn('‹ Back', () => { ui.look = false; renderPanel(); $('pbody').scrollTop = 0; })), el('h3', {}, 'Look'),
-    el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look. Switching costs ${money(cost)} now, ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))} the time after, and less again after a fresh start.`),
+    el('p', { class: 'dim' }, `${COSMETIC} Any save works with any look. ${FW.SKINS[0].n} is always free. A look you buy is yours for good: switch back to it any time for free. The next one costs ${money(cost)}, then ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))}, and less again after a fresh start.`),
     el('div', { class: 'looks' }, open.map(k => lookCard(k, {}, el('p', { class: 'dim' }, k.d + (k.ready ? '' : ' (names only so far)')),
       S.skin === k.id ? btn('In use', null, { class: 'primary', disabled: true })
-        : btn(ui.arm === 'look:' + k.id ? `Tap again · ${money(cost)}` : `Use · ${money(cost)}`, () => switchLook(k.id), { class: 'primary', 'data-cost': cost })))),
+        : F.owns(S, k.id) ? btn('Use · free', () => switchLook(k.id), { class: 'primary' })
+        : btn(ui.arm === 'look:' + k.id ? `Tap again · ${money(cost)}` : `Buy · ${money(cost)}`, () => switchLook(k.id), { class: 'primary', 'data-cost': cost })))),
     laterLine(list.length - open.length)];
 }
 function switchLook(id) {
-  const cost = F.skinCost(S), k = FW.SKINS.find(x => x.id === id);
-  if (S.money < cost) return toast(`Switching looks costs ${money(cost)}`);
-  const go = () => { if (result(F.chooseSkin(S, id))) { persist(true); applySkin(); toast(`${k.n} for ${money(cost)}`); } };
+  const cost = F.skinCost(S), k = FW.SKINS.find(x => x.id === id), owned = F.owns(S, id);
+  if (!owned && S.money < cost) return toast(`Buying a look costs ${money(cost)}`);
+  const go = () => { if (result(F.chooseSkin(S, id))) { persist(true); applySkin(); toast(owned ? k.n : `${k.n} for ${money(cost)}`); } };
+  if (owned) return go();
   if (S.legacy.skinWarned) { if (armed('look:' + id)) go(); else renderPanel(); return; }
-  const m = $('modal'); // the first paid switch ever: say what it costs, and what the next will
-  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Switch look' },
-    el('h2', {}, `Switch to ${k.n}?`),
-    el('p', {}, `Switching costs ${money(cost)}. The next switch this run will cost ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))}.`),
+  const m = $('modal'); // the first purchase ever: say what it costs, and what the next will
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Buy look' },
+    el('h2', {}, `Buy ${k.n}?`),
+    el('p', {}, `It costs ${money(cost)} and is yours for good: switching back to it later is free. The next look this run will cost ${money(F.skinCost({ skinBuys: S.skinBuys + 1 }))}.`),
     el('p', { class: 'dim' }, COSMETIC),
-    el('div', { class: 'row' }, btn('Cancel', () => { m.hidden = true; }), btn('Switch', () => { m.hidden = true; go(); }, { class: 'primary grow' }))));
+    el('div', { class: 'row' }, btn('Cancel', () => { m.hidden = true; }), btn('Buy', () => { m.hidden = true; go(); }, { class: 'primary grow' }))));
   m.hidden = false;
 }
 /* A new factory's first question: which look to play in. Tapping one puts it on at once, behind the card; Start

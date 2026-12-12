@@ -3829,7 +3829,8 @@ test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or
   assert(F.chooseSkin(s, 'agrarian').ok && s.skin === 'agrarian' && !s.chosen, 'trying one on does not settle it');
   assert(F.chooseSkin(s, 'industrial').ok, 'so the other can still be tried');
   assert(F.chooseSkin(s, 'agrarian', true).ok && s.chosen, 'Start settles it');
-  assert(F.chooseSkin(s, 'industrial').err.startsWith('Switching looks costs'), 'after that switching to the other first skin costs money');
+  assert(F.chooseSkin(s, 'forestry').err.startsWith('Buying a look costs'), 'after that another first skin costs money');
+  assert(F.chooseSkin(s, 'industrial').ok && F.chooseSkin(s, 'agrarian').ok, 'but Foundry Floor and the pick are owned');
   assert(F.chooseSkin(s, 'agrarian').ok, 'the skin in use stays open');
   assert(F.revive(JSON.parse(JSON.stringify(s))).chosen, 'the pick is saved');
   const unpicked = F.revive(JSON.parse(JSON.stringify(F.newState())));
@@ -3842,32 +3843,35 @@ test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or
   assert(['scifi', 'fantasy', 'industrial'].every(id => F.chooseSkin(next, id).ok), 'and every skin opens with it');
   assert(F.setLevel(s, 2, true).state.chosen, 'nor does a fresh factory from the dev tools');
 });
-test('switching looks costs $50K, then ×10 a time up to $50M, per run; prestige 0 switches only between the first looks', () => {
+test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and owned for good; Foundry Floor is always free', () => {
   const s = F.newState();
-  assert(F.chooseSkin(s, 'agrarian').ok && F.chooseSkin(s, 'industrial', true).ok && s.money === 120 && !s.skinBuys, 'the new-game pick is free');
-  assert(F.chooseSkin(s, 'industrial').ok && !s.skinBuys, 'the look in use costs nothing');
-  assert.strictEqual(F.chooseSkin(s, 'agrarian').err, 'Switching looks costs ' + FW.cash(5e4), 'refused without the money');
-  assert(s.skin === 'industrial' && s.money === 120 && !s.legacy.skinWarned, 'and nothing changes');
+  assert(F.chooseSkin(s, 'agrarian').ok && F.chooseSkin(s, 'agrarian', true).ok && s.money === 120 && !s.skinBuys, 'the new-game pick is free');
+  assert(F.chooseSkin(s, 'industrial').ok && F.chooseSkin(s, 'agrarian').ok && s.money === 120 && !s.skinBuys, 'Foundry Floor and the pick switch for free');
+  assert.strictEqual(F.chooseSkin(s, 'forestry').err, 'Buying a look costs ' + FW.cash(5e4), 'refused without the money');
+  assert(s.skin === 'agrarian' && s.money === 120 && !s.legacy.skinWarned, 'and nothing changes');
   s.money = 1e9;
   assert.strictEqual(F.chooseSkin(s, 'scifi').err, 'That look opens at prestige 1', 'at prestige 0 only the first looks');
   const paid = [];
-  for (const id of ['agrarian', 'forestry', 'industrial', 'agrarian', 'forestry']) {
+  for (const id of ['forestry', 'reef', 'industrial', 'forestry', 'agrarian', 'stardust']) {
     const before = s.money; assert(F.chooseSkin(s, id).ok && s.skin === id); paid.push(before - s.money);
   }
-  assert.deepStrictEqual(paid, [5e4, 5e5, 5e6, 5e7, 5e7], 'the price ladder');
-  assert.strictEqual(s.spent.look, 5e4 + 5e5 + 5e6 + 1e8, 'spent as its own kind in the ledger');
+  assert.deepStrictEqual(paid, [5e4, 5e5, 0, 0, 0, 5e6], 'the price ladder, and owned looks free');
+  assert.strictEqual(s.spent.look, 5e4 + 5e5 + 5e6, 'spent as its own kind in the ledger');
   assert(F.SPENT.look, 'which has a name');
-  assert(s.legacy.skinWarned, 'the first paid switch is remembered');
+  assert(s.legacy.skinWarned, 'the first purchase is remembered');
   const r = F.revive(JSON.parse(JSON.stringify(s)));
-  assert(r.skinBuys === 5 && r.legacy.skinWarned, 'both are saved');
-  const old = JSON.parse(JSON.stringify(rich(5))); delete old.skinBuys; delete old.legacy.skinWarned;
+  assert(r.skinBuys === 3 && r.legacy.skinWarned && ['agrarian', 'forestry', 'reef', 'stardust'].every(id => r.legacy.looks.includes(id)), 'all three are saved');
+  const old = JSON.parse(JSON.stringify(rich(5))); delete old.skinBuys; delete old.legacy.skinWarned; delete old.legacy.looks;
+  old.skin = 'reef'; old.legacy.runs = [{ level: 0, earned: 1, rp: 1, born: 0, end: 1, share: 0, skin: 'forestry' }];
   const o = F.revive(old); assert(o.skinBuys === 0 && o.legacy.skinWarned === false, 'an old save loads with neither');
+  assert.deepStrictEqual(o.legacy.looks.sort(), ['forestry', 'reef'], 'and owns the looks it has played in');
   const next = F.prestige(s, [], 0, true).state;
   assert(next.skinBuys === 0 && F.skinCost(next) === 5e4, 'the ladder starts again each run');
   assert(next.legacy.skinWarned, 'the confirm is asked once ever');
+  { const m = next.money; assert(F.chooseSkin(next, 'reef').ok && next.money === m, 'owned looks stay owned after a fresh start'); }
   next.money = 1e9;
   assert(FW.SKINS.every(k => F.skinOpen(next, k.id)), 'at prestige 1 every look can be bought');
-  assert(F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4);
+  assert(F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4 && F.chooseSkin(next, 'industrial').ok && F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4);
 });
 test('staff keep industrial names and titles in the save, whatever the skin, and show the skin\'s', () => {
   const s = rich(); s.prestige = 3; s.pressures = null;
