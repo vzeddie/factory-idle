@@ -39,13 +39,13 @@ const ui = {
   calm: stored('calm') === '1',
   fps: stored('fps', 'auto'), // the floor's frame rate: 'auto' (60, or 30 on a device that can't keep up), '60' or '30'
   hints: stored('hints') !== '0', // the (i) tips in Inspect and Build: on until turned off
-  // The interface, for this device: Compact (the build bar and panels, the default) or Modals (five big tools; Build
-  // and Inspect open over the floor, larger).
-  modals: stored('modals') === '1',
+  // The interface, for this device: Modals (five big tools; Build and Inspect open over the floor, larger; the default)
+  // or Compact (the build bar and panels).
+  modals: stored('modals', '1') === '1',
   belt: 0, // how far the belts' chevrons have moved, in tiles: like anim, but at the belts' (capped) speed
   thin: 1, // calm animations at speed: goods on belts drawn one in this many
 };
-const TEXT = { small: 0.85, normal: 1, large: 1.2 };
+const TEXT = { small: 0.85, normal: 1, large: 1.2, xlarge: 1.4 };
 // The wide layout in style.css (floor on one side, menus on the other) uses this same query.
 const WIDE = matchMedia('(min-width: 900px) and (orientation: landscape)');
 A.showStash(ui.heldMeters); A.showPlain(ui.plain);
@@ -2770,7 +2770,7 @@ function settingsBody() {
     toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
       'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
     settingRow('Text size', 'Resize menus and messages.', 'Changes the size of menus, buttons, screens and messages. The {floor} zooms independently.',
-      settingChoices('text', 'Text size', Object.keys(TEXT).map(t => [t, FW.upperFirst(t)]))),
+      settingChoices('text', 'Text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['xlarge', 'Extra large']])),
     toggle('plain', 'Plain goods', 'Use shapes and patterns for goods.',
       'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',

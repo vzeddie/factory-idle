@@ -65,7 +65,7 @@ async function walk(browser, save) {
   const errors = [], seen = new Set(), lines = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(text => {
-    if (!sessionStorage.getItem('seeded')) { localStorage.setItem('foundry-floor-dev-save', text); sessionStorage.setItem('seeded', '1'); }
+    if (!sessionStorage.getItem('seeded')) { localStorage.setItem('foundry-floor-dev-save', text); localStorage.setItem('foundry-floor-dev-save-modals', '0'); sessionStorage.setItem('seeded', '1'); }
   }, JSON.stringify(save));
   await page.goto('file://' + HTML);
   await page.waitForTimeout(1200);
@@ -176,7 +176,7 @@ async function walk(browser, save) {
   for (const info of await page.$$('#panel .setting-info')) {
     await press(info); await grab('#settings-help'); await press(await page.$('#settings-help button'));
   }
-  for (const size of ['small', 'large', 'normal']) { await settingChoice('text', size); await wait(200); await shot('text-' + size); }
+  for (const size of ['small', 'large', 'xlarge', 'normal']) { await settingChoice('text', size); await wait(200); await shot('text-' + size); }
   await press(await page.$('#panel [data-setting-control="plain"]')); await press(await page.$('#pclose'));
   await goRoom(1); await wait(300); await shot('plain');
   await press(await page.$('#tabs button[data-tab="menu"]')); await press(await page.$('#panel [data-setting-control="plain"]'));

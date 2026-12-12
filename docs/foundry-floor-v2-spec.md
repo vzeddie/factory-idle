@@ -715,7 +715,7 @@ From docs/ideas/2026-12-03-LEDGER_HISTORY.md.
 
 ### Modals interface (added after Achievements)
 
-From docs/ideas/2026-12-03-MODAL_INTERFACE.md, where the user's answers are recorded. **Menu → Accessibility → Interface: Compact / Modals**, a per-device setting (`ui.modals`, `localStorage` `-modals`; `data-ui` on `#app`). Compact is the interface as it was and stays the default, unchanged.
+From docs/ideas/2026-12-03-MODAL_INTERFACE.md, where the user's answers are recorded. **Menu → Accessibility → Interface: Compact / Modals**, a per-device setting (`ui.modals`, `localStorage` `-modals`; `data-ui` on `#app`). Compact is the interface as it was, unchanged. Modals is the default since 2026-12-12 (a device that picked Compact keeps it).
 
 - **The bar**: exactly five big tools, Inspect, Move, Delete, Belt and **Build** (`tool.build` in the dictionary, in every look). Build stands for every build menu at once: it shows the building picked, if any, and is pressed while one is.
 - **The Build window**: the build sheet (`renderSheet`) with every menu and the Make groups, as on a wide screen, but over the floor between the top bar and the tab bar, like the Journal and Menu, with its own title and ✕. Bigger cards (art, name, price, recipe), greyed when you can't afford them (`data-cost`, as everywhere). A tap picks and closes; ✕ closes and keeps the tool.
