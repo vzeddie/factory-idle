@@ -1677,6 +1677,17 @@ function holding(c) {
   const q = c.t === 'bridge' ? c.lanes.flat() : c.q;
   return q ? q.map(x => [x.i, x.pu]) : [];
 }
+/* The Types figure's chip for a building: its type on that type's colour, with black or white writing, whichever shows better. */
+const inkOn = hex => { // WCAG relative luminance; 0.179 is where black and white contrast equally
+  const [r, g, b] = [1, 3, 5].map(n => { const v = parseInt(hex.slice(n, n + 2), 16) / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#111' : '#fff';
+};
+function typeChip(t) {
+  const k = typeOf(t);
+  if (k < 0) return false;
+  const [type, ink] = TYPES[k];
+  return el('span', { class: 'tchip' }, '•', el('span', { class: 'pill', style: `background:${ink};color:${inkOn(ink)}` }, FW.upperFirst(tr(type === 'fixer' ? '{Build:fixer/s}' : targetName(type)))));
+}
 function renderInspector() {
   const box = $('inspector'), previousFloor = inspectorFloor;
   inspectorFloor = null;
@@ -1691,7 +1702,7 @@ function renderInspector() {
   const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
-  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
+  kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, !staff && typeChip(c.t), help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
   const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => perkLine(p, 'dim')), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
