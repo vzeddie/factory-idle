@@ -2780,7 +2780,7 @@ function settingsBody() {
   const liftSale = 'Each {build:lift/l} costs one cent less when this setting is on.';
   const liftUnlock = `Earn ${portals.n} to unlock this setting.`;
   return [
-    settingRow('Language · 语言', 'English or Chinese.', 'Changes the language of the whole game. Chinese (中文) uses the Foundry Floor look only; your chosen look comes back when you switch to English.',
+    settingRow('Language · 语言', 'English or Chinese. The Chinese is AI-translated.', 'Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly. Chinese (中文) uses the Foundry Floor look only; your chosen look comes back when you switch to English.',
       settingChoices('lang', 'Language', FW.LANGS)),
     toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
       'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),

@@ -903,7 +903,7 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 let at = 0; // the skin in use
 /* The language: English, or Chinese (zh.js, which sets api.ZH). Chinese names only the first look, so while it is in
    use every look shows as the first. */
-const LANGS = [['en', 'English'], ['zh', '中文']];
+const LANGS = [['en', 'English'], ['zh', '中文（AI 翻译）']]; // the Chinese was translated by AI, and says so where it is chosen
 let lang = 'en';
 const zh = () => lang === 'zh';
 function setLang(id) { lang = id === 'zh' && api.ZH ? 'zh' : 'en'; if (zh()) at = 0; return lang; }
