@@ -368,7 +368,7 @@ function workProject() { // a few milliseconds of measuring per frame, so big fa
   if (!projJob) return;
   const start = performance.now();
   let res = null;
-  do res = projJob(5); while (!res && performance.now() - start < 4);
+  do res = projJob(1); while (!res && performance.now() - start < 4); // one tick at a time: in a big factory five overshot the 4 ms
   if (!res) return;
   projJob = null;
   const prev = ui.proj; ui.proj = res; ui.projN++;
@@ -3320,7 +3320,7 @@ function frame(now) {
     drawAt = Math.max(drawAt + 1000 / cap, now);
     if (ui.panel && !WIDE.matches) winAt = 0; // a screen covers the floor: nothing to draw
     else {
-      draw(acc / DT, ui.anim);
+      F.memoLinks(() => draw(acc / DT, ui.anim)); // the layout holds still for a frame
       if (ui.fps === 'auto' && !saver) {
         if (!winAt || dt > 0.25) { winAt = now; winN = 0; }
         else if (++winN && now - winAt >= 2000) { slowWins = winN < 90 ? slowWins + 1 : 0; saver = slowWins >= 2; winAt = now; winN = 0; }
