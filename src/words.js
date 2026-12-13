@@ -620,6 +620,7 @@ const DICT = {
     factory: ['factory|factories', 'farm', 'nursery|nurseries', 'nursery|nurseries', 'galaxy|galaxies'],
     floor: ['floor', 'ground', 'ground', 'seabed', 'sky'],
     room: ['room', 'plot', 'site', 'bay', 'region'],
+    plot: ['plot', 'paddock', 'glade', 'pool', 'nebula|nebulae'], // an open copy of a room, bought beside the real ones
     wall: ['wall', 'fence', 'fence', 'rope', 'dust lane'],
     blast: ['blast', 'knock', 'clear', 'cut', 'clear'],
     blasted: ['blasted', 'knocked', 'cleared', 'cut', 'cleared'],

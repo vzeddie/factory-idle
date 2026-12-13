@@ -1228,7 +1228,7 @@ const FLOORS = [
 function floor(room) {
   const def = ROOMS[room], w = def.w * T, h = def.h * T;
   return cached('floor:' + room, w, h, g => {
-    S.floors[room % S.floors.length](g, w, h, random(41 + room * 97));
+    S.floors[(def.plot === undefined ? room : def.plot) % S.floors.length](g, w, h, random(41 + room * 97)); // a plot is floored like its room
     for (let x = 0; x < w; x += T) { px(g, x + T - 1, 0, 1, h, 'rgba(30,14,8,.2)'); px(g, x, 0, 1, h, 'rgba(255,255,255,.09)'); }
     for (let y = 0; y < h; y += T) { px(g, 0, y + T - 1, w, 1, 'rgba(30,14,8,.2)'); px(g, 0, y, w, 1, 'rgba(255,255,255,.09)'); }
     const solid = (x, y) => x >= 0 && y >= 0 && x < def.w && y < def.h && def.plan[y][x] === '#';

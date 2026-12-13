@@ -609,7 +609,8 @@ function select(r, i) {
   ui.sel = c && !F.isFixed(c) ? { r, i, open: again } : null;
   renderInspector();
 }
-const liftDestinations = r => [r - 1, r + 1].filter(k => S.rooms[k] && S.rooms[k].some(c => !c));
+const liftDestinations = r => S.rooms.flatMap((cells, k) => F.nextDoor(r, k) && cells.some(c => !c) ? [k] : []); // a plot reaches any room
+const roomName = k => F.roomName(S, k);
 function startLift(r, i) {
   const rooms = liftDestinations(r), picker = $('lift-picker');
   if (!rooms.length) return toast('No free tiles in adjacent {room/s}');
@@ -624,7 +625,7 @@ function startLift(r, i) {
   const note = el('p', { class: 'note', role: 'status' });
   const choices = rooms.map(to => {
     const cost = F.price(S, 'lift', null, r, to);
-    return btn([`To ${to + 1}: ${ROOMS[to].n}`, el('small', {}, priceText(cost))],
+    return btn([F.isPlot(to) ? `To ${roomName(to)}` : `To ${to + 1}: ${roomName(to)}`, el('small', {}, priceText(cost))],
       () => choose(to, msg => { note.textContent = tr(msg); }), { class: 'grow', 'data-cost': cost });
   });
   picker.replaceChildren(el('div', { class: 'card' },
@@ -816,8 +817,8 @@ function hud() {
     S.told.prestige = 1;
     if (F.counts(S)) { ui.jping = true; toast(`This run counts: starting over (in the {tab:journal}) takes you to prestige ${F.level(S) + 1}, faster, with one more {pressure} to choose.`); }
   }
-  const next = ROOMS[S.rooms.length], buy = $('rooms').querySelector('.buy');
-  if (next && buy) buy.classList.toggle('can', S.money >= F.roomCost(S, S.rooms.length));
+  const next = ROOMS[F.roomCount(S)], buy = $('rooms').querySelector('.buy:not(.plot)');
+  if (next && buy) buy.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S)));
   $('rpstat').hidden = !researching();
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
@@ -1040,29 +1041,57 @@ function goRoom(k, lift = null) {
 /* The rooms bar: the run's chips, a button for each room and one to buy the next. If that runs past the edge of the
    screen (many rooms, large text), the rooms and the buy button fold into one "Rooms ▾" button that opens a picker. */
 function roomBar() {
-  const kids = S.rooms.map((_, k) => btn(ROOMS[k].n, () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k }));
+  const kids = S.rooms.flatMap((cells, k) => cells.length ? [btn(roomName(k), () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k })] : []); // [] holds a place not owned
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
-  const next = F.roomShown(S) && ROOMS[S.rooms.length];
-  const nextCost = next && F.roomCost(S, S.rooms.length);
-  if (next) kids.push(btn(`+ ${next.n} ${money(nextCost)}`, () => roomPreview(S.rooms.length), { class: 'buy', 'aria-haspopup': 'dialog' }));
+  const next = F.roomShown(S) && ROOMS[F.roomCount(S)];
+  const nextCost = next && F.roomCost(S, F.roomCount(S));
+  if (next) kids.push(btn(`+ ${next.n} ${money(nextCost)}`, () => roomPreview(F.roomCount(S)), { class: 'buy', 'aria-haspopup': 'dialog' }));
+  if (F.plotsOpen(S)) kids.push(btn('+ {Plot/s}', plotPicker, { class: 'buy plot', 'aria-haspopup': 'dialog' }));
   return kids;
+}
+/* Plots: an open copy of any room owned, three of each size a run, each renamable. Buying takes a second tap. */
+function plotPicker() {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
+  const sizes = [];
+  for (let k = 0; k < F.roomCount(S); k++) {
+    const base = ROOMS[k], r = F.nextPlot(S, k), cost = r >= 0 && F.roomCost(S, r), key = 'plot' + k;
+    const own = [...Array(F.PLOT.slots).keys()].map(j => F.PLOT0 + k * F.PLOT.slots + j).filter(p => S.rooms[p] && S.rooms[p].length);
+    sizes.push(el('div', { class: 'card' },
+      el('h3', {}, `${base.n} size · ${base.w}×${base.h}`),
+      ...own.map(p => el('div', { class: 'row' },
+        el('input', { value: roomName(p), maxlength: 24, 'aria-label': `Name of ${ROOMS[p].n}`, onchange: e => { F.renamePlot(S, p, e.target.value); e.target.value = roomName(p); renderRooms(); } }),
+        btn('Go', () => { close(); goRoom(p); }))),
+      r >= 0 ? btn(ui.arm === key ? 'Tap again to buy' : [`+ ${ROOMS[r].n} `, el('small', {}, money(cost))], () => {
+        if (S.money < cost) return toast(`${ROOMS[r].n} costs ${money(cost)}`);
+        if (!armed(key)) return plotPicker();
+        const res = F.buyPlot(S, k);
+        if (result(res)) { close(); goRoom(res.r); changed(); }
+      }, { class: 'grow' + (S.money >= cost ? ' primary' : '') }) : el('p', { class: 'dim' }, `All ${F.PLOT.slots} bought this run`)));
+  }
+  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Plot/s}') },
+    el('h2', {}, '{Plot/s}'),
+    el('p', { class: 'dim' }, `An open {room} the size of one you own, all {floor} and nothing to {blast}: ${F.PLOT.slots} of each size this run, each dearer than the last. A {Build:lift} joins a {plot} to any {room}. {Plot/s} don’t count as {room/s} and go when you start over.`),
+    ...sizes, btn('Close', close)));
+  m.onclick = e => { if (e.target === m) close(); };
+  m.hidden = false;
 }
 function renderRooms() {
   const bar = $('rooms'), kids = roomBar();
   bar.replaceChildren(...kids);
   if (bar.scrollWidth <= bar.clientWidth + 1) return;
-  bar.replaceChildren(btn('{Room/s} ▾', roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${ROOMS[ui.room].n}`, 'aria-haspopup': 'dialog' }),
+  bar.replaceChildren(btn('{Room/s} ▾', roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${roomName(ui.room)}`, 'aria-haspopup': 'dialog' }),
     ...kids.filter(b => !b.dataset.room && !b.classList.contains('buy'))); // first, so it shows even if the chips still overflow
   bar.scrollLeft = 0;
   hud(); // its jam mark
 }
 function buyNextRoom() {
   const was = F.freeFast(S);
-  if (!result(F.buyRoom(S))) return;
+  const res = F.buyRoom(S);
+  if (!result(res)) return;
   $('modal').hidden = true;
-  goRoom(S.rooms.length - 1); changed();
+  goRoom(res.r); changed();
   if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
     if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
     toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
@@ -1078,7 +1107,7 @@ function roomPlan(k) {
 }
 /* The card shown before buying a room: its plan, size and price, and the rooms after it to look ahead at. */
 function roomPreview(k) {
-  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k], now = S.rooms.length;
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k], now = F.roomCount(S);
   const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
   const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
   if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
@@ -1100,9 +1129,10 @@ function roomPicker() {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
   const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
   for (const b of list) {
-    // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
+    // Each keeps its own handler (go there, or open the buy preview); this one runs after it.
     if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`); }
-    else b.classList.toggle('can', S.money >= F.roomCost(S, S.rooms.length)); // it opens the preview in this card's place
+    else if (b.classList.contains('plot')) continue; // its shop takes over this card
+    else b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); // it opens the preview in this card's place
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
     el('h2', {}, '{Room/s}'), ...list, btn('Close', close)));
@@ -1407,7 +1437,7 @@ function renderContext() {
   const info = (...content) => el('div', { class: 'info' }, content);
   const facing = () => chip('↻ ' + (ui.dir < 0 ? 'Auto' : DIRS[ui.dir]), () => { ui.dir = ui.dir === 3 ? -1 : ui.dir + 1; renderContext(); }, { 'aria-label': 'Facing ' + (ui.dir < 0 ? 'automatic' : DIRS[ui.dir]) });
   if (ui.lift) kids.push(info('Tap an open tile for the exit'),
-    chip([buildIcon('lift', 24), `Exit in ${ROOMS[ui.lift.to].n}  ✕`], () => goRoom(ui.lift.r), { 'aria-label': 'Cancel exit placement' }));
+    chip([buildIcon('lift', 24), `Exit in ${roomName(ui.lift.to)}  ✕`], () => goRoom(ui.lift.r), { 'aria-label': 'Cancel exit placement' }));
   else if (t === 'move' && ui.stamp) {
     const st = ui.stamp, cost = F.stampCost(S, st.bp, ui.room), placed = st.x !== undefined, skip = F.usableBp(S, st.bp).skip;
     kids.push(chip('⟳', () => { st.bp = F.rotateBp(st.bp); renderContext(); }, { class: 'chip big', 'aria-label': 'Turn blueprint' }),
@@ -1852,7 +1882,7 @@ function renderInspector() {
   const title = staff ? `${who(staff)}, ${F.staffTitle(staff)}` : c.t === 'exit' ? '{build:exit}' : c.t === 'buyer' ? ITEMS[c.ore].n + ' {buys}' : F.BUILD[c.t].n;
   const sub = staff ? el('p', { class: 'tag', style: `color:${RARITY_INK[staff.rar]}` }, `${RARITY[staff.rar].n}. ${reachText(staff)}`)
     : el('p', { class: 'state' }, el('span', { id: 'i-status', class: 'tag' }), el('span', { id: 'i-goods', class: 'goods' + (F.isCache(c.t) ? ' cache-goods' : '') }));
-  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', ROOMS[c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r].n)
+  const help = F.isMachine(c.t) ? machineTip(c.t, c) : HELP[c.t] && HELP[c.t][1] && HELP[c.t][1].replace('@ROOM', roomName(c.t === 'lift' ? c.to : c.t === 'exit' ? c.from : r))
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, !staff && typeChip(c.t), help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
@@ -2094,7 +2124,7 @@ function renderInspector() {
         sideEditor(ui.draft.p, kind, apply)));
     }
     if (c.trip) actions.unshift(btn('{Reboot}', () => { if (result(F.reboot(S, r, i))) changed(); }, { class: 'primary', 'data-act': 'reboot' })); // free, paused too
-    if (c.t === 'lift') actions.push(btn('Go to ' + ROOMS[c.to].n, () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
+    if (c.t === 'lift') actions.push(btn('Go to ' + roomName(c.to), () => { goRoom(c.to); select(c.to, c.at); }, { class: 'primary' }));
     // A line stuck behind a good nothing ahead will take, or a machine full of the wrong mix, can be emptied by hand. The goods are lost.
     if (c.q || c.lanes || F.isMachine(c.t)) {
       const clearKey = `clear:${r}:${i}`;
@@ -2104,7 +2134,7 @@ function renderInspector() {
         if (result(res)) { toast(res.n ? `Threw away ${res.n} ${res.n === 1 ? 'good' : 'goods'}` : 'Nothing to clear'); changed(); }
       }, { 'data-act': 'clear' }));
     }
-    if (c.t === 'exit') actions.push(btn('Go to ' + ROOMS[c.from].n, () => { goRoom(c.from); select(c.from, c.at); }));
+    if (c.t === 'exit') actions.push(btn('Go to ' + roomName(c.from), () => { goRoom(c.from); select(c.from, c.at); }));
     if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
@@ -2413,7 +2443,7 @@ function mastery() {
 }
 const unitText = (unit, n) => unit === '$' ? money(n) : unit === '%' ? Math.floor(n) + '%' : unit === 's' ? clock(n) : fmt(n);
 // For a Flawless milestone, how its room stands now, so a timer stuck at 0:00 says why.
-const flowNow = m => { if (m.id === 'redline') { const sup = F.supplied(S); return S.pw.use > 0 && sup > 0 ? `Now: ${Math.floor(S.pw.use / sup * 100)}% of your {power} in use` : ''; } const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= S.rooms.length) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
+const flowNow = m => { if (m.id === 'redline') { const sup = F.supplied(S); return S.pw.use > 0 && sup > 0 ? `Now: ${Math.floor(S.pw.use / sup * 100)}% of your {power} in use` : ''; } const r = F.ROOMS.findIndex(def => 'flawless_' + def.id === m.id); if (r < 0 || r >= F.roomCount(S)) return ''; const f = F.roomFlow(S, r); return `Now: ${many(f.n, '{machine}')} of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'}, ${f.load}% busy`; };
 const mileText = m => { const [have, need] = m.progress(S); return `${unitText(m.unit, Math.min(have, need))} / ${unitText(m.unit, need)}`; };
 function pinIcon(id, look, outline = false, size = 48) {
   const c = icon(size, g => g.drawImage(A.pin(id, look, outline), 0, 0), 96);
@@ -2570,7 +2600,7 @@ function prestigeModal(force = false) {
       const on = F.LEVELS.filter(L => pick.has(L.mech)).map(L => L.mech);
       body = [
         el('h2', {}, `Start over at prestige ${info.next}?`),
-        el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
+        el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(F.roomCount(S), '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
         el('p', {}, `{Pressure/s} next run: ${pressureList(on)}.`),
         el('p', { class: 'dim' }, `Your {factory}, money and {research} go. ${info.staff ? FW.upperFirst(crewText(info.staff)) + ', blueprints' : 'Blueprints'} and the names of what you’ve found come along. Everything runs ${speedText(info.next)} as fast, and you start with ${seedText(info.seed)}.`),
         dirtyNote(on), bpNote(),
@@ -2689,7 +2719,7 @@ function completionCard() {
 }
 /* Where the money and research come from, measured on the same copy of the factory as the $/s figure. */
 function ledgerBody() {
-  const p = ui.proj, runs = S.legacy.runs.length, past = [el('h3', {}, 'Over time'), historyCard(), ...(S.rooms.length > 1 ? [el('h3', {}, 'Placed'), placedCard()] : []), el('h3', {}, runs ? 'This run' : 'Totals'), totalsCard(), runs ? el('h3', {}, 'All runs') : null, runs ? allRunsCard() : null];
+  const p = ui.proj, runs = S.legacy.runs.length, past = [el('h3', {}, 'Over time'), historyCard(), ...(F.roomCount(S) > 1 ? [el('h3', {}, 'Placed'), placedCard()] : []), el('h3', {}, runs ? 'This run' : 'Totals'), totalsCard(), runs ? el('h3', {}, 'All runs') : null, runs ? allRunsCard() : null];
   if (!p) return [...past, el('p', { class: 'dim' }, 'Measuring…')];
   const table = (title, values, counts, show) => {
     const rows = Object.entries(values).filter(([, v]) => v > 1e-6).sort((a, b) => b[1] - a[1]), sum = rows.reduce((t, [, v]) => t + v, 0);
@@ -2773,7 +2803,7 @@ function allRunsCard() {
    thinning out as it grows. It starts afresh with every run. */
 const GRAPHS = [['money', 'Money', 1], ['rp', '{Research}', 2], ['power', '{Power}', 3], ['smog', '{Smog}', 4], ['placed', 'Buildings', 5], ['load', 'Load', 6]];
 function historyCard() {
-  const key5 = id => id === 'placed' || id === 'load', kinds = GRAPHS.filter(([id]) => id === 'power' ? F.mech(S, 'power') : id === 'smog' ? F.mech(S, 'pollution') : key5(id) ? S.rooms.length > 1 : true);
+  const key5 = id => id === 'placed' || id === 'load', kinds = GRAPHS.filter(([id]) => id === 'power' ? F.mech(S, 'power') : id === 'smog' ? F.mech(S, 'pollution') : key5(id) ? F.roomCount(S) > 1 : true);
   const [id, , key] = kinds.find(([k]) => k === ui.graph) || kinds[0], share = key === 3 || key === 4 || key === 6, lin = key > 2, pts = S.hist.pts.slice(), now = Date.now() / 1000 + S.skew;
   const a = S.hist.sum, live = k => a[0] > 0 ? a[k] / a[0] : null; // the stretch so far
   if (S.owed <= 0 && pts.length && now - pts[pts.length - 1][0] >= 10) pts.push([now, S.earned, S.rpEarned, live(1), live(2), Object.values(F.placed(S)).reduce((a, b) => a + b, 0), F.efficiency(S.rooms.flat())]);
@@ -2888,7 +2918,7 @@ function staffBody() {
     const put = btn(pos ? 'Move' : 'Place on {floor}', () => { openPanel('floor'); setTool('staff'); ui.staffId = a.id; renderContext(); }, { class: 'primary' });
     const second = pos ? btn('Send to bench', () => { if (result(F.remove(S, pos.r, pos.i))) refresh(); })
       : btn(ui.arm === 'fire' + a.id ? 'Tap again to dismiss' : `Dismiss, +${money(a.paid * .25)}`, () => { if (!armed('fire' + a.id)) return renderPanel(); if (result(F.dismiss(S, a.id))) refresh(); }, { class: 'danger' });
-    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + ROOMS[pos.r].n : 'Benched'} · ${wageShare(a, !pos)}`)));
+    out.push(staffCard(a, put, second, el('span', { class: 'dim' }, `${pos ? 'In ' + roomName(pos.r) : 'Benched'} · ${wageShare(a, !pos)}`)));
   }
   return out;
 }
@@ -3216,7 +3246,7 @@ function backup() { // newest first: each slot moves down one and the oldest dro
       const prev = localStorage.getItem(`${LOCAL}-bak${k - 1}`);
       if (prev) localStorage.setItem(`${LOCAL}-bak${k}`, prev);
     }
-    localStorage.setItem(`${LOCAL}-bak0`, JSON.stringify({ at: Date.now(), money: S.money, rooms: S.rooms.length, text: snap() }));
+    localStorage.setItem(`${LOCAL}-bak0`, JSON.stringify({ at: Date.now(), money: S.money, rooms: F.roomCount(S), text: snap() }));
     backedUp = Date.now();
   } catch (e) { /* storage full or blocked: the main save still stands */ }
 }
