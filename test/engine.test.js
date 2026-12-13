@@ -154,6 +154,7 @@ test('one input comes from behind, three from behind and both sides', () => {
 });
 test('byproduct ports sit where goods do not come in', () => {
   for (const [t, m] of Object.entries(F.MACHINES)) for (let d = 0; d < 4; d++) for (const side of [1, 3]) {
+    if (F.fixedPorts(t)) continue; // its byproduct has a port of its own (PORTS)
     const c = F.newCell(t, d, { side }), by = F.byDir(c);
     if (!m.by) { assert.strictEqual(by, -1); assert.strictEqual(F.outDirs(c).length, 1); continue; }
     assert(by !== d && !F.takesFrom(c, by), `${t}: byproduct port ${by} facing ${d}`);
@@ -958,10 +959,10 @@ test('the ledger measures where the money and research come from', () => {
 test('every building is unlocked somewhere, and each product has its own', () => {
   const gated = new Set(F.RESEARCH.flatMap(t => t.machines));
   for (const k of Object.keys(F.MACHINES)) if (k !== 'smelter') assert(gated.has(k), k + ' is never unlocked');
-  const main = Object.entries(F.MACHINES).filter(([k, m]) => k !== 'blast' && k !== 'recycler' && !m.wash).map(([, m]) => m.out);
+  const main = Object.entries(F.MACHINES).filter(([k, m]) => k !== 'blast' && k !== 'recycler' && !m.wash && !m.outs).map(([, m]) => m.out); // the Megaworks make goods others make
   assert.strictEqual(new Set(main).size, main.length);
   for (const [k, m] of Object.entries(F.MACHINES)) {
-    assert((m.wash ? m.out === null : F.ITEMS[m.out]) && m.in.every(i => F.ITEMS[i]) && (!m.by || F.ITEMS[m.by]), k); // a washer gives back its ore
+    assert((m.wash ? m.out === null : F.ITEMS[m.out]) && m.in.every(i => F.ITEMS[i]) && (!m.by || F.ITEMS[m.by]) && (!m.outs || (m.out in m.outs && Object.keys(m.outs).every(i => F.ITEMS[i]))), k); // a washer gives back its ore
     assert(F.GROUPS.some(g => g[0] === m.group), k);
     assert(F.BUILD[k].cost > 0 && F.BUILD[k].n, k);
   }
@@ -973,9 +974,108 @@ test('the best contracts can feed the pickiest machine', () => {
 test('every recipe adds value', () => {
   for (const [k, m] of Object.entries(F.MACHINES)) {
     if (m.wash) continue; // gives back the ore it took, purer
-    const cost = m.in.reduce((t, i) => t + F.ITEMS[i].v, 0);
-    assert(F.ITEMS[m.out].v > cost * 2, `${k}: ${F.ITEMS[m.out].v} vs ${cost}`);
+    const cost = m.in.reduce((t, i) => t + F.ITEMS[i].v * (m.outs ? (i === 'catalyst' ? 1 - m.cat : m.q[i] || 1) : 1), 0);
+    const worth = m.outs ? Object.entries(m.outs).reduce((t, [i, n]) => t + F.ITEMS[i].v * n, 0) : F.ITEMS[m.out].v;
+    assert(worth > cost * 2, `${k}: ${worth} vs ${cost}`);
   }
+});
+
+/* ---------- Megaworks: the heat core and the 3×3s that take one good to a port ---------- */
+// An Arc foundry at (2,1) facing East: ore purchasers and belts on its West edge, a belt and seller on each port out.
+function arcLine(ores = ['iron_ore', 'copper_ore', 'coal']) {
+  const s = rich(); put(s, 2, 1, 'arcfoundry', E);
+  ores.forEach((o, k) => { dig(s, 0, 1 + k, E, o); put(s, 1, 1 + k, 'belt', E); });
+  for (let k = 0; k < 3; k++) { put(s, 5, 1 + k, 'belt', E); put(s, 6, 1 + k, 'seller', 0); }
+  put(s, 3, 4, 'belt', S); put(s, 3, 5, 'seller', 0);
+  return s;
+}
+test('an Arc foundry takes one good to a port and gives each product, and its slag, from a port of its own', () => {
+  const s = arcLine(), ports = F.footPorts(s.rooms[0], 0, at(2, 1)).filter(p => p.kind !== 'closed').map(p => [p.j % 7, (p.j / 7) | 0, p.side, p.kind, p.it].join());
+  assert.deepStrictEqual(ports.sort(), ['2,1,3,in,iron_ore', '2,2,3,in,copper_ore', '2,3,3,in,coal', '4,1,1,out,iron_ingot', '4,2,1,out,copper_ingot', '4,3,1,out,steel', '3,3,2,out,slag'].sort());
+  const sim = F.createSim(s); sim.run(600);
+  const runs = s.runs.arcfoundry;
+  assert(runs > 20, `it runs: ${runs}`);
+  for (const [it, n] of Object.entries(F.MACHINES.arcfoundry.outs)) near(sim.sold[it], runs * n, n * 2, it);
+  near(sim.sold.slag, runs, 2, 'slag every cycle, out of the bottom middle');
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert(back && back.rooms[0][at(2, 1)].inv.iron_ore, 'a busy one saves and loads, with what it holds');
+  assert(F.revive(JSON.parse(JSON.stringify(Object.assign({}, s, { rooms: [s.rooms[0].map(c => c && c.t === 'arcfoundry' ? Object.assign({}, c, { po: 'junk' }) : c)] })))).rooms[0][at(2, 1)].po.constructor === Object, 'bad port queues are emptied');
+  // A mixed belt can't feed it: copper on the iron port is refused, so nothing runs.
+  const mixed = arcLine(['copper_ore', 'iron_ore', 'coal']); F.createSim(mixed).run(120);
+  assert(!mixed.runs.arcfoundry, 'goods on the wrong ports');
+});
+test('turning a Megaworks machine turns its ports, and retooling can\'t move them', () => {
+  const s = rich(); put(s, 2, 2, 'arcfoundry', S);
+  const ins = F.footPorts(s.rooms[0], 0, at(2, 2)).filter(p => p.kind === 'in');
+  assert(ins.length === 3 && ins.every(p => p.side === N_), 'facing South, it takes from the North');
+  assert(!F.setOut(s, 0, at(2, 2), at(2, 4), S).ok && !F.setIn(s, 0, at(2, 2), at(2, 2), N_).ok, 'fixed ports');
+});
+test('tapping a port moves it to the next good, and a good leaving its last port swaps with the one arriving', () => {
+  const s = arcLine(), c = cell(s, 2, 1);
+  assert(F.setPortGood(s, 0, at(2, 1), at(2, 1), Wd).ok);
+  assert.deepStrictEqual(F.inGoods(c), ['copper_ore', 'iron_ore', 'coal'], 'iron and copper swap');
+  assert(F.setPortGood(s, 0, at(2, 1), at(4, 3), E).ok);
+  assert.deepStrictEqual(F.outGoods(c), ['steel', 'copper_ingot', 'iron_ingot'], 'and the products too');
+  assert(!F.setPortGood(s, 0, at(2, 1), at(3, 3), S).ok, 'the slag port is fixed');
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(F.inGoods(back.rooms[0][at(2, 1)]), ['copper_ore', 'iron_ore', 'coal'], 'kept in the save');
+  // The Rocket yard is bigger than six tiles too: its usual edges, one good each, every good on at least one.
+  const y = rich(); put(y, 2, 2, 'rocketyard', E); const rc = cell(y, 2, 2), g = F.inGoods(rc), yard = F.MACHINES.rocketyard.in;
+  assert(yard.every(i => g.includes(i)) && g.length === F.inPorts(rc).length && F.inPorts(rc).length === 11);
+  assert(F.portOk(rc, -2, g[0]) && !F.portOk(rc, -2, yard.find(i => i !== g[0])), 'no mixed belts');
+  // A Scrap digester has four ports for two goods: a port can double up as long as each good keeps one.
+  const t = rich(); put(t, 2, 2, 'digester', E); const d = cell(t, 2, 2);
+  assert.deepStrictEqual(F.inGoods(d), ['slag', 'scrap', 'slag', 'scrap']);
+  assert(F.setPortGood(t, 0, at(2, 2), at(2, 2), Wd).ok); assert.deepStrictEqual(F.inGoods(d), ['scrap', 'scrap', 'slag', 'scrap']);
+  assert(F.setPortGood(t, 0, at(2, 2), at(2, 4), Wd).ok); assert.deepStrictEqual(F.inGoods(d), ['slag', 'scrap', 'scrap', 'scrap'], 'slag keeps a port');
+});
+test('the Megaworks beat the machines they replace, and the digester eats a lot of waste for a little ore', () => {
+  const worth = o => Object.entries(o).reduce((t, [i, n]) => t + F.ITEMS[i].v * n, 0);
+  const arc = F.MACHINES.arcfoundry; // the same ore through smelters, crucibles and converters: 12 iron, 6 copper, 4 coal
+  const apart = worth({ iron_ingot: 12 - 2 * arc.q.coal, steel: arc.q.coal, copper_ingot: arc.q.copper_ore });
+  assert(worth(arc.outs) > apart * 1.25, `the Arc foundry: ${worth(arc.outs)} vs ${apart}`);
+  const re = F.MACHINES.reactor; // 6 wire and 3 glass etch 3 circuits; a chip fab would spend 2 of them on its chip
+  const fab = worth({ circuit: re.q.wire / 2 - 2, chip: 1 });
+  assert(worth(re.outs) > fab * 1.25, `the reactor: ${worth(re.outs)} vs ${fab}`);
+  const dg = F.MACHINES.digester;
+  assert(dg.q.slag + dg.q.scrap >= 15 && worth(dg.outs) < (dg.q.slag + dg.q.scrap), 'lots of waste in, a few ore out');
+});
+test('the catalytic reactor uses a catalyst a cycle and gives back nine in ten at its own port', () => {
+  const s = rich(); put(s, 2, 1, 'reactor', E);
+  for (let y = 1; y <= 3; y++) put(s, 1, y, 'belt', E);
+  put(s, 2, 0, 'belt', S); // the catalyst in, top left
+  put(s, 4, 0, 'belt', E); put(s, 5, 0, 'seller', 0); // and out, top right
+  for (const y of [2, 3]) { put(s, 5, y, 'belt', E); put(s, 6, y, 'seller', 0); }
+  const c = cell(s, 2, 1);
+  assert.deepStrictEqual(F.inGoods(c), ['wire', 'glass', 'gold_ingot', 'catalyst']);
+  const sim = F.createSim(s);
+  for (let k = 0; k < 40; k++) { for (const [it, n] of Object.entries({ wire: 6, glass: 3, gold_ingot: 1, catalyst: 1 })) c.inv[it] = Array(n * 2).fill(100); sim.run(10); }
+  const runs = s.runs.reactor;
+  assert(runs > 30, `it runs: ${runs}`);
+  near(sim.sold.catalyst, runs * 0.9, 2, 'catalysts back');
+  near(sim.sold.circuit, runs * 3, 4); near(sim.sold.chip, runs, 2);
+});
+test('a burning heat core speeds machines two tiles round it, and slows sellers and labs there', () => {
+  const s = rich(); delete s.research.heat2;
+  put(s, 0, 0, 'heatcore', E); // covers (0,0) to (1,1); its reach runs to x 3, y 3
+  dig(s, 2, 1, E); put(s, 3, 1, 'smelter', E); put(s, 4, 1, 'seller', 0); // in reach, its seller not
+  dig(s, 2, 7, E); put(s, 3, 7, 'smelter', E); put(s, 4, 7, 'seller', 0); // out of reach
+  dig(s, 2, 3, E, 'copper_ore'); put(s, 3, 3, 'seller', 0); dig(s, 2, 5, E, 'copper_ore'); put(s, 3, 5, 'seller', 0); // selling ore, in reach and not
+  const cover = F.coverOf(s, 'heatcore')[0];
+  assert(cover.get(at(3, 1)) && cover.get(at(3, 3)) && !cover.get(at(4, 1)) && !cover.get(at(3, 5)), 'two tiles from its footprint');
+  assert(!F.place(s, 0, at(5, 2), { t: 'heatcore', d: E }).ok, 'one to a room');
+  s.research.heat2 = true; put(s, 5, 2, 'heatcore', E); assert(!F.place(s, 0, at(4, 4), { t: 'heatcore', d: E }).ok, 'two after Twin cores');
+  F.remove(s, 0, at(5, 2));
+  const core = cell(s, 0, 0), sim = F.createSim(s), n = {}, v = {};
+  let last = 0;
+  sim.onSale = (r, j) => { const all = Object.values(sim.value).reduce((a, b) => a + b, 0); n[j] = (n[j] || 0) + 1; v[j] = (v[j] || 0) + all - last; last = all; };
+  for (let k = 0; k < 60; k++) { core.fx = F.BURNERS.heatcore.hold; sim.run(10); }
+  near(n[at(4, 1)] / n[at(4, 7)], F.HEAT.speed, 0.1, 'half as fast again');
+  near((v[at(3, 3)] / n[at(3, 3)]) / (v[at(3, 5)] / n[at(3, 5)]), F.HEAT.sell, 0.01, 'its sellers pay less');
+  assert(sim.smog >= 0 && core.burn > 0, 'it burns flux');
+  // Labs: the same coal studied in reach and out of it.
+  const one = rp => { const t = rich(); if (rp) { put(t, 0, 0, 'heatcore', E); } dig(t, 1, 2, S, 'coal'); put(t, 1, 3, 'lab', 0); const m = F.createSim(t); for (let k = 0; k < 6; k++) { if (rp) cell(t, 0, 0).fx = 4; m.run(10); } return m.rp; };
+  near(one(true) / one(false), F.HEAT.rp, 0.02, 'its labs study less');
 });
 
 /* ---------- deeper belts ---------- */
@@ -1190,7 +1290,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
     }
     const looks = new Set();
-    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab']) {
+    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore']) {
       const look = S.looks[k];
       assert(look && hex(look[0]) && hex(look[1]) && typeof look[2] === 'function', `${sk.id}: ${k} has a look`);
       if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());
@@ -1326,7 +1426,7 @@ test('big buildings cover their footprint and turn about their top-left tile', (
   assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 2).map(xy), [[2, 2], [2, 3]]);
   assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 1).map(xy), [[2, 2], [3, 2]]);
   assert.strictEqual(F.footTiles(0, at(6, 0), 'motorshop', 1), null, 'runs off the floor');
-  for (const t of Object.keys(F.FOOT)) assert(!(F.MACHINES[t] || {}).by, t + ': big buildings have no byproduct port');
+  for (const t of Object.keys(F.FOOT)) assert(!(F.MACHINES[t] || {}).by || F.PORTS[t].by, t + ': big buildings have no byproduct port, but a Megaworks one has a port of its own');
 });
 test('a big building takes its whole footprint, and goes as one from any part', () => {
   const s = rich(), m = s.money;
@@ -3915,7 +4015,7 @@ test('a strong player still has away upgrades left at the Mill', () => {
   assert(mill.events.some(e => e.id === 'Mill'));
   for (const u of F.AWAY) assert(mill.s.away[u.id] < u.max, u.n + ' is not maxed at the Mill');
 });
-test('a strong player takes about a month to get everything, each room longer than the last', () => {
+test('a strong player takes about a month and a half to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
   const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;
   const rooms = F.ROOMS.slice(1, F.BUYABLE).map(def => at(def.n));
@@ -3923,7 +4023,8 @@ test('a strong player takes about a month to get everything, each room longer th
   assert(rooms[0] < 3600, 'the Annex comes within the first hour');
   for (let k = 2; k < rooms.length; k++) assert(rooms[k] - rooms[k - 1] > rooms[k - 1] - rooms[k - 2], `waiting for the ${F.ROOMS[k + 1].n} should take longer than for the ${F.ROOMS[k].n}`);
   assert(at('rocketry') > 14 * DAY, 'rockets are a late-game good');
-  assert(at('all') > 24 * DAY && at('all') < 40 * DAY, 'everything in about a month, not ' + (at('all') / DAY).toFixed(1) + ' days');
+  // The Megaworks come after the last room and add a few days; the model doesn't count what heat cores and the 3×3s give back.
+  assert(at('all') > 24 * DAY && at('all') < 45 * DAY, 'everything in about a month and a half, not ' + (at('all') / DAY).toFixed(1) + ' days');
 });
 test('each pressure\'s demo line runs and earns, alone and with every pressure on', () => {
   const ALL = F.LEVELS.map(L => L.mech);

@@ -54,7 +54,7 @@ const PLAYER = {
 
 /* The building that makes each good. Blast furnaces and recyclers are second ways to make iron ingots. */
 const MAKER = {};
-for (const [k, m] of Object.entries(MACHINES)) if (m.out && k !== 'blast' && k !== 'recycler') MAKER[m.out] = k;
+for (const [k, m] of Object.entries(MACHINES)) if (m.out && !m.outs && k !== 'blast' && k !== 'recycler') MAKER[m.out] = k;
 const ORES = Object.keys(BUY_COST), KINDS = Object.keys(MACHINES), WASTE = ['slag', 'scrap'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const add = (o, k, n) => { o[k] = (o[k] || 0) + n; };
@@ -293,7 +293,10 @@ function pace(opts = {}) {
     }
     return have;
   }
-  const modelResearch = t => s.rooms.length > HANGAR || !t.machines.some(F.isCache);
+  // Caches are for a full floor: the model leaves them until after the Hangar. The Megaworks (the heat core and the
+  // fixed-port 3×3s) are the endgame: it leaves them until every room is bought.
+  const mega = t => t.machines.some(k => F.fixedPorts(k) || k === 'heatcore') || t.feature === 'heat2';
+  const modelResearch = t => mega(t) ? s.rooms.length >= F.BUYABLE : s.rooms.length > HANGAR || !t.machines.some(F.isCache);
   const pendingResearch = () => RESEARCH.filter(t =>
     modelResearch(t) &&
     F.live(s, t) && (t.room === undefined || s.rooms.length > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));

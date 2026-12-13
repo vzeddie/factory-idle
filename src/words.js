@@ -73,6 +73,7 @@ const DICT = {
     thruster: ['Thruster', 'Bonfire', 'Deadwood|Deadwood', 'Reef framework', 'Atmosphere'],
     avionics: ['Avionics|Avionics', 'Tea service', 'Parkland|Parkland', 'Reef refuge', 'Magnetic field'],
     rocket: ['Rocket', 'Harvest feast', 'Old-growth forest', 'Atoll', 'Rocky planet'],
+    catalyst: ['Catalyst', 'Sourdough starter', 'Root trainers|Root trainers', 'Sea urchin', 'CNO nuclei|CNO nuclei'],
   },
 
   /* ---------- machines ---------- */
@@ -115,6 +116,9 @@ const DICT = {
     thrusterworks: ['Thruster works|Thruster works', 'Bonfire yard', 'Log pile', 'Framework rig', 'Outgassing|Outgassing sites'],
     avionics: ['Avionics bay', 'Tea urn', 'Parkland planter', 'Refuge grid', 'Dynamo'],
     rocketyard: ['Rocket yard', 'Festival field', 'Forest reserve', 'Reef ring', 'Protoplanetary disk'],
+    arcfoundry: ['Arc foundry|Arc foundries', 'Bakehouse', 'Propagation house', 'Spawning hall', 'Globular cluster'],
+    reactor: ['Catalytic reactor', 'Still room', 'Glasshouse|Glasshouses', 'Coral lab', 'Subduction zone'],
+    digester: ['Scrap digester', 'Midden', 'Brash pile', 'Rubble field', 'Nebula|Nebulae'],
   },
 
   /* ---------- everything else you can build ---------- */
@@ -143,6 +147,7 @@ const DICT = {
     solar: ['Solar panel', 'Treadwheel', 'Cold frame', 'Aragonite bed', 'Pulsar'],
     fixer: ['Tool crib', 'Bell post', 'Ranger post', 'Dive ladder', 'Shepherd moon'],
     rebooter: ['Breaker cabinet', 'Water trough', 'Smudge pot', 'Dosing pump', 'Density wave'],
+    heatcore: ['Heat core', 'Hearth', 'Boiler house', 'Heat exchanger', 'Magnetar'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
@@ -244,6 +249,11 @@ const DICT = {
     negotiation: ['Negotiation', 'Haggling', 'Consultations', 'Public hearings', 'Fine tuning'],
     lobbying: ['Lobbying', 'Friends at the manor', 'Stakeholder forums', 'Marine councils', 'Multiverse'],
     sealed: ['Sealed lines', 'Cold stores', 'Root dips', 'Chilled flumes', 'Magic numbers'],
+    heat: ['Heat cores', 'Hearths', 'Boiler houses', 'Heat exchangers', 'Magnetars'],
+    arcworks: ['Arc foundries', 'Bakehouses', 'Propagation houses', 'Spawning halls', 'Globular clusters'],
+    catalysis: ['Catalysis', 'Sourdough', 'Root training', 'Urchin grazing', 'Catalytic burning'],
+    digestion: ['Scrap digesters', 'Middens', 'Brash piles', 'Rubble fields', 'Nebulae'],
+    heat2: ['Twin cores', 'Second hearths', 'Second boilers', 'Twin exchangers', 'Magnetar pairs'],
   },
 
   /* ---------- upgrades bought with research: [name, what a level gives] ---------- */
@@ -702,6 +712,7 @@ const FACTS = {
       thruster: ['Dead and dying wood is home to a large share of woodland species, from fungi to beetles: a dead tree can be as full of life as a living one.'],
       avionics: ['Trees grown in the open spread wide, low crowns, and old parks hold many of Britain’s oldest veteran trees.', 'Land use as well as biology.'],
       rocket: ['Old-growth forest has gone centuries without major disturbance: trees of every age, standing and fallen dead wood, and gaps where giants fell.', 'Game licence: no one can make one. It takes centuries, and cannot be planted.'],
+      catalyst: ['Root trainers are hinged plastic cells with ribs down their sides that steer roots straight down instead of circling, and nurseries reuse them for years.', 'A nursery tool, not a living plant.'],
     },
     machine: {
       blast: [null, 'Game licence: a mist bench gives off no wood chips.'],
@@ -757,6 +768,7 @@ const FACTS = {
       thruster: ['A reef’s framework is limestone laid down by generations of corals and coralline algae; the living corals are a thin skin over it.'],
       avionics: ['Reefs cooled by upwelling, shade or depth may shelter corals through marine heatwaves and reseed the reefs around them.', 'A planning idea, not biology alone.'],
       rocket: ['Darwin explained atolls in 1842: a reef round a sinking volcanic island becomes a barrier reef, then a ring once the island has gone.', 'Game licence: no one can make one. It takes a sinking volcano and hundreds of thousands of years.'],
+      catalyst: ['The long-spined sea urchin Diadema antillarum grazes algae off Caribbean reefs; after a disease killed most of them in 1983, seaweed overgrew many reefs.', 'Game licence: urchins graze; they do not help mount or fuse corals.'],
     },
     machine: {
       blast: [null, 'Game licence: a kreisel gives off no rubble.'],
@@ -814,6 +826,7 @@ const FACTS = {
       thruster: ['Earth’s early air had almost no free oxygen; it began to build up about 2.4 billion years ago, in the Great Oxidation Event.'],
       avionics: ['Earth’s magnetic field is driven by liquid iron moving in the outer core, and its poles have flipped many times, most recently about 780,000 years ago.'],
       rocket: ['The Solar System has four rocky planets, Mercury, Venus, Earth and Mars, all closer to the Sun than the asteroid belt.', 'Game licence: no one makes a planet. It takes tens of millions of years in a disk of dust and gas around a young star.'],
+      catalyst: ['In stars heavier than the Sun, carbon, nitrogen and oxygen nuclei act as catalysts in the CNO cycle, fusing hydrogen into helium and coming out as they went in.', 'Game licence: the CNO cycle gives back every catalyst nucleus; the game keeps nine in ten.'],
     },
     machine: {
       crucible: [null, 'Game licence: a neon-burning shell leaves no ejecta behind; a star throws its ejecta off when it explodes.'],

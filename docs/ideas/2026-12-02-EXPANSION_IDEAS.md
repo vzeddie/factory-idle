@@ -139,13 +139,22 @@ Big: roughly the size of the pollution or power levels each, plus art for 9 look
 
 ## Tasks (work package 9, after Charters; see 2026-12-02-AGENT_TASKS.md)
 
-- [ ] Ask the user the questions above, record the answers under "Decided"; pick which machines (suggested: Arc foundry, Catalytic reactor, Heat core).
-- [ ] Name sheet for those machines and any new goods (the catalyst) in every look; user review.
-- [ ] Engine: no `LEVELS` entry and no `mech` (the expansion is outside prestige); machines using `isBig`/`footSize`, `mixed`, `makes`, `BURNERS`; new code for the catalyst loop (and programmable recipe if chosen); research and milestones in the ordinary tables.
-- [ ] Pacing model taught to build them; `node tools/pacing.js` (the whole-game band as decided in question 2) and `--prestige N`.
-- [ ] Art for every look (big, animated, through `double()`).
-- [ ] Spec section, README, tests.
+- [x] Ask the user the questions above, record the answers under "Decided"; pick which machines (suggested: Arc foundry, Catalytic reactor, Heat core).
+- [x] Name sheet for those machines and any new goods (the catalyst) in every look; user review.
+- [x] Engine: no `LEVELS` entry and no `mech` (the expansion is outside prestige); machines using `isBig`/`footSize`, `mixed`, `makes`, `BURNERS`; new code for the catalyst loop (and programmable recipe if chosen); research and milestones in the ordinary tables.
+- [ ] Pacing model taught to build them (for now it researches them after the last room and leaves them unbuilt; the whole-game band is 45 days).
+- [x] Art for every look (big, animated, through `double()`).
+- [x] Spec section, README, tests.
 
 ## Decided
 
-(Filled in by the agent after asking.)
+Recorded 2026-12-13 from the conversation with the user.
+
+- **Machines:** the heat core, the Arc foundry, the Catalytic reactor and the Scrap digester. The programmable assembler and odd footprints (L, T) are left for later: odd shapes only if they beat regular buildings. The Megaproject is dropped (too like Charters). New rooms are tabled: late rooms cost too much.
+- **Heat core:** 2×2, burns flux, machines within 2 tiles of it run 50% faster; labs and sellers in its heat do worse (sellers pay 20% less, labs study 30% slower: first guesses). The marks must be obvious: an orange flame top left on boosted machines, an orange-red heat shimmer bottom left on dulled labs and sellers, beside the staff plus and minus. One per room; a research raises it to two.
+- **One good to a port:** any machine bigger than 6 tiles takes specific belts, one good per input port, configurable, never mixed. 2×2s keep mixed belts. The goods are set in the Retooling edge-map UI (item chips instead of arrows), free and with no research. (The user had been feeding the Drone hangar and Analytics lab mixed belts on every edge; the rule starts at the 3×3s.)
+- **Arc foundry:** its inputs are in fixed places, so turning it moves them and it can't be retooled; which input takes which ore is the player's choice, as is which output gives which product. Slag always leaves from the bottom-middle tile. It must be demonstrably better than separate iron, copper and steel chains.
+- **Scrap digester:** it needs lots of waste for its ores, since waste is plentiful.
+- **Catalyst:** a catalyst goes in each cycle and 9 in 10 come back out of their own port to loop round; built as a recipe property so other machines can use it later. Bought by purchaser.
+- **Pacing:** ignore the month ceiling this late in the game.
+- **Later idea (not built):** a pressure where each room has random charge stations and the player wires power from them to machines with a budget per station. Before that, the user chose a different new pressure, Vents (steam vents, pipes on floor tiles), to design next.

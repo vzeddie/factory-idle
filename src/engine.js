@@ -220,6 +220,8 @@ const ITEMS = {
   thruster:    I(2300, 'nozzle', '#ff7b3d'),
   avionics:    I(8800, 'avionics', '#5ce0a0'),
   rocket:      I(60000, 'rocket', '#f2f2f6'),
+  // Megaworks: a Catalytic reactor needs one for every cycle and gives most of them back (see `cat`).
+  catalyst:    I(6, 'pellet', '#5fd6b4'),
 };
 // Without purity in play (prestige 0), a good is worth its value times its markup: about what an average contract
 // for its stage of the game used to make it worth. Raw goods keep their value; the further up the chain, the more
@@ -253,7 +255,7 @@ const minPu = (s, t) => !s || pure(s) ? MACHINES[t].min : 0; // a machine's mini
 const BYPRODUCT = 0.6; // byproducts come out dirtier than what went in
 
 /* ---------- ore purchasers ---------- */
-const BUY_COST = { iron_ore: 25, copper_ore: 40, coal: 300, sand: 400, gold_ore: 7000, bauxite: 27000, lithium: 36000, titanium_ore: 500000, rare_earth: 600000 };
+const BUY_COST = { iron_ore: 25, copper_ore: 40, coal: 300, sand: 400, gold_ore: 7000, bauxite: 27000, lithium: 36000, titanium_ore: 500000, rare_earth: 600000, catalyst: 2000000 };
 const UPGRADE = [6, 25, 120, 600, 4000]; // contract upgrade prices, as multiples of the purchaser's base price
 const MAX_GRADE = UPGRADE.length;
 function purityRange(s, g) {
@@ -314,6 +316,15 @@ const MACHINES = {
   thrusterworks: M('assemble', 12000000, ['engine', 'titanium', 'fuel'], 'thruster', 12.6, { min: 70, q: { titanium: 2, fuel: 3 } }),
   avionics:  M('assemble', 40000000, ['computer', 'sensor', 'servo'], 'avionics', 14.3, { min: 70, q: { sensor: 2, servo: 2 } }),
   rocketyard: M('assemble', 130000000, ['frame', 'thruster', 'avionics', 'satellite'], 'rocket', 31.7, { min: 85, q: { frame: 4, thruster: 3 } }),
+  // Megaworks: 3×3 machines with ports on fixed edges (PORTS), one good to each port and several products, each out of
+  // its own port (`outs`: how many of each a cycle makes; `out` is the first). `kw`: power drawn, past the usual.
+  // The Arc foundry smelts and alloys in one: more from the same ore than smelters, crucibles and converters (a test
+  // holds it to that), and no belts between them. The Catalytic reactor etches circuits and chips at once, using up a
+  // catalyst each cycle and giving 9 in 10 back out of a port of their own (`cat`), to be looped back in. The Scrap
+  // digester eats refuse by the beltload and gives ores back.
+  arcfoundry: M('smelt', 40000000, ['iron_ore', 'copper_ore', 'coal'], 'iron_ingot', 4.5, { by: 'slag', q: { iron_ore: 12, copper_ore: 6, coal: 4 }, outs: { iron_ingot: 6, copper_ingot: 8, steel: 5 }, kw: 10 }),
+  reactor:   M('combine', 80000000, ['wire', 'glass', 'gold_ingot', 'catalyst'], 'circuit', 5.2, { min: 55, q: { wire: 6, glass: 3 }, outs: { circuit: 3, chip: 1 }, cat: 0.9, kw: 8 }),
+  digester:  M('smelt', 60000000, ['slag', 'scrap'], 'iron_ore', 2, { q: { slag: 12, scrap: 6 }, outs: { iron_ore: 3, copper_ore: 2, gold_ore: 1, rare_earth: 1 }, kw: 6 }),
 };
 for (const k in MACHINES) Words.named(MACHINES[k], 'machine', k, ['n']);
 const WASHABLE = it => own(BUY_COST, it); // anything a purchaser sells
@@ -322,7 +333,7 @@ const need = (rec, it) => (rec.q && rec.q[it]) || 1;
 /* How many of an input a machine stores: two cycles' worth, or for a mixed machine up to MIX_HOLD. */
 const MIX_HOLD = 10;
 const holdOf = (c, it) => Math.max(isMixed(c) ? MIX_HOLD : 0, 2 * need(MACHINES[c.t], it));
-const makes = rec => rec.makes || 1;
+const makes = rec => rec.outs ? rec.outs[rec.out] : rec.makes || 1;
 // [id, heading, the work as a noun, the work as a verb], all but the id from the dictionary
 const GROUPS = ['smelt', 'parts', 'combine', 'assemble'].map(id => Words.named([id], 'group', id, ['1', '2', '3']));
 const MACHINE_IDS = new Set(Object.keys(MACHINES)); // a Set: checked for every tile, every tick
@@ -480,7 +491,7 @@ const CACHE = { cache: 25, bigcache: 50 };
 const isCache = t => own(CACHE, t);
 const hasBigOutput = t => isBig(t) && (isMachine(t) || isCache(t));
 const FOOT = { cache: [2, 1], bigcache: [2, 2], motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2], bigsell: [2, 1], biglab: [2, 1],
-  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3] };
+  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3], arcfoundry: [3, 3], reactor: [3, 3], digester: [3, 3], heatcore: [2, 2] };
 const isBig = t => own(FOOT, t);
 const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
 /* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
@@ -511,8 +522,72 @@ function edgeAt(r, i, c, j, side) {
   }
   return null;
 }
-/* Retooling III: a big machine's input edges, one to as many as its recipe has goods; none chosen means every other edge. */
-const inAtOk = (t, a, out) => Array.isArray(a) && a.length >= 1 && a.length <= portsOf(t) && a.every(e => edgeOk(t, e)) && new Set(a.map(String)).size === a.length && !a.some(e => String(e) === String(out));
+/* ---------- ported machines: bigger than 6 tiles ---------- */
+// A machine of more than 6 tiles (the Rocket yard and the Megaworks 3×3s) takes one good on each input edge, set in its
+// inspector's edge map, never a mixed belt. The Rocket yard's edges are its usual ones (every edge but the output,
+// or those Retooling III leaves open); a Megaworks machine has fixed ports (PORTS: edges as if facing East, so
+// turning it turns them all). `by` sends its byproduct, `cat` its catalyst in and out. Setting a port's good is free.
+const ported = t => isMachine(t) && own(FOOT, t) && FOOT[t][0] * FOOT[t][1] > 6;
+const PORTS = {
+  arcfoundry: { in: [[0, 0, 3], [0, 1, 3], [0, 2, 3]], out: [[2, 0, 1], [2, 1, 1], [2, 2, 1]], by: [1, 2, 2] },
+  reactor: { in: [[0, 0, 3], [0, 1, 3], [0, 2, 3]], out: [[2, 1, 1], [2, 2, 1]], cat: [[0, 0, 0], [2, 0, 0]] },
+  digester: { in: [[0, 0, 3], [0, 1, 3], [0, 2, 3], [1, 0, 0]], out: [[2, 0, 1], [2, 1, 1], [2, 2, 1], [1, 2, 2]] },
+};
+const fixedPorts = t => own(PORTS, t);
+const key = e => String(e);
+/* Every outside edge of a big building of kind t, as if facing East, in a fixed order. */
+const edgesOf = t => { const [w, h] = FOOT[t], out = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 4; k++) if (edgeOk(t, [x, y, k])) out.push([x, y, k]); return out; };
+/* A ported machine's input edges, in order: its fixed ports, or every open edge but the output; a catalyst port last. */
+function inPorts(c) {
+  const P = PORTS[c.t];
+  if (P) return P.cat ? P.in.concat([P.cat[0]]) : P.in;
+  const out = key(outEdge(c)), open = c.inAt ? new Set(c.inAt.map(key)) : null;
+  return edgesOf(c.t).filter(e => key(e) !== out && (!open || open.has(key(e))));
+}
+const outPorts = c => PORTS[c.t] ? PORTS[c.t].out : [outEdge(c)];
+const setGoods = rec => rec.in.filter(x => x !== 'catalyst'); // the goods a player assigns to input ports
+const products = rec => rec.outs ? Object.keys(rec.outs) : [rec.out];
+/* The good each edge takes (or gives): `chosen`, what the player set (c.eg or c.og, by edge), then the rest in turn so
+   that every good has an edge; if what was set leaves a good with none, the last doubled-up edges give way. */
+function spread(edges, goods, chosen) {
+  const got = edges.map(e => chosen && goods.includes(chosen[key(e)]) ? chosen[key(e)] : null);
+  const missing = () => goods.filter(g => !got.includes(g));
+  let turn = 0;
+  for (let n = 0; n < got.length; n++) if (!got[n]) got[n] = missing()[0] || goods[turn++ % goods.length];
+  for (let n = got.length - 1; n >= 0 && missing().length; n--) if (got.filter(g => g === got[n]).length > 1) got[n] = missing()[0];
+  return got;
+}
+function inGoods(c) {
+  const rec = MACHINES[c.t], edges = inPorts(c), cat = PORTS[c.t] && PORTS[c.t].cat;
+  const goods = spread(cat ? edges.slice(0, -1) : edges, setGoods(rec), c.eg);
+  return cat ? goods.concat(['catalyst']) : goods;
+}
+const outGoods = c => spread(outPorts(c), products(MACHINES[c.t]), c.og);
+/* Does the ported machine c take good it at input port n (a landing's `from` of -2 - n)? */
+const portOk = (c, from, it) => from > -2 || !ported(c.t) || inGoods(c)[-2 - from] === it;
+/* Inspector: tap a port of a ported machine to move it on to the next good. Each good keeps at least one port, so a
+   good leaving its last port swaps with one that had the good arriving. A catalyst or byproduct port can't change. */
+function setPortGood(s, r, i, j, side) {
+  i = anchorOf(s.rooms[r], i);
+  const c = s.rooms[r][i];
+  if (!c || !ported(c.t)) return no('Only a machine bigger than six tiles has ports to set');
+  const e = edgeAt(r, i, c, j, side);
+  if (!e) return no('Not an outside edge');
+  const ins = inPorts(c), outs = outPorts(c), rec = MACHINES[c.t];
+  let edges, goods, list, field, n = ins.findIndex(x => key(x) === key(e));
+  if (n >= 0 && (!PORTS[c.t] || !PORTS[c.t].cat || n < ins.length - 1)) { edges = ins; goods = inGoods(c); list = setGoods(rec); field = 'eg'; }
+  else if ((n = outs.findIndex(x => key(x) === key(e))) >= 0) { edges = outs; goods = outGoods(c); list = products(rec); field = 'og'; }
+  else return no('That port can’t change');
+  if (list.length < 2) return no('It has only one good for that');
+  const was = goods[n], next = list[(list.indexOf(was) + 1) % list.length];
+  if (goods.filter(g => g === was).length === 1) { const k = goods.indexOf(next); goods[k] = was; } // a swap: nothing loses its port
+  goods[n] = next;
+  c[field] = Object.fromEntries(edges.map((x, k) => [key(x), goods[k]]).filter(([, g]) => g !== 'catalyst'));
+  return { ok: true };
+}
+/* Retooling III: a big machine's input edges, one to as many as its recipe has goods; none chosen means every other edge.
+   A ported machine needs at least one edge for each good instead, and may keep any number more. */
+const inAtOk = (t, a, out) => Array.isArray(a) && a.length >= (ported(t) ? MACHINES[t].in.length : 1) && (ported(t) || a.length <= portsOf(t)) && a.every(e => edgeOk(t, e)) && new Set(a.map(String)).size === a.length && !a.some(e => String(e) === String(out));
 const anchorOf = (cells, j) => j >= 0 && cells[j] && cells[j].t === 'sub' ? cells[j].at : j;
 const partOf = (cells, k, a) => k >= 0 && (k === a || (!!cells[k] && cells[k].t === 'sub' && cells[k].at === a));
 /* What side `side` of tile j is for the big building at a: 'out', 'in', or null for an edge inside it. */
@@ -520,6 +595,10 @@ function portAt(cells, r, a, j, side) {
   const c = cells[a];
   if (partOf(cells, nb(r, j, side), a)) return null;
   if ((c.t === 'bigsell' || c.t === 'biglab') && (side & 1) === (c.d & 1)) return null; // only its two long sides are open
+  if (fixedPorts(c.t)) { // only its ports are open: goods in, products, byproduct and catalyst out
+    const e = edgeAt(r, a, c, j, side), k = e && key(e), P = PORTS[c.t];
+    return !e ? null : inPorts(c).some(x => key(x) === k) ? 'in' : P.out.concat(P.by ? [P.by] : [], P.cat ? [P.cat[1]] : []).some(x => key(x) === k) ? 'out' : 'closed';
+  }
   if (hasBigOutput(c.t) && side === outSide(c) && j === outTile(r, a, c)) return 'out';
   return c.inAt && !c.inAt.some(e => edgeTile(r, a, c, e) === j && edgeSide(c, e) === side) ? 'closed' : 'in';
 }
@@ -530,6 +609,13 @@ function footPorts(cells, r, a) {
     if (nb(r, j, side) < 0) continue;
     const kind = portAt(cells, r, a, j, side);
     if (kind) list.push({ j, side, kind });
+  }
+  if (ported(c.t)) { // and the good each port of a ported machine takes or gives
+    const at = e => list.find(p => p.j === edgeTile(r, a, c, e) && p.side === edgeSide(c, e)), P = PORTS[c.t];
+    inPorts(c).forEach((e, n) => { const p = at(e); if (p) p.it = inGoods(c)[n]; });
+    outPorts(c).forEach((e, n) => { const p = at(e); if (p) p.it = outGoods(c)[n]; });
+    if (P && P.by) { const p = at(P.by); if (p) { p.it = MACHINES[c.t].by; p.fixed = true; } }
+    if (P && P.cat) for (const e of P.cat) { const p = at(e); if (p) { p.it = 'catalyst'; p.fixed = true; } }
   }
   return list;
 }
@@ -564,6 +650,7 @@ function outsAt(cells, r, j) {
   if (!c) return [];
   if (c.t === 'sub' || isBig(c.t)) {
     const a = anchorOf(cells, j), m = cells[a];
+    if (m && fixedPorts(m.t)) return SIDES.filter(side => portAt(cells, r, a, j, side) === 'out');
     return m && hasBigOutput(m.t) && outTile(r, a, m) === j ? [outSide(m)] : [];
   }
   return outDirs(c);
@@ -601,6 +688,7 @@ const BUILD = {
   solar: { cost: 300, mech: 'power' },
   fixer: { cost: 2500 }, // clears jams in its reach (see FIXER)
   rebooter: { cost: 2500, mech: 'power' }, // restarts tripped machines in its reach (see FIXER and TRIP)
+  heatcore: { cost: 20000000 }, // 2×2: burns flux to speed up machines near it, and slows labs and sellers there (see HEAT)
 };
 for (const k in BUILD) Words.named(BUILD[k], 'build', k, ['n']);
 for (const k in MACHINES) BUILD[k] = Words.named(Object.assign({ cost: MACHINES[k].cost }, MACHINES[k].mech ? { mech: MACHINES[k].mech } : {}), 'machine', k, ['n']);
@@ -675,6 +763,12 @@ const RESEARCH = [
   T('avionics', 480000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
   T('rocketry', 800000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
   T('retool3', 400000000, ['retool2', 'rocketry'], [['make', '*', 10000000]], { feature: 'retool3' }), // very late: choose a big machine's input edges
+  // Megaworks: the heat core, and the 3×3 machines that take one good to a port (see PORTS).
+  T('heat', 60000000, ['fluxing', 'precision'], [['make', 'flux', 5000]], { machines: ['heatcore'] }),
+  T('arcworks', 150000000, ['titanium', 'beams'], [['make', 'steel', 20000]], { machines: ['arcfoundry'] }),
+  T('catalysis', 250000000, ['arcworks', 'orbital'], [['study', 'chip', 200]], { ores: ['catalyst'], machines: ['reactor'] }),
+  T('digestion', 350000000, ['arcworks', 'recycling'], [['make', 'slag', 100000]], { machines: ['digester'] }),
+  T('heat2', 500000000, ['heat', 'arcworks'], [['make', '*', 5000000]], { feature: 'heat2' }), // a second heat core in each room
   T('finetune', 640000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
   T('talentnetwork', 8000000, [], [['seat', '*', FREE_SEATS + PAID_SEATS]], { feature: 'talentnetwork' }),
   // More seats than money buys (see SEAT_CAPS).
@@ -1222,6 +1316,8 @@ function newCell(t, d, extra) {
   if (isMachine(t)) Object.assign(c, { inv: {}, out: [], by: [], n: 0, cur: 0, side: 1, p: null, acc: 0, u: 0, w: 0 });
   if (isMachine(t) && MACHINES[t].wash) Object.assign(c, { outIt: [], curIt: null }); // which ore each finished one is
   if (isMachine(t) && MACHINES[t].mixed) c.pass = []; // [item, purity] passing straight through
+  if (isMachine(t) && MACHINES[t].outs) c.po = {}; // each product's finished goods, waiting at its own port
+  if (isMachine(t) && MACHINES[t].cat) Object.assign(c, { cq: [], ca: 0 }); // catalyst waiting to go back out, and the share owed
   if (isDoor(t)) c.ins = [c.d];
   if (own(BURNERS, t)) Object.assign(c, { fx: 0, burn: 0 }); // fuel waiting, and seconds left on the one burning
   if (t === 'depot') c.fq = []; // which goods are waiting, in order; `fi` is the one burning
@@ -1683,6 +1779,7 @@ function place(s, r, i, spec) {
     if (at < 0 || at >= s.rooms[to].length || s.rooms[to][at]) return no('No free tile there');
     Object.assign(extra, { to, at });
   }
+  if (t === 'heatcore' && heatIn(s, r) >= heatCap(s)) return no(heatCap(s) > 1 ? 'Two {build:heatcore/sl} to a {room} at most' : 'One {build:heatcore/l} to a {room}');
   let tiles = null;
   if (isBig(t)) {
     tiles = fits(cells, r, i, t, spec.d || 0);
@@ -1832,6 +1929,7 @@ function setOut(s, r, i, j, side) {
   i = anchorOf(s.rooms[r], i);
   const c = s.rooms[r][i];
   if (!c || !hasBigOutput(c.t)) return no('This building has no output edge to move');
+  if (fixedPorts(c.t)) return no('Its ports are fixed: turn it to move them');
   if (!feature(s, 'retool2')) return no('Needs {research:retool2}');
   const e = edgeAt(r, i, c, j, side);
   if (!e) return no('Not an outside edge');
@@ -1847,14 +1945,17 @@ function setIn(s, r, i, j, side) {
   i = anchorOf(s.rooms[r], i);
   const c = s.rooms[r][i];
   if (!c || !hasBigOutput(c.t)) return no('This building has no input edges to choose');
+  if (fixedPorts(c.t)) return no('Its ports are fixed: turn it to move them');
   const research = isCache(c.t) ? 'retool2' : 'retool3';
   if (!feature(s, research)) return no(`Needs {research:${research}}`);
   const e = edgeAt(r, i, c, j, side);
   if (!e) return no('Not an outside edge');
   if (String(e) === String(outEdge(c))) return no('That is the output');
   const open = (c.inAt || []).map(String).includes(String(e));
-  const next = !c.inAt ? [e] : open ? c.inAt.filter(x => String(x) !== String(e)) : c.inAt.concat([e]);
-  if (next.length > portsOf(c.t)) return no(`Up to ${portsOf(c.t)} edges: close one first`);
+  const all = !c.inAt && ported(c.t) ? inPorts(c) : null; // a ported machine starts with every edge open: the first tap closes one
+  const next = all ? all.filter(x => String(x) !== String(e)) : !c.inAt ? [e] : open ? c.inAt.filter(x => String(x) !== String(e)) : c.inAt.concat([e]);
+  if (ported(c.t) && next.length < MACHINES[c.t].in.length) return no(`It needs an edge for each of its ${MACHINES[c.t].in.length} goods`);
+  if (!ported(c.t) && next.length > portsOf(c.t)) return no(`Up to ${portsOf(c.t)} edges: close one first`);
   const bad = payRetool(s, c);
   if (bad) return bad;
   if (next.length) c.inAt = next; else delete c.inAt;
@@ -1922,6 +2023,7 @@ function move(s, r, i, r2, i2) {
   if (isBig(c.t)) {
     const tiles = fits(s.rooms[r2], r2, i2, c.t, c.d, r === r2 ? i : undefined);
     if (!tiles) return no('Not enough room there');
+    if (c.t === 'heatcore' && r2 !== r && heatIn(s, r2) >= heatCap(s)) return no('That {room} has all the {build:heatcore/sl} it can take');
     if (r !== r2 && isCache(c.t)) {
       const cost = price(s, c.t, null, r2), due = cost - refundOf(s, c);
       if (s.money < due) return no('Need ' + Words.cash(due));
@@ -1989,7 +2091,7 @@ function turn(s, r, i) {
 /* ---------- areas and blueprints ---------- */
 // An area is the rectangle x0..x1, y0..y1 (inclusive) of one room. A building belongs to it when its top-left
 // tile does. A blueprint is { w, h, cells: [{ dx, dy, t, d, ...settings }] }: buildings only, never staff or lifts.
-const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'smart', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'inAt', 'spill']; // settings a blueprint carries
+const KEEP = ['side', 'ore', 'min', 'mode', 'item', 'prio', 'smart', 'op', 'ins', 'outs', 'inRel', 'bySide', 'outAt', 'inAt', 'spill', 'eg', 'og']; // settings a blueprint carries
 function inArea(s, r, a) {
   const W = ROOMS[r].w, out = [];
   s.rooms[r].forEach((c, i) => {
@@ -2081,6 +2183,7 @@ function stamp(s, r, x, y, bp) {
   const use = usableBp(s, bp);
   if (!use.cells.length) return no('Nothing in it is unlocked yet');
   if (stampClash(s, r, x, y, bp).length) return no('Something is in the way');
+  if (heatIn(s, r) + use.cells.filter(e => e.t === 'heatcore').length > heatCap(s)) return no('Too many {build:heatcore/sl} for this {room}');
   const cost = stampCost(s, bp, r);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
   const W = ROOMS[r].w;
@@ -2149,7 +2252,7 @@ function shift(s, r, a, d) {
 /* ---------- undo ---------- */
 // An undo puts back the tiles one edit changed and the money it cost or refunded: never the time since.
 // A tile's layout is the building and its settings; goods on it and its progress don't count as a change.
-const VOLATILE = new Set(['q', 'cool', 'lanes', 'laneTraffic', 'inv', 'out', 'by', 'pass', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
+const VOLATILE = new Set(['q', 'cool', 'lanes', 'laneTraffic', 'inv', 'out', 'by', 'pass', 'po', 'cq', 'ca', 'mp', 'm4', 'outIt', 'p', 'cur', 'curIt', 'n', 'acc', 'u', 'w', 'm', 'm2', 'm3', 'rr',
   'jam', 'clogged', 'halt', 'stopped', 'why', 'hun', 'starved', 'rej', 'rejPu', 'rejIt', 'odd', 'oddIt', 'oddAt', 'full', 'fullIt', 'job', 'look', 'trip', 'sent', 'flow', 'last', 'sm', 'sa', 'fx', 'fq', 'fi', 'burn', 'pk', 'pa', 'wr', 'rl']);
 const layoutSig = c => !c ? '' : JSON.stringify(Object.keys(c).filter(k => !VOLATILE.has(k)).sort().map(k => [k, c[k]]));
 const undoCap = s => 5 + (feature(s, 'undo2') ? 5 : 0) + (feature(s, 'undo3') ? 5 : 0);
@@ -2309,7 +2412,15 @@ const BURNERS = {
   generator: { fuel: 'coal', every: 4, hold: 4, reach: 0 },
   gen3: { fuel: 'cell', every: 20, hold: 4, reach: 0 },
   depot: { fuel: null, every: 10, hold: 4, reach: 2 }, // burns any Shape good (REPAIR)
+  heatcore: { fuel: 'flux', every: 5, hold: 4, reach: 4 }, // reach 4 from each of its four tiles: two tiles round it
 };
+/* The heat core: while it burns, machines in its reach run `speed` times as fast, sellers there pay `sell` of the price
+   and labs there study at `rp`. It makes `smog` a second. One to a room, two after Twin cores. */
+const HEAT = { speed: 1.5, sell: 0.8, rp: 0.7, smog: 4, cap: 1, cap2: 2 };
+const heatCap = s => feature(s, 'heat2') ? HEAT.cap2 : HEAT.cap;
+const heatIn = (s, r) => s.rooms[r].filter(c => c && c.t === 'heatcore').length;
+/* Is the building at anchor j in room r in reach of a burning heat core? `cover` is coverOf(s, 'heatcore'). */
+const heated = (cells, cover, j) => !!cover && !!cover.get(j) && cover.get(j).some(k => burning(cells[k]));
 const SCRUB = BURNERS.scrubber;
 /* Scrubbers in three tiers. Tier 1 is there from the start of every run with pollution on and burns coal (such a run
    starts with one coal purchaser to feed it, see coalStart); tier 2 comes with Scrubbing and tier 3 later, both burning
@@ -2352,9 +2463,9 @@ function coverOf(s, t) {
     const cover = new Map();
     cells.forEach((c, i) => {
       if (!c || !ok(c.t)) return;
-      for (const k of reachCells(r, i, reachOf(s, c.t))) {
+      for (const k of tilesOf(r, i, c).flatMap(x => reachCells(r, x, reachOf(s, c.t)))) { // a big burner reaches from every tile
         const j = anchorOf(cells, k);
-        if (j < 0 || !cells[j] || isFixed(cells[j])) continue;
+        if (j < 0 || j === i || !cells[j] || isFixed(cells[j])) continue;
         if (!cover.has(j)) cover.set(j, []);
         if (!cover.get(j).includes(i)) cover.get(j).push(i);
       }
@@ -2443,7 +2554,7 @@ function mains(s, R = roomsOf(s)) { // a Grid boss on staff raises their room's
   return n * POWER.mains * (1 + (s.mile.redline ? REDLINE.mains : 0)); // Red Lining's bonus, read here rather than through bonuses(), which is slow for every tick
 }
 /* What a building draws (kW) while it works, before research. */
-const drawOf = t => isMachine(t) ? POWER.run[MACHINES[t].group] : t === 'buyer' ? POWER.buy : isScrubber(t) ? SCRUBBERS[t].kw : own(BURNERS, t) && !isPlant(t) ? POWER.burner : 0;
+const drawOf = t => isMachine(t) ? MACHINES[t].kw || POWER.run[MACHINES[t].group] : t === 'buyer' ? POWER.buy : isScrubber(t) ? SCRUBBERS[t].kw : own(BURNERS, t) && !isPlant(t) ? POWER.burner : 0;
 const supplied = (s, R) => (mains(s, R) + s.pw.gen) * (1 + charterSum(s, 'gen')); // a charter's power budget
 /* The share of full speed everything that draws power runs at: 1 unless demand passes supply. */
 const voltage = (s, R) => mech(s, 'power') && s.pw.use > 0 ? Math.min(1, supplied(s, R) / s.pw.use) : 1;
@@ -2499,7 +2610,7 @@ const CHARTER = { term: 3 * 3600, grace: 3 * 3600, penalty: 0.5, lens: [2, 6], r
 const SPEC = { all: [0.7, 1.3], group: [1, 2], one: [2, 3.5], staff: [5, 10] };
 // The group whose machines make each good, for clauses on "goods from smelting" and so on.
 const MADE = {};
-for (const t in MACHINES) { const out = MACHINES[t].out; if (out && !MADE[out]) MADE[out] = MACHINES[t].group; }
+for (const t in MACHINES) { const out = MACHINES[t].out; if (out && !MADE[out] && !own(BUY_COST, out)) MADE[out] = MACHINES[t].group; } // ore from a digester is still bought ore
 const groupsOpen = s => GROUPS.map(g => g[0]).filter(g => Object.keys(MACHINES).some(t => MACHINES[t].group === g && unlocked(s, t)));
 const goodsOpen = s => Object.keys(MADE).filter(it => seen(s, it));
 const madeOpen = s => [...new Set(goodsOpen(s).map(it => MADE[it]))];
@@ -2940,7 +3051,7 @@ function efficiency(cells) {
 }
 
 /* Would this machine take the item here, purity aside? */
-const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && !(c.inv[it] && c.inv[it].length >= holdOf(c, it));
+const wants = (c, from, it) => isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && portOk(c, from, it) && !(c.inv[it] && c.inv[it].length >= holdOf(c, it));
 /* Would a machine set to spill take this good only to pass it straight on? */
 const spills = (c, from, it) => !!c.spill && canSpill(c) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && c.pass.length < 2;
 const washerOre = c => Object.keys(c.inv).find(k => WASHABLE(k) && c.inv[k].length);
@@ -2967,7 +3078,7 @@ function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether p
     case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
     case 'center': return REPORTS.includes(it);
-    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return fuelOk(c.t, it) && c.fx < BURNERS[c.t].hold;
+    case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': case 'heatcore': return fuelOk(c.t, it) && c.fx < BURNERS[c.t].hold;
     default: return (wants(c, from, it) || spills(c, from, it)) && pu + slack >= minPu(s, c.t);
   }
 }
@@ -2986,6 +3097,7 @@ function offering(c, d, tick) {
   if (c.t === 'sorter') return ready(c.q[0]) && d === (sortsAhead(c, c.q[0].i, c.q[0].pu) ? c.d : sideDir(c));
   if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
   if (!isMachine(c.t)) return false;
+  if (fixedPorts(c.t)) return c.m !== tick && (Object.values(c.po || {}).some(q => q.length) || c.by.length > 0 || (c.cq || []).length > 0); // which port it is was settled by outsAt
   if (byDir(c) === d) return (c.by.length > 0 && c.m2 !== tick) || (!!c.pass && c.pass.length > 0 && c.m3 !== tick);
   return outSide(c) === d && c.out.length > 0 && c.m !== tick;
 }
@@ -3035,7 +3147,12 @@ function landing(cells, r, i, d) {
   const k = nb(r, i, d);
   if (k < 0) return null;
   const j = anchorOf(cells, k), c = cells[j];
-  if (c && isBig(c.t)) return portAt(cells, r, j, k, opp(d)) === 'in' ? { j, from: -1 } : null;
+  if (c && isBig(c.t)) {
+    if (portAt(cells, r, j, k, opp(d)) !== 'in') return null;
+    if (!ported(c.t)) return { j, from: -1 };
+    const e = edgeAt(r, j, c, k, opp(d)), n = inPorts(c).findIndex(x => key(x) === key(e));
+    return { j, from: -2 - n }; // which port: its good is checked by portOk
+  }
   return { j, from: opp(d) };
 }
 /* The sides the splitter at i tries for its front good, in order. A priority side comes first and the rest take
@@ -3072,7 +3189,7 @@ function accepts(c, from, it, pu, s, slack = 0) {
     case 'cache': case 'bigcache': case 'lift': case 'bigsell': case 'biglab': return true;
     case 'center': return REPORTS.includes(it);
     case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': return fuelOk(c.t, it);
-    default: return isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && pu + slack >= minPu(s, c.t);
+    default: return isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && portOk(c, from, it) && pu + slack >= minPu(s, c.t);
   }
 }
 /* Is good g, waiting to leave tile i by side d, held up by something that has stopped, rather than by a line that
@@ -3119,8 +3236,9 @@ function conditions(s, mods = computeMods(s)) {
 function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, ...CONDITION_COUNTS() };
-  sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); };
-  sim.depots = coverOf(s, 'depot');
+  sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore'); };
+  sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore');
+  const hot = (r, j) => heated(s.rooms[r], sim.heat[r], j);
   const repaired = (r, j) => repairOf(s.rooms[r], sim.depots[r] && sim.depots[r].get(j)); // the tier of good repairing it, or 0
   // Power drawn (kW) by a working building, and made by a generator or panel, this tick; each keeps its own reading.
   function draw(r, j, kw) {
@@ -3209,7 +3327,7 @@ function createSim(s) {
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT, slotsOf(s)); break;
       case 'cache': case 'bigcache': g.f = 0; g.p = 1; c.q.push(g); break;
       case 'seller': case 'bigsell': {
-        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1) * rustCut(sim, pu), cut = v * sim.share, wage = (v - cut) * sim.pay;
+        const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1) * rustCut(sim, pu) * (hot(r, j) ? HEAT.sell : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
         s.money += v - cut - wage; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
         if (wage) { s.spent.wages = (s.spent.wages || 0) + wage; sim.wages += wage; } // staff take their share after the levy
         if (sim.pure) { sim.puSum += pu; sim.puN++; }
@@ -3224,12 +3342,12 @@ function createSim(s) {
         break;
       }
       case 'lab': case 'center': case 'biglab': {
-        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : c.t === 'biglab' ? BULK : 1) * rustCut(sim, pu);
+        const v = labValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'center' ? CENTER_RP : c.t === 'biglab' ? BULK : 1) * rustCut(sim, pu) * (hot(r, j) ? HEAT.rp : 1);
         s.rp += v; s.rpEarned += v; sim.rp += v; bump(sim.rpBy, it, v); bump(s.study, it);
         if (WASTE_ITEMS.includes(it)) emit(r, j, SMOG.dump);
         break;
       }
-      case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': c.fx++; if (c.fq) c.fq.push(it); break;
+      case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': case 'heatcore': c.fx++; if (c.fq) c.fq.push(it); break;
       default:
         if (c.spill && c.inv[it] && c.inv[it].length >= holdOf(c, it)) c.pass.push([it, pu]); // no room: on it goes
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
@@ -3257,9 +3375,9 @@ function createSim(s) {
         const k = nb(r, j, side);
         if (k < 0) continue;
         let t = cells[k];
-        if (t && (t.t === 'sub' || isBig(t.t))) { // a big building offers only from its output tile
+        if (t && (t.t === 'sub' || isBig(t.t))) { // a big building offers only from its output tiles
           const a = anchorOf(cells, k), m = cells[a];
-          t = m && hasBigOutput(m.t) && outTile(r, a, m) === k ? m : null;
+          t = m && outsAt(cells, r, k).includes(opp(side)) ? m : null;
         }
         if (!offering(t, opp(side), s.tick)) continue;
         if (t.t === 'split' && !splitLinks(s.rooms[r], r, k).outs.includes(opp(side))) continue;
@@ -3357,7 +3475,7 @@ function createSim(s) {
         } else if (isMachine(c.t)) {
           const rec = MACHINES[c.t];
           const refine = sim.pure && m ? Math.round(m.refine * PURITY_POINTS) : 0; // a Refiner in reach adds points, a Sloppy one takes them
-          const ready = () => c.out.length < 2 && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length >= need(rec, x)) && (!rec.wash || !!washerOre(c)) && (!isBig(c.t) || !unfedEdges(s.rooms[r], r, i));
+          const ready = () => (rec.outs ? Object.entries(rec.outs).every(([x, n]) => !c.po[x] || c.po[x].length < 2 * n) && (!rec.cat || c.cq.length < 2) : c.out.length < 2) && c.by.length < 2 && rec.in.every(x => c.inv[x] && c.inv[x].length >= need(rec, x)) && (!rec.wash || !!washerOre(c)) && (!isBig(c.t) || !unfedEdges(s.rooms[r], r, i));
           const start = p => { // what comes out is as pure as the average of what went in
             if (rec.wash) { // a washer passes the ore on, cleaner: the flux is used up, not averaged in
               const k = washerOre(c); c.inv.flux.shift();
@@ -3375,15 +3493,17 @@ function createSim(s) {
             c.wr = Math.max(0, Math.min(1, w + DT * ((busy ? wearRate(c.t, c.op) : 0) - w * fixRate(repaired(r, i)))));
           }
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * opOf(c).speed * sim.volt * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
+            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * opOf(c).speed * sim.volt * (hot(r, i) ? HEAT.speed : 1) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
             c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT); draw(r, i, drawOf(c.t));
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
-              for (let k = makes(rec); k > 0; k--) c.out.push(c.cur);
+              if (rec.outs) for (const [x, n] of Object.entries(rec.outs)) { const q = c.po[x] || (c.po[x] = []); for (let k = n; k > 0; k--) q.push(c.cur); bump(s.made, x, n); }
+              else for (let k = makes(rec); k > 0; k--) c.out.push(c.cur);
+              if (rec.cat) { c.ca += rec.cat; while (c.ca >= 1 - EPS) { c.ca -= 1; c.cq.push(c.cur); } } // most of the catalyst comes back
               bump(s.runs, c.t);
-              if (rec.out) bump(s.made, rec.out, makes(rec)); else c.outIt.push(c.curIt);
+              if (rec.outs) { /* counted above */ } else if (rec.out) bump(s.made, rec.out, makes(rec)); else c.outIt.push(c.curIt);
               c.acc += m ? m.yield : 0;
-              if (c.acc >= 1) { c.acc -= 1; c.out.push(c.cur); if (!rec.out) c.outIt.push(c.curIt); }
+              if (c.acc >= 1) { c.acc -= 1; if (rec.outs) c.po[rec.out].push(c.cur); else c.out.push(c.cur); if (!rec.out) c.outIt.push(c.curIt); }
               if (rec.by && opOf(c).by) { // Overdrive counts two cycles toward each byproduct
                 c.n += opOf(c).by;
                 while (c.n >= rec.every) { c.n -= rec.every; c.by.push(sim.pure ? Math.round(c.cur * BYPRODUCT) : c.cur); bump(s.made, rec.by); }
@@ -3396,11 +3516,14 @@ function createSim(s) {
           if (c.out.length) src.push(r, i, 0);
           if (c.by.length) src.push(r, i, 1);
           if (c.pass && c.pass.length) src.push(r, i, 2);
+          if (c.cq && c.cq.length) src.push(r, i, 3);
+          if (c.po) outGoods(c).forEach((x, n) => { if (c.po[x] && c.po[x].length) src.push(r, i, 10 + n); }); // each product from its own port
         } else if (own(BURNERS, c.t)) { // burns one at a time: a scrubber cuts smog in reach, a plant makes power
           if (c.burn > 0) c.burn = Math.max(0, c.burn - DT);
           if (c.burn <= 0 && c.fx > 0) { c.fx--; if (c.fq) c.fi = c.fq.shift() || c.fi; c.burn += burnTime(s, c.t); bump(s.runs, c.t); }
           if (c.burn > 0 && isPlant(c.t)) { supply(r, i, plantKw(s, c.t, bundleOf(s, r, i))); emit(r, i, PLANTS[c.t].smog * DT); }
           else if (c.burn > 0) draw(r, i, drawOf(c.t));
+          if (c.burn > 0 && c.t === 'heatcore') emit(r, i, HEAT.smog * DT);
         } else if (c.t === 'solar') { supply(r, i, POWER.solar);
         } else if (c.t === 'fixer' || c.t === 'rebooter') { fixerStep(r, i, c);
         } else if (c.t === 'bridge') {
@@ -3431,6 +3554,16 @@ function createSim(s) {
         let ok = false;
         if (c.t === 'buyer') {
           if (c.out.length && c.m !== tick && push(r, i, c.d, c.ore, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
+        } else if (isMachine(c.t) && k >= 10) { // a product of a Megaworks machine, out of its own port
+          const e = outPorts(c)[k - 10], x = outGoods(c)[k - 10], q = c.po[x];
+          c.mp = c.mp || [];
+          if (q.length && c.mp[k - 10] !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), x, q[0], 0)) { q.shift(); c.mp[k - 10] = tick; ok = true; }
+        } else if (isMachine(c.t) && k === 3) { // catalyst going back out
+          const e = PORTS[c.t].cat[1];
+          if (c.cq.length && c.m4 !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), 'catalyst', c.cq[0], 0)) { c.cq.shift(); c.m4 = tick; ok = true; }
+        } else if (isMachine(c.t) && k === 1 && fixedPorts(c.t)) { // a byproduct out of its fixed port
+          const e = PORTS[c.t].by;
+          if (c.by.length && c.m2 !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
         } else if (isMachine(c.t) && k === 2) {
           const g = c.pass[0];
           if (g && c.m3 !== tick && push(r, i, byDir(c), g[0], g[1], 0)) { c.pass.shift(); c.m3 = tick; ok = true; }
@@ -3793,6 +3926,10 @@ function revive(raw) {
       if (c.free !== undefined && !(c.t === 'buyer' && c.free === 1)) delete c.free;
       if (c.sm !== undefined && !Number.isFinite(c.sm)) delete c.sm;
       delete c.sa;
+      const rec = isMachine(c.t) && MACHINES[c.t], goodQ = q => Array.isArray(q) && q.length <= 64 && q.every(x => int(x, 100));
+      if (rec && rec.outs && !(c.po && typeof c.po === 'object' && Object.entries(c.po).every(([k, q]) => own(rec.outs, k) && goodQ(q)))) c.po = {}; // products waiting at their ports
+      if (rec && rec.cat && !(goodQ(c.cq) && Number.isFinite(c.ca) && c.ca >= 0 && c.ca < 1)) Object.assign(c, { cq: [], ca: 0 }); // catalysts on their way back
+      for (const f of ['eg', 'og']) if (c[f] !== undefined && !(ported(c.t) && c[f] && typeof c[f] === 'object' && !Array.isArray(c[f]) && Object.values(c[f]).every(g => own(ITEMS, g)))) delete c[f]; // port goods: spread drops any it can't use
       if (own(BURNERS, c.t) && !(int(c.fx, BURNERS[c.t].hold) && Number.isFinite(c.burn) && c.burn >= 0 && c.burn <= BURNERS[c.t].every)) Object.assign(c, { fx: 0, burn: 0 });
       if (c.t === 'depot' && !(Array.isArray(c.fq) && c.fq.length === c.fx && c.fq.every(g => own(REPAIR, g)))) c.fq = Array(c.fx).fill('gear'); // depots burnt only gears before
       if (c.t === 'depot' && !own(REPAIR, c.fi)) c.fi = 'gear';
@@ -3800,7 +3937,7 @@ function revive(raw) {
       if (c.wr !== undefined && !(Number.isFinite(c.wr) && c.wr >= 0 && c.wr <= 1)) delete c.wr;
       if (c.rl !== undefined && !(Number.isFinite(c.rl) && c.rl >= 0)) delete c.rl;
       delete c.pa;
-      if (isMachine(c.t) && !(c.inv && Object.values(c.inv).every(a => okPure(a, MIX_HOLD)) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
+      if (isMachine(c.t) && !(c.inv && Object.entries(c.inv).every(([k, a]) => okPure(a, own(ITEMS, k) ? Math.max(MIX_HOLD, 2 * need(MACHINES[c.t], k)) : MIX_HOLD)) && okPure(c.out) && okPure(c.by) && (c.side === 1 || c.side === 2 || c.side === 3))) return null;
       if ((isMachine(c.t) || c.t === 'sorter') && c.inRel !== undefined && !(okSides(c.inRel) && !c.inRel.includes(0) && !isBig(c.t)
         && !(hasSide(c.t) && c.inRel.includes(c.side)) && !((c.t === 'sorter' || MACHINES[c.t].by) && c.inRel.length === 3))) delete c.inRel;
       if ((isMachine(c.t) || c.t === 'sorter') && !c.inRel && c.side === 2) c.side = 1;
@@ -3865,6 +4002,7 @@ const api = {
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
+  ported, PORTS, fixedPorts, inPorts, outPorts, inGoods, outGoods, portOk, setPortGood, products, HEAT, heatCap, heatIn, heated, coverOf,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.FF = api;

@@ -63,7 +63,7 @@ const ITEMS = {
   robot: ['fringe', '#e87a5a'], satellite: ['barrier', '#c86a6a'], flux: ['vial', '#8ad0a0'], assay_report: ['paper', '#e8f0f0'],
   stress_report: ['thermo', '#e86a4a'], dossier: ['map', '#e8e0c8'], titanium: ['micro', '#b89a6a'], magnet: ['larva', '#e8a040'],
   frame: ['reskin', '#c8986a'], servo: ['garden', '#ffb04a'], fuel: ['crust', '#d870a0'], thruster: ['framework', '#d8ccb0'],
-  avionics: ['refuge', '#5ac890'], rocket: ['atoll', '#f0d8a0'],
+  avionics: ['refuge', '#5ac890'], rocket: ['atoll', '#f0d8a0'], catalyst: ['pellet', '#6a2a5a'],
 };
 // A coin with a shell on it at the adoption desk, a microscope at the labs, and a coin for each sale.
 const COIN = ['..oooooo..', '.oyyyyyyo.', 'oyyeyeyyyo', 'oyeeeeeyyo', 'oyeyeyeyyo', 'oyyeeeyyyo', 'oyyyeyyyyo', 'oyyyyyyyyo', '.oyyyyyyo.', '..oooooo..'];
@@ -194,6 +194,7 @@ const LOOKS = {
   tifurnace: ['#6a6a7a', '#1a1a24', saws('#b89a6a')], magnetizer: ['#7a6a3a', '#241e0e', bubbles('#e8a040')], welder: ['#6a5a4a', '#201810', snails('#c8986a')],
   fuelplant: ['#7a4a6a', '#24121e', lamps('#d870a0')], servoline: ['#8a6a4a', '#281c10', lamps('#ffb04a')], thrusterworks: ['#7a7262', '#221e18', crabs('#ff6a4a')],
   avionics: ['#3a7a5a', '#0e241a', kelp('#5ac890')], rocketyard: ['#2a6a7a', '#081c24', fans('#f0d8a0')],
+  arcfoundry: ['#3a6a8a', '#0e1e2e', rising('#ffb0c0')], reactor: ['#5a8a8a', '#142828', bubbles('#c8fff0')], digester: ['#6a6a52', '#1e1e14', cucumbers('#5a4a2e')], heatcore: ['#8a5a3a', '#26160a', current('#ffb07a')],
   center: ['#5a7a8a', '#162630', tags('#ffd23f')], bigsell: ['#7a8a8a', '#1e2626', banner('#ff7a6a', '#f0f8f8')], biglab: ['#4a6a7a', '#122230', kelp('#9ae8f4')],
   lab: ['#4a6a7a', '#122230', fish('#9ae8f4')],
 };
