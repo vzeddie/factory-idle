@@ -31,7 +31,7 @@ function lateGame() {
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
-  F.buyPlot(s, 0); F.buyPlot(s, 1); F.renamePlot(s, F.PLOT0 + F.PLOT.slots, 'Smeltery'); // plots, one renamed
+  F.buyPlot(s, 0); F.buyPlot(s, 1); F.renamePlot(s, F.PLOT0 + F.PLOT.slots, '★ 2'); // plots, one renamed (no letters: a player's name is never a leak)
   for (let level = 0; level <= F.LEVELS.length; level++) s.legacy.runs.push({
     level, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: F.LEVELS.slice(0, level).map(p => p.mech),
     counted: true, skin: W.SKINS[level === 3 ? 4 : level % W.SKINS.length].id,
