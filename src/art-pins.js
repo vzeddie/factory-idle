@@ -35,9 +35,8 @@ const PINS = {
 };
 /*@@LOOKS@@*/
 Object.assign(PINS, {
-  look_scifi: ['orbit', 'avionics', 2], look_fantasy: ['star', 'wand', 2],
   look_agrarian: ['sun', 'wheat', 2], look_forestry: ['leaf'], look_reef: ['drop', 'coral', 2],
-  look_encore: ['comet', 'notes', 2], look_stardust: ['orbit', 'stars', 3],
+  look_stardust: ['orbit', 'stars', 3],
 });
 /*@@LOOKS@@*/
 const roomMarks = ['gear', 'plan', 'wheel', 'flame', 'plane', 'leaf', 'spanner', 'rocket'];

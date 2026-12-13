@@ -64,7 +64,7 @@ function firstLook() {
   return `const SKINS = ${JSON.stringify(W.SKINS.slice(0, 1))};\nconst DICT = ${JSON.stringify(DICT)};\nconst FACTS = ${JSON.stringify(FACTS)};\n`;
 }
 // The shared art and the first look's, then each other look's art, which registers itself with it.
-const ART = ['art.js', 'art-scifi.js', 'art-fantasy.js', 'art-agrarian.js', 'art-forestry.js', 'art-reef.js', 'art-encore.js', 'art-stardust.js'];
+const ART = ['art.js', 'art-agrarian.js', 'art-forestry.js', 'art-reef.js', 'art-stardust.js'];
 
 function page(dev, bare) {
   let html = read('index.html');

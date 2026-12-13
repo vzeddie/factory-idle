@@ -229,7 +229,8 @@ async function lockedNames(browser) {
   else { await page.click('#panel button:has-text("Look:")'); await page.waitForTimeout(200); shown.push(await text('#panel')); }
   await page.close();
   const all = shown.join('\n');
-  if (!/\?\?\? · \d+ more looks? opens? later/.test(all)) errors.push('no "??? · N more looks open later" line');
+  const later = W.SKINS.some(k => !k.first && k.ready); // every look in play may be a first look: then there is no such line
+  if (later !== /\?\?\? · \d+ more looks? opens? later/.test(all)) errors.push(later ? 'no "??? · N more looks open later" line' : 'a "??? · N more looks open later" line with none to open');
   return errors.concat(W.SKINS.filter(k => !k.first && all.includes(k.n)).map(k => `${k.n} is named at prestige 0`));
 }
 

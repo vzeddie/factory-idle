@@ -183,9 +183,8 @@ function fill(id, own) {
 }
 /*@@LOOKS@@*/ // build.js leaves the other looks out of the bare build, which has only the first look
 Object.assign(dict.milestone, {
-  look_scifi: ['工程师', '使用 Star Foundry 外观时拥有铸造厂'], look_fantasy: ['巫师', '使用 Arcane Works 外观时拥有铸造厂'],
   look_agrarian: ['农夫', '使用 Harvest Home 外观时拥有铸造厂'], look_forestry: ['林务员', '使用 Greenwood 外观时拥有铸造厂'],
-  look_reef: ['海洋生物学家', '使用 Living Reef 外观时拥有铸造厂'], look_encore: ['摇滚明星', '使用 Encore 外观时拥有铸造厂'],
+  look_reef: ['海洋生物学家', '使用 Living Reef 外观时拥有铸造厂'],
   look_stardust: ['天文学家', '使用 Stardust 外观时拥有铸造厂'],
 });
 looks.agrarian = fill('agrarian', { // Harvest Home
@@ -339,10 +338,9 @@ looks.agrarian = fill('agrarian', { // Harvest Home
     tightship: ['短途', '拥有 30 个工作台，它们的货物到达时新鲜度损失不到一点'],
     wellkept: ['干净利落', '拥有 20 个工作台，且没有一个风化超过 10%'], crewchief: ['忙碌的铁匠铺', '在工具架用掉 1,000 份备料'],
     overhaul: ['工具村', '同时有 10 个工具架在工作'], netzero: ['平衡', '拥有 40+ 个工作台时清除你招来的全部害虫'],
-    look_industrial: ['铸造师', '使用 Foundry Floor 外观时拥有围墙花园'], look_scifi: ['工程师', '使用 Star Foundry 外观时拥有围墙花园'],
-    look_fantasy: ['巫师', '使用 Arcane Works 外观时拥有围墙花园'], look_agrarian: ['农夫', '使用 Harvest Home 外观时拥有围墙花园'],
+    look_industrial: ['铸造师', '使用 Foundry Floor 外观时拥有围墙花园'], look_agrarian: ['农夫', '使用 Harvest Home 外观时拥有围墙花园'],
     look_forestry: ['林务员', '使用 Greenwood 外观时拥有围墙花园'], look_reef: ['海洋生物学家', '使用 Living Reef 外观时拥有围墙花园'],
-    look_encore: ['摇滚明星', '使用 Encore 外观时拥有围墙花园'], look_stardust: ['天文学家', '使用 Stardust 外观时拥有围墙花园'],
+    look_stardust: ['天文学家', '使用 Stardust 外观时拥有围墙花园'],
   },
 });
 rp.agrarian = '年鉴笔记';

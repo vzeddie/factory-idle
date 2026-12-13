@@ -1,0 +1,927 @@
+{
+ "skin": {
+  "id": "encore",
+  "n": "Encore",
+  "d": "A band on the rise, turning hums and beats into songs and albums, and taking them on a world tour.",
+  "ready": true
+ },
+ "dict": {
+  "item": {
+   "iron_ore": "Hum",
+   "copper_ore": "Beat",
+   "coal": "Feedback|Feedback",
+   "sand": "Scribble",
+   "gold_ore": "Brainwave",
+   "bauxite": "Field recording",
+   "lithium": "Synth patch|Synth patches",
+   "titanium_ore": "Brass section",
+   "rare_earth": "Rare record",
+   "slag": "Outtake",
+   "scrap": "Wrong note",
+   "iron_ingot": "Melody|Melodies",
+   "copper_ingot": "Groove",
+   "glass": "Lyric",
+   "gold_ingot": "Big idea",
+   "aluminium": "Sample",
+   "plate": "Riff",
+   "wire": "Drum loop",
+   "gear": "Hook",
+   "lens": "Couplet",
+   "foil": "Sample pack",
+   "steel": "Solo",
+   "beam": "Middle eight",
+   "motor": "Backing track",
+   "circuit": "Verse",
+   "cell": "Remix|Remixes",
+   "chip": "Chorus|Choruses",
+   "engine": "Arrangement",
+   "sensor": "Topline",
+   "computer": "Song",
+   "drone": "Single",
+   "robot": "EP",
+   "satellite": "Album",
+   "flux": "Coffee|Coffee",
+   "assay_report": "Gig review",
+   "stress_report": "Magazine feature",
+   "dossier": "Biography|Biographies",
+   "titanium": "Fanfare",
+   "magnet": "Earworm",
+   "frame": "Overture",
+   "servo": "Radio edit",
+   "fuel": "Pyro|Pyro",
+   "thruster": "Showstopper",
+   "avionics": "Greatest hits|Greatest hits",
+   "rocket": "World tour"
+  },
+  "machine": {
+   "smelter": "Piano",
+   "blast": "Fuzz pedal",
+   "crucible": "Drum kit",
+   "kiln": "Typewriter",
+   "refinery": "Notebook",
+   "electro": "Sampler",
+   "crusher": "Tape splicer",
+   "recycler": "Pitch corrector",
+   "press": "Guitar",
+   "drawer": "Loop pedal",
+   "cutter": "Four-track",
+   "grinder": "Rhyming dictionary|Rhyming dictionaries",
+   "roller": "Sequencer",
+   "beammill": "Tape echo|Tape echoes",
+   "converter": "Wah pedal",
+   "winder": "Groovebox|Grooveboxes",
+   "etcher": "Vocal mic",
+   "chipfab": "Harmonizer",
+   "cellplant": "Turntable",
+   "bench": "Music stand",
+   "motorshop": "Grand piano",
+   "compute": "Mixing desk",
+   "dronebay": "Reel-to-reel|Reel-to-reels",
+   "robotshop": "Mastering rack",
+   "satbay": "Vinyl press|Vinyl presses",
+   "fluxmill": "Coffee grinder",
+   "washer": "Percolator",
+   "assaylab": "Fanzine desk",
+   "stresslab": "Hi-fi",
+   "analytics": "Record collection",
+   "tifurnace": "Trumpet",
+   "magnetizer": "Jukebox|Jukeboxes",
+   "welder": "Podium",
+   "fuelplant": "Flame cannon",
+   "servoline": "Edit suite",
+   "thrusterworks": "Light rig",
+   "avionics": "Cassette deck",
+   "rocketyard": "Tour rig"
+  },
+  "build": {
+   "belt": "Cable",
+   "buyer": "Voice memo",
+   "seller": "Merch stand",
+   "lab": "Headset",
+   "split": "Y-cable",
+   "cache": "Staging rack",
+   "bigcache": "Staging bay",
+   "bridge": "Cable ramp",
+   "sorter": "Patch bay",
+   "lift": "Snake",
+   "exit": "Stage box|Stage boxes",
+   "center": "Corkboard",
+   "bigsell": "Label desk",
+   "biglab": "Studio monitor",
+   "scrub1": "Foam tile",
+   "scrubber": "Foam panel",
+   "scrub3": "Bass trap",
+   "gen1": "Practice amp",
+   "generator": "Feedback loop",
+   "gen3": "Wall of sound|Walls of sound",
+   "depot": "Tech table",
+   "solar": "Bike dynamo",
+   "fixer": "Flight case",
+   "rebooter": "Power distro"
+  },
+  "room": {
+   "garage": "Bedroom",
+   "annex": "Garage",
+   "mill": "Rehearsal room",
+   "foundry": "Studio",
+   "hangar": "Club",
+   "yard": "Festival field",
+   "works": "Twin stages|Twin stages",
+   "launch": "Arena",
+   "hidden": "Green room"
+  },
+  "research": {
+   "shaping": "Riffing",
+   "copper": "Beats",
+   "logistics": "Cabling",
+   "fixing": "Roadies",
+   "fixarm": "Stagehands",
+   "fixdrone": "Tech crews",
+   "assaying": "Critical listening",
+   "turbo": "Fuzz",
+   "wire": "Looping",
+   "gears": "Hooks",
+   "routing": "Patching",
+   "buffers": "Staging equipment",
+   "bulkstorage": "Staging bays",
+   "sensing": "Signal checks",
+   "dock1": "Stage doors",
+   "dock2": "Load-in bays",
+   "dock3": "Wide doors",
+   "dock4": "Open air",
+   "timing": "Metronome",
+   "activetune": "Active tuning",
+   "undo2": "Retakes",
+   "retool": "Rewiring",
+   "retool2": "Rewiring II",
+   "retool3": "Rewiring III",
+   "drafting": "Chord charts",
+   "recycling": "Pitch correction",
+   "alloys": "Solos",
+   "lube": "String cleaner",
+   "modes": "Playing styles",
+   "glass": "Lyric writing",
+   "motors": "Backing tracks",
+   "beams": "Middle eights",
+   "ledger": "Royalty accounts",
+   "circuits": "Verses",
+   "gold": "Choruses",
+   "undo3": "Multitracking",
+   "archives": "Songbooks",
+   "balance": "Gain staging",
+   "assembly": "Arranging",
+   "appraisal": "Chart watching",
+   "aluminium": "Sampling",
+   "computing": "Songwriting",
+   "batteries": "Remixing",
+   "optics": "Toplining",
+   "fluxing": "Coffee runs",
+   "reports": "Gig reviews",
+   "testing": "Press features",
+   "analytics": "Biographies",
+   "precision": "Perfect pitch",
+   "talentnetwork": "Talent network",
+   "headhunting": "Auditions",
+   "drones": "Singles",
+   "robotics": "EPs",
+   "orbital": "Albums",
+   "titanium": "Fanfares",
+   "magnetics": "Earworms",
+   "propellant": "Pyrotechnics",
+   "airframes": "Overtures",
+   "servos": "Radio edits",
+   "thrust": "Showstoppers",
+   "avionics": "Compilations",
+   "rocketry": "Touring",
+   "finetune": "Intonation",
+   "personnel": "Band office",
+   "quarters": "Tour buses",
+   "township": "Music scene",
+   "scrubbing": "Acoustic foam",
+   "scrubbing3": "Bass traps",
+   "scrubtune": "Room tuning",
+   "catalysts": "Soft pedals",
+   "stacks": "Double glazing",
+   "solar": "Bike dynamos",
+   "breakers": "Spare fuses",
+   "coalpower": "Feedback loops",
+   "fuelcells": "Walls of sound",
+   "drives": "Low-draw pedals",
+   "grid": "Power conditioning",
+   "hardened": "Coated strings",
+   "crews": "Touring techs",
+   "coating": "Shielded cables",
+   "terms": "Tour dates",
+   "negotiation": "Booking agents",
+   "lobbying": "Entertainment lawyers",
+   "sealed": "Balanced lines"
+  },
+  "upgrade": {
+   "belt": [
+    "Better cables",
+    "+25% cable speed"
+   ],
+   "depth": [
+    "Multicore",
+    "+1 good per cable tile, packed closer"
+   ],
+   "buy": [
+    "Always humming",
+    "+10% voice memo rate"
+   ],
+   "assay": [
+    "Sharper ears",
+    "+2% raw idea polish"
+   ],
+   "mach": [
+    "Daily practice",
+    "+10% speed for every kit"
+   ],
+   "market": [
+    "Better rates",
+    "+10% sale value"
+   ],
+   "labs": [
+    "Ear training",
+    "+15% licks"
+   ],
+   "tick": [
+    "Click track",
+    "+5% speed for voice memos, kit and cables alike"
+   ],
+   "scouts": [
+    "A&R scouts",
+    "+1 reroll in the bank"
+   ]
+  },
+  "away": {
+   "cap": [
+    "Late nights",
+    "+4 hours away"
+   ],
+   "eff": [
+    "Livestream",
+    "+12.5% away rate"
+   ]
+  },
+  "milestone": {
+   "black": [
+    "First royalty",
+    "Earn $250 in total"
+   ],
+   "supply": [
+    "Full voicemail",
+    "Own 4 voice memos"
+   ],
+   "curious": [
+    "Good ears",
+    "Have headsets listen to 40 goods"
+   ],
+   "payroll": [
+    "Paid gig",
+    "Earn $2,000 in total"
+   ],
+   "line": [
+    "Prolific",
+    "Make 1,000 goods on kit"
+   ],
+   "elbow": [
+    "New venue",
+    "Open a second venue"
+   ],
+   "fine": [
+    "Tight band",
+    "Sell a good of Tight polish (55%+)"
+   ],
+   "clock": [
+    "In the pocket",
+    "Keep a venue of 8+ kit 90% busy"
+   ],
+   "scholar": [
+    "Practised",
+    "Complete 6 practice"
+   ],
+   "tinker": [
+    "Tweaker",
+    "Tune one kind of kit to level 3"
+   ],
+   "trader": [
+    "Sold out",
+    "Earn $25,000 in total"
+   ],
+   "pristine": [
+    "Pitch-perfect",
+    "Sell a good of Pitch-perfect polish (85%+)"
+   ],
+   "star": [
+    "Legend in the band",
+    "Have a Legend in the band"
+   ],
+   "waste": [
+    "Happy accidents",
+    "Run pitch correctors and tape splicers 300 times"
+   ],
+   "flawless_garage": [
+    "Locked in: Bedroom",
+    "Keep 6+ kit of 3+ kinds in the Bedroom 95% busy for 5 minutes"
+   ],
+   "flawless_annex": [
+    "Locked in: Garage",
+    "Keep 12+ kit of 4+ kinds in the Garage 95% busy for 5 minutes"
+   ],
+   "flawless_mill": [
+    "Locked in: Rehearsal room",
+    "Keep 18+ kit of 6+ kinds in the Rehearsal room 95% busy for 5 minutes"
+   ],
+   "flawless_foundry": [
+    "Locked in: Studio",
+    "Keep 24+ kit of 8+ kinds in the Studio 95% busy for 5 minutes"
+   ],
+   "flawless_hangar": [
+    "Locked in: Club",
+    "Keep 30+ kit of 10+ kinds in the Club 95% busy for 5 minutes"
+   ],
+   "flawless_yard": [
+    "Locked in: Festival field",
+    "Keep 36+ kit of 12+ kinds in the Festival field 95% busy for 5 minutes"
+   ],
+   "flawless_works": [
+    "Locked in: Twin stages",
+    "Keep 40+ kit of 14+ kinds in the Twin stages 95% busy for 5 minutes"
+   ],
+   "flawless_launch": [
+    "Locked in: Arena",
+    "Keep 45+ kit of 16+ kinds in the Arena 95% busy for 5 minutes"
+   ],
+   "professor": [
+    "Music theory",
+    "Complete 15 practice"
+   ],
+   "tycoon": [
+    "Gold disc",
+    "Earn $1M in total"
+   ],
+   "automaton": [
+    "First EP",
+    "Make an EP"
+   ],
+   "liftoff": [
+    "Debut album",
+    "Make an album"
+   ],
+   "washed": [
+    "Caffeinated",
+    "Perk up 200 raw ideas with coffee"
+   ],
+   "peer": [
+    "Rave reviews",
+    "Have headsets listen to 50 reviews and features"
+   ],
+   "magnate": [
+    "Platinum disc",
+    "Earn $100M in total"
+   ],
+   "mass": [
+    "Back catalogue",
+    "Make 10M goods on kit"
+   ],
+   "topgrade": [
+    "Big deal",
+    "Run a voice memo on the best deal"
+   ],
+   "perfect": [
+    "Perfect take",
+    "Sell a good of 100% polish"
+   ],
+   "symphony": [
+    "Wall of sound",
+    "Keep a venue of 40+ kit 97% busy"
+   ],
+   "perfectionist": [
+    "Perfectionist",
+    "Tune one kind of kit to level 10"
+   ],
+   "clockmaker": [
+    "Well tuned",
+    "Tune every kind of kit to level 5"
+   ],
+   "virtuoso": [
+    "Virtuoso",
+    "Tune every kind of kit to level 10"
+   ],
+   "grandmaster": [
+    "Maestro",
+    "Tune every kind of kit to level 15"
+   ],
+   "dreamteam": [
+    "Supergroup",
+    "Have 3 Legends in the band"
+   ],
+   "estate": [
+    "Every venue",
+    "Own every venue"
+   ],
+   "portals": [
+    "Now you’re thinking with snakes!",
+    "Build a snake"
+   ],
+   "room_mill": [
+    "From the top",
+    "Open the Rehearsal room"
+   ],
+   "room_foundry": [
+    "Studio time",
+    "Open the Studio"
+   ],
+   "room_hangar": [
+    "Club night",
+    "Open the Club"
+   ],
+   "room_yard": [
+    "Festival season",
+    "Open the Festival field"
+   ],
+   "room_works": [
+    "Double bill",
+    "Open the Twin stages"
+   ],
+   "room_launch": [
+    "Arena tour",
+    "Open the Arena"
+   ],
+   "fullchain": [
+    "Wired up",
+    "Own every venue, each joined to the next by a snake"
+   ],
+   "look_industrial": [
+    "The Foundry",
+    "Own the Studio while using the Foundry Floor look"
+   ],
+   "look_scifi": [
+    "The Engineer",
+    "Own the Studio while using the Star Foundry look"
+   ],
+   "look_fantasy": [
+    "The Wizard",
+    "Own the Studio while using the Arcane Works look"
+   ],
+   "look_agrarian": [
+    "The Farmer",
+    "Own the Studio while using the Harvest Home look"
+   ],
+   "look_forestry": [
+    "The Forester",
+    "Own the Studio while using the Greenwood look"
+   ],
+   "look_reef": [
+    "The Marine Biologist",
+    "Own the Studio while using the Living Reef look"
+   ],
+   "look_encore": [
+    "The Rock Star",
+    "Own the Studio while using the Encore look"
+   ],
+   "look_stardust": [
+    "The Astronomer",
+    "Own the Studio while using the Stardust look"
+   ],
+   "redline": [
+    "Into the red",
+    "Use 95–100% of your juice for 10 minutes without a blown fuse"
+   ],
+   "openplan": [
+    "Curtain up",
+    "Pull every curtain"
+   ],
+   "walltowall": [
+    "Standing room only",
+    "Fill every tile of every venue"
+   ],
+   "nightowl": [
+    "Night owl",
+    "Max both late-night techniques"
+   ],
+   "collector": [
+    "Crate digger",
+    "Discover every good"
+   ],
+   "polymath": [
+    "Multi-instrumentalist",
+    "Complete every practice"
+   ],
+   "maxed": [
+    "Turned up to eleven",
+    "Max every technique"
+   ],
+   "thinktank": [
+    "Heard it all",
+    "Have headsets listen to 1M goods"
+   ],
+   "archivist": [
+    "Biographer",
+    "Have headsets listen to 500 biographies"
+   ],
+   "zerowaste": [
+    "Nothing wasted",
+    "Run pitch correctors and tape splicers 1M times"
+   ],
+   "sweep": [
+    "Bottomless cup",
+    "Perk up 1M raw ideas with coffee"
+   ],
+   "swarm": [
+    "Singles chart",
+    "Make 1,000 singles"
+   ],
+   "workforce": [
+    "EP stack",
+    "Make 1,000 EPs"
+   ],
+   "constellation": [
+    "Discography",
+    "Make 500 albums"
+   ],
+   "titanic": [
+    "Brass band",
+    "Make 10,000 fanfares"
+   ],
+   "industry": [
+    "Superstar",
+    "Earn $100B in total"
+   ],
+   "mogul": [
+    "Music mogul",
+    "Earn $1T in total"
+   ],
+   "escape": [
+    "On the road",
+    "Make a world tour"
+   ],
+   "program": [
+    "Never-ending tour",
+    "Make 1,000 world tours"
+   ],
+   "armada": [
+    "Household name",
+    "Make 100,000 world tours"
+   ],
+   "blueskies": [
+    "Quiet neighbours",
+    "Own 20 kit while the soundproofing soaks up all your noise"
+   ],
+   "freshair": [
+    "Soaked up",
+    "Feed 1,000 coffee to foam panels"
+   ],
+   "lightson": [
+    "Full volume",
+    "Own 20 kit with no sag"
+   ],
+   "sunny": [
+    "Pedal power",
+    "Own 40 bike dynamos"
+   ],
+   "surplus": [
+    "Headroom",
+    "Have twice the juice you use, with 40+ kit"
+   ],
+   "spotless": [
+    "Note-perfect",
+    "Sell 10,000 goods that lost no polish on the way"
+   ],
+   "tightship": [
+    "Short leads",
+    "Have 30 kit whose goods arrive less than a point the worse"
+   ],
+   "wellkept": [
+    "Fresh strings",
+    "Own 20 kit, none worn past 10%"
+   ],
+   "crewchief": [
+    "Hooked",
+    "Use 1,000 arranged parts on tech tables"
+   ],
+   "overhaul": [
+    "Tech rehearsal",
+    "Have 10 tech tables at work at once"
+   ],
+   "netzero": [
+    "Noise neutral",
+    "Soak up all the noise you make, with 40+ kit"
+   ]
+  },
+  "level": {
+   "purity": [
+    "Polish",
+    "Not every idea is equal. Listen closer to what comes in on the voice memos, and some of it will turn out to be worth far more than the rest.",
+    "Every good now has a polish, from 0 to 100%. More polished goods sell and teach for more, up to 2.3 times as much, and finer kit turns away anything below its minimum. Better deals bring in more polished ideas, patch bays can split a cable by polish, and the percolator perks up raw ideas with coffee.",
+    "New musicians apply: Producers polish the goods of the kit around them, and Session fixers let that kit take goods under its minimum.",
+    "Goods have a polish, and more polished goods are worth more."
+   ],
+   "pollution": [
+    "Noise",
+    "Turn it up. The next band will be loud, and the neighbours will want paying for it.",
+    "Voice memos, kit and merch stands make noise as they work. Noise beyond what the soundproofing of your venues can soak up brings complaints, which take a share of every sale. Pitch-correcting waste, Unplugged mode and foam panels cut it.",
+    "New musicians apply: Sound engineers cut the noise of the buildings around them, and a Headliner or Legend Acoustician helps the soundproofing of a whole venue soak up more.",
+    "Work makes noise, and what the soundproofing can’t soak up takes a cut of sales."
+   ],
+   "power": [
+    "Juice",
+    "The lights flicker. The next band will want more juice than the house power can give it.",
+    "Voice memos and kit draw juice while they work. Every venue brings a little house power; bike dynamos and feedback loops make more. When the stage wants more than it has, everything plays slower in proportion: a sag. The further over, the more often a memo or kit blows a fuse and stops for three minutes, unless you reset it.",
+    "New musicians apply: Lighting techs cut what the buildings around them draw, and a Headliner or Legend Power tech raises the house power of a whole venue.",
+    "Kit draws juice; short of it, everything slows and blows fuses."
+   ],
+   "wear": [
+    "String wear",
+    "Strings go dead. The next band’s kit won’t stay fresh for long.",
+    "Kit wears as it plays, and worn kit plays a quarter slower; it takes a few minutes of work. Tech tables, fed any arranged part, keep the kit around them restrung and bring worn kit back to new. Later kit wears faster, and parts further along restring it faster.",
+    "New musicians apply: Guitar techs make string wear cost the kit around them less speed, and a Headliner or Legend Backline chief does it for a whole venue.",
+    "Kit wears as it plays and slows down; tech tables restring it."
+   ],
+   "rust": [
+    "Detuning",
+    "Strings stretch. In the next band, goods won’t stay in tune for long out on the cables.",
+    "Goods lose polish as they ride: a point for every 3 cable tiles (Y-cables, patch bays, snakes and cable ramps all count). Short cables keep goods polished; Shielded cables and Balanced lines, from practice, slow it. With Polish off, each point lost costs 2% of a good’s value instead.",
+    "New musicians apply: Tuners slow detuning on the cables around them, and a Headliner or Legend Stage manager on a whole venue’s cables.",
+    "Goods lose polish, or value, the further they ride on cables."
+   ],
+   "charters": [
+    "Residencies",
+    "Someone else sets the terms. The next band works to a residency, and every few hours it’s up for renewal.",
+    "The band works to a residency: riders and at least one clause, drawn at random and sized to the venues you own. It waits until you pick your first, one of three in Tour log > Residencies (one reroll; more come later). A residency runs 3 hours (2 to 6 with research); then it is cancelled: a new offer opens, and the old residency holds 3 hours more. Pick nothing by then and the penalty starts: the old one ends, and the whole band runs at half speed and goods sell and teach for half until you do. Time away counts.",
+    "No new musicians apply, but a residency can make some of yours far better or worse at their jobs.",
+    "Work to a residency of riders and clauses, renewed every 3 hours."
+   ]
+  },
+  "rarity": {
+   "0": "Busker",
+   "1": "Session player",
+   "2": "Support act",
+   "3": "Headliner",
+   "4": "Legend"
+  },
+  "perk": {
+   "speed:buyer": "Hummer",
+   "speed:smelt": "Pianist",
+   "speed:parts": "Guitarist",
+   "speed:combine": "Mixer",
+   "speed:assemble": "Tour manager",
+   "speed:room": "Stage supervisor",
+   "speed:any": "Bandleader",
+   "yield:buyer": "Daydreamer",
+   "yield:smelt": "Composer",
+   "yield:parts": "Arranger",
+   "yield:combine": "Engineer",
+   "yield:assemble": "Mastering engineer",
+   "value:seller": "Manager",
+   "rp:lab": "Musicologist",
+   "purity:buyer": "Talent scout",
+   "refine:machine": "Producer",
+   "grade:machine": "Session fixer",
+   "smog:all": "Sound engineer",
+   "power:all": "Lighting tech",
+   "wear:machine": "Guitar tech",
+   "rust:belt": "Tuner",
+   "air:room": "Acoustician",
+   "mains:room": "Power tech",
+   "wear:room": "Backline chief",
+   "rust:room": "Stage manager",
+   "fix:fixer": "Roadie"
+  },
+  "flaw": {
+   "value:seller": "Pushover",
+   "rp:lab": "Noodler",
+   "speed:buyer": "Latecomer",
+   "speed:smelt": "Latecomer",
+   "speed:parts": "Latecomer",
+   "speed:combine": "Latecomer",
+   "speed:assemble": "Latecomer",
+   "wage:self": "Diva|Divas",
+   "refine:machine": "Sloppy",
+   "smog:all": "Shredder",
+   "power:all": "Amp hog",
+   "wear:machine": "String snapper",
+   "rust:belt": "Tone-deaf",
+   "fix:fixer": "Butterfingers"
+  },
+  "names": [
+   "Alto",
+   "Bea",
+   "Cal",
+   "Dixie",
+   "Etta",
+   "Fifi",
+   "Gigi",
+   "Harper",
+   "Ivy",
+   "Jazz",
+   "Keys",
+   "Lark",
+   "Mel",
+   "Nico",
+   "Odie",
+   "Piper",
+   "Quinn",
+   "Rocco",
+   "Sonny",
+   "Treble",
+   "Uke",
+   "Viola",
+   "Wes",
+   "Yuki",
+   "Zara",
+   "Mo",
+   "Hal",
+   "Nina",
+   "Bix",
+   "Carlo",
+   "Dee",
+   "Fret",
+   "Gus",
+   "Ira",
+   "Lou",
+   "Mimi",
+   "Otis",
+   "Pip",
+   "Skip",
+   "Tex"
+  ],
+  "tier": {
+   "0": "Off-key",
+   "1": "Rough",
+   "2": "Tight",
+   "3": "Slick",
+   "4": "Pitch-perfect"
+  },
+  "op": {
+   "std": "In time",
+   "clean": "Unplugged",
+   "over": "Cranked"
+  },
+  "group": {
+   "smelt": [
+    "Record",
+    "recording",
+    "recording"
+   ],
+   "parts": [
+    "Arrange",
+    "arranging",
+    "arranging"
+   ],
+   "combine": [
+    "Mix",
+    "mixing",
+    "mixing"
+   ],
+   "assemble": [
+    "Produce",
+    "production",
+    "producing"
+   ]
+  },
+  "spent": {
+   "build": "Kit and cables",
+   "rooms": "Venues and curtains",
+   "tuning": "Tuning",
+   "contracts": "Deals",
+   "staff": "Musicians and chairs",
+   "wages": "Fees",
+   "levy": "Noise complaints",
+   "night": "Late nights",
+   "fixes": "Roadies",
+   "look": "Changes of look"
+  },
+  "part": {
+   "research": "Practice",
+   "miles": "Achievements",
+   "goods": "Goods found",
+   "rooms": "Venues",
+   "walls": "Curtains pulled",
+   "ups": "Techniques",
+   "tuning": "Tuning",
+   "night": "Late nights",
+   "seats": "Chairs"
+  },
+  "tab": {
+   "floor": "Stage",
+   "research": "Practice",
+   "staff": "Band",
+   "journal": "Tour log",
+   "menu": "Menu"
+  },
+  "menu": {
+   "ores": "Ideas",
+   "make": "Kit",
+   "route": "Cables",
+   "sell": "Merch",
+   "plant": "Tech"
+  },
+  "tool": {
+   "select": "Listen",
+   "move": "Move",
+   "erase": "Cut",
+   "belt": "Cable",
+   "build": "Set up"
+  },
+  "clue": {
+   "study": "listen",
+   "make": "make",
+   "sell": "sell",
+   "jam": "seconds stuck",
+   "trip": "blown fuses",
+   "seat": "{Seat} capacity",
+   "scrub": "noise soaked up"
+  },
+  "tutorial": {
+   "0": [
+    "Voice memos",
+    "This is a voice memo. A hum comes in and goes out of its yellow arrow onto the cable. More are under Ideas; each costs a little more than the last. Drag with the Cable tool to join things up."
+   ],
+   "1": [
+    "Kit",
+    "The piano turns hums into melodies. Goods go in at green arrows and come out at yellow ones. One voice memo keeps two pianos busy, so this line has room for another. All the kit is under Kit."
+   ],
+   "2": [
+    "Merch stands",
+    "The merch stand pays for whatever reaches its open side. Each step of making is worth more than the last. Your royalties, and what you earn a second, are at the top."
+   ],
+   "3": [
+    "Pause and speed",
+    "⏸ stops the show so you can plan: you can still build and cut, and undo or redo your last few edits. The speed button plays at half speed. Time away earns too, and later you can bank it as double time to play back at 2× or 4×."
+   ],
+   "4": [
+    "Unlocking more",
+    "Most of the game is hidden at first. Achievements turn up in the Tour log, and earning one unlocks something new, starting with headsets. Headsets turn goods into licks, and ideas show up as ??? clues to chase. Tap any i for help."
+   ]
+  },
+  "term": {
+   "factory": "band",
+   "floor": "stage",
+   "room": "venue",
+   "wall": "curtain",
+   "blast": "pull",
+   "blasted": "pulled",
+   "belt": "cable",
+   "machine": "kit|kit",
+   "staff": "musicians|musicians",
+   "staffer": "musician",
+   "member": "musician",
+   "onstaff": "in the band",
+   "scrubbing": "soaking up",
+   "charter": "residency|residencies",
+   "boon": "rider",
+   "demerit": "clause",
+   "lapse": "cancellation",
+   "seat": "chair",
+   "raw": "raw ideas|raw ideas",
+   "experience": "playing for exposure",
+   "purchaser": "voice memo",
+   "buys": "memo",
+   "smelter": "piano",
+   "generator": "feedback loop",
+   "panel": "bike dynamo",
+   "depot": "tech table",
+   "shaped": "arranged part",
+   "dossier": "biography|biographies",
+   "partition": "curtain",
+   "sentup": "sent down",
+   "nightshift": "late-night",
+   "learn": "practise",
+   "contract": "deal",
+   "research": "practice|practice",
+   "rp": "licks|licks",
+   "milestone": "achievement",
+   "pressure": "challenge",
+   "upgrade": "technique",
+   "warp": "double time|double time",
+   "seed": "advance",
+   "purity": "polish|polish",
+   "pure": "polished",
+   "purer": "more polished",
+   "smog": "noise|noise",
+   "air": "soundproofing",
+   "levy": "complaints|complaints",
+   "power": "juice|juice",
+   "kW": "amps|amps",
+   "mains": "house power",
+   "mainsgive": "gives",
+   "brownout": "sag",
+   "trip": "blown fuse",
+   "tripped": "blown",
+   "reboot": "reset",
+   "wear": "string wear|string wear",
+   "worn": "worn",
+   "rust": "detuning|detuning",
+   "rustverb": "detune",
+   "rusts": "detunes"
+  },
+  "money": [
+   "$",
+   ""
+  ],
+  "rp": "licks"
+ },
+ "facts": null
+}

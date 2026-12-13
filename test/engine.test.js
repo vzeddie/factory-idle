@@ -35,6 +35,8 @@ const line = (s, pts, r = 0) => pts.forEach(([x, y, d]) => put(s, x, y, 'belt', 
 const dig = (s, x, y, d, ore = 'iron_ore', g = 0, r = 0) => { put(s, x, y, 'buyer', d, { ore }, r); cell(s, x, y, r).g = g; };
 const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg || ''} got ${a}, wanted ${b} ± ${tol}`);
 const goods = (id, pu) => ({ i: id, pu, p: 1, f: Wd, m: 0 });
+// The looks in play are all first looks; this makes Stardust one that isn't, for the length of fn, to test the gate.
+const notFirst = fn => { const k = FW.SKINS.find(x => x.id === 'stardust'); k.first = false; try { return fn(); } finally { k.first = true; } };
 const seeded = (n = 1) => () => { n = (n * 16807) % 2147483647; return (n - 1) / 2147483646; };
 
 /* ---------- basics ---------- */
@@ -1165,7 +1167,7 @@ test('every building has its own look', () => {
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
 });
 test('every skin draws every good, machine and building, and the rest of its look', () => {
-  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-encore.js'); require('../src/art-stardust.js');
+  const A = require('../src/art.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-stardust.js');
   const base = '.omldwkysbrg', hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
@@ -3770,21 +3772,21 @@ test('tokens: capitals, plurals, articles and names, in each skin', () => {
   assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}'), 'A splitter and belts');
   assert.strictEqual(FW.tr('{purchaser/a}, {Machine/s}, {item:lens/sl}'), 'a purchaser, Machines, lenses');
   assert.strictEqual(FW.tr('{nonsense} stays'), '{nonsense} stays', 'an unknown token is left for the tests to catch');
-  inSkin('scifi', () => assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}, {item:computer/s}'), 'A junction and rails, Cortices'));
-  inSkin('fantasy', () => assert.strictEqual(FW.tr('{purchaser/a} and {build:lab/sl}'), 'a trader’s cart and scriptoria'));
+  inSkin('reef', () => assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}, {item:computer/s}'), 'A tee and flumes, Gene banks'));
+  inSkin('agrarian', () => assert.strictEqual(FW.tr('{purchaser/a} and {build:lab/sl}'), 'a produce crate and tasting tables'));
   // Names the engine shows read from the dictionary at the moment they are shown.
-  inSkin('fantasy', () => {
-    assert.strictEqual(F.ITEMS.rocket.n, 'Galleon'); assert.strictEqual(F.MACHINES.smelter.n, 'Forge'); assert.strictEqual(F.BUILD.smelter.n, 'Forge');
-    assert.strictEqual(F.ROOMS[3].n, 'Dragon’s lair'); assert.strictEqual(F.LEVELS[0].n, 'Potency'); assert.strictEqual(F.RARITY[4].n, 'Archmage');
-    assert.strictEqual(F.GROUPS[2][1], 'Brew'); assert.strictEqual(F.OPS.over.n, 'Frenzy');
+  inSkin('agrarian', () => {
+    assert.strictEqual(F.ITEMS.rocket.n, 'Harvest feast'); assert.strictEqual(F.MACHINES.smelter.n, 'Grist mill'); assert.strictEqual(F.BUILD.smelter.n, 'Grist mill');
+    assert.strictEqual(F.ROOMS[3].n, 'Walled garden'); assert.strictEqual(F.LEVELS[0].n, 'Freshness'); assert.strictEqual(F.RARITY[4].n, 'Squire');
+    assert.strictEqual(F.GROUPS[2][1], 'Mix'); assert.strictEqual(F.OPS.over.n, 'Rush');
   });
   assert.strictEqual(F.ITEMS.rocket.n, 'Rocket', 'and back');
 });
 test('refusals come in the skin in use, money and all', () => {
   const s = F.newState(); s.money = 0;
   assert.strictEqual(F.buyRoom(s).err, 'Need $' + F.ROOMS[1].cost);
-  inSkin('scifi', () => assert.strictEqual(F.buyRoom(s).err, `Need ${F.ROOMS[1].cost} cr`));
-  inSkin('fantasy', () => assert.strictEqual(F.reroll(F.newState()).err, 'Needs Town criers', 'research named in the fantasy skin'));
+  inSkin('agrarian', () => assert.strictEqual(F.buyRoom(s).err, `Need £${F.ROOMS[1].cost}`));
+  inSkin('reef', () => assert.strictEqual(F.reroll(F.newState()).err, 'Needs Recruitment', 'research named in the reef skin'));
 });
 test('an educational skin has a true one-line fact for every good, and notes only where the game bends the truth', () => {
   for (const sk of FW.SKINS) {
@@ -3804,17 +3806,17 @@ test('the skin is kept in the save, carries across prestige, and changes nothing
   const s = rich(5);
   assert.strictEqual(s.skin, 'industrial', 'a new factory starts industrial');
   assert(!F.skinsOpen(s), 'skins are closed before the first prestige');
-  s.skin = 'fantasy';
+  s.skin = 'reef';
   const back = F.revive(JSON.parse(JSON.stringify(s)));
-  assert.strictEqual(back.skin, 'fantasy');
+  assert.strictEqual(back.skin, 'reef');
   const plain = JSON.parse(JSON.stringify(s)); delete plain.skin;
   assert.strictEqual(F.revive(plain).skin, 'industrial', 'a save from before skins is industrial');
   assert.strictEqual(F.revive(Object.assign(JSON.parse(JSON.stringify(s)), { skin: 'steampunk' })).skin, 'industrial', 'an unknown skin falls back');
   // The same save in two skins is the same factory: only the field that names the skin differs.
-  const a = F.revive(JSON.parse(JSON.stringify(s))), b = inSkin('scifi', () => F.revive(JSON.parse(JSON.stringify(s))));
+  const a = F.revive(JSON.parse(JSON.stringify(s))), b = inSkin('stardust', () => F.revive(JSON.parse(JSON.stringify(s))));
   assert.deepStrictEqual(a, b, 'loading in another skin changes nothing');
   const next = F.prestige(s, [], 0, true).state;
-  assert.strictEqual(next.skin, 'fantasy', 'the look carries over a fresh start');
+  assert.strictEqual(next.skin, 'reef', 'the look carries over a fresh start');
   assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
   assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1, pressures: null })), 'a factory at prestige 1 has skins');
 });
@@ -3823,8 +3825,8 @@ test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or
   const s = F.newState();
   assert(!s.chosen, 'a new factory has not picked yet');
   assert(['agrarian', 'industrial', 'forestry', 'reef'].every(id => F.skinOpen(s, id)), 'every first skin is on offer');
-  assert(!F.skinOpen(s, 'scifi') && !F.skinOpen(s, 'fantasy'), 'the others are not');
-  assert.strictEqual(F.chooseSkin(s, 'fantasy').err, 'That look opens at prestige 1');
+  assert(FW.SKINS.every(k => k.first), 'every look in play is a first look: the others are archived');
+  notFirst(() => { assert(!F.skinOpen(s, 'stardust'), 'a look that isn\'t a first look is not on offer'); assert.strictEqual(F.chooseSkin(s, 'stardust').err, 'That look opens at prestige 1'); });
   assert.strictEqual(F.chooseSkin(s, 'steampunk').err, 'No such look');
   assert(F.chooseSkin(s, 'agrarian').ok && s.skin === 'agrarian' && !s.chosen, 'trying one on does not settle it');
   assert(F.chooseSkin(s, 'industrial').ok, 'so the other can still be tried');
@@ -3840,7 +3842,7 @@ test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or
   const next = F.prestige(s, [], 0, true).state;
   assert(next.chosen && next.skin === 'agrarian', 'a fresh start keeps the pick and does not ask again');
   next.money = 1e9;
-  assert(['scifi', 'fantasy', 'industrial'].every(id => F.chooseSkin(next, id).ok), 'and every skin opens with it');
+  assert(notFirst(() => ['stardust', 'reef', 'industrial'].every(id => F.chooseSkin(next, id).ok)), 'and every skin opens with it');
   assert(F.setLevel(s, 2, true).state.chosen, 'nor does a fresh factory from the dev tools');
 });
 test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and owned for good; Foundry Floor is always free', () => {
@@ -3850,7 +3852,7 @@ test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and own
   assert.strictEqual(F.chooseSkin(s, 'forestry').err, 'Buying a look costs ' + FW.cash(5e4), 'refused without the money');
   assert(s.skin === 'agrarian' && s.money === 120 && !s.legacy.skinWarned, 'and nothing changes');
   s.money = 1e9;
-  assert.strictEqual(F.chooseSkin(s, 'scifi').err, 'That look opens at prestige 1', 'at prestige 0 only the first looks');
+  notFirst(() => assert.strictEqual(F.chooseSkin(s, 'stardust').err, 'That look opens at prestige 1', 'at prestige 0 only the first looks'));
   const paid = [];
   for (const id of ['forestry', 'reef', 'industrial', 'forestry', 'agrarian', 'stardust']) {
     const before = s.money; assert(F.chooseSkin(s, id).ok && s.skin === id); paid.push(before - s.money);
@@ -3871,18 +3873,18 @@ test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and own
   { const m = next.money; assert(F.chooseSkin(next, 'reef').ok && next.money === m, 'owned looks stay owned after a fresh start'); }
   next.money = 1e9;
   assert(FW.SKINS.every(k => F.skinOpen(next, k.id)), 'at prestige 1 every look can be bought');
-  assert(F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4 && F.chooseSkin(next, 'industrial').ok && F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4);
+  assert(FW.SKINS.every(k => F.chooseSkin(next, k.id).ok) && next.money === 1e9, 'every look is owned by now: switching costs nothing');
 });
 test('staff keep industrial names and titles in the save, whatever the skin, and show the skin\'s', () => {
   const s = rich(); s.prestige = 3; s.pressures = null;
-  const made = inSkin('scifi', () => Array.from({ length: 40 }, (_, k) => F.makeStaff(s, k % 5, seeded(k + 1))));
+  const made = inSkin('reef', () => Array.from({ length: 40 }, (_, k) => F.makeStaff(s, k % 5, seeded(k + 1))));
   for (const a of made) {
     assert(FW.DICT.names[0].includes(a.name), `${a.name} is an industrial name`);
     assert.strictEqual(a.title, FW.canon('perk', a.perks[0].k + ':' + a.perks[0].t), 'the title kept is industrial');
   }
   const a = made[0], k = FW.DICT.names[0].indexOf(a.name);
-  inSkin('fantasy', () => {
-    assert.strictEqual(FW.staffName(a.name), FW.DICT.names[2][k], 'shown by the same place in the fantasy list');
+  inSkin('forestry', () => {
+    assert.strictEqual(FW.staffName(a.name), FW.DICT.names[2][k], 'shown by the same place in the forestry list');
     assert.strictEqual(F.staffTitle(a), FW.DICT.perk[a.perks[0].k + ':' + a.perks[0].t][2].split('|')[0]);
   });
   assert.strictEqual(FW.staffName('Somebody'), 'Somebody', 'a name no list has shows as it is');
@@ -4165,7 +4167,7 @@ test('a look achievement for each look: own the Foundry while using it; nothing 
   const news = F.discover(s).map(n => n.id);
   assert(news.includes('look_agrarian') && !news.includes('look_industrial'));
   assert.deepStrictEqual(mileOf('look_agrarian').gives, {});
-  s.prestige = 1; assert(F.mileShown(s, mileOf('look_encore')), 'every look from prestige 1');
+  s.prestige = 1; assert(F.mileShown(s, mileOf('look_stardust')), 'every look from prestige 1');
 });
 test('Red Lining: 95-100% of the power supplied for 10 minutes running, reset by a trip or a drop; it adds 10% to the mains', () => {
   const s = rich(3); s.prestige = POWERED; s.pressures = null; put(s, 1, 1, 'smelter', E);
@@ -4199,7 +4201,7 @@ test('Hangar finishes stamp the outgoing pressure count and look regardless of t
   assert.deepStrictEqual(F.prestigePins(again), [[0, 'forestry'], [3, 'reef']]);
   again.skin = 'stardust'; hangar(again);
   const fewer = F.prestige(again, []).state;
-  fewer.skin = 'fantasy';
+  fewer.skin = 'agrarian';
   const abandoned = F.prestige(fewer, ['power']).state;
   assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(abandoned)))), [[0, 'forestry'], [3, 'stardust']]);
   assert.strictEqual(abandoned.legacy.runs[1].skin, 'reef', 'earlier run history keeps its original look');
@@ -4208,7 +4210,7 @@ test('old counted runs use the loaded look once, and an old abandoned run awards
   const s = F.newState(); s.skin = 'forestry';
   const oldRun = {level: 2, earned: 12, rp: 0, born: 0, end: 4, share: 0.1};
   s.legacy.runs = [oldRun, {...oldRun, level: 4, counted: false}];
-  const back = F.revive(s); back.skin = 'encore';
+  const back = F.revive(s); back.skin = 'agrarian';
   assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(back)))), [[2, 'forestry']]);
 });
 
@@ -4240,11 +4242,11 @@ test('every Chinese line keeps its holes and tokens fill in', () => {
   }
 });
 test('Chinese shows Foundry Floor or Harvest Home, any other look as the first, and puts the chosen one back', () => {
-  FW.use('fantasy');
+  FW.use('reef');
   assert.strictEqual(FW.setLang('zh'), 'zh');
   assert.strictEqual(FW.skin(), 'industrial');
-  FW.use('scifi'); assert.strictEqual(FW.skin(), 'industrial'); // a look Chinese doesn't name shows as the first
-  assert(!FW.speaks('scifi') && FW.speaks('agrarian'));
+  FW.use('reef'); assert.strictEqual(FW.skin(), 'industrial'); // a look Chinese doesn't name shows as the first
+  assert(!FW.speaks('reef') && FW.speaks('agrarian'));
   FW.use('agrarian'); assert.strictEqual(FW.skin(), 'agrarian');
   assert.strictEqual(F.ITEMS.iron_ore.n, '小麦');
   assert.strictEqual(FW.tr('{Belt/s} only'), '只有车道');
@@ -4260,8 +4262,8 @@ test('Chinese shows Foundry Floor or Harvest Home, any other look as the first, 
   assert.strictEqual(FW.tr('Undo (3 of 15)'), '撤销（3/15）'); // a pattern, its holes filled
   assert.strictEqual(FW.tr('Clear goods\nNothing to clear'), '清空货物\n没有可清空的东西'); // line by line
   assert.strictEqual(FW.tr('Not a phrase anyone wrote'), 'Not a phrase anyone wrote'); // unlisted text stays English
-  assert.strictEqual(FW.setLang('en'), 'en'); FW.use('scifi');
-  assert.strictEqual(FW.skin(), 'scifi');
+  assert.strictEqual(FW.setLang('en'), 'en'); FW.use('reef');
+  assert.strictEqual(FW.skin(), 'reef');
   assert.strictEqual(FW.tr('{Belt/s} only'), FW.upperFirst(FW.plural('term', 'belt')) + ' only');
   FW.use('industrial');
 });
