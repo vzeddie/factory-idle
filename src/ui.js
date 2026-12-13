@@ -873,7 +873,7 @@ const typeShown = k => k >= 0 && (!ui.typeOn || ui.typeOn.has(k));
 const tuned = c => F.tuneOpen(S, c.t) || !!F.levelOf(c); // a machine that can be tuned, or has been
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
-    head: cells => { const e = F.efficiency(cells); return e === null ? '' : pct(e); },
+    head: () => { const f = F.roomFlow(S, ui.room); return f.n ? f.load + '%' : ''; }, // machines only, as Flawless counts it
     say: head => `{Room} efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
   { id: 'types', n: 'Types', show: () => true,
