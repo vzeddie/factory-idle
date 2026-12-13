@@ -521,6 +521,27 @@ Play-testing found the bench's three extra seats bought within the first hour, a
 - **Does a member of staff pay their way?** Measured on small layouts: a Smelter perk beside the starter's smelter (the bottleneck) adds 18%, beside the purchaser nothing; on a balanced line one speed perk alone adds nothing, the matching pair 15%; a Broker beside one of two sellers 6%; bonus output on both smelters 18%. A staffer pays back when their perk times the share of sales through the tiles they help beats their wage: late in the game a Common Broker needs about 1% of sales through its sellers and a Smelter at a bottleneck a line worth about 0.8% of income, so good placement, not perfect, pays; a staffer beside nothing just costs their wage.
 - **Balance.** The pacing model pays wages as this share (a typical hire weighs 0.8, a Legendary 2.5), needs a seat for each hire and buys seats as it can. With the gentler wait it sees many more applicants early: Star hire at 19 hours and Dream team at day 1.8 (before: day 2 and 4.8). Rooms at 0, 0, 1.6, 3.6, 8.6, 15.6 and 27.0 days, everything at 36.6 (before: 25.8 and 35.1).
 
+### Plots (added after the Loads views)
+Once the Hangar is owned, **Rooms → + Plots** sells an open copy of any room already owned: the same width and height, all floor, no walls, pillars or partitions. A run can buy 3 of each size, and owning a size's room is what opens it: the Yard's plots appear once the Yard is bought. Each plot is named for its room (Garage I, Garage II, Garage III), can be renamed in the shop (24 characters; blank goes back to the default), and gets its room's floor art.
+
+| Size | Tiles | I | II | III |
+| --- | --- | --- | --- | --- |
+| Garage | 63 | $5B | $10B | $20B |
+| Annex | 143 | $11B | $22B | $44B |
+| Mill | 210 | $17B | $34B | $68B |
+| Foundry | 195 | $16B | $32B | $64B |
+| Hangar | 256 | $20B | $40B | $80B |
+| Yard | 288 | $75B | $150B | $300B |
+| Works | 306 | $300B | $600B | $1.2T |
+| Launch site | 360 | $750B | $1.5T | $3T |
+
+- **Price.** $80M a tile or 1.5× the room's own price, whichever is more, to two figures; each one bought of a size doubles the next. So an open copy of the newest room always costs more than the room itself (the Hangar plot $20B against $8.2B, the Yard plot $75B against $50B), while early sizes are a cheaper step than waiting for the next room. Charter cost clauses on rooms apply to plots too.
+- **Not rooms.** Plots don't count toward the Rooms count, Estate, the room achievements, Flawless, staff wages, charter sizes or the prestige gate, and charters never name one. The hidden room doesn't wait for plots to be built on. They go when you start over, like rooms; a sandbox keeps them.
+- **Lifts.** A lift joins a plot to any room or plot (rooms still only join next door), at 2% of the dearer one's price. A plot lift is no link in Full chain. Routing, power, scrubber and depot pieces in a plot cost what they cost in its room, or in the Hangar if that's dearer.
+- **Floor.** Plot tiles clear smog and bring mains power like any floor; Yard and Launch site plots are outdoors.
+- **In the save.** Plots sit after the hidden room in `ROOMS`; `s.rooms` holds `[]` for any room or plot not owned below the last one that is, and `roomCount` counts the real rooms. `s.names` holds renamed plots.
+- **Balance.** The pacing model buys plots when their floor pays back: Garage I on day 8.6, then five more on day 24.8. Rooms at 0, 0, 1.6, 3.6, 9.8, 17.0 and 29.8 days, everything at 38.6 (39.6 without plots).
+
 ### Deeper belts (added after the room redesign)
 A belt tile holds three goods (`SLOTS`), spaced a third of a tile apart. The **Deeper belts** upgrade (`depth`) adds a good a level, two levels, and the goods sit closer (`gap = 1 / slots`), so a deeper belt does two things: it holds more before a jam backs up the line, and it carries more a second. At base speed one belt carries 2.4, then 3.2, then 4.0 goods a second; Faster belts, Overclock and prestige multiply that as before.
 

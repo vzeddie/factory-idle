@@ -136,7 +136,7 @@ function pace(opts = {}) {
      times P.charter (a narrow clause reaches part of the floor, and the player picks the best of three). It picks at
      once, so never lapses. shortcut: an average, not real clauses; play a sample of rolled charters if play-testing
      finds some much better or worse. */
-  const charterKeep = () => { if (!F.mech(s, 'charters')) return 1; const c = F.charterShape(s.rooms.length); return 1 - P.charter * c.base * Math.round(c.n / 2) * (c.lean - 1); };
+  const charterKeep = () => { if (!F.mech(s, 'charters')) return 1; const c = F.charterShape(F.roomCount(s)); return 1 - P.charter * c.base * Math.round(c.n / 2) * (c.lean - 1); };
   function measure() {
     B = F.bonuses(s);
     const memo = {}, list = {}, bulk = F.unlocked(s, 'bigsell') ? F.BULK : 1, recycle = F.unlocked(s, 'crusher');
@@ -293,10 +293,10 @@ function pace(opts = {}) {
     }
     return have;
   }
-  const modelResearch = t => s.rooms.length > HANGAR || !t.machines.some(F.isCache);
+  const modelResearch = t => F.roomCount(s) > HANGAR || !t.machines.some(F.isCache);
   const pendingResearch = () => RESEARCH.filter(t =>
     modelResearch(t) &&
-    F.live(s, t) && (t.room === undefined || s.rooms.length > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));
+    F.live(s, t) && (t.room === undefined || F.roomCount(s) > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));
   function chase(dt) {
     const have = makeable();
     for (const t of pendingResearch()) {
@@ -342,8 +342,9 @@ function pace(opts = {}) {
   }
   /* Milestones that look at the floor see stand-ins: the purchasers on their contracts, and machines kept busy. */
   function syncFloor() {
-    const total = s.rooms.reduce((t, _, r) => t + OPEN[r], 0), kinds = KINDS.filter(k => F.unlocked(s, k)); // a real chain mixes every kind it has
-    s.rooms = s.rooms.map((_, r) => {
+    const total = s.rooms.reduce((t, cells, r) => t + (cells.length ? OPEN[r] : 0), 0), kinds = KINDS.filter(k => F.unlocked(s, k)); // a real chain mixes every kind it has
+    s.rooms = s.rooms.map((was, r) => {
+      if (!was.length) return was; // the place of a room not owned yet
       const cells = F.emptyRoom(r, s.open[r]), share = OPEN[r] / total;
       // Once every room is bought, a strong player paints the floor left over with belts (Wall to wall; the cost is
       // nothing by then). Stand-ins go past the room's own tiles, where Wall to wall doesn't look.
@@ -377,12 +378,18 @@ function pace(opts = {}) {
       }
     }
     const fill = n => best ? { cost: buildCost(best, n), gain: n * list[best].ipt * (1 - lab), dS: n * sptNow(best), dK: n * kwt(best) } : { cost: 0, gain: 0, dS: 0, dK: 0 };
-    const next = ROOMS[s.rooms.length];
+    const k = F.roomCount(s), next = ROOMS[k];
     if (next && F.roomShown(s)) {
-      const n = OPEN[s.rooms.length], f = fill(n);
-      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(s.rooms.length), dM: F.AIR[s.rooms.length] * F.POWER.mains, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
+      const n = OPEN[k], f = fill(n);
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(k), dM: F.AIR[k] * F.POWER.mains, go: () => { s.rooms[k] = F.emptyRoom(k, s.open[k]); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
     }
-    for (let r = 0; r < s.rooms.length; r++) for (const p of PARTS[r]) {
+    // Plots: an open copy of a room owned, bought like a room when its floor pays back.
+    if (o.plots !== false) for (let b = 0; b < F.BUYABLE; b++) {
+      const r = F.nextPlot(s, b); if (r < 0) continue;
+      const n = OPEN[r], f = fill(n), price = F.roomCost(s, r);
+      out.push({ what: 'plot', cost: price + f.cost, price, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(r), dM: F.AIR[r] * F.POWER.mains, go: () => { while (s.rooms.length < r) s.rooms.push([]); s.rooms[r] = F.emptyRoom(r); free += n; note('plot', ROOMS[r].id, 'Buy ' + ROOMS[r].n); } });
+    }
+    for (let r = 0; r < s.rooms.length; r++) if (s.rooms[r].length) for (const p of PARTS[r]) {
       if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;
       const f = fill(p.tiles.length);
       out.push({ what: 'blast', cost: p.cost + f.cost, price: p.cost, gain: f.gain, dS: f.dS, dK: f.dK, dM: p.tiles.length * F.POWER.mains, dC: p.tiles.length * roomAir(r) / Math.max(1, F.AIR[r] + (s.open[r] ? s.open[r].length : 0)), go: () => {
@@ -518,7 +525,7 @@ function pace(opts = {}) {
   function check() {
     syncFloor();
     // With the Foundry owned, a player out for everything switches through the looks open to them, one achievement each.
-    const look = s.rooms.length >= 4 && Words.SKINS.find(k => F.skinOpen(s, k.id) && !s.mile['look_' + k.id] && k.id !== s.skin);
+    const look = F.roomCount(s) >= 4 && Words.SKINS.find(k => F.skinOpen(s, k.id) && !s.mile['look_' + k.id] && k.id !== s.skin);
     if (look && s.mile['look_' + s.skin] && s.money >= F.skinCost(s)) { s.money -= F.skinCost(s); s.skinBuys++; s.skin = look.id; }
     if (smoggy()) { const a = air(); s.smog = a.smog * a.f; } // the reading the pollution milestones look at
     // Net zero: lines that clear their own refuse still make smog, so a player out for it sells its purchasers back
@@ -544,7 +551,7 @@ function pace(opts = {}) {
       chase(gt); sideRuns(gt, r); sideGoals(gt);
       now += dt; active += dt; wait -= gt; labor = Math.min(labor + P.build * dt / 60, P.build * 2);
       if (n % 5 === 0) check();
-      if (o.trace) o.trace({ t: now, r, bank: s.money, free, rooms: s.rooms.length, s });
+      if (o.trace) o.trace({ t: now, r, bank: s.money, free, rooms: F.roomCount(s), s });
       spend(x2 > 1 ? Object.assign({}, r, { money: r.money * x2, rp: r.rp * x2, wages: r.wages * x2 }) : r);
     }
     check();

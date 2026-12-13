@@ -31,6 +31,7 @@ function lateGame() {
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
+  F.buyPlot(s, 0); F.buyPlot(s, 1); F.renamePlot(s, F.PLOT0 + F.PLOT.slots, 'Smeltery'); // plots, one renamed
   for (let level = 0; level <= F.LEVELS.length; level++) s.legacy.runs.push({
     level, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: F.LEVELS.slice(0, level).map(p => p.mech),
     counted: true, skin: W.SKINS[level === 3 ? 4 : level % W.SKINS.length].id,
@@ -129,11 +130,15 @@ async function walk(browser, save, lang = 'en') {
   await press(await page.$('#tools button[data-tool="select"]'));
   // Room r, from the rooms bar or, when the bar is folded, from its picker (whose words are read too).
   const goRoom = async r => {
-    if (!await page.$('#rooms .roompick')) return press(await nth('#rooms button[data-room]', r));
+    if (!await page.$('#rooms .roompick')) return press(await page.$(`#rooms button[data-room="${r}"]`));
     await press(await page.$('#rooms .roompick')); await grab('#modal');
-    return press(await nth('#modal button[data-room]', r));
+    return press(await page.$(`#modal button[data-room="${r}"]`));
   };
-  for (let r = 0, n = await page.evaluate(() => window.FoundryDebug.state.rooms.length); r < n; r++) {
+  // The plot shop, from the bar or the folded picker, and its two-tap buy.
+  if (!await press(await page.$('#rooms .plot'))) { await press(await page.$('#rooms .roompick')); await press(await page.$('#modal .plot')); }
+  await grab('#modal'); await press(await page.$('#modal button.grow')); await grab('#modal');
+  await page.evaluate(() => { document.getElementById('modal').hidden = true; });
+  for (const r of await page.evaluate(() => window.FoundryDebug.state.rooms.flatMap((c, r) => c.length ? [r] : []))) { // [] holds the place of a room not owned
     await goRoom(r);
     const tiles = await page.evaluate(r => window.FoundryDebug.state.rooms[r].map((c, i) => c && !['wall', 'pillar', 'partition', 'sub'].includes(c.t) ? i : -1).filter(i => i >= 0), r);
     for (const i of tiles) {
