@@ -121,8 +121,8 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 
 #rooms { display: flex; gap: 5px; overflow-x: auto; padding: 5px 10px 2px; scrollbar-width: none; flex: none; }
 #rooms button { white-space: nowrap; min-height: 28px; font-size: 15px; flex: none; }
-#rooms button.buy { background: var(--buy); box-shadow: inset 0 -3px 0 var(--buy-lo); }
-#rooms button.buy.can { background: var(--gold); box-shadow: inset 0 2px 0 var(--gold-top), inset 0 -3px 0 var(--gold-lo); }
+#rooms button.buy, .rooms-pick button.buy { background: var(--buy); box-shadow: inset 0 -3px 0 var(--buy-lo); }
+#rooms button.buy.can, #rooms button.roompick.can, .rooms-pick button.buy.can { background: var(--gold); box-shadow: inset 0 2px 0 var(--gold-top), inset 0 -3px 0 var(--gold-lo); }
 #rooms button.smog { background: #bfe3cf; box-shadow: inset 0 2px 0 #e6fff1, inset 0 -3px 0 #6f9f84; font-variant-numeric: tabular-nums; }
 #rooms button.smog.near { background: #f3d98a; box-shadow: inset 0 2px 0 #fff3c4, inset 0 -3px 0 #b08d36; }
 #rooms button.smog.over { background: #ee8d74; box-shadow: inset 0 2px 0 #ffbfae, inset 0 -3px 0 #b84a32; }

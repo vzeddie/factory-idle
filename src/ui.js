@@ -19,7 +19,7 @@ const stored = (k, d) => { try { return localStorage.getItem(LOCAL + '-' + k) ||
 const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, overlay: null, types: new Set(), typeOn: null, netOn: null, moveFrom: null, staffId: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
-  fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
+  fresh: new Set(), jping: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time (2x is free until the Foundry), half speed is free
   paused: false, // only while the game is open: going to the background resumes it
   anim: 0, // the floor's own clock, in seconds: it stands still while paused and keeps pace with the game speed
@@ -809,23 +809,16 @@ function hud() {
   // Jams: a count on the paused row's button for this room, and a red mark on every room that has one.
   const here = F.jamsIn(S, ui.room).length;
   $('unjam').disabled = !here; $('unjamn').textContent = here || ''; $('unjam').setAttribute('aria-label', tr(`Clear jams in this {room} (${here})`));
-  for (const b of $('rooms').querySelectorAll('[data-room]')) {
-    const n = F.jamsIn(S, +b.dataset.room).length;
-    b.classList.toggle('jammed', ui.warn && n > 0); b.title = ui.warn && n ? tr(`${n} jammed`) : '';
-  }
-  const fold = $('rooms').querySelector('.roompick'); // the folded bar: marked if any room has a jam
+  const fold = $('rooms').querySelector('.roompick'); // the rooms dropdown: marked if any room has a jam
   if (fold) fold.classList.toggle('jammed', ui.warn && S.rooms.some((_, k) => F.jamsIn(S, k).length > 0));
   $('redo').setAttribute('aria-label', tr(`Redo (${ui.redo.length})`));
   $('undo').setAttribute('aria-label', tr(`Undo (${ui.undo.length} of ${F.undoCap(S)})`));
-  const shown = F.roomShown(S);
-  if (shown !== ui.roomShown) { ui.roomShown = shown; renderRooms(); }
   smogMeter(); powerMeter();
   if (F.canPrestige(S) && !S.told.prestige) { // the first time the Hangar is owned in a run
     S.told.prestige = 1;
     if (F.counts(S)) { ui.jping = true; toast(`This run counts: starting over (in the {tab:journal}) takes you to prestige ${F.level(S) + 1}, faster, with one more {pressure} to choose.`); }
   }
-  const next = ROOMS[F.roomCount(S)], buy = $('rooms').querySelector('.buy:not(.plot)');
-  if (next && buy) buy.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S)));
+  if (fold) fold.classList.toggle('can', F.roomShown(S) && S.money >= F.roomCost(S, F.roomCount(S))); // the next room is affordable
   $('rpstat').hidden = !researching();
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
@@ -1045,55 +1038,16 @@ function goRoom(k, lift = null) {
   if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
-/* The rooms bar: the run's chips, a button for each room and one to buy the next. If that runs past the edge of the
-   screen (many rooms, large text), the rooms and the buy button fold into one "Rooms ▾" button that opens a picker. */
+/* The rooms bar: the run's chips, then a dropdown naming the room in view (it opens the room picker) and its info. */
 function roomBar() {
-  const kids = S.rooms.flatMap((cells, k) => cells.length ? [btn(roomName(k), () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k })] : []); // [] holds a place not owned
-  const here = kids.findIndex(b => +b.dataset.room === ui.room);
-  if (here >= 0) kids.splice(here + 1, 0, roomInfoBtn(ui.room));
+  const kids = [btn(`${roomName(ui.room)} ▾`, roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${roomName(ui.room)}`, 'aria-haspopup': 'dialog' }), roomInfoBtn(ui.room)];
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
-  const next = F.roomShown(S) && ROOMS[F.roomCount(S)];
-  const nextCost = next && F.roomCost(S, F.roomCount(S));
-  if (next) kids.push(btn(`+ ${next.n} ${money(nextCost)}`, () => roomPreview(F.roomCount(S)), { class: 'buy', 'aria-haspopup': 'dialog' }));
-  if (F.plotsOpen(S)) kids.push(btn('+ {Plot/s}', plotPicker, { class: 'buy plot', 'aria-haspopup': 'dialog' }));
   return kids;
 }
-/* Plots: an open copy of any room owned, three of each size a run, each renamable. Buying takes a second tap. */
-function plotPicker() {
-  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
-  const sizes = [];
-  for (let k = 0; k < F.roomCount(S); k++) {
-    const base = ROOMS[k], r = F.nextPlot(S, k), cost = r >= 0 && F.roomCost(S, r), key = 'plot' + k;
-    const own = [...Array(F.PLOT.slots).keys()].map(j => F.PLOT0 + k * F.PLOT.slots + j).filter(p => S.rooms[p] && S.rooms[p].length);
-    sizes.push(el('div', { class: 'card' },
-      el('h3', {}, `${base.n} size · ${base.w}×${base.h}`),
-      ...own.map(p => el('div', { class: 'row' },
-        el('input', { value: roomName(p), maxlength: 24, 'aria-label': `Name of ${ROOMS[p].n}`, onchange: e => { F.renamePlot(S, p, e.target.value); e.target.value = roomName(p); renderRooms(); } }),
-        btn('Go', () => { close(); goRoom(p); }))),
-      r >= 0 ? btn(ui.arm === key ? 'Tap again to buy' : [`+ ${ROOMS[r].n} `, el('small', {}, money(cost))], () => {
-        if (S.money < cost) return toast(`${ROOMS[r].n} costs ${money(cost)}`);
-        if (!armed(key)) return plotPicker();
-        const res = F.buyPlot(S, k);
-        if (result(res)) { close(); goRoom(res.r); changed(); }
-      }, { class: 'grow' + (S.money >= cost ? ' primary' : '') }) : el('p', { class: 'dim' }, `All ${F.PLOT.slots} bought this run`)));
-  }
-  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Plot/s}') },
-    el('h2', {}, '{Plot/s}'),
-    el('p', { class: 'dim' }, `An open {room} the size of one you own, all {floor} and nothing to {blast}: ${F.PLOT.slots} of each size this run, each dearer than the last. A {Build:lift} joins a {plot} to any {room}. {Plot/s} don’t count as {room/s} and go when you start over.`),
-    ...sizes, btn('Close', close)));
-  m.onclick = e => { if (e.target === m) close(); };
-  m.hidden = false;
-}
 function renderRooms() {
-  const bar = $('rooms'), kids = roomBar();
-  bar.replaceChildren(...kids);
-  if (bar.scrollWidth <= bar.clientWidth + 1) return;
-  bar.replaceChildren(btn('{Room/s} ▾', roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${roomName(ui.room)}`, 'aria-haspopup': 'dialog' }),
-    ...kids.filter(b => !b.dataset.room && !b.dataset.roominfo && !b.classList.contains('buy'))); // first, so it shows even if the chips still overflow
-  bar.scrollLeft = 0;
-  hud(); // its jam mark
+  $('rooms').replaceChildren(...roomBar());
 }
 function buyNextRoom() {
   const was = F.freeFast(S);
@@ -1114,37 +1068,50 @@ function roomPlan(k) {
   F.emptyRoom(k).forEach((x, i) => { if (x && x.t !== 'wall') { g.save(); g.translate((i % def.w) * T, ((i / def.w) | 0) * T); A.tile(g, x, {}); g.restore(); } });
   return c;
 }
-/* The card shown before buying a room: its plan, size and price, and the rooms after it to look ahead at. */
+/* The card shown before buying the next room: its plan, size and price. The rooms after it stay a surprise. */
 function roomPreview(k) {
-  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k], now = F.roomCount(S);
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k];
   const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
   const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
   if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
   if (def.outdoor && F.mech(S, 'pollution')) facts.push('Open air: clears {smog} twice as fast');
-  const later = [];
-  for (let j = now; j < F.BUYABLE; j++) later.push(btn(ROOMS[j].n, () => roomPreview(j), { 'aria-pressed': String(j === k) }));
-  const buy = k === now
-    ? btn(`Buy for ${money(cost)}`, buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost })
-    : el('span', { class: 'dim' }, `Buy the ${ROOMS[k - 1].n} first · ${money(cost)}`);
   m.replaceChildren(el('div', { class: 'card room-preview', role: 'dialog', 'aria-label': tr(def.n) },
     el('h2', {}, def.n), roomPlan(k), ...facts.map(f => el('div', { class: 'dim' }, f)),
-    later.length > 1 ? el('div', { class: 'row wrap' }, ...later) : null,
-    el('div', { class: 'row' }, buy, btn('Close', close))));
+    el('div', { class: 'row' }, btn(`Buy for ${money(cost)}`, buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost }), btn('Back', roomPicker), btn('Close', close))));
   m.onclick = e => { if (e.target === m) close(); };
   m.hidden = false;
 }
-/* The folded rooms bar's picker: every room (with its jam mark) and the buy button, in a card over the floor. */
+/* The room picker: every room owned (with its jam mark and info), then what can be bought next: the next room and the
+   next plot of each size owned. Nothing further on is listed, so later rooms stay a surprise. A plot takes a second tap. */
 function roomPicker() {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
-  const list = roomBar().filter(b => (b.dataset.room && !b.dataset.roominfo) || b.classList.contains('buy'));
-  for (const b of list) {
-    // Each keeps its own handler (go there, or open the buy preview); this one runs after it.
-    if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`); }
-    else if (b.classList.contains('plot')) continue; // its shop takes over this card
-    else b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); // it opens the preview in this card's place
+  const owned = S.rooms.flatMap((cells, k) => cells.length ? [k] : []); // [] holds a place not owned
+  const rows = owned.map(k => {
+    const n = F.jamsIn(S, k).length, b = btn(roomName(k), () => { close(); goRoom(k); }, { class: 'grow', 'aria-pressed': String(k === ui.room), 'data-room': k });
+    b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`);
+    return el('div', { class: 'row' }, b, roomInfoBtn(k, roomPicker));
+  });
+  const buys = [], next = F.roomShown(S) && F.roomCount(S);
+  if (next) {
+    const cost = F.roomCost(S, next);
+    buys.push(btn([`+ ${ROOMS[next].n} `, el('small', {}, money(cost))], () => roomPreview(next), { class: 'buy' + (S.money >= cost ? ' can' : ''), 'aria-haspopup': 'dialog' }));
+  }
+  for (let k = 0; k < F.roomCount(S); k++) {
+    const r = F.nextPlot(S, k), key = 'plot' + k;
+    if (r < 0) continue;
+    const cost = F.roomCost(S, r);
+    buys.push(btn(ui.arm === key ? 'Tap again to buy' : [`+ ${ROOMS[r].n} `, el('small', {}, money(cost))], () => {
+      if (S.money < cost) return toast(`${ROOMS[r].n} costs ${money(cost)}`);
+      if (!armed(key)) return roomPicker();
+      const res = F.buyPlot(S, k);
+      if (result(res)) { close(); goRoom(res.r); changed(); }
+    }, { class: 'buy plot' + (S.money >= cost ? ' can' : '') }));
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
-    el('h2', {}, '{Room/s}'), ...list.map(b => b.dataset.room ? el('div', { class: 'row' }, b, roomInfoBtn(+b.dataset.room, roomPicker)) : b), btn('Close', close)));
+    el('h2', {}, '{Room/s}'), ...rows,
+    buys.length > 0 && el('h3', {}, 'Buy next'), ...buys,
+    F.plotsOpen(S) && el('p', { class: 'dim' }, `An open {room} the size of one you own, all {floor} and nothing to {blast}: ${F.PLOT.slots} of each size this run, each dearer than the last. A {Build:lift} joins a {plot} to any {room}. {Plot/s} don’t count as {room/s} and go when you start over.`),
+    btn('Close', close)));
   m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
   m.hidden = false;
 }
@@ -1208,6 +1175,7 @@ function roomInfo(r, back) {
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': tr(roomName(r)) },
     el('h2', {}, roomName(r)),
     el('p', { class: 'dim' }, F.isPlot(r) ? `${def.w}×${def.h}, all {floor}: a {plot} the size of the ${ROOMS[def.plot].n}` : `${def.w}×${def.h}`),
+    F.isPlot(r) && el('input', { value: roomName(r), maxlength: 24, 'aria-label': `Name of ${def.n}`, onchange: e => { F.renamePlot(S, r, e.target.value); renderRooms(); roomInfo(r, back); } }),
     ...list('Helps', good, ''), ...list('Hurts', bad, 'bad'),
     !good.length && !bad.length && el('p', {}, 'Nothing applies to this {room} alone: everything else applies to every {room}.'),
     el('div', { class: 'row' }, back && btn('Back', back), btn('Close', close))));
@@ -3495,7 +3463,7 @@ function adopt(next, withAway) {
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
   FW.use(S.skin);
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, roomShown: F.roomShown(S) });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
@@ -3746,7 +3714,6 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
 $('loads').addEventListener('click', overlayPicker);
 $('steamv').addEventListener('click', () => { ui.overlay = ui.overlay === 'steam' ? null : 'steam'; buzz(); hud(); }); // Steam: on and off, a button of its own
 new ResizeObserver(() => resize()).observe(stageEl);
-window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
 const sizeBars = () => {
   document.documentElement.style.setProperty('--hud-h', $('hud').offsetHeight + 'px');
