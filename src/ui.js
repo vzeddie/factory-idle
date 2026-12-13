@@ -269,7 +269,8 @@ function draw(alpha, time) {
       if (F.isMachine(c.t) && F.masteredAt(c)) A.mastery(sg);
       if (ui.warn) {
         if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
-        if (mods[i]) { if (mods[i].by.some(b => !b.flaw && !b.charter)) A.boost(sg); if (mods[i].by.some(b => b.flaw && !b.charter)) A.flawMark(sg); } // a charter's reach is everywhere: no marks
+        if (c.t === 'buyer' && boostOn(r, i)) A.boost(sg); // a booster in reach, burning: the staffer's mark
+        else if (mods[i]) { if (mods[i].by.some(b => !b.flaw && !b.charter)) A.boost(sg); if (mods[i].by.some(b => b.flaw && !b.charter)) A.flawMark(sg); } // a charter's reach is everywhere: no marks
         if (sim.heat && F.heated(cells, sim.heat[r], i)) { if (F.isMachine(c.t)) A.flame(sg); else if (HOT_DULLS.has(c.t)) A.shimmer(sg); } // a heat core's boost, and the labs and sellers its heat dulls
         if (steamy && F.steamDraw(c.t)) { const f = F.steamAt(steamy, i); if (f < 1) A.lowSteam(sg, f <= F.VENT.crawl + 1e-9); } // short of steam
         if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
@@ -1111,6 +1112,9 @@ function steamLines(c, r, i) {
   return [el('span', { class: f >= 1 ? 'good' : 'bad' }, `Draws ${per(w)} {steam} · gets ${per(st.got.get(i) || 0)}: runs at ${pct(f)}`), about];
 }
 const HOT_DULLS = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']);
+// What the burning boosters reaching a purchaser add to its speed.
+const boostNow = (r, i) => sim.boosts && sim.boosts[r] ? F.boostSum(S, S.rooms[r], sim.boosts[r].get(i)) : 0;
+const boostOn = (r, i) => boostNow(r, i) > 0;
 const itemIcon = (id, size, pu) => icon(size || 24, x => A.item(x, id, 6, 6, pu), 12);
 const mysteryIcon = size => icon(size || 24, x => A.unknown(x, 6, 6), 12);
 /* A good's picture, or a question mark until one has been made, bought, sold or studied. */
@@ -1171,7 +1175,7 @@ const MENUS = [
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'cache', 'bigcache', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', show: null, list: () => ['pipe', 'condenser', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
+  { id: 'plant', show: null, list: () => ['pipe', 'condenser', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot', ...F.BOOST_KINDS] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1607,6 +1611,8 @@ const HELP = {
   buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
   depot: ['Keeps {machine/s} in repair', 'Burns any {shaped} (what the {group:parts} menu makes), fed from any side, one every 10 seconds. While it burns, {machine/s} on the 8 tiles around it are repaired as they work, and {worn} ones come back toward new. The further along a good is, the faster it repairs; later {machine/s} wear faster, so they want goods further along.'],
   condenser: ['Turns leftover {steam} into money', `A 2×1 that takes no goods. Set it at the end of a line: it takes all the {steam} that reaches it, after the {machine/s} beside it, so one mid-line starves what lies past it. Each unit pays ${pct(F.VENT.cond)} of what a unit earns in a {machine}, from your income.`],
+  booster: ['Speeds {purchaser/s} nearby', `Burns {item:slag/l} or {item:scrap/l}, three to a load, or {item:flux/l}, two loads each, fed from any side; a load lasts 10 seconds. While it burns, {purchaser/s} on the 8 tiles around it buy faster. Several in reach of one {purchaser} add up. Tuning strengthens every one.`],
+  booster2: ['Speeds {purchaser/s} further out', `Like {build:booster/a}, but reaches two tiles round it, the 24 tiles of a 5×5, and adds more. Its last tuning level adds a lot more. A boosted {purchaser} can outrun a {belt}: set it beside the {machine} it feeds.`],
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
@@ -1752,6 +1758,7 @@ function status(c, r, i) {
   }
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {shaped/s}', 'bad'];
   if (c.t === 'condenser') { const st = sim.steam && sim.steam[r], k = st ? st.cond.get(i) : -1, n = k >= 0 ? st.nets[k] : null; return !n ? ['On no {network}', 'bad'] : st.took.get(i) > 0 ? ['Condensing', 'good'] : ['No {steam} reaches it', 'bad']; }
+  if (F.isBooster(c.t)) return F.burning(c) ? ['Speeding {purchaser/s}', 'good'] : ['Out of fuel', 'bad'];
   if (c.trip) return [`{Tripped}: back by itself in ${mmss(c.trip)}`, 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
@@ -1829,7 +1836,7 @@ function renderInspector() {
       if (F.keptFree(S, c)) kids.push(line(el('span', { class: 'dim' }, `Free, to feed your ${andList([F.mech(S, 'pollution') && '{build:scrub1/sl}', F.mech(S, 'power') && '{build:gen1/sl}'].filter(Boolean))}: you can move it, but it stays until {research:alloys} opens {item:coal/l} {purchaser/s}.`)));
       const now = F.purityRange(S, c.g);
       if (F.pure(S)) kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
-      kids.push(rate(F.buyRate(S, mod)));
+      kids.push(rate(F.buyRate(S, mod) * (1 + boostNow(r, i))));
       if (F.pure(S) && c.g < F.MAX_GRADE) {
         const cost = F.upgradeCost(c.ore, c.g);
         actions.push(btn(`▲ ${range(F.purityRange(S, c.g + 1))} ${money(cost)}`, () => { if (result(F.upgradeBuyer(S, r, i))) changed(); }, { class: 'primary', 'data-cost': cost, 'data-act': 'upgrade' }));
@@ -1918,6 +1925,21 @@ function renderInspector() {
       line(el('span', { class: 'dim' }, `{Build:seller/s} there pay ${pct(F.HEAT.sell)}, {build:lab/sl} study at ${pct(F.HEAT.rp)} · ${F.heatCap(S) > 1 ? 'two' : 'one'} to a {room}`)));
     if (c.t !== 'heatcore' && sim.heat && F.heated(S.rooms[r], sim.heat[r], i)) kids.push(line(el('span', { class: F.isMachine(c.t) ? 'good' : 'bad' },
       F.isMachine(c.t) ? `{Build:heatcore}: runs ${pct(F.HEAT.speed - 1)} faster` : HOT_DULLS.has(c.t) ? `{Build:heatcore}: ${c.t === 'seller' || c.t === 'bigsell' ? `pays ${pct(F.HEAT.sell)}` : `studies at ${pct(F.HEAT.rp)}`}` : '{Build:heatcore}: no effect here')));
+    if (F.isBooster(c.t)) { // reach and strength as facts; tuning is per kind, like scrubbers'
+      const n = squareOf(c.t), lvl = S.tune[c.t] || 0, next = F.boostOf(Object.assign({}, S, { tune: Object.assign({}, S.tune, { [c.t]: lvl + 1 }) }), c.t) - F.boostOf(S, c.t);
+      kids.push(line(el('span', {}, `Reach ${n}×${n} · {purchaser/s} buy ${pct(F.boostOf(S, c.t))} faster while it burns`), el('span', { class: 'dim' }, `tier ${F.BOOSTERS[c.t].tier} of 2`)));
+      kids.push(line(el('span', { class: 'dim' }, 'A load: 3 {item:slag/l} or {item:scrap/l}, in any mix, or ½ {item:flux/l} · several in reach add up')));
+      if (F.kindTunable(S, c.t)) {
+        kids.push(line(el('span', {}, `Tuned ${lvl}/${F.TUNE.max}`), el('span', { class: 'dim' }, `Tuning strengthens every ${F.BUILD[c.t].n}`)));
+        if (lvl < F.TUNE.max) {
+          const cost = F.tuneCost(S, c.t);
+          actions.push(btn(`Tune +${pct(next)} ${money(cost)}`, () => { if (result(F.buyTune(S, c.t))) { buzz(); changed(); } }, { class: 'primary', 'data-cost': cost, 'data-act': 'tune' }));
+        }
+      }
+    }
+    if (c.t === 'buyer' && sim.boosts && sim.boosts[r] && sim.boosts[r].get(i)) kids.push(line(boostOn(r, i)
+      ? el('span', { class: 'good' }, `Boosted: buys ${pct(boostNow(r, i))} faster`)
+      : el('span', { class: 'dim' }, '{Build:booster/a} is in reach, but out of fuel')));
     if (F.isScrubber(c.t)) { // reach and strength as facts; tuning is per kind, like machines'
       const n = squareOf(c.t), lvl = S.tune[c.t] || 0, step = (F.SCRUBBERS[c.t].top - F.SCRUBBERS[c.t].cut) / F.TUNE.max;
       kids.push(line(el('span', {}, `Reach ${n}×${n} · cuts {smog} ${pct(F.scrubCut(S, c.t))}`), el('span', { class: 'dim' }, `tier ${F.SCRUBBERS[c.t].tier} of 3`)));
@@ -2166,8 +2188,8 @@ function liveInspector() {
   if ($('i-cache')) $('i-cache').textContent = tr(`${c.q.length} / ${F.CACHE[c.t]} goods stored`);
   if ($('i-flow')) $('i-flow').textContent = tr(`${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`);
   if ($('i-flux')) { // a depot burns any Shape good: name the one burning and its repair tier (1 to 3)
-    const b = F.BURNERS[c.t], now = c.t === 'depot' && ITEMS[c.fi] ? `${ITEMS[c.fi].n}, tier ${F.REPAIR[c.fi]}` : '';
-    $('i-flux').textContent = tr(`${c.t === 'depot' ? '{Shaped/s}' : ITEMS[b.fuel].n} ${c.fx} of ${b.hold}`) + (F.burning(c) ? tr(` · ${now ? now + ', ' : ''}${Math.ceil(c.burn)}s left on this one`) : ''); // two sentences: Chinese has a line for each
+    const b = F.BURNERS[c.t], now = c.t === 'depot' && ITEMS[c.fi] ? `${ITEMS[c.fi].n}, tier ${F.REPAIR[c.fi]}` : F.isBooster(c.t) && ITEMS[c.fi] ? ITEMS[c.fi].n : '';
+    $('i-flux').textContent = tr(F.isBooster(c.t) ? `Fuel ${c.fx} of ${b.hold}` : `${c.t === 'depot' ? '{Shaped/s}' : ITEMS[b.fuel].n} ${c.fx} of ${b.hold}`) + (F.burning(c) ? tr(` · ${now ? now + ', ' : ''}${Math.ceil(c.burn)}s left on this one`) : ''); // two sentences: Chinese has a line for each
   }
   const box = $('i-goods');
   if (!box) return;
@@ -2673,7 +2695,7 @@ function conditionsCard(p) {
   if (deal) rows.push(row('{Charter}', ph === 'held' ? 'none yet' : ph === 'penalty' ? 'Penalty' : `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}`,
     { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or the penalty: half speed and half worth.`, penalty: 'Half speed, and goods sell and teach for half, until you pick a new one in the {tab:journal}.' }[ph],
     ph !== 'term'));
-  const out = [['gen1', '{item:coal/l}'], ['generator', '{item:coal/l}'], ['gen3', '{item:cell/sl}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{shaped/s}']].filter(([t]) => c.out[t])
+  const out = [['gen1', '{item:coal/l}'], ['generator', '{item:coal/l}'], ['gen3', '{item:cell/sl}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{shaped/s}'], ['booster', '{item:slag/l} or {item:flux/l}'], ['booster2', '{item:slag/l} or {item:flux/l}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
   return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;

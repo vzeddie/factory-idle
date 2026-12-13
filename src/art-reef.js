@@ -198,6 +198,12 @@ const LOOKS = {
   condenser: ['#3a6a7a', '#0a1a22', (g, t, on) => { // a turbine's blades in the current
     px(g, 5, 5, 3, 3, L); const f = on ? step(t, 3, 2) : 0; px(g, f ? 2 : 6, f ? 6 : 2, f ? 9 : 1, f ? 1 : 9, PVC);
   }],
+  booster: ['#3a7aa0', '#0a1e2a', (g, t, on) => { // a dive boat bobbing
+    const y = 16 + (on ? step(t, 6, 2) : 0); px(g, 2, y, 7, 3, L); px(g, 3, y, 5, 2, PVC); px(g, 2, 20, 8, 1, WATER);
+  }],
+  booster2: ['#2a6a90', '#081a26', (g, t, on) => { // a research vessel's sonar pinging
+    px(g, 2, 16, 8, 4, L); px(g, 3, 16, 6, 3, PVC); px(g, 18, 3, 3, 3, L); px(g, 19, 4, 1, 1, on && step(t, 4, 2) ? WATER_HI : '#2a3a4a');
+  }],
   center: ['#5a7a8a', '#162630', tags('#ffd23f')], bigsell: ['#7a8a8a', '#1e2626', banner('#ff7a6a', '#f0f8f8')], biglab: ['#4a6a7a', '#122230', kelp('#9ae8f4')],
   lab: ['#4a6a7a', '#122230', fish('#9ae8f4')],
 };
