@@ -1148,6 +1148,43 @@ function roomPicker() {
   m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
   m.hidden = false;
 }
+/* Why a purchaser or machine runs at the speed it does: every factor the tick multiplies, from sim.speedParts. */
+function speedInfo(c, r, i) {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, buyer = c.t === 'buyer';
+  const parts = sim.speedParts(r, i), base = buyer ? 1 : F.makes(MACHINES[c.t]) / MACHINES[c.t].t;
+  const signed = x => x >= 0 ? `+${pct(x)}` : `−${pct(-x)}`;
+  const label = p => {
+    switch (p.k) {
+      case 'upgrade': return `${F.REPEAT.find(u => u.id === p.id).n}, level ${p.lvl}`;
+      case 'prestige': return `Prestige ${p.lvl}`;
+      case 'penalty': return '{Charter} penalty';
+      case 'tune': return `Tuning level ${p.lvl}`;
+      case 'bonus': return '{Research} and achievements';
+      case 'staff': return 'Staff and {charter}';
+      case 'set': return 'Full set of {plot/s}';
+      case 'mode': return `Mode: ${F.OPS[p.op].n}`;
+      case 'power': return 'Short of {power}';
+      case 'boost': return '{Build:booster/s} in reach';
+      case 'steam': return 'Short of {steam}';
+      case 'heat': return '{Build:heatcore}';
+      case 'wear': return '{Wear}';
+    }
+  };
+  const source = f => f.research ? `{research:${f.research}}` : f.mile ? F.MILESTONES.find(x => x.id === f.mile).n
+    : f.charter ? ['{Charter}: ', F.clauseText(f.charter)] : [FW.staffName(f.name), f.room ? ', whole {room}' : ''];
+  const rows = parts.flatMap(p => [el('div', { class: 'row' }, el('span', { class: 'grow' }, label(p)), el('b', { class: p.x < 1 ? 'bad' : '' }, signed(p.x - 1))),
+    ...(p.from || []).map(f => el('p', { class: 'dim' }, '· ', source(f), ` ${signed(f.m)}`))]);
+  const now = base * parts.reduce((n, p) => n * p.x, 1);
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': tr('Why it runs at this speed') },
+    el('h2', {}, 'Why it runs at this speed'),
+    el('div', { class: 'row' }, el('span', { class: 'grow' }, 'Base'), el('b', {}, `${per(base)} /s`)),
+    ...rows,
+    el('div', { class: 'row' }, el('span', { class: 'grow' }, 'Now'), el('b', {}, `${per(now)} /s`)),
+    !parts.length && el('p', { class: 'dim' }, 'Nothing speeds it up or slows it down yet.'),
+    el('div', { class: 'row' }, btn('Close', close))));
+  m.onclick = e => { if (e.target === m) close(); };
+  m.hidden = false;
+}
 function roomInfoBtn(r, back) {
   const b = tipBtn('', back ? 'chip' : '', null, () => roomInfo(r, back));
   b.dataset.roominfo = '1'; b.setAttribute('aria-label', tr(`About the ${roomName(r)}`));
@@ -1938,7 +1975,7 @@ function renderInspector() {
     + (c.t === 'buyer' && F.pure(S) ? ' Upgrading its {contract} buys {purer} ore.' : '') + (c.t === 'buyer' && factOf(c.ore) ? '\n\n' + factOf(c.ore) : '');
   const note = F.isMachine(c.t) ? factNote(MACHINES[c.t].out, c.t) : c.t === 'buyer' ? factNote(c.ore) : '';
   kids.push(el('div', { class: 'row top' }, el('div', { class: 'grow' }, el('h3', {}, title, !staff && typeChip(c.t), help && hintBtn(help, null, note)), sub), btn('Close', () => { ui.sel = null; renderInspector(); })));
-  const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }));
+  const rate = n => line(el('span', {}, `${per(n)} /s · `), el('span', { id: 'i-load' }), tipBtn('', '', null, () => speedInfo(c, r, i)));
   if (staff) kids.push(el('div', { class: 'perks' }, staff.perks.map(p => perkLine(p, 'dim')), flawLine(staff),
     el('p', { class: 'dim' }, wageText(staff, false))));
   else {

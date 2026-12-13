@@ -1073,6 +1073,7 @@ test('a burning heat core speeds machines two tiles round it, and slows sellers 
   near(n[at(4, 1)] / n[at(4, 7)], F.HEAT.speed, 0.1, 'half as fast again');
   near((v[at(3, 3)] / n[at(3, 3)]) / (v[at(3, 5)] / n[at(3, 5)]), F.HEAT.sell, 0.01, 'its sellers pay less');
   assert(sim.smog >= 0 && core.burn > 0, 'it burns flux');
+  near(sim.speedParts(0, at(3, 1)).find(p => p.k === 'heat').x, F.HEAT.speed, 1e-9); assert(!sim.speedParts(0, at(3, 7)).some(p => p.k === 'heat'), 'its speed card names the core');
   // Labs: the same coal studied in reach and out of it.
   const one = rp => { const t = rich(); if (rp) { put(t, 0, 0, 'heatcore', E); } dig(t, 1, 2, S, 'coal'); put(t, 1, 3, 'lab', 0); const m = F.createSim(t); for (let k = 0; k < 6; k++) { if (rp) cell(t, 0, 0).fx = 4; m.run(10); } return m.rp; };
   near(one(true) / one(false), F.HEAT.rp, 0.02, 'its labs study less');
@@ -2011,6 +2012,20 @@ test('owning all 3 plots of a size: an achievement that speeds that room and its
   assert.strictEqual(q.length, F.SLOTS + 1); q.forEach((g, k) => near(g.p, 1 - k / (F.SLOTS + 1), 1e-6));
   assert(F.revive(JSON.parse(JSON.stringify(j))), 'the save keeps a fuller belt');
   delete j.mile.plots_garage; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(j))), null, 'but not without the set');
+});
+test('a machine\'s and a purchaser\'s speed parts multiply out to the speed they run at', () => {
+  const s = rich(); s.rep.mach = 3; s.rep.buy = 2; s.rep.tick = 1; s.tune.smelter = 2; s.mile.clock = 1; s.mile.plots_garage = 1;
+  dig(s, 0, 3, E); put(s, 1, 3, 'smelter', E); put(s, 2, 3, 'seller', 0);
+  s.staff.push({ id: 9, name: 'Bo', title: 'Smelter', rar: 1, perks: [{ k: 'speed', t: 'smelt', m: 0.2 }], look: 1, paid: 0 });
+  assert(F.place(s, 0, at(1, 4), { t: 'staff', d: 0, sid: 9 }).ok);
+  const sim = F.createSim(s); sim.run(5);
+  const prod = ps => ps.reduce((n, p) => n * p.x, 1), smelter = sim.speedParts(0, at(1, 3)), buyer = sim.speedParts(0, at(0, 3));
+  const m = sim.mods[0][at(1, 3)];
+  near(prod(smelter) / F.MACHINES.smelter.t, F.craftRate(s, 'smelter', m, sim.B, F.activeTune(cell(s, 1, 3))) * (1 + F.setSpeed(s, 0)), 1e-9);
+  near(prod(buyer), F.buyRate(s, sim.mods[0][at(0, 3)]) * (1 + F.setSpeed(s, 0)), 1e-9);
+  const k = ps => ps.map(p => p.k).join();
+  assert.strictEqual(k(smelter), 'upgrade,upgrade,bonus,staff,set', k(smelter));
+  assert(smelter.find(p => p.k === 'bonus').from.some(f => f.mile === 'clock') && smelter.find(p => p.k === 'staff').from[0].name === 'Bo');
 });
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
