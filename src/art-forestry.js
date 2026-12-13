@@ -253,6 +253,12 @@ const LOOKS = {
   condenser: ['#5a6a5a', '#141a14', (g, t, on) => { // a tank on legs, dripping to the beds
     px(g, 3, 3, 8, 6, L); px(g, 4, 4, 6, 4, TIMBER); px(g, 4, 9, 1, 4, L); px(g, 9, 9, 1, 4, L); if (on) px(g, 7, 10 + step(t, 5, 3) * 2, 1, 1, MOSS);
   }],
+  booster: ['#7a6a3a', '#1e1a0e', (g, t, on) => { // seed sacks, one spilling
+    px(g, 2, 15, 5, 6, L); px(g, 3, 16, 3, 4, TIMBER_HI); if (on) px(g, 7 + step(t, 4, 3), 20, 1, 1, MOSS);
+  }],
+  booster2: ['#6a7a3a', '#1a1e0e', (g, t, on) => { // jars of seed on a shelf
+    for (const x of [2, 6, 18]) { px(g, x, 15, 3, 5, L); px(g, x + 1, 16, 1, 3, on && step(t, 5, 3) === x % 3 ? LEAF : TIMBER); }
+  }],
   center: ['#6a5a3e', '#1e1a10', labels('#c8e0a0')], bigsell: ['#7a6a48', '#221c10', awning('#3a7a3a', '#f0f0d8')], biglab: ['#7a6a52', '#201a12', leaves('#8ad05a')],
   lab: ['#7a6a52', '#201a12', leaves('#c8a040')],
 };

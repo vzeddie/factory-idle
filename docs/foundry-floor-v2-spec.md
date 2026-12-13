@@ -748,6 +748,19 @@ From the conversation recorded in docs/ideas/2026-12-02-EXPANSION_IDEAS.md ("Dec
 - **Names and art in every look**, Chinese for Foundry Floor and Harvest Home, and a true fact for the catalyst in the three teaching looks (root trainers, the long-spined sea urchin, CNO nuclei).
 - **Pacing.** The model leaves the Megaworks research until every room is bought and doesn't build them, so it counts their cost but not what they give. Rooms at 0.0, 0.0, 1.6, 3.6, 9.6, 17.6, 30.0 days (was 29.8 for the last); everything at 42.6 days (was 39.6). The user chose to ignore the month ceiling this late, so the test's bound is now 45 days.
 
+### Purchaser boosters (added 2026-12-13)
+
+The user's ask: a mid-game building that speeds every purchaser in the 8 tiles round it, a late upgrade that reaches one tile further and adds more, tunable, eating waste or flux. Their answers: tier 1 is the 3×3, tier 2 the 5×5; boosts stack additively, never compounding; a boosted purchaser shows the staffer's green plus; flux counts for more than waste because it is made on purpose.
+
+- **Buildings** (`BOOSTERS`, both burners in `BURNERS`, 1×1): the **dispatch office** (`booster`, $8,000, reach 2: the 3×3) adds 25% to a purchaser's speed, up to 50% at `TUNE.max`; the **logistics hub** (`booster2`, $3M, reach 4: the 5×5) adds 50%, up to 75% at level 9 and 100% at level 10 (`peak`). `boostOf` gives a kind's boost with its tuning.
+- **Fuel** (`BOOST_FUEL`): a load is `every` (10) seconds; slag and scrap are a third of a load each, in any mix, flux two loads. Each holds 6 goods (`fq`, as the depot's), burning one at a time (`fi`, `fuelTime`).
+- **Stacking**: `sim.boosts = coverOf(s, BOOST_KINDS)`; a purchaser's rate is multiplied by `1 + boostSum` over the burning boosters reaching it.
+- **Tuning** is by kind, as scrubbers' are, open with the kind (`kindTunable`), priced like scrubber tuning (`TUNE.scrub`).
+- **Research**: Dispatching (30,000 RP, after Recycling and Motors, clue 300 scrap made), Logistics hubs (60M RP, after Dispatching, Robotics and Fluxing, clue 3,000 flux made). Not a pressure.
+- **UI**: the plant menu lists both; the inspector shows reach, boost, fuel and the Tune button; a purchaser in reach says how much faster it buys, or that its booster is out of fuel, and carries the green plus.
+- **Pacing.** The model leaves booster research until every room is bought and never builds one, so its times stay an upper bound (unchanged: rooms at 0.0, 0.0, 1.6, 3.6, 9.6, 17.6, 30.0 days; everything at 42.6).
+- **Belts.** A purchaser at base buys about 1 good a second and a belt carries about 2.4, so two hubs and an office on one maxed purchaser (+250%) outrun a belt: boosted purchasers want to feed their machine directly.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.

@@ -652,6 +652,15 @@ const LOOK = {
     for (const y of [4, 8, 12]) px(g, 3, y, 18, 1, '#b8d0dc');
     if (on) px(g, 6 + step(t, 4, 3) * 5, 14 + step(t, 6, 3) * 2, 1, 2, '#8fd8ff');
   }],
+  booster: ['#3a6a9a', '#0e1a2a', (g, t, on) => { // a dispatcher's phone and a lamp that blinks with each call
+    px(g, 2, 15, 6, 5, LINE); px(g, 3, 16, 4, 3, '#2a2a30'); px(g, 3, 15, 4, 1, '#e0e4ea');
+    px(g, 18, 3, 3, 3, LINE); px(g, 19, 4, 1, 1, on && step(t, 4, 2) ? '#ffd23f' : '#4a4a3a');
+  }],
+  booster2: ['#2a5a8a', '#0a1422', (g, t, on) => { // a radio mast sending out rings
+    px(g, 19, 3, 1, 8, LINE); px(g, 18, 3, 3, 1, '#c0c8d0');
+    if (on) { const f = step(t, 6, 3); px(g, 18 - f, 2, 1, 3 + f, '#8fd8ff'); px(g, 21 + f, 2, 1, 3 + f, '#8fd8ff'); }
+    px(g, 2, 16, 5, 4, LINE); px(g, 3, 17, 3, 2, on ? '#63ecc9' : '#2a4a4a');
+  }],
   center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
     corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
     const f = step(t, 3, 4); px(g, [3, 19, 3, 19][f], [3, 3, 18, 18][f], 1, 1, '#ffffff');
@@ -946,6 +955,10 @@ function tile(g, c, o) {
     look[2](g, time, on);
     S.hatch(g, look[1]);
     if (c.t === 'lab') rows(g, S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
+    else if (F.isBooster(c.t)) { // the waste or flux it burns, and its loads
+      item(g, c.burn > 0 && c.fi || 'scrap', 12, 10);
+      for (let k = 0; k < F.BURNERS[c.t].hold; k++) px(g, 6 + k * 2, 16, 1, 2, k < (c.fx || 0) ? GOLD : '#5a463c');
+    }
     else {
       const rec = MACHINES[c.t];
       item(g, rec.out || 'flux', 12, 10);
@@ -960,7 +973,7 @@ function tile(g, c, o) {
 
 /* A building as a plain block in a dull colour, labelled, with the good it makes or buys in the middle: the plain goods
    setting. Belts, splitters, sorters and lifts keep their art. Returns false for those. */
-const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrub1: '#5f9a82', scrubber: '#4f8a72', scrub3: '#3f7a62', gen1: '#5d5f6c', generator: '#4d4f5c', gen3: '#3d3f4c', depot: '#c08a3e', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
+const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrub1: '#5f9a82', scrubber: '#4f8a72', scrub3: '#3f7a62', gen1: '#5d5f6c', generator: '#4d4f5c', gen3: '#3d3f4c', depot: '#c08a3e', booster: '#3a6a9a', booster2: '#2a5a8a', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
 function plainBlock(g, c, o) {
   const look = LOOK[c.t], base = look ? look[0] : PLAIN_BODY[c.t];
   if (!base) return false;

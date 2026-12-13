@@ -189,6 +189,13 @@ const LOOKS = {
   condenser: ['#2a2a4a', '#08081a', (g, t, on) => { // a sail spread to catch what flares throw off
     px(g, 3, 3, 9, 7, L); px(g, 4, 4, 7, 5, VIOLET); if (on) px(g, 4 + step(t, 5, 7), 4, 1, 1, STAR);
   }],
+  booster: ['#2a2240', '#08060e', (g, t, on) => { // a clump of dark matter, felt by the light bending round it
+    px(g, 2, 15, 5, 5, L); px(g, 3, 16, 3, 3, NIGHT); if (on) px(g, [2, 6, 6, 2][step(t, 5, 4)], [15, 15, 19, 19][step(t, 5, 4)], 1, 1, VIOLET);
+  }],
+  booster2: ['#221a3a', '#06040c', (g, t, on) => { // a halo of it, glinting where light bends
+    px(g, 2, 15, 6, 6, L); px(g, 3, 16, 4, 4, NIGHT); px(g, 4, 17, 2, 2, L);
+    if (on) { const f = step(t, 4, 4); px(g, 17 + f, 3, 1, 1, STAR); px(g, 21 - f, 6, 1, 1, VIOLET); }
+  }],
   center: ['#2a3a5a', '#0a0e1a', spin('#ffd23f')], bigsell: ['#3a3a6a', '#0e0e20', banner('#ffd23f', '#1e2458')], biglab: ['#1e2a4a', '#080c18', twinkle('#c8e8ff')],
   lab: ['#1e2a4a', '#080c18', spin('#c8e8ff')],
 };

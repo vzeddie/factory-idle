@@ -1078,6 +1078,50 @@ test('a burning heat core speeds machines two tiles round it, and slows sellers 
   near(one(true) / one(false), F.HEAT.rp, 0.02, 'its labs study less');
 });
 
+/* ---------- purchaser boosters ---------- */
+test('a dispatch office reaches the 3×3 round it, a logistics hub the 5×5', () => {
+  const s = rich(); put(s, 3, 3, 'booster', 0); put(s, 3, 7, 'booster2', 0);
+  const cover = F.coverOf(s, F.BOOST_KINDS)[0], by = (x, y) => (cover.get(at(x, y)) || []).length;
+  dig(s, 2, 2, N_); dig(s, 4, 4, N_); dig(s, 1, 3, N_); dig(s, 5, 3, N_); dig(s, 1, 7, N_); dig(s, 0, 7, N_);
+  const c2 = F.coverOf(s, F.BOOST_KINDS)[0], has = (x, y, b) => (c2.get(at(x, y)) || []).includes(at(b[0], b[1]));
+  assert(has(2, 2, [3, 3]) && has(4, 4, [3, 3]), 'the 8 tiles round an office');
+  assert(!has(1, 3, [3, 3]) && !has(5, 3, [3, 3]), 'not two away');
+  assert(has(1, 7, [3, 7]) && !has(0, 7, [3, 7]), 'two tiles round a hub, no further');
+  assert.strictEqual(by(0, 0), 0);
+});
+test('boosters burn slag, scrap or flux, flux twice as long as a load, and add up on a purchaser', () => {
+  const s = rich(); put(s, 3, 3, 'booster', 0);
+  const b = cell(s, 3, 3);
+  assert(['slag', 'scrap', 'flux'].every(g => F.fuelOk('booster', g)) && !F.fuelOk('booster2', 'coal'), 'waste or flux, nothing else');
+  assert.strictEqual(F.fuelTime(s, b, 'slag') * 3, F.BURNERS.booster.every, 'three waste make a load');
+  assert.strictEqual(F.fuelTime(s, b, 'flux'), 2 * F.BURNERS.booster.every, 'flux, made on purpose, two loads');
+  // A purchaser into a seller, in reach of one office, of two, and of none.
+  const one = n => {
+    const t = rich(); dig(t, 2, 2, E); put(t, 3, 2, 'seller', 0);
+    for (let k = 0; k < n; k++) put(t, 1 + k * 2, 3, 'booster', 0);
+    const m = F.createSim(t);
+    for (let k = 0; k < 30; k++) { for (let q = 0; q < n; q++) { const c = cell(t, 1 + q * 2, 3); c.fx = F.BURNERS.booster.hold; c.fq = Array(c.fx).fill('flux'); } m.run(10); }
+    return m.sold.iron_ore;
+  };
+  const none = one(0), add = F.BOOSTERS.booster.add;
+  near(one(1) / none, 1 + add, 0.05, 'one office');
+  near(one(2) / none, 1 + 2 * add, 0.05, 'two add, not multiply');
+});
+test('booster tuning is by kind: steady up to the last level, and a hub\'s last level jumps', () => {
+  const s = rich(); s.money = 1e15;
+  assert.strictEqual(F.boostOf(s, 'booster'), F.BOOSTERS.booster.add);
+  assert(F.kindTunable(s, 'booster') && F.buyTune(s, 'booster').ok, 'tunable as soon as it is open');
+  near(F.boostOf(s, 'booster'), F.BOOSTERS.booster.add + (F.BOOSTERS.booster.top - F.BOOSTERS.booster.add) / F.TUNE.max, 1e-9);
+  s.tune.booster2 = F.TUNE.max - 1; const before = F.boostOf(s, 'booster2'); assert(F.buyTune(s, 'booster2').ok);
+  assert.strictEqual(F.boostOf(s, 'booster2'), F.BOOSTERS.booster2.peak); assert(F.boostOf(s, 'booster2') - before > 0.2, 'the last level is a big one');
+  assert(!F.buyTune(s, 'booster2').ok, 'not past the top');
+  delete s.research.dispatch; assert(!F.kindTunable(s, 'booster'), 'not before the research');
+  put(s, 2, 2, 'booster2', 0); const c = cell(s, 2, 2); c.fx = 2; c.fq = ['slag', 'flux']; c.fi = 'scrap'; c.burn = 15;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(back.rooms[0][at(2, 2)].fq, ['slag', 'flux']); assert.strictEqual(back.rooms[0][at(2, 2)].burn, 15);
+  assert.strictEqual(back.tune.booster2, F.TUNE.max, 'its tuning is kept');
+});
+
 /* ---------- deeper belts ---------- */
 const jam = depth => { // a purchaser feeding two belts that end at a building that takes nothing: they jam
   const s = rich(); s.rep.depth = depth; dig(s, 0, 0, E); line(s, [[1, 0, E], [2, 0, E]]); put(s, 3, 0, 'crucible', E);
@@ -1429,7 +1473,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
     }
     const looks = new Set();
-    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore', 'condenser']) {
+    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore', 'condenser', ...F.BOOST_KINDS]) {
       const look = S.looks[k];
       assert(look && hex(look[0]) && hex(look[1]) && typeof look[2] === 'function', `${sk.id}: ${k} has a look`);
       if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());

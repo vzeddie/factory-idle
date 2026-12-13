@@ -150,6 +150,8 @@ const DICT = {
     heatcore: ['Heat core', 'Hearth', 'Boiler house', 'Heat exchanger', 'Magnetar'],
     pipe: ['Steam pipe', 'Ditch|Ditches', 'Hose|Hoses', 'Conduit', 'Filament'],
     condenser: ['Condenser', 'Water mill', 'Water tower', 'Tidal turbine', 'Solar sail'],
+    booster: ['Dispatch office', 'Carter’s yard', 'Seed store', 'Dive boat', 'Dark matter clump'],
+    booster2: ['Logistics hub', 'Coaching inn', 'Seed bank', 'Research vessel', 'Dark matter halo'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
@@ -256,6 +258,8 @@ const DICT = {
     catalysis: ['Catalysis', 'Sourdough', 'Root training', 'Urchin grazing', 'Catalytic burning'],
     digestion: ['Scrap digesters', 'Middens', 'Brash piles', 'Rubble fields', 'Nebulae'],
     heat2: ['Twin cores', 'Second hearths', 'Second boilers', 'Twin exchangers', 'Magnetar pairs'],
+    dispatch: ['Dispatching', 'Carting', 'Seed stores', 'Dive boats', 'Dark matter'],
+    hubs: ['Logistics hubs', 'Coaching inns', 'Seed banks', 'Research vessels', 'Dark matter halos'],
     traps: ['Steam traps', 'Puddled clay', 'Drip lines', 'Sealed joints', 'Magnetic bottles'],
     superheat: ['Superheating', 'Deeper springs', 'Bored wells', 'Strong tides', 'Hotter flares'],
     superheat2: ['Supercritical steam', 'Artesian springs', 'Artesian wells', 'Spring tides', 'Superflares'],

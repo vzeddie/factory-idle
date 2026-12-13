@@ -52,6 +52,8 @@ function lateGame() {
   for (const [t, x, y] of [['arcfoundry', 3, 0], ['reactor', 0, 4], ['digester', 4, 4], ['heatcore', 3, 7]]) if (!put(2, x, y, t, 1).ok) throw new Error('fixture: ' + t);
   // Vents: the Garage's first is piped to its starter line, and a smelter on no network crawls.
   if (!F.ventStart(s) || !put(0, 4, 2, 'pipe', 0).ok || !put(0, 1, 5, 'smelter', 1).ok || !put(0, 5, 2, 'condenser', 0).ok) throw new Error('fixture: vents');
+  // Boosters: an office beside the Annex's copper purchaser, and a hub.
+  if (!put(1, 1, 9, 'booster', 0).ok || !put(1, 9, 6, 'booster2', 0).ok) throw new Error('fixture: boosters');
   put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
   // A charter in force with a clause of every kind, half boons and half demerits, and the next offer open.
   F.charterOf(s); F.pickCharter(s, 0);
@@ -59,6 +61,7 @@ function lateGame() {
   s.charter.left = F.CHARTER.grace - 60; F.charterOf(s);
   F.createSim(s).run(120);
   Object.assign(s.rooms[2][at(2, 3, 7)], { fx: F.BURNERS.heatcore.hold, burn: 5 }); // burning, so its marks show
+  Object.assign(s.rooms[1][at(1, 1, 9)], { fx: 3, fq: ['slag', 'scrap', 'flux'], fi: 'flux', burn: 12 }); s.tune.booster2 = 4; // and the office, with its boosted purchaser
   s.rooms[1][0].trip = 100; s.tripped.crusher = 3; s.lost.trip = 600; // a tripped machine, for its mark, Reboot and the Ledger's line
   s.hist.pts = [[1000, 10, 1], [1300, 5000, 300, 0.6, 0.4], [1600, 20000, 800, 1.3, 0.9], [1900, 90000, 2000, 0.95, 1.2]]; // an old point without shares, then points with
   s.money = 1e15; s.rp = 1e12;
