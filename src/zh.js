@@ -1480,6 +1480,8 @@ const TEXT = {
   "Link this device and replace its current factory with the synced save? The current factory will be kept in Backups.": "关联这台设备，并用同步的存档替换它当前的工厂？当前的工厂会保留在备份里。",
   "Link this device": "关联这台设备",
   "Enable sync": "启用同步",
+  "Cloud Save Now": "立即云存档",
+  "Saved": "已保存",
   "Sync paused": "同步已暂停",
   "Last synced ": "上次同步 ",
   "This device is linked.": "这台设备已关联。",
