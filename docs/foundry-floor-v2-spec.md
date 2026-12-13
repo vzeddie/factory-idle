@@ -814,9 +814,12 @@ Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0
 - **Achievements**: Full head of steam (a room's 12+ machines all at full speed for 300 s, `s.puff`, +10% steam), Short
   runs (6+ machines at full speed with fewer than 6 pipes in the room, +3% speed), One main (every vent of a room with
   3+ on one network, −10% leaks).
-- **The Steam view** in the Loads cycle: each network tinted its own colour (`NET_INKS`), machines and condensers on it a
-  lighter wash, machines on none red; each machine badged with its speed; the head is the room's average machine speed
-  on steam; each pipe badged with its pressure and an arrow on each tile's edge toward each tile it feeds; the legend lists each
+- **The Steam view**, on a button of its own beside Loads (the user's call; `own` keeps it out of the Loads cycle and
+  picker), shown in runs with Vents: each network tinted its own colour (`NET_INKS`), machines and condensers on it a
+  lighter wash, machines on none red; each machine badged with the steam it takes of what it draws (`1.5/2`, `want` and
+  `got` from steamOf: blue in full, yellow short, red at the crawl); the button's figure is the room's average machine
+  speed on steam; each pipe badged with the steam it carries and a small blue arrow (`A.steamArrow`) on each tile's
+  edge toward each tile it feeds; the legend lists each
   network's supply, demand and share given, and a tap shows only that network.
 - The pacing model plays as if every room's vents were joined for free, with a fifth of a pipe tile for every tile of
   line; real floors, where the vents fell, do worse.
