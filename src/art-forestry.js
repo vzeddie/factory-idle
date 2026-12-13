@@ -259,6 +259,12 @@ const LOOKS = {
   booster2: ['#6a7a3a', '#1a1e0e', (g, t, on) => { // jars of seed on a shelf
     for (const x of [2, 6, 18]) { px(g, x, 15, 3, 5, L); px(g, x + 1, 16, 1, 3, on && step(t, 5, 3) === x % 3 ? LEAF : TIMBER); }
   }],
+  wastedepot: ['#5a5a2e', '#16160a', (g, t, on) => { // a wire bin of leaves
+    px(g, 2, 15, 6, 6, L); px(g, 3, 16, 4, 4, BARK); if (on) px(g, 3 + step(t, 4, 4), 16, 1, 1, MOSS);
+  }],
+  sanitation: ['#4a5a2a', '#12160a', (g, t, on) => { // a mulch bay with a rake
+    px(g, 2, 16, 8, 4, L); px(g, 3, 17, 6, 2, SOIL); px(g, 18, 2, 1, 8, TIMBER); px(g, 17, 9 - (on ? step(t, 4, 2) : 0), 3, 1, TIMBER_HI);
+  }],
   center: ['#6a5a3e', '#1e1a10', labels('#c8e0a0')], bigsell: ['#7a6a48', '#221c10', awning('#3a7a3a', '#f0f0d8')], biglab: ['#7a6a52', '#201a12', leaves('#8ad05a')],
   lab: ['#7a6a52', '#201a12', leaves('#c8a040')],
 };

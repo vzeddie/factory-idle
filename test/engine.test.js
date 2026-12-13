@@ -542,7 +542,7 @@ test('perks cover whole machine families', () => {
   put(s, 1, 2, 'staff', 0, { sid: 99 });
   const m = F.computeMods(s)[0];
   assert.strictEqual(m[at(1, 1)].speed, 0.3); assert.strictEqual(m[at(2, 2)], null);
-  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer', 'pipe'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
+  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer', 'pipe', 'wastedepot', 'heatcore'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
 });
 test('a yield perk adds output without extra input', () => {
   const s = F.newState(), before = F.project(s).money;
@@ -1078,6 +1078,56 @@ test('a burning heat core speeds machines two tiles round it, and slows sellers 
   near(one(true) / one(false), F.HEAT.rp, 0.02, 'its labs study less');
 });
 
+/* ---------- waste depots ---------- */
+test('a waste depot reaches the 5×5 round it and a sanitation depot the 10×10; staff and the charter move both, and heat cores', () => {
+  const s = rich(); put(s, 3, 3, 'wastedepot', 0); put(s, 0, 5, 'sanitation', E);
+  for (const [x, y] of [[1, 1], [5, 5], [2, 5]]) dig(s, x, y, N_);
+  dig(s, 0, 3, N_); dig(s, 6, 3, N_); dig(s, 5, 8, N_);
+  const has = (x, y, b) => (F.coverOf(s, F.DUMP_KINDS)[0].get(at(x, y)) || []).includes(at(b[0], b[1]));
+  assert(has(1, 1, [3, 3]) && has(5, 5, [3, 3]) && has(2, 5, [3, 3]), 'two tiles round it');
+  assert(!has(0, 3, [3, 3]) && !has(6, 3, [3, 3]), 'not three');
+  assert(has(5, 8, [0, 5]) && has(1, 1, [0, 5]) && !has(6, 3, [0, 5]), 'four tiles round the 2×2 sanitation depot');
+  assert.strictEqual(F.reachOf(s, 'sanitation'), 6);
+  // A Sweeper next to the small one: a ring more for it, none for the big one out of their reach.
+  hand(s, 'reach', 'wastedepot', 1); put(s, 4, 3, 'staff', 0, { sid: 99 });
+  assert(has(6, 3, [3, 3]) && has(0, 3, [3, 3]), 'a Sweeper adds a ring');
+  assert.strictEqual(F.wholeReach('reach', 0.3), 1); assert.strictEqual(F.wholeReach('reach', -1.6), -2); assert.strictEqual(F.wholeReach('speed', 0.3), 0.3);
+  s.pressures = ['purity', 'charters']; s.charter = { now: [{ k: 'span', t: 'wastedepot', m: -0.2 }, { k: 'span', t: 'heatcore', m: 0.2 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
+  assert.strictEqual(F.reachOf(s, 'sanitation'), 5, 'the charter takes a ring off');
+  assert.strictEqual(F.reachOf(s, 'heatcore'), 5, 'and gives heat cores one');
+  for (const t of ['wastedepot', 'heatcore']) for (const m of [0.2, -0.2]) assert(!/^[a-z]+$/.test(F.clauseText({ k: 'span', t, m })), 'span has words');
+  assert(!/^[a-z]+$/.test(F.clauseText({ k: 'heat', t: 'heatcore', m: 0.2 })), 'heat has words');
+});
+test('a waste depot takes the slag of the machines in its reach and dumps it, or with Retooling sends it down a belt', () => {
+  const run = (depot, out) => {
+    const s = rich(); dig(s, 2, 2, E, 'copper_ore'); put(s, 3, 2, 'crucible', E); put(s, 4, 2, 'seller', 0);
+    if (depot) put(s, 3, 4, 'wastedepot', 0);
+    if (out) { assert(F.setDump(s, 0, at(3, 4), at(3, 4), E).ok); put(s, 4, 4, 'seller', 0); }
+    const sim = F.createSim(s); sim.run(300);
+    return { s, sim };
+  };
+  const none = run(false), dumped = run(true), sent = run(true, true);
+  assert(none.sim.sold.copper_ingot < 10 && cell(none.s, 3, 2).clogged, 'without one its waste side chokes it');
+  assert(dumped.sim.sold.copper_ingot > 5 * none.sim.sold.copper_ingot, 'with one it runs on');
+  assert(dumped.s.runs.wastedepot > 10 && !dumped.sim.sold.slag, 'the depot dumps the slag');
+  assert(sent.sim.sold.slag > 10, 'retooled, it sends the slag on'); near(sent.sim.sold.copper_ingot, dumped.sim.sold.copper_ingot, 3);
+  const c = cell(sent.s, 3, 4);
+  assert(F.canTake(c, 3, 'scrap', 50, sent.s) && !F.canTake(c, 3, 'iron_ore', 50, sent.s) && !F.canTake(c, 1, 'slag', 50, sent.s), 'belts can bring it waste, not on its outlet');
+  c.q = [{ i: 'slag', pu: 40, p: 1, f: 0, m: 0 }];
+  const back = F.revive(JSON.parse(JSON.stringify(sent.s))).rooms[0][at(3, 4)];
+  assert.strictEqual(back.oe, E); assert.strictEqual(back.q.length, 1, 'its outlet and its waste are kept');
+  assert(F.setDump(sent.s, 0, at(3, 4), at(3, 4), -1).ok && cell(sent.s, 3, 4).oe === undefined, 'and it can dump again');
+  const t = rich(); delete t.research.retool; put(t, 3, 4, 'wastedepot', 0); assert(!F.setDump(t, 0, at(3, 4), at(3, 4), E).ok, 'not before Retooling');
+});
+test('staff and the charter make a heat core stronger or weaker', () => {
+  const s = rich(); put(s, 0, 0, 'heatcore', E);
+  near(F.heatPower(s, F.computeMods(s), 0, at(0, 0)), F.HEAT.speed, 1e-9);
+  hand(s, 'heat', 'heatcore', 0.4); put(s, 2, 0, 'staff', 0, { sid: 99 });
+  near(F.heatPower(s, F.computeMods(s), 0, at(0, 0)), 1 + (F.HEAT.speed - 1) * 1.4, 1e-9, 'a Stoker in reach');
+  s.pressures = ['purity', 'charters']; s.charter = { now: [{ k: 'heat', t: 'heatcore', m: -0.3 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
+  near(F.heatPower(s, F.computeMods(s), 0, at(0, 0)), 1 + (F.HEAT.speed - 1) * 1.1, 1e-9, 'and a charter against it');
+});
+
 /* ---------- purchaser boosters ---------- */
 test('a dispatch office reaches the 3×3 round it, a logistics hub the 5×5', () => {
   const s = rich(); put(s, 3, 3, 'booster', 0); put(s, 3, 7, 'booster2', 0);
@@ -1484,7 +1534,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
     }
     const looks = new Set();
-    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore', 'condenser', ...F.BOOST_KINDS]) {
+    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore', 'condenser', ...F.BOOST_KINDS, ...F.DUMP_KINDS]) {
       const look = S.looks[k];
       assert(look && hex(look[0]) && hex(look[1]) && typeof look[2] === 'function', `${sk.id}: ${k} has a look`);
       if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());
@@ -4012,7 +4062,7 @@ test('new staff only ever have perks and flaws that are in play at their level',
       assert(!bad, bad);
       if (a.flaw) flaws.add(F.flawTitle(a.flaw));
     }
-    if (L === 1) assert.deepStrictEqual([...flaws].sort(), ['Butterfingers', 'Chatterbox', 'Pricey', 'Pushover', 'Sloppy', 'Slowcoach'], 'prestige 1: only purity\'s flaws, the general ones and (with Troubleshooting known) Butterfingers');
+    if (L === 1) assert.deepStrictEqual([...flaws].sort(), ['Butterfingers', 'Chatterbox', 'Damper', 'Draughty', 'Litterer', 'Pricey', 'Pushover', 'Sloppy', 'Slowcoach'], 'prestige 1: only purity\'s flaws, the general ones, those of the depots and heat cores it has, and (with Troubleshooting known) Butterfingers');
   }
 });
 test('perks and flaws of pressures that are off go dormant: no effect, no wage, and back with the pressure', () => {

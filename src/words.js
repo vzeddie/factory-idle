@@ -152,6 +152,8 @@ const DICT = {
     condenser: ['Condenser', 'Water mill', 'Water tower', 'Tidal turbine', 'Solar sail'],
     booster: ['Dispatch office', 'Carter’s yard', 'Seed store', 'Dive boat', 'Dark matter clump'],
     booster2: ['Logistics hub', 'Coaching inn', 'Seed bank', 'Research vessel', 'Dark matter halo'],
+    wastedepot: ['Waste depot', 'Dung heap', 'Leaf bin', 'Detritus trap', 'Ejecta sink'],
+    sanitation: ['Sanitation depot', 'Muck yard', 'Mulch bay', 'Sediment basin', 'Black hole'],
   },
 
   /* ---------- rooms, by ROOMS' ids ---------- */
@@ -260,6 +262,8 @@ const DICT = {
     heat2: ['Twin cores', 'Second hearths', 'Second boilers', 'Twin exchangers', 'Magnetar pairs'],
     dispatch: ['Dispatching', 'Carting', 'Seed stores', 'Dive boats', 'Dark matter'],
     hubs: ['Logistics hubs', 'Coaching inns', 'Seed banks', 'Research vessels', 'Dark matter halos'],
+    sweeping: ['Sweeping', 'Dung heaps', 'Leaf bins', 'Detritus traps', 'Ejecta sinks'],
+    sanitation: ['Sanitation', 'Muck spreading', 'Mulch bays', 'Sediment basins', 'Black holes'],
     traps: ['Steam traps', 'Puddled clay', 'Drip lines', 'Sealed joints', 'Magnetic bottles'],
     superheat: ['Superheating', 'Deeper springs', 'Bored wells', 'Strong tides', 'Hotter flares'],
     superheat2: ['Supercritical steam', 'Artesian springs', 'Artesian wells', 'Spring tides', 'Superflares'],
@@ -477,6 +481,9 @@ const DICT = {
     'rust:room': ['Line boss|Line bosses', 'Cellarer', 'Irrigation boss|Irrigation bosses', 'Flume boss|Flume bosses', 'Stream boss|Stream bosses'],
     'fix:fixer': ['Troubleshooter', 'Handyman|Handymen', 'Path warden', 'Repair diver', 'Orbit planner'],
     'steam:machine': ['Pipefitter', 'Ditcher', 'Irrigator', 'Flow engineer', 'Plasma engineer'],
+    'reach:wastedepot': ['Sweeper', 'Muck raker', 'Leaf raker', 'Siphoner', 'Gravity modeller'],
+    'reach:heatcore': ['Ductman|Ductmen', 'Chimney sweep', 'Boiler tender', 'Pump tender', 'Field mapper'],
+    'heat:heatcore': ['Stoker', 'Spit boy', 'Fireman|Firemen', 'Heat tech', 'Dynamo theorist'],
   },
   // Flaws, by stat and target. Several targets can share a name.
   flaw: {
@@ -495,6 +502,9 @@ const DICT = {
     'rust:belt': ['Careless', 'Dozy', 'Absent-minded', 'Forgetful', 'Absent-minded'],
     'fix:fixer': ['Butterfingers', 'All thumbs', 'Two left feet|Two left feet', 'Air hog', 'Off-course'],
     'leak:pipe': ['Leaky', 'Bank-breaker', 'Hose-kinker', 'Seal-cracker', 'Filament-snapper'],
+    'reach:wastedepot': ['Litterer', 'Muck-spiller', 'Leaf-dropper', 'Silt-stirrer', 'Scatterer'],
+    'reach:heatcore': ['Draughty', 'Door-slammer', 'Vent-opener', 'Valve-twiddler', 'Shield-breaker'],
+    'heat:heatcore': ['Damper', 'Ash-dumper', 'Fire-smotherer', 'Chiller', 'Quencher'],
   },
   // Staff names, by position: a save keeps the industrial name and each skin shows the name in the same place.
   names: [

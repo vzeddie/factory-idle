@@ -512,7 +512,7 @@ const CACHE = { cache: 25, bigcache: 50 };
 const isCache = t => own(CACHE, t);
 const hasBigOutput = t => isBig(t) && (isMachine(t) || isCache(t));
 const FOOT = { cache: [2, 1], bigcache: [2, 2], motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2], bigsell: [2, 1], biglab: [2, 1],
-  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3], arcfoundry: [3, 3], reactor: [3, 3], digester: [3, 3], heatcore: [2, 2], condenser: [2, 1] };
+  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3], sanitation: [2, 2], arcfoundry: [3, 3], reactor: [3, 3], digester: [3, 3], heatcore: [2, 2], condenser: [2, 1] };
 const isBig = t => own(FOOT, t);
 const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
 /* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
@@ -622,6 +622,7 @@ function portAt(cells, r, a, j, side) {
     return !e ? null : inPorts(c).some(x => key(x) === k) ? 'in' : P.out.concat(P.by ? [P.by] : [], P.cat ? [P.cat[1]] : []).some(x => key(x) === k) ? 'out' : 'closed';
   }
   if (hasBigOutput(c.t) && side === outSide(c) && j === outTile(r, a, c)) return 'out';
+  if (isDump(c.t) && c.oe !== undefined) { const o = dumpOut(r, a, c); if (o.j === j && o.d === side) return 'out'; }
   return c.inAt && !c.inAt.some(e => edgeTile(r, a, c, e) === j && edgeSide(c, e) === side) ? 'closed' : 'in';
 }
 /* Every outside edge of the big building at a ('in', 'out' or 'closed'), for drawing its arrows. */
@@ -715,6 +716,8 @@ const BUILD = {
   pipe: { cost: 50, mech: 'vents' }, // joins vents and the buildings touching it into a steam network (see VENT)
   condenser: { cost: 400000, mech: 'vents' }, // 2×1: takes the steam that reaches it and turns it into money (see VENT)
   heatcore: { cost: 20000000 }, // 2×2: burns flux to speed up machines near it, and slows labs and sellers there (see HEAT)
+  wastedepot: { cost: 10000000 }, // takes the slag and scrap of the machines in its reach (see DUMPS)
+  sanitation: { cost: 250000000 }, // 2×2: the same, much farther and faster
 };
 for (const k in BUILD) Words.named(BUILD[k], 'build', k, ['n']);
 for (const k in MACHINES) BUILD[k] = Words.named(Object.assign({ cost: MACHINES[k].cost }, MACHINES[k].mech ? { mech: MACHINES[k].mech } : {}), 'machine', k, ['n']);
@@ -796,6 +799,9 @@ const RESEARCH = [
   T('arcworks', 150000000, ['titanium', 'beams'], [['make', 'steel', 20000]], { machines: ['arcfoundry'] }),
   T('catalysis', 250000000, ['arcworks', 'orbital'], [['study', 'chip', 200]], { ores: ['catalyst'], machines: ['reactor'] }),
   T('digestion', 350000000, ['arcworks', 'recycling'], [['make', 'slag', 100000]], { machines: ['digester'] }),
+  // Waste depots: one with the Foundry, a bigger one with the Hangar.
+  T('sweeping', 5000000, ['fluxing', 'assembly'], [['make', 'slag', 20000]], { room: 3, machines: ['wastedepot'] }),
+  T('sanitation', 150000000, ['sweeping', 'titanium'], [['make', 'scrap', 200000]], { room: 4, machines: ['sanitation'] }),
   T('heat2', 500000000, ['heat', 'arcworks'], [['make', '*', 5000000]], { feature: 'heat2' }), // a second heat core in each room
   T('finetune', 640000000, ['precision', 'robotics'], [['make', '*', 5000000]], { feature: 'finetune' }),
   T('talentnetwork', 8000000, [], [['seat', '*', FREE_SEATS + PAID_SEATS]], { feature: 'talentnetwork' }),
@@ -912,6 +918,9 @@ const PERKS = [
   ['wear', 'room', 0.8, 4, 'wear', 1.25], ['rust', 'room', 0.8, 4, 'rust', 1.25],
   ['fix', 'fixer', 1.5, 4, 'fixer', 0.5], // Troubleshooters: fixers in reach look more often, move faster and reach further
   ['steam', 'machine', 1.5, 7, 'vents', 2 / 3], // Pipefitters: machines in reach draw less steam
+  // Reach comes in whole tiles (see wholeReach): a ring more round a waste depot or a heat core in theirs.
+  ['reach', 'wastedepot', 4, 4, null, 0.25], ['reach', 'heatcore', 4, 3, null, 0.25],
+  ['heat', 'heatcore', 1.5, 3, null, 2 / 3], // a heat core in reach speeds its machines more
 ];
 /* Whether a perk or flaw tied to `k` is in play: a prestige mechanic, or 'fixer' once Troubleshooting is known
    (in this run or an earlier one, so kept staff don't lose it at a fresh start). */
@@ -931,7 +940,10 @@ const FLAWS = [
   ['power', 'all', 1.5, 5, 'power'], ['wear', 'machine', 2.5, 5, 'wear'],
   ['rust', 'belt', 3, 5, 'rust'], ['fix', 'fixer', 1.5, 3, 'fixer'],
   ['leak', 'pipe', 3, 5, 'vents'], // Leaky: pipes in reach leak more
+  ['reach', 'wastedepot', 4, 3], ['reach', 'heatcore', 4, 2], ['heat', 'heatcore', 1.5, 2],
 ];
+// A reach perk or flaw is a whole number of rings, at least one: its roll rounded.
+const wholeReach = (k, m) => k === 'reach' ? Math.sign(m) * Math.max(1, Math.round(Math.abs(m))) : m;
 const FLAW = { odds: [0.7, 0.55, 0.35, 0.2, 0], boost: 1.35, cut: 1, from: 1 }; // `from`: the first prestige level with flaws
 const flawOf = f => f && FLAWS.find(x => x[0] === f.k && x[1] === f.t);
 // Names, in the skin in use: a member of staff is named for their first perk; a flaw has a name of its own.
@@ -953,13 +965,14 @@ function hits(t, type) {
     case 'all': return isMaker(type) || family(type) === 'seller' || family(type) === 'lab' || own(BURNERS, type);
     case 'belt': return BELTS.has(type);
     case 'fixer': return type === 'fixer' || type === 'rebooter'; // Troubleshooters work on rebooters too
+    case 'wastedepot': return isDump(type); // both sizes
     default: return t === family(type);
   }
 }
 const NAMES = Words.names(0); // a save keeps the industrial name; each skin shows its own in the same place
 // The most staff can add to a tile, and (FLOOR) the most flaws can take: a tile's figures are summed, then held between.
-const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5, refine: 0.4, grade: 0.5, smog: 0.6, power: 0.6, wear: 1, rust: 1, air: 1, mains: 1, fix: 1.5, steam: 0.6, leak: 1 };
-const FLOOR = { speed: -0.5, value: -0.5, rp: -0.5, refine: -0.4, smog: -1, power: -1, wear: -1, rust: -1, fix: -0.5, steam: -1, leak: -2 };
+const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5, refine: 0.4, grade: 0.5, smog: 0.6, power: 0.6, wear: 1, rust: 1, air: 1, mains: 1, fix: 1.5, steam: 0.6, leak: 1, reach: 2, heat: 1 };
+const FLOOR = { speed: -0.5, value: -0.5, rp: -0.5, refine: -0.4, smog: -1, power: -1, wear: -1, rust: -1, fix: -0.5, steam: -1, leak: -2, reach: -2, heat: -0.9 };
 const PURITY_POINTS = 50; // a purity perk of 0.2 adds 10 points; so do refine and grade perks
 
 function weighted(list, weight, rng) {
@@ -979,7 +992,7 @@ function makeStaff(state, rar, rng) {
   const strength = (mult, more = 1) => Math.max(0.05, Math.round(def.m * mult * more * (0.85 + rng() * 0.3) * 100) / 100);
   const families = new Set(Object.keys(BUILD).filter(t => unlocked(state, t)).map(family));
   if (families.has('rebooter')) families.add('fixer');
-  const localTargets = [...MAKERS, 'seller', 'lab', 'fixer'];
+  const localTargets = [...MAKERS, 'seller', 'lab', 'fixer', 'wastedepot', 'heatcore'];
   const available = p => (!p[4] || inPlay(state, p[4])) && (!localTargets.includes(p[1]) || families.has(p[1]));
   const pool = PERKS.filter(p => available(p) && (p[1] !== 'room' || rar >= ROOM_RAR));
   for (let k = 0; k < count; k++) {
@@ -990,7 +1003,7 @@ function makeStaff(state, rar, rng) {
       perk.room = Math.floor(rng() * roomCount(state));
       const scale = Math.sqrt(floorTiles(0) / floorTiles(perk.room));
       perk.m = Math.max(0.02, Math.min(0.10, Math.round((5 + rng() * 5) * breadth * scale) / 100));
-    } else perk.m = strength(p[2], boost * breadth * (p[1] === 'room' ? 1 : focus));
+    } else perk.m = wholeReach(p[0], strength(p[2], boost * breadth * (p[1] === 'room' ? 1 : focus)));
     perks.push(perk);
   }
   const first = perks[0];
@@ -998,7 +1011,7 @@ function makeStaff(state, rar, rng) {
     rar, perks, look: (rng() * 100000) | 0, paid: 0, reach };
   if (flawed) { // Pricey clashes with nothing, so there is always one to roll
     const f = weighted(FLAWS.filter(f => available(f) && !perks.some(p => clash(p, { k: f[0], t: f[1] }))), x => x[3], rng);
-    a.flaw = { k: f[0], t: f[1], m: f[0] === 'wage' ? f[2] : -strength(f[2]) };
+    a.flaw = { k: f[0], t: f[1], m: f[0] === 'wage' ? f[2] : wholeReach(f[0], -strength(f[2])) };
   }
   return a;
 }
@@ -1023,7 +1036,7 @@ function fitStaff(s, a, rng) {
     const pool = PERKS.filter(x => !(x[0] === 'speed' && x[1] === 'room') && on(x) && !a.perks.some(q => q.k === x[0] && q.t === x[1]) && (x[1] !== 'room' || a.rar >= ROOM_RAR));
     const x = weighted(pool, y => y[3], rng);
     delete p.room;
-    Object.assign(p, { k: x[0], t: x[1], m: round(p.m / (e ? e[2] : 1) * x[2]) });
+    Object.assign(p, { k: x[0], t: x[1], m: wholeReach(x[0], round(p.m / (e ? e[2] : 1) * x[2])) });
     if (k === 0) a.title = Words.canon('perk', x[0] + ':' + x[1]);
     changed = true;
   });
@@ -1032,7 +1045,7 @@ function fitStaff(s, a, rng) {
     if (!f || a.perks.some(p => clash(p, a.flaw))) {
       const x = weighted(FLAWS.filter(y => on(y) && !a.perks.some(p => clash(p, { k: y[0], t: y[1] }))), y => y[3], rng);
       const size = f && f[0] !== 'wage' ? -a.flaw.m / f[2] : def.m; // the roll's strength, before its multiplier
-      a.flaw = { k: x[0], t: x[1], m: x[0] === 'wage' ? x[2] : -round(size * x[2]) };
+      a.flaw = { k: x[0], t: x[1], m: x[0] === 'wage' ? x[2] : wholeReach(x[0], -round(size * x[2])) };
       changed = true;
     }
   }
@@ -1198,7 +1211,7 @@ function reachCells(r, i, reach) {
 /* Staff boosts (and flaws) by tile: mods[r][i] holds a building's figures, summed over the staff in reach and held
    between FLOOR and CAPS, with `by` listing who gives what. mods.room[r] holds a room's whole-room perks: of each
    kind, the strongest placed in that room. */
-const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 0, grade: 0, smog: 0, power: 0, wear: 0, rust: 0, fix: 0, steam: 0, leak: 0, by: [] });
+const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 0, grade: 0, smog: 0, power: 0, wear: 0, rust: 0, fix: 0, steam: 0, leak: 0, reach: 0, heat: 0, by: [] });
 function computeMods(s) {
   const mods = s.rooms.map(cells => new Array(cells.length).fill(null));
   mods.room = s.rooms.map(() => null);
@@ -1358,6 +1371,7 @@ function newCell(t, d, extra) {
   if (isDoor(t)) c.ins = [c.d];
   if (own(BURNERS, t)) Object.assign(c, { fx: 0, burn: 0 }); // fuel waiting, and seconds left on the one burning
   if (t === 'depot' || isBooster(t)) c.fq = []; // which goods are waiting, in order; `fi` is the one burning
+  if (isDump(t)) Object.assign(c, { q: [], cool: 0 }); // waste held, and the share of the next one dumped or sent
   return Object.assign(c, extra || {});
 }
 
@@ -2507,6 +2521,15 @@ const heatCap = s => feature(s, 'heat2') ? HEAT.cap2 : HEAT.cap;
 const heatIn = (s, r) => s.rooms[r].filter(c => c && c.t === 'heatcore').length;
 /* Is the building at anchor j in room r in reach of a burning heat core? `cover` is coverOf(s, 'heatcore'). */
 const heated = (cells, cover, j) => !!cover && !!cover.get(j) && cover.get(j).some(k => burning(cells[k]));
+/* How much faster the heat core at anchor k makes machines: `speed`, its boost made stronger or weaker by a Stoker in
+   reach (or a flaw) and the charter, never under a tenth of it. */
+const heatPower = (s, mods, r, k) => 1 + (HEAT.speed - 1) * Math.max(0.1, 1 + staffStat(mods, r, k, 'heat') + charterSum(s, 'heat', 'heatcore'));
+/* What the strongest burning heat core reaching anchor j multiplies a machine's speed by: 1 for none. */
+function heatAt(s, mods, cells, cover, r, j) {
+  let n = 1;
+  if (cover && cover.get(j)) for (const k of cover.get(j)) if (burning(cells[k])) n = Math.max(n, heatPower(s, mods, r, k));
+  return n;
+}
 const SCRUB = BURNERS.scrubber;
 /* Scrubbers in three tiers. Tier 1 is there from the start of every run with pollution on and burns coal (such a run
    starts with one coal purchaser to feed it, see coalStart); tier 2 comes with Scrubbing and tier 3 later, both burning
@@ -2543,13 +2566,13 @@ const smogUnder = s => mech(s, 'pollution') && s.smog <= clearing(s);
 /* Smog a machine of kind t makes a second while it runs, before scrubbers and research. */
 const smogOf = (t, op) => own(SMOG.green, t) ? SMOG.green[t] : SMOG.run[MACHINES[t].group] * (SMOG.op[op] || 1);
 /* For each room, a map from each building (by its anchor tile) to the burners of kind t (or kinds, a list) that reach it. */
-function coverOf(s, t) {
+function coverOf(s, t, mods = own(RINGS, t) || (Array.isArray(t) && t.some(x => own(RINGS, x))) ? computeMods(s) : null) {
   const ok = Array.isArray(t) ? x => t.includes(x) : x => x === t;
   return s.rooms.map((cells, r) => {
     const cover = new Map();
     cells.forEach((c, i) => {
       if (!c || !ok(c.t)) return;
-      for (const k of tilesOf(r, i, c).flatMap(x => reachCells(r, x, reachOf(s, c.t)))) { // a big burner reaches from every tile
+      for (const k of tilesOf(r, i, c).flatMap(x => reachCells(r, x, reachOf(s, c.t, mods, r, i)))) { // a big burner reaches from every tile
         const j = anchorOf(cells, k);
         if (j < 0 || j === i || !cells[j] || isFixed(cells[j])) continue;
         if (!cover.has(j)) cover.set(j, []);
@@ -2561,8 +2584,15 @@ function coverOf(s, t) {
 }
 // A scrubber's reach is a square `ring` tiles out (tier + 1), one ring more or less under a charter, never less than one.
 const ringReach = ring => ring <= 1 ? 2 : ring + 2;
-const reachOf = (s, t) => isScrubber(t) ? ringReach(Math.max(1, SCRUBBERS[t].tier + 1 + Math.sign(charterSum(s, 'reach'))))
+const reachOf = (s, t, mods = null, r = 0, i = -1) => isScrubber(t) ? ringReach(Math.max(1, SCRUBBERS[t].tier + 1 + Math.sign(charterSum(s, 'reach', 'scrubber'))))
+  : own(RINGS, t) ? ringReach(ringOf(s, t, mods, r, i))
   : t === 'depot' && feature(s, 'crews') ? 4 : BURNERS[t].reach; // depots reach 12 tiles, 24 with Field crews
+/* Waste depots and heat cores reach `RINGS` rings round every tile of theirs, a ring more or less for each whole point
+   of the staff's reach stat on that building (a Sweeper or Stoker in reach, or a flaw), and one more or less under a
+   charter; never less than one. */
+const RINGS = { wastedepot: 2, sanitation: 4, heatcore: 2 };
+const ringTarget = t => t === 'heatcore' ? 'heatcore' : 'wastedepot';
+const ringOf = (s, t, mods, r, i) => Math.max(1, RINGS[t] + (i >= 0 ? Math.round(staffStat(mods, r, i, 'reach')) : 0) + Math.sign(charterSum(s, 'span', ringTarget(t))));
 const scrubCover = s => coverOf(s, SCRUB_KINDS);
 const scrubbing = c => !!c && isScrubber(c.t) && c.burn > 0;
 /* The strongest burning scrubber among `by` (tile indices in room cells), or null. */
@@ -2591,6 +2621,33 @@ function boostOf(s, t) {
 const boostSum = (s, cells, by) => by ? by.reduce((n, k) => cells[k] && isBooster(cells[k].t) && burning(cells[k]) ? n + boostOf(s, cells[k].t) : n, 0) : 0;
 /* Seconds one good lasts in a burner: a booster's by the good, the rest by burnTime. */
 const fuelTime = (s, c, it) => isBooster(c.t) ? BURNERS[c.t].every * (BOOST_FUEL[it] || 0) : burnTime(s, c.t);
+
+/* ---------- waste depots ---------- */
+/* A waste depot (Sweeping, with the Foundry) takes the slag and scrap every machine in its reach makes, straight from
+   the machine, before it would leave by the machine's waste side; belts can bring it waste too. It holds `hold` and
+   gets rid of `rate` a second, dumped like waste sold (smog, with Pollution). With Retooling it can instead send all of
+   it out of one side (the sanitation depot: one outside edge), a mixed line of waste, at belt speed. Full, it takes no
+   more and the machines' waste goes out of their waste sides as before. The sanitation depot (Sanitation, with the
+   Hangar) is a 2×2 that reaches four rings round it, the 10×10 square. Reach: see RINGS. */
+const DUMPS = { wastedepot: { hold: 12, rate: 2 }, sanitation: { hold: 40, rate: 8 } };
+const DUMP_KINDS = Object.keys(DUMPS);
+const isDump = t => own(DUMPS, t);
+/* Where a depot set to send its waste on sends it: { j: the tile it leaves from, d: the side }, or null to dump it. */
+const dumpOut = (r, i, c) => c.oe === undefined ? null : isBig(c.t) ? { j: edgeTile(r, i, c, c.oe), d: edgeSide(c, c.oe) } : { j: i, d: c.oe };
+/* With Retooling: send a depot's waste out of side `side` of tile j (any outside edge), or dump it again (side -1). */
+function setDump(s, r, i, j, side) {
+  i = anchorOf(s.rooms[r], i);
+  const c = s.rooms[r][i];
+  if (!c || !isDump(c.t)) return no('Not a waste depot');
+  if (!feature(s, 'retool')) return no('Needs {research:retool}');
+  if (side < 0) { delete c.oe; return { ok: true }; }
+  const e = isBig(c.t) ? edgeAt(r, i, c, j, side) : int(side, 3) && j === i ? side : null;
+  if (e === null) return no('Not an outside edge');
+  const bad = payRetool(s, c);
+  if (bad) return bad;
+  c.oe = e;
+  return { ok: true };
+}
 
 /* ---------- rust (prestige 5 and up: see LEVELS) ---------- */
 // A good loses a point of purity for every `tiles` belt tiles it rides (splitters, sorters, lifts and bridges all count;
@@ -2918,6 +2975,9 @@ const CLAUSES = [
   ['rust', 'all', s => mech(s, 'rust') ? ['belt'] : []],
   ['steam', 'all', s => mech(s, 'vents') ? ['vent'] : []], // how much every vent gives
   ['leak', 'all', s => mech(s, 'vents') ? ['pipe'] : []], // how much pipes leak
+  ['span', 'all', s => unlocked(s, 'wastedepot') ? ['wastedepot'] : []], // waste depots reach a ring more or less
+  ['span', 'all', s => unlocked(s, 'heatcore') ? ['heatcore'] : []], // and heat cores
+  ['heat', 'all', s => unlocked(s, 'heatcore') ? ['heatcore'] : []], // how much heat cores speed machines
 ];
 const PRICEY = new Set(['cost', 'wage', 'wait']); // a boon here makes something cheaper or shorter, by at most `cap`
 const round2 = x => Math.max(0.01, Math.round(x * 100) / 100);
@@ -3041,6 +3101,8 @@ function clauseText(c) {
     case 'air': out = `{Room/s} clear ${x} ${more} {smog}`; break;
     case 'scrub': out = `{Build:scrubber/s} take ${x} ${more} {smog}`; break;
     case 'reach': out = `{Build:scrubber/s} reach ${up ? 'one tile farther' : 'one tile less far'}`; break;
+    case 'span': out = `${a === 'heatcore' ? '{Build:heatcore/s}' : '{Build:wastedepot/s} and {build:sanitation/sl}'} reach ${up ? 'one tile farther' : 'one tile less far'}`; break;
+    case 'heat': out = `{Build:heatcore/s}: {machine/s} sped up ${x} ${up ? 'more' : 'less'}`; break;
     case 'fuel': out = `{Build:scrubber/s}: fuel lasts ${x} ${up ? 'longer' : 'less long'}`; break;
     case 'power': out = `{Power} drawn: ${x} ${up ? 'less' : 'more'}`; break;
     case 'gen': out = `{Power} budget: ${up ? '+' : '−'}${x}`; break;
@@ -3344,6 +3406,8 @@ function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether p
     case 'lift': return room(c.q);
     case 'seller': case 'lab': return !c.ins || c.ins.includes(from);
     case 'bigsell': case 'biglab': return true; // its edges were checked by the caller
+    case 'wastedepot': return WASTE_ITEMS.includes(it) && from !== c.oe && c.q.length < DUMPS[c.t].hold;
+    case 'sanitation': return WASTE_ITEMS.includes(it) && c.q.length < DUMPS[c.t].hold;
     case 'center': return REPORTS.includes(it);
     case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': case 'heatcore': case 'booster': case 'booster2': return fuelOk(c.t, it) && c.fx < BURNERS[c.t].hold;
     default: return (wants(c, from, it) || spills(c, from, it)) && pu + slack >= minPu(s, c.t);
@@ -3355,6 +3419,7 @@ function offering(c, d, tick) {
   if (!c) return false;
   const ready = g => !!g && g.p >= 1 - EPS && g.m !== tick;
   if (isCache(c.t)) return d === outSide(c) && c.cool <= EPS && c.q.length > 0 && c.q[0].m !== tick;
+  if (isDump(c.t)) return c.oe !== undefined && d === (isBig(c.t) ? edgeSide(c, c.oe) : c.oe) && c.cool >= 1 && c.q.length > 0;
   if (c.t === 'belt' || c.t === 'exit') return c.d === d && ready(c.q[0]);
   if (c.t === 'bridge') {
     const g = c.lanes[opp(d) & 1][0];
@@ -3455,6 +3520,8 @@ function accepts(c, from, it, pu, s, slack = 0) {
     case 'sorter': return takesFrom(c, from);
     case 'cache': case 'bigcache': case 'lift': case 'bigsell': case 'biglab': return true;
     case 'center': return REPORTS.includes(it);
+    case 'wastedepot': return WASTE_ITEMS.includes(it) && from !== c.oe;
+    case 'sanitation': return WASTE_ITEMS.includes(it);
     case 'scrub1': case 'scrubber': case 'scrub3': case 'gen1': case 'generator': case 'gen3': case 'depot': case 'heatcore': case 'booster': case 'booster2': return fuelOk(c.t, it);
     default: return isMachine(c.t) && (from < 0 || takesFrom(c, from)) && takesIn(MACHINES[c.t], it) && portOk(c, from, it) && pu + slack >= minPu(s, c.t);
   }
@@ -3504,12 +3571,21 @@ function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, ...CONDITION_COUNTS() };
   const steamNow = () => mech(s, 'vents') ? s.rooms.map((_, r) => steamOf(s, r, bonuses(s), sim.mods)) : null;
-  sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore'); sim.steam = steamNow(); sim.boosts = coverOf(s, BOOST_KINDS); };
-  sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore'); sim.steam = steamNow();
+  sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore', sim.mods); sim.dumps = coverOf(s, DUMP_KINDS, sim.mods); sim.steam = steamNow(); sim.boosts = coverOf(s, BOOST_KINDS); };
+  sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore', sim.mods); sim.dumps = coverOf(s, DUMP_KINDS, sim.mods); sim.steam = steamNow();
   sim.boosts = coverOf(s, BOOST_KINDS);
   const boosted = (r, i) => sim.boosts[r] ? boostSum(s, s.rooms[r], sim.boosts[r].get(i)) : 0; // purchasers: what boosters in reach add
   const steamy = (r, i) => sim.steam && sim.steam[r] ? steamAt(sim.steam[r], i) : 1;
   const hot = (r, j) => heated(s.rooms[r], sim.heat[r], j);
+  /* A waste depot in reach of machine i, with room, takes its slag or scrap (`it`) straight away. */
+  function sweep(r, i, it, pu) {
+    const by = WASTE_ITEMS.includes(it) && sim.dumps[r] && sim.dumps[r].get(i);
+    if (by) for (const k of by) {
+      const d = s.rooms[r][k];
+      if (d && isDump(d.t) && d.q.length < DUMPS[d.t].hold) { d.q.push({ i: it, pu, p: 1, f: 0, m: s.tick }); return true; }
+    }
+    return false;
+  }
   const repaired = (r, j) => repairOf(s.rooms[r], sim.depots[r] && sim.depots[r].get(j)); // the tier of good repairing it, or 0
   // Power drawn (kW) by a working building, and made by a generator or panel, this tick; each keeps its own reading.
   function draw(r, j, kw) {
@@ -3596,7 +3672,7 @@ function createSim(s) {
     switch (c.t) {
       case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT, slotsOf(s)); c.last = from; break;
       case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT, slotsOf(s)); break;
-      case 'cache': case 'bigcache': g.f = 0; g.p = 1; c.q.push(g); break;
+      case 'cache': case 'bigcache': case 'wastedepot': case 'sanitation': g.f = 0; g.p = 1; c.q.push(g); break;
       case 'seller': case 'bigsell': {
         const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1) * rustCut(sim, pu) * (hot(r, j) ? HEAT.sell : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
         s.money += v - cut - wage; s.earned += v; sim.earned += v; bump(sim.sold, it); bump(sim.value, it, v);
@@ -3780,7 +3856,7 @@ function createSim(s) {
             c.wr = Math.max(0, Math.min(1, w + DT * ((busy ? wearRate(c.t, c.op) : 0) - w * fixRate(repaired(r, i)))));
           }
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * opOf(c).speed * sim.volt * steamy(r, i) * (hot(r, i) ? HEAT.speed : 1) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
+            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * opOf(c).speed * sim.volt * steamy(r, i) * heatAt(s, sim.mods, s.rooms[r], sim.heat[r], r, i) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
             c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT); draw(r, i, drawOf(c.t));
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
@@ -3820,6 +3896,11 @@ function createSim(s) {
             advance(q, step, slots);
             if (q[0].p >= 1 - EPS) src.push(r, i, k);
           }
+        } else if (isDump(c.t)) { // dumps waste at its rate, or sends it out at belt speed
+          const D = DUMPS[c.t], each = c.oe === undefined ? D.rate : beltRate(s);
+          c.cool = Math.min(c.cool + DT * each, Math.max(1, DT * each));
+          if (c.oe === undefined) while (c.cool >= 1 && c.q.length) { c.q.shift(); c.cool -= 1; emit(r, i, SMOG.dump); bump(s.runs, c.t); }
+          else if (c.q.length && c.cool >= 1) src.push(r, i, 0);
         } else if (isCache(c.t)) {
           // One outlet, with the same dispatch rate as one packed belt.
           c.cool = Math.max(c.q.length ? -DT : 0, c.cool - DT);
@@ -3848,6 +3929,8 @@ function createSim(s) {
         } else if (isMachine(c.t) && k === 3) { // catalyst going back out
           const e = PORTS[c.t].cat[1];
           if (c.cq.length && c.m4 !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), 'catalyst', c.cq[0], 0)) { c.cq.shift(); c.m4 = tick; ok = true; }
+        } else if (isMachine(c.t) && k === 1 && c.by.length && c.m2 !== tick && sweep(r, i, MACHINES[c.t].by, c.by[0])) { // to a waste depot in reach
+          c.by.shift(); c.m2 = tick; ok = true;
         } else if (isMachine(c.t) && k === 1 && fixedPorts(c.t)) { // a byproduct out of its fixed port
           const e = PORTS[c.t].by;
           if (c.by.length && c.m2 !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
@@ -3863,7 +3946,10 @@ function createSim(s) {
           const q = c.t === 'bridge' ? c.lanes[k] : c.q, g = q[0];
           if (!g || g.p < 1 - EPS || g.m === tick) continue;
           let picked = 0;
-          if (isCache(c.t)) {
+          if (isDump(c.t)) {
+            const o = dumpOut(r, i, c);
+            if (o && c.cool >= 1 && push(r, o.j, o.d, g.i, g.pu, 0, g)) { ok = true; c.cool -= 1; bump(s.runs, c.t); }
+          } else if (isCache(c.t)) {
             const from = outTile(r, i, c), d = outSide(c);
             const n = pickInput(r, from, c, q, d, 0);
             if (n >= 0) { picked = n; ok = true; }
@@ -3931,6 +4017,7 @@ function createSim(s) {
             trackHalt(traffic, stuck && stoppedAhead(s, r, i, opp(g.f), g, sim.mods));
           }
         }
+      } else if (isDump(c.t)) { // its queue never moves on a belt
       } else if (isCache(c.t)) {
         const full = c.q.length >= CACHE[c.t];
         track(c, full, .4, .25);
@@ -4193,6 +4280,11 @@ function revive(raw) {
         if (!okQueue(c.q, CACHE[c.t])) return null;
         if (!Number.isFinite(c.cool) || c.cool < -DT || c.cool > 1) c.cool = 0;
       }
+      if (isDump(c.t)) { // waste held, its clock, and the edge it sends waste out of, if any
+        if (!okQueue(c.q, DUMPS[c.t].hold)) c.q = [];
+        if (!Number.isFinite(c.cool) || c.cool < 0 || c.cool > 1) c.cool = 0;
+        if (c.oe !== undefined && !(isBig(c.t) ? edgeOk(c.t, c.oe) : int(c.oe, 3))) delete c.oe;
+      }
       if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q)) return null;
       if (c.t === 'bridge') {
         if (!(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(q => okQueue(q)))) return null;
@@ -4297,6 +4389,7 @@ const api = {
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, sandbox, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
+  DUMPS, DUMP_KINDS, isDump, dumpOut, setDump, edgeTile, edgeSide, RINGS, ringOf, heatPower, heatAt, wholeReach,
   BOOSTERS, BOOST_KINDS, BOOST_FUEL, isBooster, boostOf, boostSum, fuelTime, fuelOk, kindTunable,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   VENT, isVent, ventsFor, placeVents, placeAllVents, ventStart, STARTER_VENT, steamSpeed, steamDraw, steamOf, steamAt, tilesOf, condenseValue, condensed, steamFull,
