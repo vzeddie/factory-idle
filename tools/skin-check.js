@@ -141,15 +141,13 @@ async function walk(browser, save, lang = 'en') {
     }
   }
   await press(await page.$('#tools button[data-tool="select"]'));
-  // Room r, from the rooms bar or, when the bar is folded, from its picker (whose words are read too).
+  // Room r, from the rooms dropdown's picker (whose words are read too).
   const goRoom = async r => {
-    if (!await page.$('#rooms .roompick')) return press(await page.$(`#rooms button[data-room="${r}"]`));
     await press(await page.$('#rooms .roompick')); await grab('#modal');
     return press(await page.$(`#modal button[data-room="${r}"]`));
   };
-  // The plot shop, from the bar or the folded picker, and its two-tap buy.
-  if (!await press(await page.$('#rooms .plot'))) { await press(await page.$('#rooms .roompick')); await press(await page.$('#modal .plot')); }
-  await grab('#modal'); await press(await page.$('#modal button.grow')); await grab('#modal');
+  // A plot's first tap in the picker, which arms its buy.
+  await press(await page.$('#rooms .roompick')); await press(await page.$('#modal .plot')); await grab('#modal');
   await page.evaluate(() => { document.getElementById('modal').hidden = true; });
   for (const r of await page.evaluate(() => window.FoundryDebug.state.rooms.flatMap((c, r) => c.length ? [r] : []))) { // [] holds the place of a room not owned
     await goRoom(r);
