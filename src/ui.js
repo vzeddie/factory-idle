@@ -1585,7 +1585,7 @@ const HELP = {
   center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
   buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
   depot: ['Keeps {machine/s} in repair', 'Burns any {shaped} (what the {group:parts} menu makes), fed from any side, one every 10 seconds. While it burns, {machine/s} on the 8 tiles around it are repaired as they work, and {worn} ones come back toward new. The further along a good is, the faster it repairs; later {machine/s} wear faster, so they want goods further along.'],
-  condenser: ['Turns spare {steam} into money', `A 2×1 that takes no goods. Set it beside a {network}: the {steam} the {network} gives and its {machine/s} don't draw becomes a little money, more the dearer your {room/s}. Several on one {network} share what it has to spare.`],
+  condenser: ['Turns leftover {steam} into money', `A 2×1 that takes no goods. Set it at the end of a line: it takes all the {steam} that reaches it, after the {machine/s} beside it, so one mid-line starves what lies past it. Each unit pays ${pct(F.VENT.cond)} of what a unit earns in a {machine}, from your income.`],
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
@@ -1730,7 +1730,7 @@ function status(c, r, i) {
     return [['On the way to the ' + name, 'Seeing to the ' + name, 'Coming back'][j.ph], j.ph === 1 ? 'good' : 'accent'];
   }
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {shaped/s}', 'bad'];
-  if (c.t === 'condenser') { const st = sim.steam && sim.steam[r], k = st ? st.cond.get(i) : -1, n = k >= 0 ? st.nets[k] : null; return !n ? ['On no {network}', 'bad'] : n.S > n.D ? ['Condensing', 'good'] : ['Nothing to spare', 'bad']; }
+  if (c.t === 'condenser') { const st = sim.steam && sim.steam[r], k = st ? st.cond.get(i) : -1, n = k >= 0 ? st.nets[k] : null; return !n ? ['On no {network}', 'bad'] : st.took.get(i) > 0 ? ['Condensing', 'good'] : ['No {steam} reaches it', 'bad']; }
   if (c.trip) return [`{Tripped}: back by itself in ${mmss(c.trip)}`, 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
