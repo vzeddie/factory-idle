@@ -3517,6 +3517,34 @@ function createSim(s) {
   const boosted = (r, i) => sim.boosts[r] ? boostSum(s, s.rooms[r], sim.boosts[r].get(i)) : 0; // purchasers: what boosters in reach add
   const steamy = (r, i) => sim.steam && sim.steam[r] ? steamAt(sim.steam[r], i) : 1;
   const hot = (r, j) => heated(s.rooms[r], sim.heat[r], j);
+  /* Each factor in a purchaser's or machine's speed now, in the order the tick multiplies them: {k, x} with x ≠ 1, and
+     for the additive ones (`bonus`, `staff`) what adds up to them. Their product times the base rate is the speed. */
+  sim.speedParts = (r, i) => {
+    const c = s.rooms[r][i], buyer = c.t === 'buyer', m = sim.mods && sim.mods[r] && sim.mods[r][i], B = sim.B || bonuses(s), out = [];
+    const add = (k, x, more) => { if (Math.abs(x - 1) > 1e-9) out.push(Object.assign({ k, x }, more)); };
+    const up = buyer ? 'buy' : 'mach';
+    add('upgrade', 1 + 0.1 * s.rep[up], { id: up, lvl: s.rep[up] });
+    add('upgrade', 1 + 0.05 * (s.rep.tick || 0), { id: 'tick', lvl: s.rep.tick || 0 });
+    add('prestige', speedOf(level(s)), { lvl: level(s) });
+    if (penalized(s)) add('penalty', CHARTER.penalty);
+    if (!buyer) {
+      add('tune', 1 + TUNE.step * activeTune(c), { lvl: activeTune(c) });
+      const from = [...RESEARCH.filter(t => t.bonus && t.bonus.speed && s.research[t.id] && live(s, t)).map(t => ({ research: t.id, m: t.bonus.speed })),
+        ...MILESTONES.filter(x => x.gives.bonus && x.gives.bonus.speed && s.mile[x.id]).map(x => ({ mile: x.id, m: x.gives.bonus.speed }))];
+      add('bonus', 1 + B.speed, { from });
+    }
+    if (m) add('staff', 1 + m.speed, { from: m.by.filter(b => b.k === 'speed') });
+    add('set', 1 + setSpeed(s, r));
+    if (!buyer) add('mode', opOf(c).speed, { op: c.op || 'std' });
+    add('power', sim.volt === undefined ? 1 : sim.volt);
+    if (buyer) add('boost', 1 + boosted(r, i));
+    else {
+      add('steam', steamy(r, i));
+      add('heat', hot(r, i) ? HEAT.speed : 1);
+      add('wear', sim.worn ? wornSpeed(s, c, B, staffStat(staffNow(), r, i, 'wear')) : 1);
+    }
+    return out;
+  };
   const repaired = (r, j) => repairOf(s.rooms[r], sim.depots[r] && sim.depots[r].get(j)); // the tier of good repairing it, or 0
   // Power drawn (kW) by a working building, and made by a generator or panel, this tick; each keeps its own reading.
   function draw(r, j, kw) {

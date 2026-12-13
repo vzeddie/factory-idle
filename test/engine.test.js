@@ -1962,6 +1962,20 @@ test('owning all 3 plots of a size: an achievement that speeds that room and its
   assert(F.revive(JSON.parse(JSON.stringify(j))), 'the save keeps a fuller belt');
   delete j.mile.plots_garage; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(j))), null, 'but not without the set');
 });
+test('a machine\'s and a purchaser\'s speed parts multiply out to the speed they run at', () => {
+  const s = rich(); s.rep.mach = 3; s.rep.buy = 2; s.rep.tick = 1; s.tune.smelter = 2; s.mile.clock = 1; s.mile.plots_garage = 1;
+  dig(s, 0, 3, E); put(s, 1, 3, 'smelter', E); put(s, 2, 3, 'seller', 0);
+  s.staff.push({ id: 9, name: 'Bo', title: 'Smelter', rar: 1, perks: [{ k: 'speed', t: 'smelt', m: 0.2 }], look: 1, paid: 0 });
+  assert(F.place(s, 0, at(1, 4), { t: 'staff', d: 0, sid: 9 }).ok);
+  const sim = F.createSim(s); sim.run(5);
+  const prod = ps => ps.reduce((n, p) => n * p.x, 1), smelter = sim.speedParts(0, at(1, 3)), buyer = sim.speedParts(0, at(0, 3));
+  const m = sim.mods[0][at(1, 3)];
+  near(prod(smelter) / F.MACHINES.smelter.t, F.craftRate(s, 'smelter', m, sim.B, F.activeTune(cell(s, 1, 3))) * (1 + F.setSpeed(s, 0)), 1e-9);
+  near(prod(buyer), F.buyRate(s, sim.mods[0][at(0, 3)]) * (1 + F.setSpeed(s, 0)), 1e-9);
+  const k = ps => ps.map(p => p.k).join();
+  assert.strictEqual(k(smelter), 'upgrade,upgrade,bonus,staff,set', k(smelter));
+  assert(smelter.find(p => p.k === 'bonus').from.some(f => f.mile === 'clock') && smelter.find(p => p.k === 'staff').from[0].name === 'Bo');
+});
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
 // Every room bought, so wages are at their full rate; a few research ideas raise the seats, so leave those out.
