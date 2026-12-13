@@ -66,7 +66,7 @@ const ITEMS = {
   robot: ['mixed', '#3a7a3a'], satellite: ['urban', '#5aa04a'], flux: ['flux', '#5a3a1e'], assay_report: ['paper', '#e8e4c8'],
   stress_report: ['clipboard', '#8a6a42'], dossier: ['map', '#d8d0a8'], titanium: ['larch', '#8ac05a'], magnet: ['grafted', '#7ab84a'],
   frame: ['plantation', '#4a8a3a'], servo: ['avenue', '#5a9a42'], fuel: ['spawn', '#c8a870'], thruster: ['deadwood', '#6a4a2a'],
-  avionics: ['parkland', '#4a9a3a'], rocket: ['oldgrowth', '#2e6a2a'],
+  avionics: ['parkland', '#4a9a3a'], rocket: ['oldgrowth', '#2e6a2a'], catalyst: ['pellet', '#3a3a32'],
 };
 // A coin with an oak leaf at the plant stall, a pressed leaf in the plant press, and a coin for each sale.
 const COIN = ['..oooooo..', '.oyyyyyyo.', 'oyywyyyyyo', 'oywyyeeyyo', 'oyyyeeeyyo', 'oyyyyeyyyo', 'oyyyeyyyyo', 'oyyyyyyyyo', '.oyyyyyyo.', '..oooooo..'];
@@ -249,6 +249,16 @@ const LOOKS = {
   tifurnace: ['#6a7a3a', '#161e0a', sway('#8ac05a')], magnetizer: ['#8a7a5a', '#201c10', shears('#ffd23f')], welder: ['#4a6a3a', '#0e1a0a', rakes('#8a9098')],
   fuelplant: ['#7a6a5a', '#1e1a14', fungi('#c8a870')], servoline: ['#6a8a5a', '#16220e', pots('#ff8ab0')], thrusterworks: ['#5a4a32', '#161008', fungi('#e8503a')],
   avionics: ['#5a8a4a', '#12200c', butterflies('#8ab0ff')], rocketyard: ['#3e6a32', '#0c1808', birds('#c8a060')],
+  arcfoundry: ['#6a7a52', '#161e10', pots('#8ad05a')], reactor: ['#7a9a8a', '#1a2622', mist('#e0f8ff')], digester: ['#5a4a32', '#16120a', leaves('#8a6a3a')], heatcore: ['#7a4a2a', '#22120a', steam('#ffb08a')],
+  condenser: ['#5a6a5a', '#141a14', (g, t, on) => { // a tank on legs, dripping to the beds
+    px(g, 3, 3, 8, 6, L); px(g, 4, 4, 6, 4, TIMBER); px(g, 4, 9, 1, 4, L); px(g, 9, 9, 1, 4, L); if (on) px(g, 7, 10 + step(t, 5, 3) * 2, 1, 1, MOSS);
+  }],
+  booster: ['#7a6a3a', '#1e1a0e', (g, t, on) => { // seed sacks, one spilling
+    px(g, 2, 15, 5, 6, L); px(g, 3, 16, 3, 4, TIMBER_HI); if (on) px(g, 7 + step(t, 4, 3), 20, 1, 1, MOSS);
+  }],
+  booster2: ['#6a7a3a', '#1a1e0e', (g, t, on) => { // jars of seed on a shelf
+    for (const x of [2, 6, 18]) { px(g, x, 15, 3, 5, L); px(g, x + 1, 16, 1, 3, on && step(t, 5, 3) === x % 3 ? LEAF : TIMBER); }
+  }],
   center: ['#6a5a3e', '#1e1a10', labels('#c8e0a0')], bigsell: ['#7a6a48', '#221c10', awning('#3a7a3a', '#f0f0d8')], biglab: ['#7a6a52', '#201a12', leaves('#8ad05a')],
   lab: ['#7a6a52', '#201a12', leaves('#c8a040')],
 };
@@ -469,5 +479,6 @@ A.addSkin('forestry', {
   person: { rows: PERSON, shirts: SHIRTS, mat: '#2a3a22' },
   coin: COIN, flask: PRESS, spark: SPARK,
   floors: FLOORS, wall, textures, haze: [70, 90, 40],
+  steam: { grate: '#6a6a62', puff: '#bfe6ff', pipe: '#2e7a3a', core: '#7ad07a' }, // a well and its hoses
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

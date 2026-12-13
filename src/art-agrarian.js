@@ -64,7 +64,7 @@ const ITEMS = {
   robot: ['cloche', '#c0c8d0'], satellite: ['buffet', '#e8d8c0'], flux: ['flux', '#6a4a2a'], assay_report: ['paper', '#f4ecd2'],
   stress_report: ['book', '#a0603a'], dossier: ['almanac', '#3a6a3a'], titanium: ['planks', '#c8985a'], magnet: ['bowl', '#f0d890'],
   frame: ['table', '#9a6a3a'], servo: ['cake', '#f0c8d0'], fuel: ['kindling', '#b08050'], thruster: ['bonfire', '#c86a2a'],
-  avionics: ['teapot', '#5a7ac8'], rocket: ['cornucopia', '#c8984a'],
+  avionics: ['teapot', '#5a7ac8'], rocket: ['cornucopia', '#c8984a'], catalyst: ['pellet', '#e8d8a8'],
 };
 // A jar of coins at the farm stand, a bowl of soup at the tasting table, and a coin for each sale.
 const COINJAR = ['..oooooo..', '..osssso..', '..oooooo..', '.owyywwyo.', '.owyyyyyo.', '.oyyyyyyo.', '.oyyyyyyo.', '.oyyyyyyo.', '.owyyyyyo.', '..oooooo..'];
@@ -239,6 +239,17 @@ const LOOKS = {
   tifurnace: ['#8a7050', '#22180c', saws('#d0d8e0')], magnetizer: ['#e0d0a8', '#3a3220', churns('#f0d890')], welder: ['#94703e', '#22140a', saws('#e8e0d0')],
   fuelplant: ['#7a5a3a', '#1e140a', axes('#c8c8d0')], servoline: ['#e0b0b8', '#3a1e22', bunting('#f0c8d0')], thrusterworks: ['#6a5a4a', '#1a120c', ovens('#ffd23f')],
   avionics: ['#8aa0c8', '#16203a', flowers('#c8a8ff')], rocketyard: ['#5a8a4a', '#12200c', bunting('#ffd23f')],
+  arcfoundry: ['#c89058', '#301a08', ovens('#ff9a4a')], reactor: ['#8a9a7a', '#1e2416', steam('#c8f0d0')], digester: ['#6a5a3a', '#1a140a', hens('#c8a070')], heatcore: ['#a84a2a', '#2a0e06', ovens('#ff5a1a')],
+  condenser: ['#7a6a4a', '#1e1a10', (g, t, on) => { // a mill wheel turning in the race
+    px(g, 3, 3, 7, 7, L); px(g, 4, 4, 5, 5, OAK); const f = on ? step(t, 4, 2) : 0; px(g, 6, 4, 1, 5, f ? OAK_HI : OAK); px(g, 4, 6, 5, 1, f ? OAK : OAK_HI);
+  }],
+  booster: ['#8a6a3a', '#24180a', (g, t, on) => { // a cart wheel turning in the yard
+    px(g, 2, 14, 7, 7, L); px(g, 3, 15, 5, 5, OAK); px(g, 5, 15 + (on ? step(t, 4, 2) * 2 : 0), 1, 3, OAK_HI); px(g, 4, 17, 3, 1, OAK_HI);
+  }],
+  booster2: ['#9a5a2a', '#28140a', (g, t, on) => { // an inn sign swinging, and a lit window
+    px(g, 18, 2, 1, 7, L); px(g, 16 + (on ? step(t, 6, 2) : 0), 5, 4, 3, BARN);
+    px(g, 2, 15, 5, 5, L); px(g, 3, 16, 3, 3, on ? SUN : '#4a3a2a');
+  }],
   center: ['#8a6a4a', '#221a10', lanterns('#ffd23f')], bigsell: ['#b8904a', '#2e200a', awning(BARN, '#f6ecd0')], biglab: ['#a88a6a', '#261c12', steam('#ffe8c0')],
   lab: ['#a88a6a', '#261c12', lanterns('#ffe08a')],
 };
@@ -520,5 +531,6 @@ A.addSkin('agrarian', {
   person: { rows: PERSON, shirts: SHIRTS, mat: '#3a2a18' },
   coin: COINJAR, flask: TASTE, spark: COIN,
   floors: FLOORS, wall, textures, haze: [110, 90, 50],
+  steam: { grate: '#4a6a7a', puff: '#bfe6ff', pipe: '#7a5a3a', core: '#5aa8e0' }, // a spring and its ditches
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

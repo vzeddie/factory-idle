@@ -530,6 +530,8 @@ A belt tile holds three goods (`SLOTS`), spaced a third of a tile apart. The **D
 - **Balance.** The pacing model has no belt throughput in it, so it only buys the upgrade: everything done at 37.6 days. What changes is layouts: a line that needed two belts may now fit on one.
 
 ### Skins (added after Deeper belts)
+> **Archived 2026-12-13:** Star Foundry, Arcane Works and Encore are out of the game, at the user's request ("too many themes now and it's bogging down the development"). Their names (`words.json`, one column of the dictionary each, as it was) and art (`art-<id>.js`) are in `docs/archive/looks/<id>/`, which no workflow builds; the five starting looks remain, all of them `first`. What follows describes the eight as they were.
+
 The game has eight skins: **Foundry Floor** (industrial, the look it began with), **Star Foundry** (sci-fi: an orbital station that mines asteroids to build starships), **Arcane Works** (fantasy: an enchanted workshop that builds sky galleons) **Harvest Home** (agrarian: a farm estate of fields, presses and ovens that lays on harvest feasts), **Greenwood** (forestry: a tree nursery that grows seed into saplings, crosses and grafts new trees, and plants woodland, with a true fact for every good) and **Living Reef** (reef: a coral nursery that rears spawn into larvae, crosses and grows corals, and plants them out as reefs, also with facts; added after prestige speed) and **Encore** (music: a band turning hums, beats and scribbled lyrics into songs and albums and taking them on a world tour; added after Living Reef, opening at prestige 1) and **Stardust** (astrophysics: stars fuse hydrogen into heavier elements, supernovae and neutron-star mergers forge the rest, and dust, ice and rock come together as rocky planets, with facts; added after Encore, a starting look). A skin changes words, and later colours, icons and animations; it never changes a number, a rule or the save's format, so any save plays in any skin and a save code moves between them unchanged.
 
 - **The master dictionary.** `src/words.js` holds every name and word the game shows, in each skin: goods, machines, buildings, rooms, research, upgrades, milestones (name and goal), prestige mechanics (name, teaser, description and the staff they bring), rarities, purity tiers, operating modes, machine groups, job titles, flaws, staff names, ledger and completion labels, tabs, menus, tools, the tutorial, money (`$12K`, `12K cr`, `12K gp`, `£12K`, `€12K`, `A$12K`, and Encore's `$12K` in royalties) and research points (RP, data, lore, notes, finds, logs, licks). Each entry lists the skins in order, `[industrial, sci-fi, fantasy, agrarian, forestry, reef, encore]`. The engine's tables hold ids and numbers only: `named()` gives their `n` (and `d`, `goal` and so on) as getters that read the dictionary in whatever skin is in use, so `ITEMS.rocket.n` is Rocket, Starship, Galleon, Harvest feast, Old-growth forest, Atoll or World tour.
@@ -733,6 +735,32 @@ From docs/ideas/2026-12-03-MODAL_INTERFACE.md, where the user's answers are reco
 - **Coach cards** that pulse a build menu (the first tutorial's purchaser, machine and seller cards, labs, the labs nudge) pulse Build instead.
 - `tools/skin-check.js` walks the Build window, a hold and a machine's inspector in Modals in every look, and with `--dump` saves screenshots of each.
 
+### Megaworks: the heat core and the 3×3s (added 2026-12-13)
+
+From the conversation recorded in docs/ideas/2026-12-02-EXPANSION_IDEAS.md ("Decided"). Not a pressure: no `LEVELS` entry and no `mech`; it is late research in every run.
+
+- **One good to a port** (the user's rule): a machine of more than 6 tiles (`ported`: the Rocket yard and the three new 3×3s) takes one good on each input edge and never a mixed belt (`portOk`, checked in `wants`/`accepts`; `landing` gives a big machine's port as `from: -2 - n`). 2×2s and smaller keep taking mixed belts. Each good gets at least one port (`spread`); the player sets them in the inspector's edge map (`setPortGood`, free, no research): a tap moves a port to its recipe's next good, and a good leaving its last port swaps with the port that had the arriving good. Choices are kept by edge (`c.eg` in, `c.og` out). The Rocket yard's edges are its usual ones (every edge but the output, or those Retooling III leaves open; with Retooling III its first tap closes one edge and it needs one per good).
+- **Fixed ports** (`PORTS`, as if facing East; turning turns them, Retooling can't move them, refused in `setOut`/`setIn`): the **Arc foundry** (`arcfoundry`, $40M) takes 12 iron ore, 6 copper ore and 4 coal in 4.5 s on its West column and gives 6 iron ingots, 8 copper ingots and 5 steel from its East column, slag every cycle from the bottom middle. The **Catalytic reactor** (`reactor`, $80M, inputs 55%+) takes 6 wire, 3 glass and 1 gold ingot in 5.2 s, plus a catalyst on its top-left edge, and gives 3 circuits and 1 chip; 9 in 10 catalysts come back out of its top-right edge (`cat: 0.9`, `c.ca` counts the share, `c.cq` holds the ones going out) to be looped back by belt. The **Scrap digester** (`digester`, $60M) takes 12 slag and 6 scrap in 2 s on four assignable ports and gives 3 iron ore, 2 copper ore, 1 gold ore and 1 rare earth from four. Several products (`outs`) queue by good (`c.po`) and each leaves from its own port; it stops when any product's queue holds two cycles' worth. `makes` reads `outs[out]`.
+- **Demonstrably better** (the user's bar, as a test): the Arc foundry's products are worth 1.29× what smelters, crucibles and converters make from the same ore; the reactor's 1.33× an etcher and chip fab on the same inputs. The digester turns waste worth almost nothing into ore.
+- **The catalyst** is a new good (`catalyst`, a pellet, worth 6), bought by purchaser ($2M, opened by Catalysis). It is built as a recipe property (`cat`), so later machines can use it.
+- **The heat core** (`heatcore`, 2×2, $20M) is a burner: flux, one every 5 s, holds 4, reach 4 from each of its four tiles (two tiles round its footprint; `coverOf` now reaches from every tile of a big burner). While it burns, machines in reach run 1.5× as fast, sellers there pay 80% and labs (and lab halls and research centers) study at 70% (`HEAT`, `heated`). It makes 4 smog a second where pollution is on. One to a room, two after Twin cores (`heatCap`; `place`, `move` and `stamp` refuse more). Floor marks: an orange flame top left on a boosted machine, three orange-red wavy lines bottom left on a dulled seller or lab, and an orange reach tint while it is selected; the inspector says what it does and, on a building in its heat, what that building gains or loses.
+- **Research**: Heat cores (60M RP, after Fluxing and Precision, clue 5,000 flux made), Arc foundries (150M, after Titanium and Beams, 20,000 steel made), Catalysis (250M, after Arc foundries and Orbital, 200 chips studied), Scrap digesters (350M, after Arc foundries and Recycling, 100,000 slag made), Twin cores (500M, after Heat cores and Arc foundries, 5M goods made).
+- **Names and art in every look**, Chinese for Foundry Floor and Harvest Home, and a true fact for the catalyst in the three teaching looks (root trainers, the long-spined sea urchin, CNO nuclei).
+- **Pacing.** The model leaves the Megaworks research until every room is bought and doesn't build them, so it counts their cost but not what they give. Rooms at 0.0, 0.0, 1.6, 3.6, 9.6, 17.6, 30.0 days (was 29.8 for the last); everything at 42.6 days (was 39.6). The user chose to ignore the month ceiling this late, so the test's bound is now 45 days.
+
+### Purchaser boosters (added 2026-12-13)
+
+The user's ask: a mid-game building that speeds every purchaser in the 8 tiles round it, a late upgrade that reaches one tile further and adds more, tunable, eating waste or flux. Their answers: tier 1 is the 3×3, tier 2 the 5×5; boosts stack additively, never compounding; a boosted purchaser shows the staffer's green plus; flux counts for more than waste because it is made on purpose.
+
+- **Buildings** (`BOOSTERS`, both burners in `BURNERS`, 1×1): the **dispatch office** (`booster`, $8,000, reach 2: the 3×3) adds 25% to a purchaser's speed, up to 50% at `TUNE.max`; the **logistics hub** (`booster2`, $3M, reach 4: the 5×5) adds 50%, up to 75% at level 9 and 100% at level 10 (`peak`). `boostOf` gives a kind's boost with its tuning.
+- **Fuel** (`BOOST_FUEL`): a load is `every` (10) seconds; slag and scrap are a third of a load each, in any mix, flux two loads. Each holds 6 goods (`fq`, as the depot's), burning one at a time (`fi`, `fuelTime`).
+- **Stacking**: `sim.boosts = coverOf(s, BOOST_KINDS)`; a purchaser's rate is multiplied by `1 + boostSum` over the burning boosters reaching it.
+- **Tuning** is by kind, as scrubbers' are, open with the kind (`kindTunable`), priced like scrubber tuning (`TUNE.scrub`).
+- **Research**: Dispatching (30,000 RP, after Recycling and Motors, clue 300 scrap made), Logistics hubs (60M RP, after Dispatching, Robotics and Fluxing, clue 3,000 flux made). Not a pressure.
+- **UI**: the plant menu lists both; the inspector shows reach, boost, fuel and the Tune button; a purchaser in reach says how much faster it buys, or that its booster is out of fuel, and carries the green plus.
+- **Pacing.** The model leaves booster research until every room is bought and never builds one, so its times stay an upper bound (unchanged: rooms at 0.0, 0.0, 1.6, 3.6, 9.6, 17.6, 30.0 days; everything at 42.6).
+- **Belts.** A purchaser at base buys about 1 good a second and a belt carries about 2.4, so two hubs and an office on one maxed purchaser (+250%) outrun a belt: boosted purchasers want to feed their machine directly.
+
 ### Plan: prestige 6 and beyond
 
 Each is an entry in `LEVELS` with its own `mech` id, built from the hooks the first five mechanics use, and each keeps the game's rules: no timers, no fail state, no market prices or seller limits, and facts rather than answers in the interface.
@@ -756,6 +784,59 @@ Everything a mechanic does lives in the simulation, so the projection, away pay,
 1. **Charters (prestige 6).** Built: see "Charters, the sixth pressure" above. Instead of three named charters picked once at the start, charters are drawn at random from clauses, renewed every 3 hours (2–6 with research), with a penalty if not renewed in time.
 2. **Beyond.** Levels past the last mechanic keep adding 10% speed and a staff place (up to 6). New mechanics append to `LEVELS`; their order is the only thing that numbers them, so they can be reordered without touching their code, as purity and pollution were.
 
+### Vents, the seventh pressure (added after the Megaworks)
+
+Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0.78 on day 20 alone at prestige 1, the hardest).
+- Every room has `ventsFor(r)` vents: one per 45 floor tiles, at least 2 (Garage 2 … Hidden room 12). They are fixed cells
+  (`{ t: 'vent' }`, `isFixed`), placed by `placeVents` from the run's own random numbers when the room comes: on free floor,
+  two tiles or more from the room's edge, never touching another vent, with every side reachable. They count as built
+  on for Wall to wall. A save keeps them; a save whose run has vents off drops them.
+- A fresh run's Garage always gets the same two vents (`ventStart`, the user's call: start easy): (3, 2) under the
+  starter line's smelter, with free pipes at (1, 2) and (2, 2) along the row, which also feed a pressure's demo line
+  below, and (5, 2) under its seller, free in every mix of pressures (the demo lines fill most of the rest); a pipe at
+  (4, 2) joins them into a header. They go in before the free coal purchaser; the Garage then has its `ventsFor` (2), so
+  none fall at random there. Other rooms' vents fall at random.
+- A machine right beside a vent, with no pipe, takes from that vent's own budget: the vent is the header of its network.
+- `pipe` is a 1×1 building ($50, doubling each room on, in the Plant menu, drag to lay). Pipes and vents joined side to
+  side make a network. Every machine (not purchasers: the user's call) with a tile beside one of a network's tiles draws
+  `drawOf(t)` from it, working or not. Steam flows as pressure (`steamOf`), the user's model:
+  - A network's **header** is its vents and every tile on a shortest path between two of them: one pool giving
+    `vents × 20 × (1 + steam bonus) − (header pipes) × 0.05 × (1 − fade bonus)` (two vents one apart: 40 − 0.05).
+  - From the header, steam flows out along shortest paths (a BFS from the header). Each pipe tile fades 0.05 as steam
+    enters it (`VENT.leak`); where a line forks, the header included, what is left splits evenly among the branches.
+  - A tile's pressure goes first to the machines beside it (pro rata if short), then to any condenser beside it, which
+    takes all the rest; what is left goes on. So machines nearest the vents take first and the end of a line starves.
+  - A machine touching several tiles asks each in proportion to what it carries with nothing drawn (8 and 4: two parts
+    to one), across networks too. Its speed is the share of its draw it gets, never below 0.1 (`VENT.crawl`); one on no
+    network runs at 0.1. A network's `D` and `got` count only the parts asked of it and given by it.
+  The sim recomputes it on every floor change and once a second, and multiplies machine speed by it. The pacing model
+  uses `steamSpeed(S, D)` = 1 while D ≤ S, else S/D + 0.1 × (1 − S/D): the first served in full, the rest crawling.
+- Research: Steam traps (pipes leak half), Superheating and Supercritical steam (+25% each), Condensers (3M RP, after
+  Supercritical steam, clue 300 motors studied).
+- **Condensers** (`condenser`, 2×1, $400K, no ports): each takes whatever pressure reaches the tiles it touches after
+  their machines (`took`), so one belongs at a line's end; one mid-line takes all and starves what lies past it. They
+  pay `took × condenseValue` a second, where `condenseValue(rate, drawn, given) = 0.3 × rate / max(1, drawn, given)`:
+  `rate` is the factory's income over about the last minute, condensers left out (seeded from the ledger), `drawn` all
+  machines' draw and `given` all vents' supply. A unit of steam so pays about 0.3 of what it earns in a machine: worth
+  catching, never worth more than building machines on it.
+- **Staff**: the Pipefitter perk (`steam:machine`, ×1.5, weight 7) cuts what machines in reach draw (`CAPS.steam` 0.6);
+  the Leaky flaw (`leak:pipe`, ×3, weight 5) makes pipes in reach leak more, at most triple (`FLOOR.leak` −2). Pipes
+  are a staff type of their own in the Types view.
+- **Charter clauses** (all, Vents on): `steam` (vents give more or less, never below a tenth) and `leak` (pipes leak less
+  or more).
+- **Achievements**: Full head of steam (a room's 12+ machines all at full speed for 300 s, `s.puff`, +10% steam), Short
+  runs (6+ machines at full speed with fewer than 6 pipes in the room, +3% speed), One main (every vent of a room with
+  3+ on one network, −10% leaks).
+- **The Steam view**, on a button of its own beside Loads (the user's call; `own` keeps it out of the Loads cycle and
+  picker), shown in runs with Vents: each network tinted its own colour (`NET_INKS`), machines and condensers on it a
+  lighter wash, machines on none red; each machine badged with the steam it takes of what it draws (`1.5/2`, `want` and
+  `got` from steamOf: blue in full, yellow short, red at the crawl); the button's figure is the room's average machine
+  speed on steam; each pipe badged with the steam it carries and a small blue arrow (`A.steamArrow`) on each tile's
+  edge toward each tile it feeds; the legend lists each
+  network's supply, demand and share given, and a tap shows only that network.
+- The pacing model plays as if every room's vents were joined for free, with a fifth of a pipe tile for every tile of
+  line; real floors, where the vents fell, do worse.
+
 ## Pressure balance pass (2026-12-13)
 
 From docs/balance/2026-12-13-pressures, at the user's request. Measured on the model and on a real prestige 0 floor, each pressure alone at prestige 1: pollution and power came out ahead of no pressures (their milestones outweighed their cost), wear's depots cost more floor than they saved, and rust was solved by one cheap research.
@@ -766,4 +847,3 @@ From docs/balance/2026-12-13-pressures, at the user's request. Measured on the m
 - **Rust:** a point every 2 belt tiles (was 3); Coated belts 1M RP (was 60K). Compact layouts lose about nothing, 6-tile hops between stages about 14%.
 - **Purity:** no number changed. Recycled goods and byproducts come out dirtier and jam machines with a minimum, which breaks prestige 0 layouts that recycle: the sandbox and start-over confirmations say so when purity is about to be on, and so does pasting a blueprint with a recycler, crusher or byproduct machine in a purity run.
 - **Pacing model:** stars come from money earned in the first 20 days (`--every`), not income on day 20, which swung ±10%; depots are modelled one per 12 tiles (24 with Field crews); the model now goes after Red Lining, Surplus, Crew chief and Overhaul, so power and wear runs finish. Each pressure alone, earned against none: purity ×1.04, pollution ×1.14, power ×1.02, wear ×0.90, rust ×1.02, charters ×0.94; everything at 34.6, 31.6, 32.6, 34.6, 32.6 and 33.6 days (none: 32.6). Prestige 0 unchanged at 39.6 days.
-

@@ -70,8 +70,8 @@ for (const name of ['factory-idle-bare.html', 'factory-idle-bare-dev.html']) {
     assert.strictEqual(F.revive(Object.assign(JSON.parse(JSON.stringify(s)), { skin: 'nope' })).skin, FW.SKINS[0].id, 'the full build still drops an unknown look');
   });
 
-  test(`${name}: at least 30% smaller than the full build`, () => {
-    assert(html.length < full.length * 0.7, `${html.length} vs ${full.length}`);
+  test(`${name}: at least 20% smaller than the full build`, () => { // 30% with eight looks; five since three were archived
+    assert(html.length < full.length * 0.8, `${html.length} vs ${full.length}`);
   });
 }
 fs.rmSync(dir, { recursive: true });
