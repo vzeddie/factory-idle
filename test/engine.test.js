@@ -1267,7 +1267,7 @@ test('pipefitters cut what machines draw, a Leaky staffer makes pipes leak, and 
   s.pressures = ['vents', 'charters']; s.charter = { now: [{ k: 'steam', t: 'vent', m: 0.2 }, { k: 'leak', t: 'pipe', m: -0.5 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
   const ch = F.steamOf(s, 0).nets[k];
   near(ch.S, F.VENT.steam * 1.2 - F.VENT.leak * 1.5, 1e-9, 'vents give a fifth more, pipes leak half again');
-  assert.strictEqual(F.clauseText({ k: 'steam', t: 'vent', m: 0.2 }), 'Vents give 20% more steam');
+  assert.strictEqual(F.clauseText({ k: 'steam', t: 'vent', m: 0.2 }), 'Steam from vents: 20% more');
   assert.strictEqual(F.clauseText({ k: 'leak', t: 'pipe', m: -0.5 }), 'Steam pipes leak 50% more');
 });
 test('the steam achievements: one main, short runs and a full head of steam', () => {

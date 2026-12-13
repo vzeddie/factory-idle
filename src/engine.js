@@ -2899,7 +2899,7 @@ function clauseText(c) {
     case 'bond': out = `Bundle bonus of {generator/s}: ${x} ${up ? 'stronger' : 'weaker'}`; break;
     case 'wear': out = `Speed lost to {wear}: ${x} ${up ? 'less' : 'more'}`; break;
     case 'rust': out = `{Rust}: ${x} ${up ? 'slower' : 'faster'}`; break;
-    case 'steam': out = `{Vent/s} give ${x} ${more} {steam}`; break;
+    case 'steam': out = `{Steam} from {vent/s}: ${x} ${more}`; break;
     case 'leak': out = `{Build:pipe/s} leak ${x} ${up ? 'less' : 'more'}`; break;
     default: out = c.k;
   }
