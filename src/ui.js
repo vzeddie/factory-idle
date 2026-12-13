@@ -1096,7 +1096,7 @@ function steamLines(c, r, i) {
       el('span', { class: 'dim' }, `Each unit pays ${pct(F.VENT.cond)} of what one earns in a {machine}, from your income`)];
   }
   const n = k >= 0 ? st.nets[k] : null, about = n ? el('span', { class: 'dim' }, `{Network}: {vent/s} ${n.vents}, {build:pipe/s} ${n.pipes} · gives ${per(n.S)}, asked ${per(n.D)}: ${pct(n.f)}`) : null;
-  if (c.t === 'pipe') return [el('span', { class: st.p[i] > 0 ? 'good' : 'bad' }, `Pressure here: ${per(st.p[i])}`), about];
+  if (c.t === 'pipe') return [el('span', { class: st.p[i] > 0 ? 'good' : 'bad' }, `{Steam} here: ${per(st.p[i])}`), about];
   const w = F.steamDraw(c.t) * Math.max(0, 1 - F.staffStat(staffMods(), r, i, 'steam')), f = F.steamAt(st, i);
   if (k < 0) return [el('span', { class: 'bad' }, `Draws ${per(w)} {steam} · on no {network}: runs at ${pct(F.VENT.crawl)}`)];
   return [el('span', { class: f >= 1 ? 'good' : 'bad' }, `Draws ${per(w)} {steam} · gets ${per(st.got.get(i) || 0)}: runs at ${pct(f)}`), about];
@@ -3329,7 +3329,7 @@ const TOPIC = {
   vents: [
     { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Machine/s} run on their {steam}; {purchaser/s} need none. Off a {network}, a {machine} crawls at ${pct(F.VENT.crawl)} of its speed.` },
     { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Any {machine} beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
-    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the Loads button until it shows {Steam} to see the pressure in each {build:pipe/l} and which way it flows. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
+    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the Loads button until it shows {Steam} to see how much {steam} each {build:pipe/l} carries and which way it flows. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
