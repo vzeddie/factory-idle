@@ -250,6 +250,12 @@ const LOOKS = {
     px(g, 18, 2, 1, 7, L); px(g, 16 + (on ? step(t, 6, 2) : 0), 5, 4, 3, BARN);
     px(g, 2, 15, 5, 5, L); px(g, 3, 16, 3, 3, on ? SUN : '#4a3a2a');
   }],
+  wastedepot: ['#6a5a3a', '#1a140a', (g, t, on) => { // a dung heap, steaming
+    px(g, 2, 17, 7, 3, L); px(g, 3, 16, 5, 3, OAK); if (on) px(g, 4 + step(t, 4, 3), 13 + step(t, 3, 2), 1, 2, '#e0d8c8');
+  }],
+  sanitation: ['#5a4a2a', '#160e06', (g, t, on) => { // a muck cart tipping
+    px(g, 2, 15, 7, 5, L); px(g, 3, 16 + (on ? step(t, 4, 2) : 0), 5, 3, OAK_HI); px(g, 18, 3, 3, 3, L); px(g, 19, 4, 1, 1, on ? STRAW : OAK);
+  }],
   center: ['#8a6a4a', '#221a10', lanterns('#ffd23f')], bigsell: ['#b8904a', '#2e200a', awning(BARN, '#f6ecd0')], biglab: ['#a88a6a', '#261c12', steam('#ffe8c0')],
   lab: ['#a88a6a', '#261c12', lanterns('#ffe08a')],
 };

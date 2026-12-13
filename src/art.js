@@ -15,7 +15,7 @@ const QUEUE_SURFACE = '#6b5530', QUEUE_CHEVRON = '#f2c14e'; // a line that is qu
 // Arrowheads on the edges of fixtures: [fill, outline, shine]. The same in every skin, so the arrows always read alike.
 const portColours = () => ({
   in: ['#46dd74', LINE, '#c4ffd4'], out: ['#ffd23f', LINE, '#fff3b0'],
-  by: ['#2a2c35', '#ff8a3d', '#6b6f7e'], low: ['#8d899c', LINE, '#c9c6d6'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
+  by: ['#2a2c35', '#ff8a3d', '#6b6f7e'], swept: ['#3a8fe8', '#ff8a3d', '#bfe0ff'], low: ['#8d899c', LINE, '#c9c6d6'], stuck: ['#ff4f3d', LINE, '#ffc4bb'],
   prio: ['#ffffff', LINE, '#ffd23f'], // a splitter's priority side
 });
 let PORT = portColours();
@@ -329,7 +329,7 @@ function ports(g, c, o) {
   for (let k = 0; k < 4; k++) if (F.takesFrom(c, k)) port(g, k, 'in', true);
   port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'sorter') return port(g, F.sideDir(c), 'low', false);
-  if (F.byDir(c) >= 0) port(g, F.byDir(c), bad('by') ? 'stuck' : 'by', false);
+  if (F.byDir(c) >= 0) port(g, F.byDir(c), bad('by') ? 'stuck' : o.swept ? 'swept' : 'by', false); // blue: a waste depot takes it
 }
 function body(g, c) {
   px(g, 3, 23, 20, 1, 'rgba(0,0,0,.3)'); px(g, 23, 3, 1, 20, 'rgba(0,0,0,.3)');
@@ -388,6 +388,7 @@ function bigTile(g, c, o, fw, fh) {
   px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
   const rec = MACHINES[c.t];
   if (c.t === 'heatcore') item(g, 'flux', W / 2, y0 + hs / 2, undefined, k); // the fuel it burns
+  else if (F.isDump(c.t)) item(g, c.q && c.q.length ? c.q[0].i : 'slag', W / 2, y0 + hs / 2, undefined, k); // the waste it holds
   else if (!rec) { // a coin or a flask, drawn at the hatch's own scale
     const art = c.t === 'bigsell' || c.t === 'condenser' ? S.coin : S.flask;
     g.drawImage(cached(`big:${c.t}:${k}`, 10 * k, 10 * k, x => rows(x, k === 2 ? double(art) : art, Object.assign({}, basePalette, { b: '#63ecc9' }))), x0 + (hs - 10 * k) / 2, y0 + (hs - 10 * k) / 2);
@@ -669,6 +670,14 @@ const LOOK = {
     px(g, 19, 3, 1, 8, LINE); px(g, 18, 3, 3, 1, '#c0c8d0');
     if (on) { const f = step(t, 6, 3); px(g, 18 - f, 2, 1, 3 + f, '#8fd8ff'); px(g, 21 + f, 2, 1, 3 + f, '#8fd8ff'); }
     px(g, 2, 16, 5, 4, LINE); px(g, 3, 17, 3, 2, on ? '#63ecc9' : '#2a4a4a');
+  }],
+  wastedepot: ['#5a6a4a', '#141a0e', (g, t, on) => { // a skip, its lid lifting as waste drops in
+    px(g, 2, 15, 7, 5, LINE); px(g, 3, 16, 5, 3, '#6a7a3a'); px(g, 2, on ? 13 + step(t, 4, 2) : 14, 7, 1, '#9aa86a');
+    px(g, 18, 3, 3, 3, LINE); px(g, 19, 4, 1, 1, on ? '#3a8fe8' : '#2a3a4a');
+  }],
+  sanitation: ['#3a5a6a', '#0a161c', (g, t, on) => { // a compactor ram, and its blue lamp
+    px(g, 2, 15, 7, 5, LINE); px(g, 3, 16, 5, 3, '#2a3a40'); px(g, 3 + (on ? step(t, 3, 3) : 0), 16, 2, 3, '#c0c8d0');
+    px(g, 18, 3, 3, 3, LINE); px(g, 19, 4, 1, 1, on && step(t, 4, 2) ? '#3a8fe8' : '#2a3a4a');
   }],
   center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
     corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
@@ -964,6 +973,10 @@ function tile(g, c, o) {
     look[2](g, time, on);
     S.hatch(g, look[1]);
     if (c.t === 'lab') rows(g, S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
+    else if (F.isDump(c.t)) { // the waste it holds, and how full it is
+      item(g, c.q && c.q.length ? c.q[0].i : 'slag', 12, 10);
+      px(g, 6, 15, 12, 3, LINE); px(g, 7, 16, 10, 1, '#5a463c'); px(g, 7, 16, Math.round(10 * Math.min(1, (c.q || []).length / F.DUMPS[c.t].hold)), 1, '#3a8fe8');
+    }
     else if (F.isBooster(c.t)) { // the waste or flux it burns, and its loads
       item(g, c.burn > 0 && c.fi || 'scrap', 12, 10);
       for (let k = 0; k < F.BURNERS[c.t].hold; k++) px(g, 6 + k * 2, 16, 1, 2, k < (c.fx || 0) ? GOLD : '#5a463c');
@@ -982,7 +995,7 @@ function tile(g, c, o) {
 
 /* A building as a plain block in a dull colour, labelled, with the good it makes or buys in the middle: the plain goods
    setting. Belts, splitters, sorters and lifts keep their art. Returns false for those. */
-const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrub1: '#5f9a82', scrubber: '#4f8a72', scrub3: '#3f7a62', gen1: '#5d5f6c', generator: '#4d4f5c', gen3: '#3d3f4c', depot: '#c08a3e', booster: '#3a6a9a', booster2: '#2a5a8a', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
+const PLAIN_BODY = { buyer: '#8d6440', seller: '#e0a21c', scrub1: '#5f9a82', scrubber: '#4f8a72', scrub3: '#3f7a62', gen1: '#5d5f6c', generator: '#4d4f5c', gen3: '#3d3f4c', depot: '#c08a3e', booster: '#3a6a9a', booster2: '#2a5a8a', wastedepot: '#5a6a4a', sanitation: '#3a5a6a', solar: '#c9d2d8', fixer: '#7a8090', rebooter: '#6e7684' };
 function plainBlock(g, c, o) {
   const look = LOOK[c.t], base = look ? look[0] : PLAIN_BODY[c.t];
   if (!base) return false;
