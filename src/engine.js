@@ -167,7 +167,7 @@ ROOMS[5].outdoor = ROOMS[7].outdoor = true; // open air: it clears smog faster (
    buyPlot). A plot costs `tile` a tile or `premium` times its room, whichever is more, so an open copy of the newest room
    always costs more than the room itself; each one bought of a size doubles the next. They come after the hidden room
    in ROOMS, so s.rooms holds [] for a room or plot not owned below the last one that is. */
-const PLOT = { slots: 3, tile: 8e7, premium: 1.5, step: 2, after: ROOMS.findIndex(def => def.id === 'hangar') };
+const PLOT = { slots: 3, tile: 8e7, premium: 1.5, step: 2, from: 1, after: ROOMS.findIndex(def => def.id === 'hangar') };
 const PLOT0 = ROOMS.length;
 const sig2 = n => { const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
 for (let k = 0; k < BUYABLE; k++) for (let j = 0; j < PLOT.slots; j++) {
@@ -178,7 +178,7 @@ for (let k = 0; k < BUYABLE; k++) for (let j = 0; j < PLOT.slots; j++) {
 const isPlot = r => !!ROOMS[r] && ROOMS[r].plot !== undefined;
 // Real rooms bought, the Garage included: they fill s.rooms from the start, in order.
 const roomCount = s => { let n = 0; while (n < BUYABLE && s.rooms[n] && s.rooms[n].length) n++; return n; };
-const plotsOpen = s => roomCount(s) > PLOT.after;
+const plotsOpen = s => roomCount(s) > PLOT.from; // from the second room; `after` (the Hangar) only floors what a plot's pieces cost
 const plotsOwned = (s, k) => { let n = 0; for (let j = 0; j < PLOT.slots; j++) if (s.rooms[PLOT0 + k * PLOT.slots + j]?.length) n++; return n; };
 /* What a full set of plots adds to the speed of its room and the plots of that size. */
 const PLOT_SET = 0.05;

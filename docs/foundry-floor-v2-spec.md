@@ -522,7 +522,7 @@ Play-testing found the bench's three extra seats bought within the first hour, a
 - **Balance.** The pacing model pays wages as this share (a typical hire weighs 0.8, a Legendary 2.5), needs a seat for each hire and buys seats as it can. With the gentler wait it sees many more applicants early: Star hire at 19 hours and Dream team at day 1.8 (before: day 2 and 4.8). Rooms at 0, 0, 1.6, 3.6, 8.6, 15.6 and 27.0 days, everything at 36.6 (before: 25.8 and 35.1).
 
 ### Plots (added after the Loads views)
-Once the Hangar is owned, the room picker sells an open copy of any room already owned: the same width and height, all floor, no walls, pillars or partitions. A run can buy 3 of each size, and owning a size's room is what opens it: the Yard's plots appear once the Yard is bought. Each plot is named for its room (Garage I, Garage II, Garage III), can be renamed in its (i) card (24 characters; blank goes back to the default), and gets its room's floor art.
+From the second room on (`PLOT.from`; the Hangar still floors what a plot's pieces cost), the room picker sells an open copy of any room already owned: the same width and height, all floor, no walls, pillars or partitions. A run can buy 3 of each size, and owning a size's room is what opens it: the Yard's plots appear once the Yard is bought. Each plot is named for its room (Garage I, Garage II, Garage III), can be renamed in its (i) card (24 characters; blank goes back to the default), and gets its room's floor art.
 
 | Size | Tiles | I | II | III |
 | --- | --- | --- | --- | --- |

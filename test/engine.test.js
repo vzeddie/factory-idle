@@ -1949,11 +1949,16 @@ test('raw goods and refuse fetch and teach a tenth: a bare ore line is barely wo
   }
 });
 
-test('plots: open copies of owned rooms, 3 of each size, for sale once the Hangar is owned', () => {
-  const hangar = F.PLOT.after, plot = (k, j = 0) => F.PLOT0 + k * F.PLOT.slots + j;
-  const s = rich(hangar); s.money = 1e15;
-  assert(!F.plotsOpen(s) && !F.buyPlot(s, 0).ok, 'none before the Hangar');
+test('plots open once a second room is owned, not only after the Hangar', () => {
+  const s = rich(1); s.money = 1e15;
+  assert(!F.plotsOpen(s) && F.nextPlot(s, 0) === -1 && !F.buyPlot(s, 0).ok, 'none with one room');
   assert(F.buyRoom(s).ok && F.plotsOpen(s));
+  assert(F.nextPlot(s, 0) >= 0 && F.nextPlot(s, 1) >= 0 && F.nextPlot(s, 2) === -1, 'a plot of each size owned');
+  assert(F.buyPlot(s, 0).ok && F.roomCount(s) === 2, 'a plot is not a room');
+});
+test('plots: open copies of owned rooms, 3 of each size, priced like the Hangar or dearer', () => {
+  const hangar = F.PLOT.after, plot = (k, j = 0) => F.PLOT0 + k * F.PLOT.slots + j;
+  const s = rich(hangar + 1); s.money = 1e15;
   // Garage I about $5B, Annex I about $10B; each one bought of a size doubles the next.
   assert.strictEqual(F.ROOMS[plot(0)].cost, 5e9); assert.strictEqual(F.ROOMS[plot(0, 1)].cost, 1e10); assert.strictEqual(F.ROOMS[plot(0, 2)].cost, 2e10);
   assert.strictEqual(F.ROOMS[plot(1)].cost, 1.1e10);
