@@ -204,6 +204,12 @@ const LOOKS = {
   booster2: ['#2a6a90', '#081a26', (g, t, on) => { // a research vessel's sonar pinging
     px(g, 2, 16, 8, 4, L); px(g, 3, 16, 6, 3, PVC); px(g, 18, 3, 3, 3, L); px(g, 19, 4, 1, 1, on && step(t, 4, 2) ? WATER_HI : '#2a3a4a');
   }],
+  wastedepot: ['#5a6a5a', '#141a16', (g, t, on) => { // a trap filling with detritus
+    px(g, 2, 15, 6, 6, L); px(g, 3, 16, 4, 4, WATER); px(g, 3, 19 - (on ? step(t, 4, 3) : 0), 4, 1, SAND_LO);
+  }],
+  sanitation: ['#4a5a5a', '#101818', (g, t, on) => { // a settling basin, silt sinking
+    px(g, 2, 15, 8, 5, L); px(g, 3, 16, 6, 3, WATER_HI); if (on) px(g, 4 + step(t, 5, 4), 16 + step(t, 3, 3), 1, 1, SAND);
+  }],
   center: ['#5a7a8a', '#162630', tags('#ffd23f')], bigsell: ['#7a8a8a', '#1e2626', banner('#ff7a6a', '#f0f8f8')], biglab: ['#4a6a7a', '#122230', kelp('#9ae8f4')],
   lab: ['#4a6a7a', '#122230', fish('#9ae8f4')],
 };

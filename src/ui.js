@@ -216,7 +216,7 @@ function draw(alpha, time) {
           for (const k of links.outs) stub(k, A.track([opp(k)], [k], frame, jamOf(c)));
         }
         A.tile(sg, c, {
-          ports: false, time: time + i * .13, working: c.trip ? false : c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'fixer' || c.t === 'rebooter' ? !!c.job : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
+          ports: false, time: time + i * .13, working: c.trip ? false : c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : F.isDump(c.t) ? c.q.length > 0 : c.t === 'fixer' || c.t === 'rebooter' ? !!c.job : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
           joins: c.t === 'pipe' ? [0, 1, 2, 3].reduce((m, d) => { const n = cells[F.nb(r, i, d)]; return n && (n.t === 'pipe' || n.t === 'vent') && F.nb(r, i, d) >= 0 ? m | (1 << d) : m; }, 0) : 0,
         });
@@ -256,14 +256,16 @@ function draw(alpha, time) {
   cells.forEach((c, i) => {
     if (!c || F.isFixed(c) || c.t === 'sub') return;
     const maker = F.isMaker(c.t), why = ui.warn && maker && c.clogged ? c.why : null, big = F.isBig(c.t);
+    const byEdge = big && F.fixedPorts(c.t) && F.PORTS[c.t].by;
     if (big && ui.ports) for (const p of F.footPorts(cells, r, i)) {
       // A big lab takes from every side, so like a small one it only shows the sides something arrives on.
       if (c.t === 'center' && !feeds(r, F.nb(r, p.j, p.side), opp(p.side))) continue;
       if (p.kind === 'closed') continue; // Retooling III closed it
-      at(p.j, () => { A.port(sg, p.side, p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'); if (p.it) A.portGood(sg, p.side, p.it); }); // and its good, on one that takes one
+      const blue = p.kind === 'out' && byEdge && sweptBy(r, i) && F.edgeTile(r, i, c, byEdge) === p.j && F.edgeSide(c, byEdge) === p.side; // its waste port, swept
+      at(p.j, () => { A.port(sg, p.side, blue ? 'swept' : p.kind === 'out' && why === 'out' && flash ? 'stuck' : p.kind, p.kind === 'in'); if (p.it) A.portGood(sg, p.side, p.it); }); // and its good, on one that takes one
     }
     at(i, () => {
-      if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
+      if (!big && ui.ports) A.ports(sg, c, { time, stuck: why, swept: !!sweptBy(r, i), fed: c.t === 'seller' || c.t === 'lab' || c.t === 'lift' || F.BURNERS[c.t] || F.isDump(c.t) ? fedSides(r, i) : null, ...(c.t === 'split' ? F.splitLinks(cells, r, i) : null) });
       if (ui.ports) A.plainLabel(sg, c); // over the arrows
       if (c.op) A.mode(sg, c.op);
       if (F.isMachine(c.t) && F.masteredAt(c)) A.mastery(sg);
@@ -298,10 +300,15 @@ function draw(alpha, time) {
       });
     }
   }
-  if (sel !== null && cells[sel] && F.BURNERS[cells[sel].t] && F.reachOf(S, cells[sel].t)) for (const j of burnerReach(r, sel, cells[sel])) if (!F.isFixed(cells[j])) at(j, () => {
-    const hot = cells[sel].t === 'heatcore'; // a heat core's reach is orange
-    sg.fillStyle = hot ? 'rgba(255,140,60,.28)' : 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
-    sg.fillStyle = hot ? '#ffe2c8' : '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
+  if (sel !== null && cells[sel] && (F.BURNERS[cells[sel].t] || F.isDump(cells[sel].t)) && F.reachOf(S, cells[sel].t)) for (const j of burnerReach(r, sel, cells[sel])) if (!F.isFixed(cells[j])) at(j, () => {
+    const hot = cells[sel].t === 'heatcore', dump = F.isDump(cells[sel].t); // a heat core's reach is orange, a waste depot's blue
+    sg.fillStyle = hot ? 'rgba(255,140,60,.28)' : dump ? 'rgba(70,140,255,.24)' : 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
+    sg.fillStyle = hot ? '#ffe2c8' : dump ? '#cfe2ff' : '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
+  });
+  if (sel !== null && cells[sel] && F.isDump(cells[sel].t)) cells.forEach((c, j) => { // the machines whose waste it takes, framed in blue
+    if (!(sweptBy(r, j) || []).includes(sel)) return;
+    const [fw, fh] = F.footSize(c.t, c.d);
+    at(j, () => { sg.strokeStyle = '#3a8fe8'; sg.lineWidth = 2; sg.strokeRect(1, 1, fw * T - 2, fh * T - 2); });
   });
   const net = sel !== null && steamy && cells[sel] ? (cells[sel].t === 'pipe' ? steamy.net[sel] : steamy.on.get(sel)) : -1;
   if (net >= 0) { // the selected pipe's or building's steam network: its pipes and vents, and what draws on it
@@ -1047,19 +1054,7 @@ function roomBar() {
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
   const next = F.roomShown(S) && ROOMS[F.roomCount(S)];
   const nextCost = next && F.roomCost(S, F.roomCount(S));
-  if (next) kids.push(btn(ui.arm === 'room' ? 'Tap again to buy' : `+ ${next.n} ${money(nextCost)}`, () => {
-    if (S.money < nextCost) return toast(`${next.n} costs ${money(nextCost)}`);
-    if (!armed('room')) return renderRooms();
-    const was = F.freeFast(S);
-    const res = F.buyRoom(S);
-    if (result(res)) {
-      goRoom(res.r); changed();
-      if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
-        if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
-        toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
-      }
-    }
-  }, { class: 'buy' }));
+  if (next) kids.push(btn(`+ ${next.n} ${money(nextCost)}`, () => roomPreview(F.roomCount(S)), { class: 'buy', 'aria-haspopup': 'dialog' }));
   if (F.plotsOpen(S)) kids.push(btn('+ {Plot/s}', plotPicker, { class: 'buy plot', 'aria-haspopup': 'dialog' }));
   return kids;
 }
@@ -1098,15 +1093,53 @@ function renderRooms() {
   bar.scrollLeft = 0;
   hud(); // its jam mark
 }
+function buyNextRoom() {
+  const was = F.freeFast(S);
+  const res = F.buyRoom(S);
+  if (!result(res)) return;
+  $('modal').hidden = true;
+  goRoom(res.r); changed();
+  if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
+    if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
+    toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
+  }
+}
+/* A room's plan at art size, in the look in use: its floor and walls, with the pillars and partitions it comes with. */
+function roomPlan(k) {
+  const def = ROOMS[k], c = el('canvas', { width: def.w * T, height: def.h * T, class: 'plan', role: 'img', 'aria-label': tr(`Plan of the ${def.n}`) });
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false; g.drawImage(A.floor(k), 0, 0);
+  F.emptyRoom(k).forEach((x, i) => { if (x && x.t !== 'wall') { g.save(); g.translate((i % def.w) * T, ((i / def.w) | 0) * T); A.tile(g, x, {}); g.restore(); } });
+  return c;
+}
+/* The card shown before buying a room: its plan, size and price, and the rooms after it to look ahead at. */
+function roomPreview(k) {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k], now = F.roomCount(S);
+  const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
+  const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
+  if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
+  if (def.outdoor && F.mech(S, 'pollution')) facts.push('Open air: clears {smog} twice as fast');
+  const later = [];
+  for (let j = now; j < F.BUYABLE; j++) later.push(btn(ROOMS[j].n, () => roomPreview(j), { 'aria-pressed': String(j === k) }));
+  const buy = k === now
+    ? btn(`Buy for ${money(cost)}`, buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost })
+    : el('span', { class: 'dim' }, `Buy the ${ROOMS[k - 1].n} first · ${money(cost)}`);
+  m.replaceChildren(el('div', { class: 'card room-preview', role: 'dialog', 'aria-label': tr(def.n) },
+    el('h2', {}, def.n), roomPlan(k), ...facts.map(f => el('div', { class: 'dim' }, f)),
+    later.length > 1 ? el('div', { class: 'row wrap' }, ...later) : null,
+    el('div', { class: 'row' }, buy, btn('Close', close))));
+  m.onclick = e => { if (e.target === m) close(); };
+  m.hidden = false;
+}
 /* The folded rooms bar's picker: every room (with its jam mark) and the buy button, in a card over the floor. */
 function roomPicker() {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
   const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
   for (const b of list) {
-    // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
+    // Each keeps its own handler (go there, or open the buy preview); this one runs after it.
     if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`); }
     else if (b.classList.contains('plot')) continue; // its shop takes over this card
-    else { b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); b.addEventListener('click', () => { if (ui.arm === 'room') roomPicker(); else close(); }); }
+    else b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); // it opens the preview in this card's place
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
     el('h2', {}, '{Room/s}'), ...list, btn('Close', close)));
@@ -1124,7 +1157,14 @@ function icon(size, paint, art = T) {
   return c;
 }
 // The tiles a burner reaches: a big one (the heat core) from every tile of its footprint.
-const burnerReach = (r, i, c) => { const own = F.isBig(c.t) ? F.footTiles(r, i, c.t, c.d) : [i]; return [...new Set(own.flatMap(k => F.reachCells(r, k, F.reachOf(S, c.t))))].filter(j => !own.includes(j)); };
+const burnerReach = (r, i, c) => { const own = F.isBig(c.t) ? F.footTiles(r, i, c.t, c.d) : [i]; return [...new Set(own.flatMap(k => F.reachCells(r, k, F.reachOf(S, c.t, sim.mods, r, i))))].filter(j => !own.includes(j)); };
+/* The waste depots (anchors) that take the slag or scrap of the machine at i, or null. */
+function sweptBy(r, i) {
+  const c = S.rooms[r][i], by = c && F.isMachine(c.t) && MACHINES[c.t].by;
+  return by && F.WASTE_ITEMS.includes(by) && sim.dumps && sim.dumps[r] && sim.dumps[r].get(i) || null;
+}
+/* A waste depot's or heat core's square, its reach with staff and the charter: from the 2×2's footprint for the big ones. */
+const ringSquare = (c, r, i) => 2 * F.ringOf(S, c.t, sim.mods, r, i) + (F.isBig(c.t) ? 2 : 1);
 /* The inspector's lines on steam (Vents), for a pipe or a building that draws it. */
 function steamLines(c, r, i) {
   const st = sim.steam && sim.steam[r], k = !st ? undefined : c.t === 'pipe' ? st.net[i] : c.t === 'condenser' ? st.cond.get(i) : st.on.get(i);
@@ -1205,7 +1245,7 @@ const MENUS = [
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'cache', 'bigcache', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', show: null, list: () => ['pipe', 'condenser', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot', ...F.BOOST_KINDS] }, // `show` null: the first one unlocked
+  { id: 'plant', show: null, list: () => ['pipe', 'condenser', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot', ...F.BOOST_KINDS, ...F.DUMP_KINDS] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1474,7 +1514,7 @@ const pay = n => n < 1 ? cash(n.toFixed(2)) : money(n); // wages are cents a sec
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: '{research}', purity: '{purity}' };
 const TARGET_NAME = { buyer: '{purchaser/s}', any: '{purchaser/s} and {machine/s}', seller: '{build:seller/sl}', lab: '{build:lab/sl}',
-  machine: '{machine/s}', all: 'every building', belt: '{belt/s}', pipe: '{build:pipe/sl}' };
+  machine: '{machine/s}', all: 'every building', belt: '{belt/s}', pipe: '{build:pipe/sl}', wastedepot: '{build:wastedepot/sl} and {build:sanitation/sl}', heatcore: '{build:heatcore/sl}' };
 const targetName = t => F.GROUPS.some(g => g[0] === t) ? gerund(t) : TARGET_NAME[t]; // a kind of machine is named for its work
 const points = m => Math.round(Math.abs(m) * F.PURITY_POINTS) + '%';
 /* A perk or flaw in words, for staff cards. A flaw's strength is below zero, which turns the words around. */
@@ -1499,6 +1539,8 @@ function perkWords(p) {
     case 'fix': return `{build:fixer/sl} ${up ? 'look' : 'are'} ${x} ${up ? 'more often and reach further' : 'slower and reach less far'}`;
     case 'steam': return `${up ? '−' : '+'}${x} {steam} drawn by ${on}`;
     case 'leak': return `${on} leak ${x} ${up ? 'less' : 'more'}`;
+    case 'reach': return `${on} reach ${Math.abs(p.m)} ${Math.abs(p.m) === 1 ? 'tile' : 'tiles'} ${up ? 'farther' : 'less far'}`;
+    case 'heat': return `${on} speed {machine/s} ${x} ${up ? 'more' : 'less'}`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[p.k]} for ${on}`;
   }
 }
@@ -1516,6 +1558,8 @@ function effectText(b) {
     case 'fix': return `${up ? '+' : '−'}${x} quicker at jams`;
     case 'steam': return `${up ? '−' : '+'}${x} {steam} drawn`;
     case 'leak': return `leaks ${x} ${up ? 'less' : 'more'}`;
+    case 'reach': return `reaches ${Math.abs(b.m)} ${Math.abs(b.m) === 1 ? 'tile' : 'tiles'} ${up ? 'farther' : 'less far'}`;
+    case 'heat': return `${up ? '+' : '−'}${x} {machine} speed-up`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[b.k]}`;
   }
 }
@@ -1540,9 +1584,9 @@ const wageText = (a, bench) => F.wageOf(S, a, bench) ? `Takes ${wageShare(a, ben
 function staffOn(c, r, i) {
   const m = sim.mods[r] && sim.mods[r][i], R = sim.mods.room && sim.mods.room[r];
   const room = R ? R.by.filter(b => (b.k === 'wear' && F.isMachine(c.t)) || (b.k === 'rust' && F.BELTS.has(c.t))).map(b => Object.assign({ room: true }, b)) : [];
-  const say = b => `${effectText(b)} (${FW.staffName(b.name)}${b.room ? ', whole {room}' : ''})`;
+  const say = (b, n) => [n ? ', ' : '', effectText(b), ' (', FW.staffName(b.name), b.room ? ', whole {room}' : '', ')']; // pieces, so each is translated on its own
   const all = (m ? m.by : []).filter(b => !b.charter).concat(room);
-  return { good: all.filter(b => !b.flaw).map(say).join(', '), bad: all.filter(b => b.flaw).map(say).join(', ') };
+  return { good: all.filter(b => !b.flaw).map(say), bad: all.filter(b => b.flaw).map(say) };
 }
 /* What the charter in force does to the building at r, i: its clauses on the tile, and on what the building carries,
    sells or studies. */
@@ -1567,8 +1611,8 @@ const reachIcon = a => icon(27, x => {
 function inspectorReach(c, r, i, staff) {
   if (staff) return [0, 1, 1, 2, 2, 3, 4][F.staffReach(staff)];
   if (c.t === 'fixer' || c.t === 'rebooter') return F.fixerStat(S, sim.mods, r, i).reach;
-  const reach = F.BURNERS[c.t] && F.reachOf(S, c.t);
-  return reach ? Math.max(1, reach - 2) : 0;
+  const reach = (F.BURNERS[c.t] || F.isDump(c.t)) && F.reachOf(S, c.t, sim.mods, r, i);
+  return reach ? Math.max(1, reach - 2) + (F.isBig(c.t) ? 1 : 0) : 0;
 }
 
 function makeInspectorFloor(c, r, i, staff) {
@@ -1649,7 +1693,9 @@ const HELP = {
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
   pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}. Each {vent} gives ${F.VENT.steam} {steam} a second; it flows out along the {build:pipe/sl}, fading ${F.VENT.leak} at each tile, and splits evenly where a line forks. Each {machine} beside it takes its draw as the {steam} passes, nearest the {vent} first, so the end of a long line can starve, down to ${pct(F.VENT.crawl)} of its speed. Drag to lay a run.`],
-  heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, fed from any side, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles of it run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}; {research:heat2} allows two. Its reach shows on the {floor} while it is selected.`],
+  heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, fed from any side, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles of it run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}; {research:heat2} allows two. {Staff} beside it can widen its reach or strengthen it, and {charter/a} can too. Its reach shows on the {floor} while it is selected.`],
+  wastedepot: ['Takes waste nearby', `Takes the {item:slag/l} and {item:scrap/l} of every {machine} within 2 tiles, straight from the {machine}, so their waste sides need no {belt}; their waste arrows turn blue. {Belt/s} can bring it waste too. It holds ${F.DUMPS.wastedepot.hold} and dumps ${F.DUMPS.wastedepot.rate} a second; when full, waste leaves by the {machine/s}' own sides again. With {research:retool} it can send all of it out of one side instead, one mixed {belt} of waste. {Staff} beside it can widen its reach, and {charter/a} can widen or narrow it.`],
+  sanitation: ['Takes waste far around', `A 2×2 {build:wastedepot/l}: it reaches 4 tiles round it, the 10×10 square, holds ${F.DUMPS.sanitation.hold} and dumps ${F.DUMPS.sanitation.rate} a second. With {research:retool} it can send its waste out of any outside edge, one mixed {belt}.`],
   ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),
   ...Object.fromEntries(F.PLANT_KINDS.map(t => [t, plantHelp(t)])),
 };
@@ -1791,6 +1837,7 @@ function status(c, r, i) {
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {shaped/s}', 'bad'];
   if (c.t === 'condenser') { const st = sim.steam && sim.steam[r], k = st ? st.cond.get(i) : -1, n = k >= 0 ? st.nets[k] : null; return !n ? ['On no {network}', 'bad'] : st.took.get(i) > 0 ? ['Condensing', 'good'] : ['No {steam} reaches it', 'bad']; }
   if (F.isBooster(c.t)) return F.burning(c) ? ['Speeding {purchaser/s}', 'good'] : ['Out of fuel', 'bad'];
+  if (F.isDump(c.t)) return c.q.length >= F.DUMPS[c.t].hold ? ['Full', 'bad'] : c.oe !== undefined ? ['Sending waste on', 'good'] : ['Dumping waste', 'good'];
   if (c.trip) return [`{Tripped}: back by itself in ${mmss(c.trip)}`, 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
@@ -1953,10 +2000,20 @@ function renderInspector() {
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
     kids.push(...steamLines(c, r, i).filter(Boolean).map(x => line(x)));
-    if (c.t === 'heatcore') kids.push(line(el('span', {}, `While it burns: {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster`)),
+    if (F.isDump(c.t)) { // its reach, the machines it takes waste from, and where the waste goes
+      const n = ringSquare(c, r, i), D = F.DUMPS[c.t], from = S.rooms[r].filter((x, j) => (sweptBy(r, j) || []).includes(i)).length, o = F.dumpOut(r, i, c);
+      kids.push(line(el('span', {}, `Reach ${n}×${n} · takes the waste of ${from} ${from === 1 ? '{machine}' : '{machine/s}'}`), el('span', { class: 'dim' }, 'framed in blue')));
+      kids.push(line(el('span', { id: 'i-dump' }), el('span', { class: 'dim' }, o ? `· sends it out the ${tr(SIDE_NAME[o.d])} at {belt} speed` : `· dumps ${per(D.rate)} a second`)));
+      if (F.feature(S, 'retool') && !F.isBig(c.t)) kids.push(el('div', { class: 'row line picks' }, el('span', { class: 'dim' }, c.retooled ? 'Waste out' : `Waste out · {research:retool/l} ${money(F.retoolCost(S, c.t))} once`),
+        btn('Dump', () => { if (result(F.setDump(S, r, i, i, -1))) changed(); }, { class: 'chip', 'aria-pressed': String(c.oe === undefined) }),
+        [0, 1, 2, 3].map(d => btn(ARROWS[d], () => { if (result(F.setDump(S, r, i, i, d))) changed(); }, { class: 'chip', 'aria-pressed': String(c.oe === d), 'aria-label': 'Send waste out ' + DIRS[d], 'data-cost': c.retooled ? 0 : F.retoolCost(S, c.t) }))));
+      if (F.feature(S, 'retool') && F.isBig(c.t) && c.oe !== undefined) kids.push(line(btn('Dump instead', () => { if (result(F.setDump(S, r, i, i, -1))) changed(); }, { class: 'chip' })));
+    }
+    if (F.isMachine(c.t) && sweptBy(r, i)) kids.push(line(el('span', { class: 'good' }, `Its {item:${MACHINES[c.t].by}/l} goes to {build:${S.rooms[r][sweptBy(r, i)[0]].t}/a}, when it has room`)));
+    if (c.t === 'heatcore') kids.push(line(el('span', {}, `While it burns: {machine/s} in its ${ringSquare(c, r, i)}×${ringSquare(c, r, i)} run ${pct(F.heatPower(S, sim.mods, r, i) - 1)} faster`)),
       line(el('span', { class: 'dim' }, `{Build:seller/s} there pay ${pct(F.HEAT.sell)}, {build:lab/sl} study at ${pct(F.HEAT.rp)} · ${F.heatCap(S) > 1 ? 'two' : 'one'} to a {room}`)));
     if (c.t !== 'heatcore' && sim.heat && F.heated(S.rooms[r], sim.heat[r], i)) kids.push(line(el('span', { class: F.isMachine(c.t) ? 'good' : 'bad' },
-      F.isMachine(c.t) ? `{Build:heatcore}: runs ${pct(F.HEAT.speed - 1)} faster` : HOT_DULLS.has(c.t) ? `{Build:heatcore}: ${c.t === 'seller' || c.t === 'bigsell' ? `pays ${pct(F.HEAT.sell)}` : `studies at ${pct(F.HEAT.rp)}`}` : '{Build:heatcore}: no effect here')));
+      F.isMachine(c.t) ? `{Build:heatcore}: runs ${pct(F.heatAt(S, sim.mods, S.rooms[r], sim.heat[r], r, i) - 1)} faster` : HOT_DULLS.has(c.t) ? `{Build:heatcore}: ${c.t === 'seller' || c.t === 'bigsell' ? `pays ${pct(F.HEAT.sell)}` : `studies at ${pct(F.HEAT.rp)}`}` : '{Build:heatcore}: no effect here')));
     if (F.isBooster(c.t)) { // reach and strength as facts; tuning is per kind, like scrubbers'
       const n = squareOf(c.t), lvl = S.tune[c.t] || 0, next = F.boostOf(Object.assign({}, S, { tune: Object.assign({}, S.tune, { [c.t]: lvl + 1 }) }), c.t) - F.boostOf(S, c.t);
       kids.push(line(el('span', {}, `Reach ${n}×${n} · {purchaser/s} buy ${pct(F.boostOf(S, c.t))} faster while it burns`), el('span', { class: 'dim' }, `tier ${F.BOOSTERS[c.t].tier} of 2`)));
@@ -2005,8 +2062,8 @@ function renderInspector() {
     if (deal.good.length) kids.push(line(el('span', { class: 'dim' }, '{Charter}: ' + deal.good.join(', '))));
     if (deal.bad.length) kids.push(el('p', { class: 'bad' }, '{Charter}: ' + deal.bad.join(', ')));
     const crew = staffOn(c, r, i);
-    if (crew.good) kids.push(line(el('span', { class: 'dim' }, '{Staff}: ' + crew.good)));
-    if (crew.bad) kids.push(el('p', { class: 'bad' }, 'Flaws: ' + crew.bad));
+    if (crew.good.length) kids.push(line(el('span', { class: 'dim' }, '{Staff}: ', crew.good)));
+    if (crew.bad.length) kids.push(el('p', { class: 'bad' }, 'Flaws: ', crew.bad));
     if (F.isDoor(c.t)) {
       const L = F.intakeLevel(S), cap = F.intakeCap(L), sides = c.ins.map(k => SIDE_NAME[k]).join(' and ');
       if (L < 2 || L >= 4) kids.push(line(el('span', { class: 'dim' }, L >= 4 ? 'Open on every side' : `Open on the ${sides}`)));
@@ -2059,24 +2116,25 @@ function renderInspector() {
     }
     if (F.isCache(c.t)) kids.push(line(el('span', { id: 'i-cache' }), el('span', { class: 'dim' }, `· Up to ${per(F.beltRate(S, r))} /s`)));
     const ported = F.ported(c.t), fixed = F.fixedPorts(c.t);
-    if ((F.isMachine(c.t) || F.isCache(c.t)) && F.isBig(c.t) && (ported || F.feature(S, 'retool2'))) {
+    const dumpMap = F.isDump(c.t) && F.isBig(c.t) && F.feature(S, 'retool'); // a sanitation depot: tap an edge to send its waste out there
+    if (dumpMap || ((F.isMachine(c.t) || F.isCache(c.t)) && F.isBig(c.t) && (ported || F.feature(S, 'retool2')))) {
       // A map of its edges. A machine bigger than six tiles takes one good to a port: tap one for the next good (free).
       // With Retooling II tap one to send goods out there, or with Retooling III to open or close it; fixed ports don't move.
       const W = ROOMS[r].w, [fw, fh] = F.footSize(c.t, c.d), x0 = i % W, y0 = (i / W) | 0;
-      const retool = !fixed && F.feature(S, 'retool2'), three = F.isCache(c.t) || (retool && F.feature(S, 'retool3'));
+      const retool = !fixed && (dumpMap || F.feature(S, 'retool2')), three = F.isCache(c.t) || (!dumpMap && retool && F.feature(S, 'retool3'));
       const modes = [ported && 'goods', retool && 'out', three && 'in'].filter(Boolean), mode = modes.includes(ui.edgeMode) ? ui.edgeMode : modes[0];
       const MODE_NAME = { goods: 'Set goods', out: 'Move output', in: 'Choose inputs' };
       const cellAt = (x, y, kid) => el('span', { style: `grid-column:${x + 2};grid-row:${y + 2}` }, kid);
       const body = F.footTiles(r, i, c.t, c.d).map(j => cellAt(j % W - x0, ((j / W) | 0) - y0, el('span', { class: 'foot' })));
-      const tap = p => mode === 'goods' ? F.setPortGood(S, r, i, p.j, p.side) : (mode === 'in' ? F.setIn : F.setOut)(S, r, i, p.j, p.side);
+      const tap = p => mode === 'goods' ? F.setPortGood(S, r, i, p.j, p.side) : (dumpMap ? F.setDump : mode === 'in' ? F.setIn : F.setOut)(S, r, i, p.j, p.side);
       const label = p => mode === 'goods' ? (p.it ? `${p.kind === 'out' ? 'Gives' : 'Takes'} ${ITEMS[p.it].n}${p.fixed ? ': fixed' : ': tap for the next good'}` : 'Closed')
-        : p.kind === 'out' ? 'The output' : mode === 'in' ? (p.kind === 'in' ? 'Input: tap to close or to choose it alone' : 'Closed: tap to open') : 'Make this the output';
+        : p.kind === 'out' ? 'The output' : dumpMap ? 'Send waste out here' : mode === 'in' ? (p.kind === 'in' ? 'Input: tap to close or to choose it alone' : 'Closed: tap to open') : 'Make this the output';
       const edges = F.footPorts(S.rooms[r], r, i).filter(p => mode !== 'goods' || p.kind !== 'closed').map(p => cellAt(p.j % W - x0 + F.DX[p.side], ((p.j / W) | 0) - y0 + F.DY[p.side],
         btn(mode === 'goods' && p.it ? itemIcon(p.it, 18) : p.kind === 'closed' ? '×' : (p.kind === 'out' ? ARROW_OUT : ARROW_IN)[p.side], () => { if (result(tap(p))) changed(); },
           { class: 'chip side ' + p.kind + (p.fixed ? ' fixed' : ''), 'aria-pressed': String(mode === 'goods' ? p.kind === 'in' : mode === 'in' ? p.kind === 'in' : p.kind === 'out'), 'aria-label': label(p), title: label(p), 'data-cost': mode === 'goods' || c.retooled ? 0 : F.retoolCost(S, c.t) })));
       if (modes.length > 1) kids.push(line(modes.map(m => btn(MODE_NAME[m], () => { ui.edgeMode = m; renderInspector(); }, { class: 'chip', 'aria-pressed': String(mode === m) })),
         el('span', { class: 'dim' }, mode === 'goods' ? 'One good to a port' : c.inAt ? `Takes goods on ${c.inAt.length} of ${ported ? F.inPorts(Object.assign({}, c, { inAt: null })).length : F.portsOf(c.t)} edges` : 'Takes goods on every edge')));
-      kids.push(line(el('span', { class: 'dim' }, mode === 'goods' ? (fixed ? 'Ports · turn it to move them' : 'Ports · one good each, free') : fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},var(--cell))` }, body, edges)));
+      kids.push(line(el('span', { class: 'dim' }, mode === 'goods' ? (fixed ? 'Ports · turn it to move them' : 'Ports · one good each, free') : dumpMap ? (c.retooled ? 'Waste out' : `Waste out · {research:retool/l} ${money(F.retoolCost(S, c.t))} once`) : fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},var(--cell))` }, body, edges)));
     }
     if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S, r))} /s`)));
     if (c.t === 'belt' || c.t === 'split') {
@@ -2218,6 +2276,7 @@ function liveInspector() {
   if ($('i-load')) $('i-load').textContent = tr('busy ' + pct(F.load(c)));
   if ($('i-wear')) $('i-wear').textContent = tr(wearText(c, ui.sel.r, ui.sel.i));
   if ($('i-cache')) $('i-cache').textContent = tr(`${c.q.length} / ${F.CACHE[c.t]} goods stored`);
+  if ($('i-dump')) $('i-dump').textContent = tr(`Holds ${c.q.length} of ${F.DUMPS[c.t].hold}`);
   if ($('i-flow')) $('i-flow').textContent = tr(`${per(c.flow || 0)} /s · ${pct(c.jam || 0)} congested`);
   if ($('i-flux')) { // a depot burns any Shape good: name the one burning and its repair tier (1 to 3)
     const b = F.BURNERS[c.t], now = c.t === 'depot' && ITEMS[c.fi] ? `${ITEMS[c.fi].n}, tier ${F.REPAIR[c.fi]}` : F.isBooster(c.t) && ITEMS[c.fi] ? ITEMS[c.fi].n : '';

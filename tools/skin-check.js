@@ -55,6 +55,10 @@ function lateGame() {
   if (!F.ventStart(s) || !put(0, 4, 2, 'pipe', 0).ok || !put(0, 1, 5, 'smelter', 1).ok || !put(0, 6, 2, 'condenser', 0).ok) throw new Error('fixture: vents');
   // Boosters: an office beside the Annex's copper purchaser, and a hub.
   if (!put(1, 1, 9, 'booster', 0).ok || !put(1, 9, 6, 'booster2', 0).ok) throw new Error('fixture: boosters');
+  // Waste depots: one taking the Annex crucible's slag, and a sanitation depot in the Mill sending its waste out of an edge.
+  if (!put(1, 3, 9, 'wastedepot', 1).ok) throw new Error('fixture: waste depot');
+  const sani = s.rooms[3].findIndex((c, i) => !c && put(3, i % F.ROOMS[3].w, (i / F.ROOMS[3].w) | 0, 'sanitation', 1).ok); // the Foundry's first clear 2×2
+  if (sani < 0 || !F.setDump(s, 3, sani, sani + 1, 0).ok) throw new Error('fixture: sanitation depot');
   put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
   // A charter in force with a clause of every kind, half boons and half demerits, and the next offer open.
   F.charterOf(s); F.pickCharter(s, 0);
