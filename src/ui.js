@@ -39,6 +39,7 @@ const ui = {
   calm: stored('calm') === '1',
   fps: stored('fps', 'auto'), // the floor's frame rate: 'auto' (60, or 30 on a device that can't keep up), '60' or '30'
   hints: stored('hints') !== '0', // the (i) tips in Inspect and Build: on until turned off
+  ghosts: stored('ghosts') !== '0', // Build shows, greyed, buildings unlocked in earlier runs but not yet in this one
   // The interface, for this device: Modals (five big tools; Build and Inspect open over the floor, larger; the default)
   // or Compact (the build bar and panels).
   modals: stored('modals', '1') === '1',
@@ -1133,28 +1134,40 @@ function renderSheet() {
   const grid = cards => el('div', { class: 'grid' }, cards);
   // In the Build window a card's (i) opens its details large (bigInfo) instead of the small tip.
   const pick = pickCard;
+  // Buildings unlocked in an earlier run but not yet in this one show greyed (`ghost`), unless the player hides them.
+  const ghost = t => !F.unlocked(S, t) && F.live(S, F.BUILD[t]) && S.legacy.builds.includes(t);
+  const shown = t => F.unlocked(S, t) || (ui.ghosts && ghost(t));
   const card = t => {
-    const cost = F.price(S, t, null, ui.room), go = () => setTool(t), name = F.BUILD[t].n;
+    const lock = !F.unlocked(S, t), cost = F.price(S, t, null, ui.room), go = lock ? () => toast(lockWhy(t)) : () => setTool(t), name = F.BUILD[t].n;
     const open = build && (() => bigInfo(t, null, name, cost, go));
     const i = F.isMachine(t) ? hintBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t), open) : HELP[t] && hintBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner', undefined, open);
-    return pick(t, name, cost, ui.tool === t, go, null, F.isMachine(t) ? [recipe(t, 18), i] : i);
+    const c = pick(t, name, cost, ui.tool === t, go, null, F.isMachine(t) ? [recipe(t, 18), i] : i);
+    if (lock) { c.classList.add('ghost'); c.setAttribute('aria-disabled', 'true'); }
+    return c;
   };
-  const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' }))], all = !menu;
+  const anyGhost = (menu ? [menu] : MENUS).some(m => m.list().some(ghost));
+  const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' })),
+    anyGhost && el('div', { class: 'row' }, btn('🔒 Show locked', () => setting('ghosts', !ui.ghosts), { class: 'chip', 'aria-pressed': String(ui.ghosts) }))], all = !menu;
   for (const m of menu ? [menu] : MENUS) {
     const title = all && m.id !== 'make' && el('h3', {}, FW.word('menu', m.id)); // Make's groups head themselves
     if (m.id === 'ores') kids.push(title, grid(F.oreList(S).map(o => pick('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
     else if (m.id === 'make') {
       for (const [group, title] of F.GROUPS) {
-        const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
+        const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && shown(t));
         if (list.length) kids.push(el('h3', {}, title), grid(list.map(card)));
       }
     } else {
-      const list = m.list().filter(t => F.unlocked(S, t));
+      const list = m.list().filter(shown);
       if (list.length) kids.push(title, grid(list.map(card)));
     }
   }
   const top = box.scrollTop;
   box.replaceChildren(...kids.filter(Boolean)); box.scrollTop = top;
+}
+// What a greyed building in Build waits for in this run.
+function lockWhy(t) {
+  const idea = F.RESEARCH.find(r => r.machines.includes(t) && F.live(S, r));
+  return idea ? `🔒 Research ${idea.n} to build it again` : '🔒 Not unlocked yet in this run';
 }
 /* Modals: in the Build window a card's (i) opens a larger card of what its tip says, with Pick. */
 function bigInfo(t, ore, name, cost, go) {
@@ -2290,6 +2303,7 @@ function countsText(info) {
   const lvl = F.level(S), on = info.now.length, need = F.full(lvl), hangar = ROOMS[F.PRESTIGE.gate - 1].n;
   if (info.counts) return `This run counts: starting over takes you to prestige ${info.next}.`;
   if (on < need) return `This run has ${on} of ${need} {pressure/s} on: starting over keeps you at prestige ${lvl}.`;
+  if (F.steady(S).length < need) return `{Pressure/s} switched during this run don’t count: starting over keeps you at prestige ${lvl}.`;
   return `Buy the ${hangar} for this run to count. Starting over before then keeps you at prestige ${lvl}.`;
 }
 /* Journal > Charters: the charter's clock as a bar (green: its term; yellow: lapsed, the old charter holding while a
@@ -2371,7 +2385,8 @@ function prestigeCard() {
   if (lvl) kids.push(...on.map(id => el('p', { class: 'dim' }, `${LEVEL(id).n} ${starsOf(LEVEL(id))}: ${LEVEL(id).short}`)),
     !on.length && el('p', { class: 'dim' }, 'No {pressure/s} this run.'),
     el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`),
-    el('p', {}, countsText(info)));
+    el('p', {}, countsText(info)),
+    btn('Switch {pressure/s}…', () => pressureModal()));
   else kids.push(el('div', { class: 'tease' }, el('b', {}, '{Pressure/s}: ???'), el('p', {}, 'New rules you choose to play under, one more each time you move up.')));
   kids.push(
     el('p', { class: 'dim' }, `Starting over runs everything ${speedText(info.next)} as fast as a first run and starts you with ${seedText(info.seed)}. Blueprints${info.staff ? ', the names of everything found and ' + crewText(info.staff) : ' and the names of everything found'} come along.`),
@@ -2392,16 +2407,8 @@ function prestigeModal(force = false) {
     if (step === 'pick') body = [
       el('h2', {}, 'Start over'),
       el('p', {}, force ? `Dev: this run counts as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.` : countsText(info)),
-      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. They are locked until you start over again.`),
-      el('div', { class: 'pressures' }, F.LEVELS.map(L => el('div', { class: 'card' },
-        el('div', { class: 'row' },
-          btn(pick.has(L.mech) ? 'On' : 'Off', () => {
-            if (pick.has(L.mech)) pick.delete(L.mech); else if (pick.size < info.cap) pick.add(L.mech);
-            else return toast(`Prestige ${info.next} allows ${info.cap}: switch one off first`);
-            render();
-          }, { class: 'chip', 'aria-pressed': String(pick.has(L.mech)), 'aria-label': L.n }),
-          el('b', { class: 'grow' }, L.n), el('span', { class: 'tag', 'aria-label': `Difficulty ${L.stars} of 3` }, starsOf(L))),
-        el('p', { class: 'dim' }, L.short, ' ', tipBtn(L.d))))),
+      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. You can switch them during the run, but only those kept on from its start count.`),
+      pressureCards(pick, info.cap, info.next, render),
       el('div', { class: 'row' }, close, btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
       const on = F.LEVELS.filter(L => pick.has(L.mech)).map(L => L.mech);
@@ -2416,6 +2423,42 @@ function prestigeModal(force = false) {
           btn('Yes, start over', () => startOver(on, force), { class: 'danger' }))];
     }
     m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Start over' }, body));
+    m.hidden = false;
+  };
+  render();
+}
+/* A card per pressure with an On/Off chip, up to `cap` on (prestige `lvl` allows that many); `pick` is the set. */
+function pressureCards(pick, cap, lvl, render) {
+  return el('div', { class: 'pressures' }, F.LEVELS.map(L => el('div', { class: 'card' },
+    el('div', { class: 'row' },
+      btn(pick.has(L.mech) ? 'On' : 'Off', () => {
+        if (pick.has(L.mech)) pick.delete(L.mech); else if (pick.size < cap) pick.add(L.mech);
+        else return toast(`Prestige ${lvl} allows ${cap}: switch one off first`);
+        render();
+      }, { class: 'chip', 'aria-pressed': String(pick.has(L.mech)), 'aria-label': L.n }),
+      el('b', { class: 'grow' }, L.n), el('span', { class: 'tag', 'aria-label': `Difficulty ${L.stars} of 3` }, starsOf(L))),
+    el('p', { class: 'dim' }, L.short, ' ', tipBtn(L.d)))));
+}
+/* Switching this run's pressures without starting over, to try them out. Anything switched stops counting toward
+   moving up (F.setPressures), so the last step says so when it would cost this run its chance. */
+function pressureModal() {
+  const m = $('modal'), lvl = F.level(S), cap = F.full(lvl), was = F.pressuresOf(S), pick = new Set(was);
+  const render = () => {
+    const flipped = F.LEVELS.map(L => L.mech).filter(id => pick.has(id) !== was.includes(id));
+    const kept = F.steady(S).filter(id => !flipped.includes(id)).length;
+    const loses = F.steady(S).length >= cap && kept < cap; // this run could count before, and couldn't after
+    m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Switch {pressure/s}' },
+      el('h2', {}, 'Switch {pressure/s}'),
+      el('p', { class: 'dim' }, `Try {pressure/s} without starting over: prestige ${lvl} allows ${cap}. ${pick.size} of ${cap} on. Only {pressure/s} kept on since the run began count toward prestige ${lvl + 1}.`),
+      pressureCards(pick, cap, lvl, render),
+      loses && el('p', { class: 'bad' }, `This run will no longer count: starting over will keep you at prestige ${lvl}.`),
+      el('div', { class: 'row' }, btn('Cancel', () => { m.hidden = true; }),
+        btn('Switch', () => {
+          if (!flipped.length) { m.hidden = true; return; }
+          if (!result(F.setPressures(S, [...pick]))) return;
+          m.hidden = true; buzz(); toast('{Pressure/s} switched'); changed(); renderPanel();
+          if (F.held(S)) toCharters();
+        }, { class: loses ? 'danger' : 'primary', disabled: !flipped.length }))));
     m.hidden = false;
   };
   render();
@@ -2727,13 +2770,14 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints' };
+const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints', ghosts: 'ghosts' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
   if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
   if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
+  if (k === 'ghosts') renderSheet();
   if (k === 'hints') { hideTip(); toolSig = ''; renderTools(); renderSheet(); renderInspector(); }
   if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
   if (k === 'lang') { ui[k] = on = FW.setLang(on); staticWords(); if (on === 'zh') ui.look = false; applySkin(); }
