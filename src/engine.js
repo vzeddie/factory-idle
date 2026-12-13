@@ -1434,8 +1434,8 @@ const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => ce
 // run's speed faster, up to 3x at level 10 (ratios stay as they were, and away pay and warp follow because they measure
 // the floor; past 3x goods would start skipping belt tiles). The five mechanics in LEVELS are "pressures" on screen:
 // prestige N lets a run switch on up to full(N) of them, any mix, chosen at the start. They can be switched during the
-// run to try them out (setPressures), but only those kept on from the start count: a run that owns the Hangar with
-// full(N) of those counts, and starting over from it goes to N+1. Any other start over (from prestige 1,
+// run as a sandbox (setPressures), but a switched run never counts: a run that owns the Hangar with full(N) on, never
+// switched, counts, and starting over from it goes to N+1. Any other start over (from prestige 1,
 // any time) stays at N. Each fresh start brings seed money and RP (`seedOf`) and keeps every member of staff and the
 // seats bought. Research, milestones and buildings with a `mech` exist only in runs with that pressure on, and a
 // pressure's rules in the simulation ask mech(s, id) before they apply.
@@ -1457,8 +1457,7 @@ const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milest
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate; // the Hangar is owned
-const steady = s => pressuresOf(s).filter(id => !s.mixed.includes(id)); // pressures on since the run began
-const counts = s => canPrestige(s) && steady(s).length >= full(level(s)); // starting over goes up a level
+const counts = s => canPrestige(s) && !s.mixed.length && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
 const canStartOver = s => level(s) >= 1 || canPrestige(s); // from prestige 1, giving up is allowed at any time
 /* Skins (words.js). A new factory picks one of the first skins (`first`) for free, and owns it. Any other look is
    bought once, for money, more each time in a run (SKIN_COST), and is owned for good (legacy.looks): switching
@@ -1532,9 +1531,8 @@ function setLevel(s, n, fresh = false, now = 0) {
   if (!mech(s, 'pollution')) s.smog = 0;
   return { ok: true, state: s, refit: fitRoster(s) }; // staff from a higher level lose what isn't in play
 }
-/* Switch this run's pressures without starting over, up to what its level allows, to try them out. Any pressure
-   switched either way stops counting for this run (`mixed`), so switching one on just before starting over gains
-   nothing. Smog clears with pollution off; Charters waits for its first pick (charterOf); demo lines wait for a fresh
+/* Switch this run's pressures without starting over, up to what its level allows: a sandbox. A switched run (`mixed`
+   names what was switched) never counts, so moving up always takes a fresh run from the Garage under the pressures. Smog clears with pollution off; Charters waits for its first pick (charterOf); demo lines wait for a fresh
    start, since they would land on the floor; a free coal purchaser comes with pollution or power, as at a start. */
 function setPressures(s, pressures) {
   if (level(s) < 1) return no('{Pressure/s} open at prestige 1');
@@ -3882,7 +3880,7 @@ const api = {
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
-  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, steady, setPressures, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
+  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, setPressures, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,

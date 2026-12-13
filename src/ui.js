@@ -2303,7 +2303,7 @@ function countsText(info) {
   const lvl = F.level(S), on = info.now.length, need = F.full(lvl), hangar = ROOMS[F.PRESTIGE.gate - 1].n;
   if (info.counts) return `This run counts: starting over takes you to prestige ${info.next}.`;
   if (on < need) return `This run has ${on} of ${need} {pressure/s} on: starting over keeps you at prestige ${lvl}.`;
-  if (F.steady(S).length < need) return `{Pressure/s} switched during this run don’t count: starting over keeps you at prestige ${lvl}.`;
+  if (S.mixed.length) return `This run is a sandbox: its {pressure/s} were switched, so starting over keeps you at prestige ${lvl}.`;
   return `Buy the ${hangar} for this run to count. Starting over before then keeps you at prestige ${lvl}.`;
 }
 /* Journal > Charters: the charter's clock as a bar (green: its term; yellow: lapsed, the old charter holding while a
@@ -2407,7 +2407,7 @@ function prestigeModal(force = false) {
     if (step === 'pick') body = [
       el('h2', {}, 'Start over'),
       el('p', {}, force ? `Dev: this run counts as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.` : countsText(info)),
-      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. You can switch them during the run, but only those kept on from its start count.`),
+      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. You can switch them during the run as a sandbox, but then that run can’t move you up.`),
       pressureCards(pick, info.cap, info.next, render),
       el('div', { class: 'row' }, close, btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
@@ -2445,13 +2445,12 @@ function pressureModal() {
   const m = $('modal'), lvl = F.level(S), cap = F.full(lvl), was = F.pressuresOf(S), pick = new Set(was);
   const render = () => {
     const flipped = F.LEVELS.map(L => L.mech).filter(id => pick.has(id) !== was.includes(id));
-    const kept = F.steady(S).filter(id => !flipped.includes(id)).length;
-    const loses = F.steady(S).length >= cap && kept < cap; // this run could count before, and couldn't after
+    const loses = flipped.length && !S.mixed.length; // the first switch makes this run a sandbox
     m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Switch {pressure/s}' },
       el('h2', {}, 'Switch {pressure/s}'),
-      el('p', { class: 'dim' }, `Try {pressure/s} without starting over: prestige ${lvl} allows ${cap}. ${pick.size} of ${cap} on. Only {pressure/s} kept on since the run began count toward prestige ${lvl + 1}.`),
+      el('p', { class: 'dim' }, `Try {pressure/s} on this {factory} as a sandbox: prestige ${lvl} allows ${cap}. ${pick.size} of ${cap} on. A switched run can’t take you to prestige ${lvl + 1}: for that, start over with the {pressure/s} you want and buy the ${ROOMS[F.PRESTIGE.gate - 1].n} under them.`),
       pressureCards(pick, cap, lvl, render),
-      loses && el('p', { class: 'bad' }, `This run will no longer count: starting over will keep you at prestige ${lvl}.`),
+      loses && el('p', { class: 'bad' }, `This run becomes a sandbox: starting over will keep you at prestige ${lvl}.`),
       el('div', { class: 'row' }, btn('Cancel', () => { m.hidden = true; }),
         btn('Switch', () => {
           if (!flipped.length) { m.hidden = true; return; }

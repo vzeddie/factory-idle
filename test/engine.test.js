@@ -2892,7 +2892,7 @@ test('from prestige 1 a run can be given up at any time; only the Hangar with a 
   const top = F.newState(); top.prestige = 7; top.pressures = F.LEVELS.map(L => L.mech).slice(1); top.rooms = s.rooms;
   assert.strictEqual(F.full(7), F.LEVELS.length); assert(!F.counts(top)); top.pressures.push('purity'); assert(F.counts(top));
 });
-test('pressures can be switched mid-run to try them, but only those on from the start count', () => {
+test('pressures can be switched mid-run as a sandbox, and a switched run never counts', () => {
   assert(!F.setPressures(F.newState(), ['purity']).ok, 'not before prestige 1');
   const s = F.newState(); s.prestige = 2; s.pressures = ['pollution', 'rust']; hangar(s); s.smog = 3;
   assert(F.counts(s));
@@ -2900,7 +2900,7 @@ test('pressures can be switched mid-run to try them, but only those on from the 
   assert(F.setPressures(s, ['rust', 'wear']).ok); assert.deepStrictEqual(s.pressures, ['wear', 'rust']);
   assert.strictEqual(s.smog, 0, 'smog clears with pollution off'); assert(!F.counts(s), 'a switched run no longer counts');
   assert(F.setPressures(s, ['pollution', 'rust']).ok); assert(!F.counts(s), 'switching back does not undo it');
-  assert.deepStrictEqual(F.steady(s), ['rust']); assert.deepStrictEqual(s.mixed, ['pollution', 'wear']);
+  assert.deepStrictEqual(s.mixed, ['pollution', 'wear']);
   assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).mixed, ['pollution', 'wear'], 'kept in the save');
   // Starting over clears it, and remembers the buildings unlocked for Build to show greyed.
   s.research.shaping = true;
