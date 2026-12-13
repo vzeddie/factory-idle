@@ -100,9 +100,9 @@ function el(tag, props, ...kids) {
 }
 const btn = (label, onclick, props) => el('button', Object.assign({ type: 'button', onclick }, props), label);
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('toast'); t.textContent = tr(msg); t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 const buzz = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) { /* optional */ } };
 
@@ -1343,7 +1343,9 @@ function bpPreview(bp, box = 72) {
 function pickBp(bp) {
   const use = F.usableBp(S, bp);
   if (!use.cells.length) return toast('Nothing in this blueprint is unlocked yet');
-  toast(use.skip ? `Tap where it goes. It leaves out ${many(use.skip, 'building')} not unlocked yet` : 'Tap where it goes');
+  // Under purity, recycled goods and byproducts come out dirty and jam machines with a minimum (balance check 2026-12-13).
+  if (F.pure(S) && use.cells.some(c => c.t === 'recycler' || c.t === 'crusher' || (F.MACHINES[c.t] && F.MACHINES[c.t].by))) toast(PASTE_DIRTY, 7000);
+  else toast(use.skip ? `Tap where it goes. It leaves out ${many(use.skip, 'building')} not unlocked yet` : 'Tap where it goes');
   ui.stamp = { bp }; renderContext();
 }
 function copyArea() {
@@ -1609,7 +1611,7 @@ const HELP = {
   biglab: ['{Research}, 15% more', 'A wide {build:lab/l}: takes goods along both long sides, up to four {belt/s}, and earns 15% more {research}.'],
   center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
   buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
-  depot: ['Keeps {machine/s} in repair', 'Burns any {shaped} (what the {group:parts} menu makes), fed from any side, one every 10 seconds. While it burns, {machine/s} on the 8 tiles around it are repaired as they work, and {worn} ones come back toward new. The further along a good is, the faster it repairs; later {machine/s} wear faster, so they want goods further along.'],
+  depot: ['Keeps {machine/s} in repair', 'Burns any {shaped} (what the {group:parts} menu makes), fed from any side, one every 10 seconds. While it burns, {machine/s} on the 12 tiles around it are repaired as they work, and {worn} ones come back toward new. The further along a good is, the faster it repairs; later {machine/s} wear faster, so they want goods further along.'],
   condenser: ['Turns leftover {steam} into money', `A 2×1 that takes no goods. Set it at the end of a line: it takes all the {steam} that reaches it, after the {machine/s} beside it, so one mid-line starves what lies past it. Each unit pays ${pct(F.VENT.cond)} of what a unit earns in a {machine}, from your income.`],
   booster: ['Speeds {purchaser/s} nearby', `Burns {item:slag/l} or {item:scrap/l}, three to a load, or {item:flux/l}, two loads each, fed from any side; a load lasts 10 seconds. While it burns, {purchaser/s} on the 8 tiles around it buy faster. Several in reach of one {purchaser} add up. Tuning strengthens every one.`],
   booster2: ['Speeds {purchaser/s} further out', `Like {build:booster/a}, but reaches two tiles round it, the 24 tiles of a 5×5, and adds more. Its last tuning level adds a lot more. A boosted {purchaser} can outrun a {belt}: set it beside the {machine} it feeds.`],
@@ -2281,7 +2283,7 @@ const FEATURE_DETAILS = {
   seats50: ['Up to 50 {staff} seats', 'You can buy up to 50 seats from the {tab:staff} screen.'],
   seats100: ['Up to 100 {staff} seats', 'You can buy up to 100 seats from the {tab:staff} screen.'],
   scrubtune: ['Tune {build:scrubber/sl}', 'Buy tuning levels in a scrubber’s inspector to make it more effective.'],
-  crews: ['{Build:depot/s} reach further', 'A {build:depot} can repair {machine/s} up to three tiles away.'],
+  crews: ['{Build:depot/s} reach further', 'A {build:depot} can repair {machine/s} on the 24 tiles around it, not 12.'],
   coated: ['{Belt/s} {rustverb} more slowly', 'Goods can travel twice as many {belt} tiles before losing a point of {purity}.'],
   sealed: ['{Belt/s} {rustverb} even more slowly', 'Goods can travel twice as many {belt} tiles as with coated {belt/s} before losing a point of {purity}.'],
 };
@@ -2545,7 +2547,7 @@ function prestigeModal(force = false) {
         el('p', {}, `This {factory} ends here: ${money(S.money)}, ${many(S.rooms.length, '{room}')}, ${many(Object.keys(S.research).length, 'idea')} researched and ${many(Object.keys(S.mile).length, '{milestone}')}, with every {upgrade}${F.pure(S) ? ', tuning level and {contract}' : ' and tuning level'}.`),
         el('p', {}, `{Pressure/s} next run: ${pressureList(on)}.`),
         el('p', { class: 'dim' }, `Your {factory}, money and {research} go. ${info.staff ? FW.upperFirst(crewText(info.staff)) + ', blueprints' : 'Blueprints'} and the names of what you’ve found come along. Everything runs ${speedText(info.next)} as fast, and you start with ${seedText(info.seed)}.`),
-        bpNote(),
+        dirtyNote(on), bpNote(),
         el('p', { class: 'dim' }, 'Menu → Backups keeps a copy of this {factory} for about half an hour, until newer backups replace it.'),
         el('div', { class: 'row' }, btn('Back', () => { step = 'pick'; render(); }),
           btn('Yes, start over', () => startOver(on, force), { class: 'danger' }))];
@@ -2583,7 +2585,7 @@ function sandboxModal() {
       el('p', {}, `Every building in every {room} is removed and refunded. {Room/s}, money, {research} and {upgrade/s} stay, and {staff} go to the bench.`),
       el('p', {}, `{Pressure/s}: ${pressureList(F.LEVELS.map(L => L.mech).filter(id => pick.has(id)))}.`),
       el('p', { class: 'bad' }, `A sandbox earns no new {milestone/s}, and starting over from it keeps you at prestige ${lvl}. To move up, use Prestige and buy the ${ROOMS[F.PRESTIGE.gate - 1].n} in a fresh run.`),
-      bpNote(true),
+      dirtyNote([...pick]), bpNote(true),
       el('div', { class: 'row' }, btn('Back', () => { step = 'pick'; render(); }),
         btn('Yes, clear it', () => {
           const res = F.sandbox(S, [...pick]);
@@ -2597,6 +2599,10 @@ function sandboxModal() {
   };
   render();
 }
+// A prestige 0 layout that recycles its refuse jams once purity is on: said wherever purity is about to come on.
+const DIRTY = 'With {purity} on, recycled goods and byproducts come out dirtier and can jam {machine/s} that need a minimum {purity}. Blueprints from runs without it may need {build:sorter/sl} set to {purity} to split them off.';
+const PASTE_DIRTY = 'Tap where it goes. With {purity} on, this blueprint’s recycled goods and byproducts come out dirtier and can jam {machine/s} that need a minimum {purity}.';
+const dirtyNote = on => on.includes('purity') ? el('p', { class: 'bad' }, DIRTY) : null;
 /* Before the floor is cleared: a nudge to save the layouts worth keeping as blueprints, which come along. */
 function bpNote(stay = false) { // `stay`: this run goes on (a sandbox), so the slots don't reset
   const n = loadBps().length, cap = F.bpCap(S), next = F.bpCap(F.newState());

@@ -803,7 +803,7 @@ const RESEARCH = [
   T('hardened', 120000, ['beams'], [['make', 'beam', 200]], { bonus: { wear: 0.3 }, mech: 'wear' }),
   T('crews', 4000000, ['hardened', 'motors', 'assembly'], [['study', 'motor', 300]], { feature: 'crews', mech: 'wear' }),
   // Rust.
-  T('coating', 60000, ['logistics', 'alloys'], [['make', 'steel', 200]], { feature: 'coated', mech: 'rust' }),
+  T('coating', 1000000, ['logistics', 'alloys'], [['make', 'steel', 200]], { feature: 'coated', mech: 'rust' }),
   T('sealed', 9000000, ['coating', 'aluminium'], [['study', 'foil', 100]], { feature: 'sealed', mech: 'rust' }),
   // Charters: a second and a third reroll of each offer.
   T('terms', 20000, ['ledger'], [['sell', '*', 8000]], { feature: 'charterlen', mech: 'charters' }),
@@ -1485,13 +1485,13 @@ const MILESTONES = [
   Mi('program', '', s => [s.made.rocket || 0, 1000], after('escape'), { bonus: { speed: 0.1 } }),
   Mi('armada', '', s => [s.made.rocket || 0, 1e5], after('program'), { bonus: { value: 0.25 } }),
   // Pollution, at prestige levels that have it.
-  Object.assign(Mi('blueskies', '', s => [smogUnder(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'pollution' }),
+  Object.assign(Mi('blueskies', '', s => [smogUnder(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.02 } }), { mech: 'pollution' }),
   Object.assign(Mi('freshair', '', s => [(s.runs.scrubber || 0) + (s.runs.scrub3 || 0), 1000], 'scrubbing', { bonus: { smog: 0.1 } }), { mech: 'pollution' }),
   // Power.
-  Object.assign(Mi('lightson', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'power' }),
-  Object.assign(Mi('sunny', '', s => [owned(s, 'solar'), 40], 'solar', { bonus: { speed: 0.03 } }), { mech: 'power' }),
+  Object.assign(Mi('lightson', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.02 } }), { mech: 'power' }),
+  Object.assign(Mi('sunny', '', s => [owned(s, 'solar'), 40], 'solar', { bonus: { speed: 0.01 } }), { mech: 'power' }),
   Object.assign(Mi('redline', 's', s => [Math.min(REDLINE.hold, Math.floor(s.red || 0)), REDLINE.hold], s => s.rooms.length >= 3, { bonus: { mains: REDLINE.mains } }), { mech: 'power' }),
-  Object.assign(Mi('surplus', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.05 } }), { mech: 'power' }),
+  Object.assign(Mi('surplus', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.02 } }), { mech: 'power' }),
   // Rust.
   Object.assign(Mi('spotless', '', s => [s.runs.fresh || 0, 1e4], after('black'), { bonus: { value: 0.05 } }), { mech: 'rust' }),
   Object.assign(Mi('tightship', '', s => [Math.min(30, s.rooms.reduce((n, cells) => n + cells.filter(c => c && isMachine(c.t) && c.rl !== undefined && c.rl < 1).length, 0)), 30], after('line'), { bonus: { speed: 0.03 } }), { mech: 'rust' }),
@@ -1503,7 +1503,7 @@ const MILESTONES = [
   Object.assign(Mi('fullsteam', 's', s => [Math.min(VENT.hold, Math.floor(s.puff || 0)), VENT.hold], after('line'), { bonus: { steam: 0.1 } }), { mech: 'vents' }),
   Object.assign(Mi('shortruns', '', s => [s.rooms.some((_, r) => { const st = steamOf(s, r); return st.on.size >= 6 && steamFull(st) && st.nets.reduce((n, x) => n + x.pipes, 0) < 6; }) ? 1 : 0, 1], after('line'), { bonus: { speed: 0.03 } }), { mech: 'vents' }),
   Object.assign(Mi('onemain', '', s => [s.rooms.some((cells, r) => { const st = steamOf(s, r), k = cells.map((c, i) => isVent(c) ? st.net[i] : -1).filter(k => k >= 0); return k.length >= 3 && k.every(x => x === k[0]); }) ? 1 : 0, 1], s => s.rooms.length >= 2, { bonus: { leak: 0.1 } }), { mech: 'vents' }),
-  Object.assign(Mi('netzero', '', s => [s.smog <= 0.01 && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('blueskies'), { bonus: { speed: 0.05 } }), { mech: 'pollution' }),
+  Object.assign(Mi('netzero', '', s => [s.smog <= 0.01 && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('blueskies'), { bonus: { speed: 0.02 } }), { mech: 'pollution' }),
 ];
 const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s));
 const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= need; };
@@ -1557,10 +1557,12 @@ const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => ce
 // seed: money and RP a fresh start at level 1 brings, doubling each level up to seedMax.
 const PRESTIGE = { gate: 5, speed: 0.2, speedMax: 3, seed: { money: 10000, rp: 2000 }, seedMax: 5 };
 // `tease` is the one line a prestige 0 player sees of pressures; `short` sums one up in the start-over menu and `d`
-// explains it. `stars` (1-3) is its difficulty, from `node tools/pacing.js --every`: income on day 20 of a prestige 1
-// run with only that pressure on, against none (1 star at 0.97 or more, 2 at 0.85 or more). The model plays perfectly,
-// so these measure lost income, not confusion: adjust them by hand after play-testing.
-const STARS = { purity: 1, pollution: 1, power: 2, wear: 3, rust: 1, charters: 2, vents: 3 }; // vents x0.78 // pollution 1 since scrubber tiers (--every: x1.03); power 2 after plant tiers (x0.846, on the 2-star line, as before them)
+// explains it. `stars` (1-3) is its difficulty, from `node tools/pacing.js --every`: money earned in the first 20 days of
+// a prestige 1 run with only that pressure on, against none (1 star at 0.97 or more, 2 at 0.85 or more). The model plays
+// perfectly, so these measure lost income, not confusion: adjust them by hand after play-testing.
+// After the balance pass of 2026-12-13 (docs/balance/2026-12-13-pressures): purity x1.04, pollution x1.14, power x1.02,
+// wear x0.90, rust x1.02, charters x0.94. Vents keeps the 3 stars it came with (x0.78 by income on day 20).
+const STARS = { purity: 1, pollution: 1, power: 1, wear: 2, rust: 1, charters: 2, vents: 3 };
 const LEVELS = ['purity', 'pollution', 'power', 'wear', 'rust', 'charters', 'vents'].map(mech => Words.named({ mech, stars: STARS[mech] }, 'level', mech, ['n', 'tease', 'd', 'staff', 'short']));
 const level = s => s.prestige || 0;
 const MECHS = LEVELS.map(L => L.mech); // in the order the levels bring them
@@ -2453,7 +2455,7 @@ const BURNERS = {
   gen1: { fuel: 'coal', every: 6, hold: 4, reach: 0 },
   generator: { fuel: 'coal', every: 4, hold: 4, reach: 0 },
   gen3: { fuel: 'cell', every: 20, hold: 4, reach: 0 },
-  depot: { fuel: null, every: 10, hold: 4, reach: 2 }, // burns any Shape good (REPAIR)
+  depot: { fuel: null, every: 10, hold: 4, reach: 3 }, // burns any Shape good (REPAIR)
   booster: { fuel: null, every: 10, hold: 6, reach: 2 }, // burn waste or flux (BOOST_FUEL); reach the 3×3 and 5×5 squares
   booster2: { fuel: null, every: 10, hold: 6, reach: 4 },
   heatcore: { fuel: 'flux', every: 5, hold: 4, reach: 4 }, // reach 4 from each of its four tiles: two tiles round it
@@ -2520,7 +2522,7 @@ function coverOf(s, t) {
 // A scrubber's reach is a square `ring` tiles out (tier + 1), one ring more or less under a charter, never less than one.
 const ringReach = ring => ring <= 1 ? 2 : ring + 2;
 const reachOf = (s, t) => isScrubber(t) ? ringReach(Math.max(1, SCRUBBERS[t].tier + 1 + Math.sign(charterSum(s, 'reach'))))
-  : t === 'depot' && feature(s, 'crews') ? 3 : BURNERS[t].reach; // Field crews: depots reach 12 tiles
+  : t === 'depot' && feature(s, 'crews') ? 4 : BURNERS[t].reach; // depots reach 12 tiles, 24 with Field crews
 const scrubCover = s => coverOf(s, SCRUB_KINDS);
 const scrubbing = c => !!c && isScrubber(c.t) && c.burn > 0;
 /* The strongest burning scrubber among `by` (tile indices in room cells), or null. */
@@ -2554,7 +2556,7 @@ const fuelTime = (s, c, it) => isBooster(c.t) ? BURNERS[c.t].every * (BOOST_FUEL
 // A good loses a point of purity for every `tiles` belt tiles it rides (splitters, sorters, lifts and bridges all count;
 // a lift's exit doesn't). Each good counts its own tiles (`w`) and the points it has lost (`l`), so a route always costs the same.
 // Coated belts and Sealed lines each double the tiles a point takes.
-const RUST = { tiles: 3 };
+const RUST = { tiles: 2 };
 const REACHES = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']); // where goods leave the floor
 const rustTiles = s => RUST.tiles * (feature(s, 'coated') ? 2 : 1) * (feature(s, 'sealed') ? 2 : 1);
 // Without purity every good starts at par (PAR) and only rust lowers it, through every stage of a line, so rust costs
@@ -2569,7 +2571,7 @@ const rustCut = (sim, pu) => sim.rusty && !sim.pure ? worth(pu) / worth(PAR) : 1
 // (wearHold): 5% when the good's tier matches the machine's class, three times that for each tier short.
 // Every class has a good of its tier made by a lower class, so no machine needs its own good to stay in repair.
 // Wear settles within minutes, so the measured rate holds for time away.
-const WEAR = { rise: 300, fix: 15, loss: 0.25, step: 3 };
+const WEAR = { rise: 300, fix: 15, loss: 0.3, step: 3 };
 const REPAIR = { plate: 1, wire: 1, lens: 2, gear: 2, beam: 3, foil: 3 }; // what each Shape good is worth to a depot
 const wearClass = t => MACHINES[t].cost < 1000 ? 1 : MACHINES[t].cost < 100000 ? 2 : 3; // Garage era, then to $100K, then the rest
 const wearRate = (t, op) => WEAR.step ** (wearClass(t) - 1) * (op === 'over' ? 2 : 1) / WEAR.rise; // wear a second of work
@@ -2590,7 +2592,7 @@ function worstWear(s) { let w = 0; for (const cells of s.rooms) for (const c of 
 // its speed: a brownout, never a stop. Belts need no power.
 const POWER = {
   buy: 0.5, run: { smelt: 2, parts: 1, combine: 1.5, assemble: 3 }, burner: 0.5, // kW drawn while working
-  mains: 0.2, // kW the mains give per floor tile of every room owned
+  mains: 0.15, // kW the mains give per floor tile of every room owned
   solar: 2, // kW from a solar panel, always
   ease: 5, // seconds the readings take to settle
 };

@@ -3657,7 +3657,7 @@ test('a rebooter walks out to the nearest trip in its fixer\'s reach and reboots
 });
 /* ---------- wear ---------- */
 const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear
-test('machines wear while they run, to a quarter slower in about five minutes; idle ones don\'t', () => {
+test('machines wear while they run, to 30% slower in about five minutes; idle ones don\'t', () => {
   const s = rich(); s.prestige = WORN; s.pressures = null; s.research.modes = true;
   put(s, 1, 1, 'smelter', E); put(s, 1, 3, 'crucible', E); put(s, 1, 5, 'smelter', E); assert(F.setOp(s, 0, at(1, 3), 'over').ok);
   const sim = F.createSim(s), feed = () => { for (const [y, ore] of [[1, 'iron_ore'], [3, 'copper_ore']]) { cell(s, 1, y).inv = { [ore]: [40, 40] }; cell(s, 1, y).out = []; cell(s, 1, y).by = []; } };
@@ -3690,7 +3690,7 @@ test('a maintenance depot is there from the start and burns any Shape good; good
   // One tier short holds a machine at three times the wear, two short at nine times; a tier over, at a third.
   near(F.wearHold('grinder', 1), 0.15, 1e-9); near(F.wearHold('rocketyard', 1), 0.45, 1e-9); near(F.wearHold('rocketyard', 3), 0.05, 1e-9);
   near(F.wearHold('smelter', 2), 0.05 / 3, 1e-9); assert.strictEqual(F.wearHold('smelter', 0), 1, 'no depot: fully worn in time');
-  assert.strictEqual(F.reachOf(s, 'depot'), 2); s.research.crews = true; assert.strictEqual(F.reachOf(s, 'depot'), 3, 'Field crews reach 12 tiles');
+  assert.strictEqual(F.reachOf(s, 'depot'), 3, '12 tiles'); s.research.crews = true; assert.strictEqual(F.reachOf(s, 'depot'), 4, 'Field crews reach 24 tiles');
   assert(F.layoutSig(cell(s, 1, 1)) === F.layoutSig(Object.assign({}, cell(s, 1, 1), { wr: 0.7 })), 'wear is not a floor edit');
   assert(F.layoutSig(d) === F.layoutSig(Object.assign({}, d, { fq: ['beam'], fi: 'foil' })), 'nor is fuel');
   d.fx = 2; d.fq = ['beam', 'lens']; d.fi = 'foil';
@@ -3721,13 +3721,13 @@ function ride(level, n, extra = () => {}) {
   for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0, 1).q.length) cell(s, 0, 0, 1).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
   return { s, seller: cell(s, n + 1, 0, 1), best: s.best };
 }
-test('goods lose a point of purity for every 3 belt tiles they ride, the same every time', () => {
+test('goods lose a point of purity for every 2 belt tiles they ride, the same every time', () => {
   const r = ride(RUSTY, 6);
-  near(r.seller.rl, 2, 1e-6, 'six tiles: two points'); assert.strictEqual(r.best, 58);
-  assert.strictEqual(ride(RUSTY, 2).best, 60, 'two tiles: none yet');
-  assert.strictEqual(ride(RUSTY, 6, s => { s.research.coating = true; }).best, 59, 'Coated belts: a point every 6 tiles');
+  near(r.seller.rl, 3, 1e-6, 'six tiles: three points'); assert.strictEqual(r.best, 57);
+  assert.strictEqual(ride(RUSTY, 1).best, 60, 'one tile: none yet');
+  assert.strictEqual(ride(RUSTY, 4, s => { s.research.coating = true; }).best, 59, 'Coated belts: a point every 4 tiles');
   assert.strictEqual(ride(RUSTY - 1, 6).best, 60, 'no rust below its level');
-  assert(ride(RUSTY, 2).s.runs.fresh > 0 && !ride(RUSTY, 6).s.runs.fresh, 'goods that lost nothing count for Spotless');
+  assert(ride(RUSTY, 1).s.runs.fresh > 0 && !ride(RUSTY, 6).s.runs.fresh, 'goods that lost nothing count for Spotless');
 });
 test('rust counts belts, splitters, sorters, bridges and lifts (not a lift\'s exit), and its count is saved', () => {
   const s = rich(2); s.prestige = RUSTY; s.pressures = null; delete s.research.coating; delete s.research.sealed;
@@ -3735,7 +3735,7 @@ test('rust counts belts, splitters, sorters, bridges and lifts (not a lift\'s ex
   put(s, 6, 5, 'seller', Wd, {}, 1); s.rooms[1][at(6, 5, 1)].ins = [3];
   const sim = F.createSim(s);
   for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0).q.length) cell(s, 0, 0).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
-  near(s.rooms[1][at(6, 5, 1)].rl, 1, 1e-9, 'bridge, belt and lift are three tiles: a point; the exit counts for nothing');
+  near(s.rooms[1][at(6, 5, 1)].rl, 1, 1e-9, 'bridge, belt and lift are three tiles: a point, the third tile toward the next; the exit counts for nothing');
   cell(s, 0, 0).q = [{ i: 'plate', pu: 50, p: 0.2, f: Wd, m: 0, w: 2, l: 4 }];
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.deepStrictEqual([back.rooms[0][at(0, 0)].q[0].w, back.rooms[0][at(0, 0)].q[0].l], [2, 4]);
@@ -3750,7 +3750,7 @@ test('the Ledger\'s conditions: purity sold, what rust costs at the sellers, the
   const p = F.project(s);
   assert(p.pu > 40, 'the purity of what was sold: ' + p.pu);
   assert(p.rustLoss > 0, 'rust on the way cost money');
-  assert(p.cond.rust === 2 && p.cond.out.generator === 1 && p.cond.machines === 0, 'eight belt tiles: two points');
+  assert(p.cond.rust === 4 && p.cond.out.generator === 1 && p.cond.machines === 0, 'eight belt tiles: four points');
   const t = rich(); t.prestige = F.LEVELS.length; t.pressures = null; put(t, 1, 1, 'smelter', E);
   const sim = F.createSim(t);
   for (let k = 0; k < 50; k++) { t.pw.use = 2 * F.supplied(t); cell(t, 1, 1).inv = { iron_ore: [40, 40] }; sim.step(); }
@@ -3937,11 +3937,11 @@ test('Mechanics lessen what wear costs, Heavy-handed staff add to it, and the st
   const c = F.conditions(s); near(c.keep, (keep(1, 1) + keep(5, 7)) / 2, 1e-9, 'the Ledger counts staff');
 });
 test('Greasers and Line bosses slow rust on belts; Careless staff speed it up', () => {
-  assert.strictEqual(ride(RUSTY, 6).best, 58);
-  assert.strictEqual(ride(RUSTY, 6, s => crew(s, 1, 1, 0, [{ k: 'rust', t: 'belt', m: 1 }], null, 1)).best, 59, 'one tile free: five tiles, a point');
+  assert.strictEqual(ride(RUSTY, 6).best, 57);
+  assert.strictEqual(ride(RUSTY, 6, s => crew(s, 1, 1, 0, [{ k: 'rust', t: 'belt', m: 1 }], null, 1)).best, 58, 'one tile free: five tiles, two points');
   assert.strictEqual(ride(RUSTY, 6, s => crew(s, 8, 2, 3, [{ k: 'rust', t: 'room', m: 0.5 }], null, 1)).best, 59, 'half rate all room: three tiles, a point');
-  assert.strictEqual(ride(RUSTY, 5).best, 59);
-  assert.strictEqual(ride(RUSTY, 5, s => { for (const x of [1, 2]) crew(s, x, 1, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'rust', t: 'belt', m: -1 }, 1); }).best, 58, 'two tiles count double');
+  assert.strictEqual(ride(RUSTY, 5).best, 58);
+  assert.strictEqual(ride(RUSTY, 5, s => { for (const x of [1, 2]) crew(s, x, 1, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'rust', t: 'belt', m: -1 }, 1); }).best, 57, 'two tiles count double: seven tiles, three points');
 });
 test('an Air warden clears more smog in their room and a Grid boss gives more mains; the strongest counts', () => {
   const s = rich(2); s.prestige = TOP; s.pressures = null; const air = F.clearing(s), kw = F.mains(s);
