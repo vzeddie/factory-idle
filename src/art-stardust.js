@@ -186,6 +186,9 @@ const LOOKS = {
   fuelplant: ['#2a4a5a', '#0a141a', drip('#b8e8ff')], servoline: ['#5a2a1a', '#1a0a06', wave('#ff8a3a')], thrusterworks: ['#3a4a4a', '#0e1414', jets('#b8e8ff')],
   avionics: ['#1a3a5a', '#060e1a', rings('#5ad8ff')], rocketyard: ['#3a2a1a', '#100a06', orbit('#5aa860')],
   arcfoundry: ['#4a2a5a', '#120a1a', burst('#ffe0a0')], reactor: ['#2a4a3a', '#0a140e', spin('#8affd0')], digester: ['#3a2a3a', '#100a10', wave('#c8a0c8')], heatcore: ['#6a1a1a', '#1e0606', pulse('#ff5a2a')],
+  condenser: ['#2a2a4a', '#08081a', (g, t, on) => { // a sail spread to catch what flares throw off
+    px(g, 3, 3, 9, 7, L); px(g, 4, 4, 7, 5, VIOLET); if (on) px(g, 4 + step(t, 5, 7), 4, 1, 1, STAR);
+  }],
   center: ['#2a3a5a', '#0a0e1a', spin('#ffd23f')], bigsell: ['#3a3a6a', '#0e0e20', banner('#ffd23f', '#1e2458')], biglab: ['#1e2a4a', '#080c18', twinkle('#c8e8ff')],
   lab: ['#1e2a4a', '#080c18', spin('#c8e8ff')],
 };

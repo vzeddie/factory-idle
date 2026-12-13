@@ -250,6 +250,9 @@ const LOOKS = {
   fuelplant: ['#7a6a5a', '#1e1a14', fungi('#c8a870')], servoline: ['#6a8a5a', '#16220e', pots('#ff8ab0')], thrusterworks: ['#5a4a32', '#161008', fungi('#e8503a')],
   avionics: ['#5a8a4a', '#12200c', butterflies('#8ab0ff')], rocketyard: ['#3e6a32', '#0c1808', birds('#c8a060')],
   arcfoundry: ['#6a7a52', '#161e10', pots('#8ad05a')], reactor: ['#7a9a8a', '#1a2622', mist('#e0f8ff')], digester: ['#5a4a32', '#16120a', leaves('#8a6a3a')], heatcore: ['#7a4a2a', '#22120a', steam('#ffb08a')],
+  condenser: ['#5a6a5a', '#141a14', (g, t, on) => { // a tank on legs, dripping to the beds
+    px(g, 3, 3, 8, 6, L); px(g, 4, 4, 6, 4, TIMBER); px(g, 4, 9, 1, 4, L); px(g, 9, 9, 1, 4, L); if (on) px(g, 7, 10 + step(t, 5, 3) * 2, 1, 1, MOSS);
+  }],
   center: ['#6a5a3e', '#1e1a10', labels('#c8e0a0')], bigsell: ['#7a6a48', '#221c10', awning('#3a7a3a', '#f0f0d8')], biglab: ['#7a6a52', '#201a12', leaves('#8ad05a')],
   lab: ['#7a6a52', '#201a12', leaves('#c8a040')],
 };

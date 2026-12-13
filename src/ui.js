@@ -17,7 +17,7 @@ const DIRS = ['Up', 'Right', 'Down', 'Left'];
 let S = null, sim = null;
 const stored = (k, d) => { try { return localStorage.getItem(LOCAL + '-' + k) || d; } catch (e) { return d; } }; // a per-device setting, or `d`
 const ui = {
-  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, types: new Set(), typeOn: null, moveFrom: null, staffId: null, lift: null,
+  room: 0, tool: 'select', dir: -1, sel: null, overlay: null, types: new Set(), typeOn: null, netOn: null, moveFrom: null, staffId: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, roomShown: false, // ideas not yet looked at, a milestone not yet looked at
   speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time (2x is free until the Foundry), half speed is free
@@ -279,7 +279,7 @@ function draw(alpha, time) {
         else if (jammed(c)) A.wrong(sg, c.fullIt, time);
         else if (rejecting(c)) A.reject(sg, MACHINES[c.t].min, time);
       }
-      const fig = ov && ov.badge(c);
+      const fig = ov && ov.badge(c, r, i);
       if (fig) A.badge(sg, fig[0], fig[1]);
     });
   });
@@ -878,7 +878,7 @@ const smogFig = n => Math.abs(n) >= 9.95 ? String(Math.round(n)) : n.toFixed(1);
 const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
 // What staff can affect, by type: each gets a colour and a number, which the legend over the floor explains.
 const TYPES = [['buyer', '#ffb454'], ['smelt', '#ff6b5e'], ['parts', '#ffd23f'], ['combine', '#6bd96b'], ['assemble', '#5ec8ff'],
-  ['seller', '#c78bff'], ['lab', '#ff8fd0'], ['belt', '#aab4bc'], ['fixer', '#ffffff']];
+  ['seller', '#c78bff'], ['lab', '#ff8fd0'], ['belt', '#aab4bc'], ['fixer', '#ffffff'], ['pipe', '#8fd8ff']];
 const typeOf = t => TYPES.findIndex(([k]) => F.hits(k, t));
 /* The types the Types figure shows: the ones picked in the legend that this room has, or all of them when none are. */
 const typeOn = cells => {
@@ -887,6 +887,7 @@ const typeOn = cells => {
 };
 const typeShown = k => k >= 0 && (!ui.typeOn || ui.typeOn.has(k));
 const tuned = c => F.tuneOpen(S, c.t) || !!F.levelOf(c); // a machine that can be tuned, or has been
+const NET_INKS = ['#63ecc9', '#8fd8ff', '#ffd23f', '#ff8fb0', '#b48cff', '#9be15d', '#ffb05a', '#e0e4ea']; // steam networks, in turn
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
     head: () => { const f = F.roomFlow(S, ui.room); return f.n ? f.load + '%' : ''; }, // machines only, as Flawless counts it
@@ -947,6 +948,30 @@ const OVERLAYS = [
     tint: (cells, r, paint) => { // the tiles a working depot keeps in repair
       const done = new Set(), reach = F.reachOf(S, 'depot');
       cells.forEach((c, i) => { if (c && c.t === 'depot' && F.burning(c)) for (const j of F.reachCells(r, i, reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(255,210,63,.22)'); } });
+    } },
+  { id: 'steam', n: '{Steam}', show: () => F.mech(S, 'vents'),
+    head: (cells, r = ui.room) => { // the average speed steam lets this room's machines run at
+      const st = sim.steam && sim.steam[r]; if (!st || !st.on.size) return '';
+      let n = 0; for (const i of st.on.keys()) n += F.steamAt(st, i); return pct(n / st.on.size);
+    },
+    say: head => head ? `{Machine/s} in this {room} run at ${head} of their speed on {steam}, on average` : 'Nothing in this {room} draws {steam}',
+    badge: (c, r, i) => { // each machine's speed on steam: green at full, down to red at the crawl
+      const st = sim.steam && sim.steam[r]; if (!st || !st.on.has(i)) return null;
+      const f = F.steamAt(st, i);
+      return [pct(f), f >= 1 ? OK_INK : f > F.VENT.crawl + 1e-9 ? MID_INK : BAD_INK];
+    },
+    tint: (cells, r, paint) => { // each network in its own colour, the machines on it washed lighter; machines on none, red
+      const st = sim.steam && sim.steam[r]; if (!st) return;
+      const ink = k => NET_INKS[k % NET_INKS.length], shown = k => ui.netOn === null || ui.netOn === k;
+      st.net.forEach((k, j) => { if (k >= 0 && shown(k)) paint(j, ink(k) + '66'); });
+      for (const [i, k] of [...st.on, ...st.cond]) if (k < 0 ? ui.netOn === null : shown(k)) for (const j of F.tilesOf(r, i, cells[i])) paint(j, k < 0 ? 'rgba(255,96,72,.3)' : ink(k) + '30');
+    },
+    // A network each: what it gives and is asked for, and the speed it runs at. Tap one to show only it.
+    legend: () => {
+      const st = sim.steam && sim.steam[ui.room]; if (!st || !st.nets.length) return null;
+      if (ui.netOn !== null && ui.netOn >= st.nets.length) ui.netOn = null;
+      return st.nets.map((n, k) => [NET_INKS[k % NET_INKS.length], k + 1, tr(`Gives ${per(n.S)}, asked ${per(n.D)}:`), pct(n.f), ui.netOn === null || ui.netOn === k,
+        () => { ui.netOn = ui.netOn === k ? null : k; hud(); }]);
     } },
   { id: 'rust', n: '{Rust}', show: () => F.mech(S, 'rust'),
     head: cells => { const m = cells.filter(c => c && c.rl !== undefined); return m.length ? lostFig(m.reduce((t, c) => t + c.rl, 0) / m.length) : ''; },
@@ -1055,13 +1080,19 @@ function icon(size, paint, art = T) {
 const burnerReach = (r, i, c) => { const own = F.isBig(c.t) ? F.footTiles(r, i, c.t, c.d) : [i]; return [...new Set(own.flatMap(k => F.reachCells(r, k, F.reachOf(S, c.t))))].filter(j => !own.includes(j)); };
 /* The inspector's lines on steam (Vents), for a pipe or a building that draws it. */
 function steamLines(c, r, i) {
-  const st = sim.steam && sim.steam[r], k = !st ? undefined : c.t === 'pipe' ? st.net[i] : st.on.get(i);
+  const st = sim.steam && sim.steam[r], k = !st ? undefined : c.t === 'pipe' ? st.net[i] : c.t === 'condenser' ? st.cond.get(i) : st.on.get(i);
   if (k === undefined) return [];
-  const draws = c.t === 'pipe' ? '' : `Draws ${per(F.steamDraw(c.t))} {steam} · `;
+  if (c.t === 'condenser') {
+    if (k < 0) return [el('span', { class: 'bad' }, 'On no {network}: set it beside a {build:pipe/l} or {vent}')];
+    const n = st.nets[k], spare = Math.max(0, n.S - n.D);
+    return [el('span', { class: spare > 0 ? 'good' : 'dim' }, `Its {network} has ${per(spare)} {steam} to spare: ${cash(per(spare * F.VENT.pay * F.worthRoom(S)))} a second`),
+      ...(n.conds > 1 ? [el('span', { class: 'dim' }, `Shared by the ${n.conds} {build:condenser/sl} on it`)] : [])];
+  }
+  const draws = c.t === 'pipe' ? '' : `Draws ${per(F.steamDraw(c.t) * Math.max(0, 1 - F.staffStat(staffMods(), r, i, 'steam')))} {steam} · `;
   if (k < 0) return [el('span', { class: 'bad' }, `${draws}on no {network}: runs at ${pct(F.VENT.crawl)}`)];
   const n = st.nets[k], gives = `${draws ? 'its' : 'Its'} {network} gives ${per(n.S)}, asked for ${per(n.D)}: runs at ${pct(n.f)}`;
   return [el('span', { class: n.f >= 1 ? 'good' : 'bad' }, draws + gives),
-    el('span', { class: 'dim' }, `{Vent/s}: ${n.vents} · {build:pipe/s}: ${n.pipes}, leaking ${per(n.pipes * F.VENT.leak * Math.max(0, 1 - F.bonuses(S).leak))} · drawing: ${n.users}`)];
+    el('span', { class: 'dim' }, `{Vent/s}: ${n.vents} · {build:pipe/s}: ${n.pipes}, leaking ${per(n.leak)} · drawing: ${n.users}`)];
 }
 const HOT_DULLS = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']);
 const itemIcon = (id, size, pu) => icon(size || 24, x => A.item(x, id, 6, 6, pu), 12);
@@ -1124,7 +1155,7 @@ const MENUS = [
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'cache', 'bigcache', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', show: null, list: () => ['pipe', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
+  { id: 'plant', show: null, list: () => ['pipe', 'condenser', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1379,7 +1410,7 @@ const pay = n => n < 1 ? cash(n.toFixed(2)) : money(n); // wages are cents a sec
 const RARITY_INK = ['#56626b', '#256f2a', '#1c5aa6', '#7430a8', '#9a5000']; // readable on parchment
 const BOOST_NAME = { speed: 'speed', yield: 'bonus output', value: 'sale value', rp: '{research}', purity: '{purity}' };
 const TARGET_NAME = { buyer: '{purchaser/s}', any: '{purchaser/s} and {machine/s}', seller: '{build:seller/sl}', lab: '{build:lab/sl}',
-  machine: '{machine/s}', all: 'every building', belt: '{belt/s}' };
+  machine: '{machine/s}', all: 'every building', belt: '{belt/s}', pipe: '{build:pipe/sl}' };
 const targetName = t => F.GROUPS.some(g => g[0] === t) ? gerund(t) : TARGET_NAME[t]; // a kind of machine is named for its work
 const points = m => Math.round(Math.abs(m) * F.PURITY_POINTS) + '%';
 /* A perk or flaw in words, for staff cards. A flaw's strength is below zero, which turns the words around. */
@@ -1402,6 +1433,8 @@ function perkWords(p) {
     case 'mains': return `${x} more {power} from the {mains}`;
     case 'wage': return `paid ${x} more`;
     case 'fix': return `{build:fixer/sl} ${up ? 'look' : 'are'} ${x} ${up ? 'more often and reach further' : 'slower and reach less far'}`;
+    case 'steam': return `${up ? '−' : '+'}${x} {steam} drawn by ${on}`;
+    case 'leak': return `${on} leak ${x} ${up ? 'less' : 'more'}`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[p.k]} for ${on}`;
   }
 }
@@ -1417,6 +1450,8 @@ function effectText(b) {
     case 'wear': return `${up ? '−' : '+'}${x} speed lost to {wear}`;
     case 'rust': return `{rusts} ${x} ${up ? 'slower' : 'faster'}`;
     case 'fix': return `${up ? '+' : '−'}${x} quicker at jams`;
+    case 'steam': return `${up ? '−' : '+'}${x} {steam} drawn`;
+    case 'leak': return `leaks ${x} ${up ? 'less' : 'more'}`;
     default: return `${up ? '+' : '−'}${x} ${BOOST_NAME[b.k]}`;
   }
 }
@@ -1543,10 +1578,11 @@ const HELP = {
   center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
   buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
   depot: ['Keeps {machine/s} in repair', 'Burns any {shaped} (what the {group:parts} menu makes), fed from any side, one every 10 seconds. While it burns, {machine/s} on the 8 tiles around it are repaired as they work, and {worn} ones come back toward new. The further along a good is, the faster it repairs; later {machine/s} wear faster, so they want goods further along.'],
+  condenser: ['Turns spare {steam} into money', `A 2×1 that takes no goods. Set it beside a {network}: the {steam} the {network} gives and its {machine/s} don't draw becomes a little money, more the dearer your {room/s}. Several on one {network} share what it has to spare.`],
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
-  pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}, and every {purchaser} and {machine} beside that {network} draws its {steam} from it, working or not. Each {vent} gives ${F.VENT.steam} {steam} a second and each {build:pipe/l} tile leaks ${F.VENT.leak}. Ask a {network} for more than it gives and everything on it slows, down to ${pct(F.VENT.crawl)} of its speed at ${F.VENT.over} times as much. Drag to lay a run.`],
+  pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}, and every {machine} beside that {network} draws its {steam} from it, working or not. Each {vent} gives ${F.VENT.steam} {steam} a second and each {build:pipe/l} tile leaks ${F.VENT.leak}. Ask a {network} for more than it gives and everything on it slows, down to ${pct(F.VENT.crawl)} of its speed at ${F.VENT.over} times as much. Drag to lay a run.`],
   heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, fed from any side, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles of it run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}; {research:heat2} allows two. Its reach shows on the {floor} while it is selected.`],
   ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),
   ...Object.fromEntries(F.PLANT_KINDS.map(t => [t, plantHelp(t)])),
@@ -1687,6 +1723,7 @@ function status(c, r, i) {
     return [['On the way to the ' + name, 'Seeing to the ' + name, 'Coming back'][j.ph], j.ph === 1 ? 'good' : 'accent'];
   }
   if (c.t === 'depot') return F.burning(c) ? ['Repairing', 'good'] : ['Out of {shaped/s}', 'bad'];
+  if (c.t === 'condenser') { const st = sim.steam && sim.steam[r], k = st ? st.cond.get(i) : -1, n = k >= 0 ? st.nets[k] : null; return !n ? ['On no {network}', 'bad'] : n.S > n.D ? ['Condensing', 'good'] : ['Nothing to spare', 'bad']; }
   if (c.trip) return [`{Tripped}: back by itself in ${mmss(c.trip)}`, 'bad'];
   if (refusing(c)) return [`Blocked: ${an(lower(c.oddIt))} it can't use is in the way`, 'bad'];
   if (jammed(c)) {
@@ -2142,14 +2179,14 @@ const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 
   talentnetwork: 'Moves 5% of applicants up one rarity',
   activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
-const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}' };
+const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}', steam: '{steam} from every {vent}' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
   const out = [];
   if (g.feature) out.push(FEATURE_NAME[g.feature]);
   for (const id of [].concat(g.up || [], g.ups || [])) out.push('New {upgrade}: ' + F.REPEAT.find(u => u.id === id).n);
   if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} {smog}` : k === 'power' ? `−${pct(g.bonus[k])} {power} drawn`
-    : k === 'wear' ? `−${pct(g.bonus[k])} speed lost to {wear}` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
+    : k === 'wear' ? `−${pct(g.bonus[k])} speed lost to {wear}` : k === 'leak' ? `−${pct(g.bonus[k])} lost from {build:pipe/sl}` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
   if (!out.length) out.push('Bragging rights'); // the look achievements
   return out;
 }
@@ -3283,9 +3320,9 @@ const TOPIC = {
     { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
     { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: the old {charter} ends, and the whole {factory} runs at half speed, and goods sell and teach for half, until you pick. Inspect a building to see what the {charter} does to it.' }],
   vents: [
-    { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Purchaser/s} and {machine/s} run on their {steam}: off a {network}, they crawl at ${pct(F.VENT.crawl)} of their speed.` },
-    { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Anything beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
-    { n: 'Asking too much', text: () => `Ask a {network} for more than it gives and everything on it slows alike; at ${F.VENT.over} times as much it crawls. Inspect a {build:pipe/l} or {machine/a} to see its {network}, shaded on the {floor}.` }],
+    { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Machine/s} run on their {steam}; {purchaser/s} need none. Off a {network}, a {machine} crawls at ${pct(F.VENT.crawl)} of its speed.` },
+    { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Any {machine} beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
+    { n: 'Asking too much', text: () => `Ask a {network} for more than it gives and everything on it slows alike; at ${F.VENT.over} times as much it crawls. Inspect a {build:pipe/l} or {machine/a} to see its {network}, or tap the Loads button until it shows {Steam} to see every {network} and each {machine}'s speed. Later, {research:condensers} turn what a {network} has to spare into money.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],

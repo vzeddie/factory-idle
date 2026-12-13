@@ -195,6 +195,9 @@ const LOOKS = {
   fuelplant: ['#7a4a6a', '#24121e', lamps('#d870a0')], servoline: ['#8a6a4a', '#281c10', lamps('#ffb04a')], thrusterworks: ['#7a7262', '#221e18', crabs('#ff6a4a')],
   avionics: ['#3a7a5a', '#0e241a', kelp('#5ac890')], rocketyard: ['#2a6a7a', '#081c24', fans('#f0d8a0')],
   arcfoundry: ['#3a6a8a', '#0e1e2e', rising('#ffb0c0')], reactor: ['#5a8a8a', '#142828', bubbles('#c8fff0')], digester: ['#6a6a52', '#1e1e14', cucumbers('#5a4a2e')], heatcore: ['#8a5a3a', '#26160a', current('#ffb07a')],
+  condenser: ['#3a6a7a', '#0a1a22', (g, t, on) => { // a turbine's blades in the current
+    px(g, 5, 5, 3, 3, L); const f = on ? step(t, 3, 2) : 0; px(g, f ? 2 : 6, f ? 6 : 2, f ? 9 : 1, f ? 1 : 9, PVC);
+  }],
   center: ['#5a7a8a', '#162630', tags('#ffd23f')], bigsell: ['#7a8a8a', '#1e2626', banner('#ff7a6a', '#f0f8f8')], biglab: ['#4a6a7a', '#122230', kelp('#9ae8f4')],
   lab: ['#4a6a7a', '#122230', fish('#9ae8f4')],
 };

@@ -542,7 +542,7 @@ test('perks cover whole machine families', () => {
   put(s, 1, 2, 'staff', 0, { sid: 99 });
   const m = F.computeMods(s)[0];
   assert.strictEqual(m[at(1, 1)].speed, 0.3); assert.strictEqual(m[at(2, 2)], null);
-  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
+  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer', 'pipe'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
 });
 test('a yield perk adds output without extra input', () => {
   const s = F.newState(), before = F.project(s).money;
@@ -764,7 +764,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, m.id.startsWith('look_') ? 0 : 1, m.id + ' gives one thing (a look achievement nothing)');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains', 'steam', 'leak'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
@@ -1178,11 +1178,13 @@ test('projection is fast enough for five full rooms', () => {
 /* ---------- vents (a pressure) ---------- */
 const venty = () => { const s = rich(); s.pressures = ['vents']; return s; };
 const ventLine = (s, y) => { dig(s, 1, y, E); put(s, 2, y, 'belt', E); put(s, 3, y, 'smelter', E); put(s, 4, y, 'belt', E); put(s, 5, y, 'seller', Wd); };
-test('a run with vents has them in every room where they fell, and the Garage\'s first is piped to the starter line', () => {
+test('a run with vents has them in every room where they fell, and the Garage\'s first is under the starter line', () => {
   const t = F.prestige(F.newState(), ['vents'], 0, true).state, g = t.rooms[0];
-  assert(F.isVent(g[at(3, 2)]) && g[at(1, 2)].t === 'pipe' && g[at(2, 2)].t === 'pipe' && g[at(1, 2)].paid === 0, 'under the starter line, piped free');
+  assert(F.isVent(g[at(3, 2)]) && g[at(1, 2)].t === 'pipe' && g[at(2, 2)].t === 'pipe' && g[at(1, 2)].paid === 0, 'under the starter line\'s smelter, piped free');
+  g[at(1, 1)] = F.newCell('buyer', E, { ore: 'iron_ore' }); g[at(3, 1)] = F.newCell('smelter', E);
   const st = F.steamOf(t, 0);
-  assert(st.on.get(at(1, 1)) >= 0 && st.on.get(at(3, 1)) === st.on.get(at(1, 1)) && F.steamAt(st, at(3, 1)) === 1, 'the starter line runs at full speed');
+  assert(st.on.get(at(3, 1)) >= 0 && F.steamAt(st, at(3, 1)) === 1 && F.steamAt(st, at(1, 1)) === 1 && !st.on.has(at(1, 1)), 'the starter line runs at full speed; purchasers need no steam');
+  g[at(1, 1)] = g[at(3, 1)] = null;
   t.money = 1e15; t.earned = 1e15; while (t.rooms.length < 6) assert(F.buyRoom(t).ok);
   t.rooms.forEach((cells, r) => {
     const { w, h } = F.ROOMS[r], vents = cells.map((c, i) => F.isVent(c) ? i : -1).filter(i => i >= 0);
@@ -1210,7 +1212,7 @@ test('steam: a network gives its vents less its leaks, everything on it slows al
   s.rooms[0][at(3, 4)] = { t: 'vent' }; put(s, 1, 4, 'pipe', 0); put(s, 2, 4, 'pipe', 0);
   let st = F.steamOf(s, 0); const k = st.net[at(3, 4)];
   assert(k >= 0 && st.net[at(1, 4)] === k && st.nets[k].vents === 1 && st.nets[k].pipes === 2);
-  near(st.nets[k].S, F.VENT.steam - 2 * F.VENT.leak, 1e-9); near(st.nets[k].D, F.POWER.buy + F.POWER.run.smelt, 1e-9); assert.strictEqual(st.nets[k].f, 1);
+  near(st.nets[k].S, F.VENT.steam - 2 * F.VENT.leak, 1e-9); near(st.nets[k].D, F.POWER.run.smelt, 1e-9); assert.strictEqual(st.nets[k].f, 1);
   const off = venty(); ventLine(off, 3);
   assert.strictEqual(F.steamAt(F.steamOf(off, 0), at(3, 3)), F.VENT.crawl);
   F.createSim(s).run(900); F.createSim(off).run(900);
@@ -1219,8 +1221,8 @@ test('steam: a network gives its vents less its leaks, everything on it slows al
   const keep = F.VENT.steam; F.VENT.steam = 6; // a weak vent, so they ask more than it gives
   try { st = F.steamOf(s, 0); } finally { F.VENT.steam = keep; }
   const n = st.nets[k];
-  near(n.D, F.POWER.buy + 6 * F.POWER.run.smelt, 1e-9); near(n.f, F.steamSpeed(n.S, n.D), 1e-9); assert(n.f < 0.5 && n.f > F.VENT.crawl);
-  assert.strictEqual(F.steamAt(st, at(1, 3)), n.f, 'the purchaser slows with the rest');
+  near(n.D, 6 * F.POWER.run.smelt, 1e-9); near(n.f, F.steamSpeed(n.S, n.D), 1e-9); assert(n.f < 0.5 && n.f > F.VENT.crawl);
+  assert.strictEqual(F.steamAt(st, at(1, 3)), 1, 'the purchaser draws none and never slows');
   s.research.traps = true; s.research.superheat = true;
   near(F.steamOf(s, 0).nets[k].S, F.VENT.steam * 1.25 - 2 * F.VENT.leak * 0.5, 1e-9, 'Steam traps halve leaks, Superheating adds a quarter');
   assert(!F.place(s, 0, at(3, 4), { t: 'pipe', d: 0 }).ok);
@@ -1234,6 +1236,50 @@ test('a building touching two networks draws from the one with more to spare', (
   assert.notStrictEqual(st.net[at(1, 6)], st.net[at(5, 6)]);
   assert.strictEqual(st.on.get(at(3, 6)), st.net[at(5, 6)]);
   assert.strictEqual(st.on.get(at(1, 5)), st.net[at(1, 6)]);
+});
+
+test('a condenser turns its network\'s spare steam into money, shared by every condenser on it', () => {
+  const s = venty(), cells = s.rooms[0];
+  cells[at(3, 4)] = { t: 'vent' }; put(s, 2, 4, 'pipe', 0); put(s, 4, 4, 'smelter', E);
+  put(s, 1, 4, 'condenser', 0); // 2×1 standing, beside the pipe
+  let st = F.steamOf(s, 0); const k = st.net[at(3, 4)], n = st.nets[k];
+  assert.strictEqual(st.cond.get(at(1, 4)), k); assert.strictEqual(n.conds, 1);
+  const pay = (n.S - n.D) * F.VENT.pay * F.worthRoom(s);
+  near(F.condensePay(s, st), pay, 1e-9); assert(pay > 0);
+  assert.deepStrictEqual(F.footPorts(cells, 0, at(1, 4)).length, 0, 'it takes no goods');
+  const m0 = s.money, sim = F.createSim(s); sim.run(10);
+  assert(s.money - m0 >= pay * 9, `it pays: ${s.money - m0}`);
+  put(s, 0, 1, 'condenser', E); for (const [x, y] of [[2, 3], [2, 2], [1, 2]]) put(s, x, y, 'pipe', 0); // a second, on the same network
+  st = F.steamOf(s, 0); const k2 = st.net[at(3, 4)]; assert.strictEqual(st.nets[k2].conds, 2);
+  near(F.condensePay(s, st), (st.nets[k2].S - st.nets[k2].D) * F.VENT.pay * F.worthRoom(s), 1e-9, 'two share, not double');
+  const off = venty(); off.rooms[0][at(3, 4)] = { t: 'vent' }; put(off, 0, 0, 'condenser', 0);
+  assert.strictEqual(F.steamOf(off, 0).cond.get(at(0, 0)), -1, 'on no network, nothing');
+});
+test('pipefitters cut what machines draw, a Leaky staffer makes pipes leak, and the charter moves vents and leaks', () => {
+  const s = venty(), cells = s.rooms[0];
+  cells[at(3, 4)] = { t: 'vent' }; put(s, 2, 4, 'pipe', 0); put(s, 4, 4, 'smelter', E);
+  const base = F.steamOf(s, 0), k = base.net[at(3, 4)];
+  s.staff.push({ id: 99, name: 'T', rar: 0, perks: [{ k: 'steam', t: 'machine', m: 0.2 }], flaw: { k: 'leak', t: 'pipe', m: -1 }, reach: 2, paid: 0 }); // the 8 tiles round it
+  put(s, 3, 5, 'staff', 0, { sid: 99 });
+  const st = F.steamOf(s, 0, F.bonuses(s), F.computeMods(s));
+  near(st.nets[k].D, base.nets[k].D * 0.8, 1e-9, 'draws a fifth less');
+  near(st.nets[k].leak, base.nets[k].leak * 2, 1e-9, 'leaks double');
+  s.pressures = ['vents', 'charters']; s.charter = { now: [{ k: 'steam', t: 'vent', m: 0.2 }, { k: 'leak', t: 'pipe', m: -0.5 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
+  const ch = F.steamOf(s, 0).nets[k];
+  near(ch.S, F.VENT.steam * 1.2 - F.VENT.leak * 1.5, 1e-9, 'vents give a fifth more, pipes leak half again');
+  assert.strictEqual(F.clauseText({ k: 'steam', t: 'vent', m: 0.2 }), 'Vents give 20% more steam');
+  assert.strictEqual(F.clauseText({ k: 'leak', t: 'pipe', m: -0.5 }), 'Steam pipes leak 50% more');
+});
+test('the steam achievements: one main, short runs and a full head of steam', () => {
+  const s = venty(), cells = s.rooms[0], mile = id => F.MILESTONES.find(m => m.id === id), done = id => { const [a, b] = mile(id).progress(s); return a >= b; };
+  for (const [x, y] of [[2, 2], [4, 2], [2, 4]]) cells[at(x, y)] = { t: 'vent' };
+  assert(!done('onemain'));
+  put(s, 3, 2, 'pipe', 0); put(s, 2, 3, 'pipe', 0); assert(done('onemain'), 'three vents, one network');
+  for (const [x, y] of [[1, 2], [5, 2], [1, 4], [3, 4], [2, 5], [1, 3]]) put(s, x, y, 'smelter', E);
+  assert(done('shortruns'), 'six machines at full speed on two pipes');
+  for (let k = 0; k < 6; k++) put(s, k, 7, 'smelter', E); // off the network: not at full speed
+  assert(!done('shortruns'));
+  s.puff = F.VENT.hold; assert(done('fullsteam'));
 });
 
 /* ---------- saves ---------- */
@@ -1351,7 +1397,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
     }
     const looks = new Set();
-    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore']) {
+    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore', 'condenser']) {
       const look = S.looks[k];
       assert(look && hex(look[0]) && hex(look[1]) && typeof look[2] === 'function', `${sk.id}: ${k} has a look`);
       if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());

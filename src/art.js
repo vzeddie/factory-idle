@@ -380,7 +380,7 @@ function bigTile(g, c, o, fw, fh) {
   const rec = MACHINES[c.t];
   if (c.t === 'heatcore') item(g, 'flux', W / 2, y0 + hs / 2, undefined, k); // the fuel it burns
   else if (!rec) { // a coin or a flask, drawn at the hatch's own scale
-    const art = c.t === 'bigsell' ? S.coin : S.flask;
+    const art = c.t === 'bigsell' || c.t === 'condenser' ? S.coin : S.flask;
     g.drawImage(cached(`big:${c.t}:${k}`, 10 * k, 10 * k, x => rows(x, k === 2 ? double(art) : art, Object.assign({}, basePalette, { b: '#63ecc9' }))), x0 + (hs - 10 * k) / 2, y0 + (hs - 10 * k) / 2);
   }
   else {
@@ -647,6 +647,10 @@ const LOOK = {
   heatcore: ['#8a3a1a', '#2a0a04', (g, t, on) => { // a firebox and heat rising off it
     px(g, 2, 15, 6, 6, LINE); px(g, 3, 16, 4, 4, on ? ['#ff7b3d', '#ffd23f', '#ff5a1a'][step(t, 8, 3)] : '#4a2010');
     if (on) for (let k = 0; k < 3; k++) { const y = 3 + ((step(t, 5, 6) + k * 2) % 6); px(g, 17 + k * 2, y, 1, 2, '#ffb05a'); }
+  }],
+  condenser: ['#6a8a9a', '#16242c', (g, t, on) => { // coils, beaded with water that drips while it works
+    for (const y of [4, 8, 12]) px(g, 3, y, 18, 1, '#b8d0dc');
+    if (on) px(g, 6 + step(t, 4, 3) * 5, 14 + step(t, 6, 3) * 2, 1, 2, '#8fd8ff');
   }],
   center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
     corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });

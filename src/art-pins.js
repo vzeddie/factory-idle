@@ -31,6 +31,7 @@ const PINS = {
   lightson: ['bulb', 'bolt'], sunny: ['sun', 'tiles', 2], surplus: ['bulb', 'cell', 4],
   spotless: ['jewel', 'drop', 3], tightship: ['wing', 'anchor', 3],
   wellkept: ['spanner', 'drop', 1], crewchief: ['helm', 'gear', 2], overhaul: ['helm', 'spanner', 5],
+  fullsteam: ['helm', 'cloud', 4], shortruns: ['drop', 'chevrons', 2], onemain: ['wheel', 'drop', 3],
   look_industrial: ['helm', 'flame', 1],
 };
 /*@@LOOKS@@*/

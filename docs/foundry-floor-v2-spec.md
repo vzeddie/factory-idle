@@ -779,13 +779,29 @@ Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0
   two tiles or more from the room's edge, never touching another vent, with every side reachable. They count as built
   on for Wall to wall. A save keeps them; a save whose run has vents off drops them.
 - A fresh run's Garage gets its first vent at (3, 2), under the starter line's smelter, and free pipes at (1, 2) and
-  (2, 2) to its purchaser (`ventStart`), before the free coal purchaser and the other vents fall.
+  (2, 2) along the row, which also feed a pressure's demo line below (`ventStart`), before the free coal purchaser and
+  the other vents fall.
 - `pipe` is a 1×1 building ($50, doubling each room on, in the Plant menu, drag to lay). Pipes and vents joined side to
-  side make a network. Every purchaser and machine with a tile beside one of a network's tiles draws `drawOf(t)` from
+  side make a network. Every machine (not purchasers: the user's call) with a tile beside one of a network's tiles draws `drawOf(t)` from
   it, working or not; one touching several draws from the one with most to spare, taken in floor order (`steamOf`).
 - A network gives `vents × 20 × (1 + steam bonus) − pipes × 0.25 × (1 − leak bonus)`. Its speed is 1 while asked ≤
   given, falling in a straight line to 0.1 at three times as much; anything on no network runs at 0.1 (`steamSpeed`).
-  The sim recomputes networks on every floor change and once a second, and multiplies purchaser and machine speed by it.
-- Research: Steam traps (pipes leak half), Superheating and Supercritical steam (+25% each).
+  The sim recomputes networks on every floor change and once a second, and multiplies machine speed by it.
+- Research: Steam traps (pipes leak half), Superheating and Supercritical steam (+25% each), Condensers (3M RP, after
+  Supercritical steam, clue 300 motors studied).
+- **Condensers** (`condenser`, 2×1, $400K, no ports): each joins the network beside it with the most to spare, after the
+  machines; a network with any condensers pays `max(0, S − D) × VENT.pay (7e-8) × worthRoom` a second, where `worthRoom`
+  is the dearest room owned's price (at least the Annex's). Several on one network share it (`condensePay`).
+- **Staff**: the Pipefitter perk (`steam:machine`, ×1.5, weight 7) cuts what machines in reach draw (`CAPS.steam` 0.6);
+  the Leaky flaw (`leak:pipe`, ×3, weight 5) makes pipes in reach leak more, at most triple (`FLOOR.leak` −2). Pipes
+  are a staff type of their own in the Types view.
+- **Charter clauses** (all, Vents on): `steam` (vents give more or less, never below a tenth) and `leak` (pipes leak less
+  or more).
+- **Achievements**: Full head of steam (a room's 12+ machines all at full speed for 300 s, `s.puff`, +10% steam), Short
+  runs (6+ machines at full speed with fewer than 6 pipes in the room, +3% speed), One main (every vent of a room with
+  3+ on one network, −10% leaks).
+- **The Steam view** in the Loads cycle: each network tinted its own colour (`NET_INKS`), machines and condensers on it a
+  lighter wash, machines on none red; each machine badged with its speed; the head is the room's average machine speed
+  on steam; the legend lists each network's supply, demand and speed, and a tap shows only that network.
 - The pacing model plays as if every room's vents were joined for free, with a fifth of a pipe tile for every tile of
   line; real floors, where the vents fell, do worse.

@@ -491,7 +491,7 @@ const CACHE = { cache: 25, bigcache: 50 };
 const isCache = t => own(CACHE, t);
 const hasBigOutput = t => isBig(t) && (isMachine(t) || isCache(t));
 const FOOT = { cache: [2, 1], bigcache: [2, 2], motorshop: [2, 1], compute: [2, 1], dronebay: [2, 2], robotshop: [2, 2], satbay: [2, 2], stresslab: [2, 1], analytics: [2, 2], center: [2, 2], bigsell: [2, 1], biglab: [2, 1],
-  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3], arcfoundry: [3, 3], reactor: [3, 3], digester: [3, 3], heatcore: [2, 2] };
+  servoline: [2, 1], thrusterworks: [2, 2], avionics: [2, 2], rocketyard: [3, 3], arcfoundry: [3, 3], reactor: [3, 3], digester: [3, 3], heatcore: [2, 2], condenser: [2, 1] };
 const isBig = t => own(FOOT, t);
 const footSize = (t, d) => { const [w, h] = FOOT[t] || [1, 1]; return d & 1 ? [w, h] : [h, w]; };
 /* The tiles a building of type t facing d would cover with its top-left at i, or null if it runs off the floor. */
@@ -594,6 +594,7 @@ const partOf = (cells, k, a) => k >= 0 && (k === a || (!!cells[k] && cells[k].t 
 function portAt(cells, r, a, j, side) {
   const c = cells[a];
   if (partOf(cells, nb(r, j, side), a)) return null;
+  if (c.t === 'condenser') return null; // takes no goods
   if ((c.t === 'bigsell' || c.t === 'biglab') && (side & 1) === (c.d & 1)) return null; // only its two long sides are open
   if (fixedPorts(c.t)) { // only its ports are open: goods in, products, byproduct and catalyst out
     const e = edgeAt(r, a, c, j, side), k = e && key(e), P = PORTS[c.t];
@@ -688,7 +689,8 @@ const BUILD = {
   solar: { cost: 300, mech: 'power' },
   fixer: { cost: 2500 }, // clears jams in its reach (see FIXER)
   rebooter: { cost: 2500, mech: 'power' }, // restarts tripped machines in its reach (see FIXER and TRIP)
-  pipe: { cost: 50, mech: 'vents' }, // joins vents and the buildings touching it into a steam network (see VENT)
+  pipe: { cost: 50, mech: 'vents' },
+  condenser: { cost: 400000, mech: 'vents' }, // 2×1: turns the steam its network doesn't use into money (see VENT) // joins vents and the buildings touching it into a steam network (see VENT)
   heatcore: { cost: 20000000 }, // 2×2: burns flux to speed up machines near it, and slows labs and sellers there (see HEAT)
 };
 for (const k in BUILD) Words.named(BUILD[k], 'build', k, ['n']);
@@ -791,6 +793,7 @@ const RESEARCH = [
   T('traps', 120, ['logistics'], [['make', 'iron_ingot', 100]], { bonus: { leak: 0.5 }, mech: 'vents' }), // pipes leak half
   T('superheat', 2500, ['alloys'], [['study', 'steel', 20]], { bonus: { steam: 0.25 }, mech: 'vents' }),
   T('superheat2', 400000, ['superheat', 'motors'], [['make', 'motor', 2000]], { bonus: { steam: 0.25 }, mech: 'vents' }),
+  T('condensers', 3000000, ['superheat2'], [['study', 'motor', 300]], { machines: ['condenser'], mech: 'vents' }), // the late answer to a network too big for its machines
   T('fuelcells', 30000000, ['grid', 'batteries'], [['study', 'cell', 300]], { machines: ['gen3'], mech: 'power' }),
   // Wear.
   T('hardened', 120000, ['beams'], [['make', 'beam', 200]], { bonus: { wear: 0.3 }, mech: 'wear' }),
@@ -883,6 +886,7 @@ const PERKS = [
   ['air', 'room', 0.8, 5, 'pollution', 1.25], ['mains', 'room', 1, 5, 'power', 1.25],
   ['wear', 'room', 0.8, 4, 'wear', 1.25], ['rust', 'room', 0.8, 4, 'rust', 1.25],
   ['fix', 'fixer', 1.5, 4, 'fixer', 0.5], // Troubleshooters: fixers in reach look more often, move faster and reach further
+  ['steam', 'machine', 1.5, 7, 'vents', 2 / 3], // Pipefitters: machines in reach draw less steam
 ];
 /* Whether a perk or flaw tied to `k` is in play: a prestige mechanic, or 'fixer' once Troubleshooting is known
    (in this run or an earlier one, so kept staff don't lose it at a fresh start). */
@@ -901,6 +905,7 @@ const FLAWS = [
   ['refine', 'machine', 0.6, 5, 'purity'], ['smog', 'all', 1.5, 5, 'pollution'],
   ['power', 'all', 1.5, 5, 'power'], ['wear', 'machine', 2.5, 5, 'wear'],
   ['rust', 'belt', 3, 5, 'rust'], ['fix', 'fixer', 1.5, 3, 'fixer'],
+  ['leak', 'pipe', 3, 5, 'vents'], // Leaky: pipes in reach leak more
 ];
 const FLAW = { odds: [0.7, 0.55, 0.35, 0.2, 0], boost: 1.35, cut: 1, from: 1 }; // `from`: the first prestige level with flaws
 const flawOf = f => f && FLAWS.find(x => x[0] === f.k && x[1] === f.t);
@@ -928,8 +933,8 @@ function hits(t, type) {
 }
 const NAMES = Words.names(0); // a save keeps the industrial name; each skin shows its own in the same place
 // The most staff can add to a tile, and (FLOOR) the most flaws can take: a tile's figures are summed, then held between.
-const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5, refine: 0.4, grade: 0.5, smog: 0.6, power: 0.6, wear: 1, rust: 1, air: 1, mains: 1, fix: 1.5 };
-const FLOOR = { speed: -0.5, value: -0.5, rp: -0.5, refine: -0.4, smog: -1, power: -1, wear: -1, rust: -1, fix: -0.5 };
+const CAPS = { speed: 1.5, yield: 0.75, value: 1.0, rp: 1.5, purity: 0.5, refine: 0.4, grade: 0.5, smog: 0.6, power: 0.6, wear: 1, rust: 1, air: 1, mains: 1, fix: 1.5, steam: 0.6, leak: 1 };
+const FLOOR = { speed: -0.5, value: -0.5, rp: -0.5, refine: -0.4, smog: -1, power: -1, wear: -1, rust: -1, fix: -0.5, steam: -1, leak: -2 };
 const PURITY_POINTS = 50; // a purity perk of 0.2 adds 10 points; so do refine and grade perks
 
 function weighted(list, weight, rng) {
@@ -1168,7 +1173,7 @@ function reachCells(r, i, reach) {
 /* Staff boosts (and flaws) by tile: mods[r][i] holds a building's figures, summed over the staff in reach and held
    between FLOOR and CAPS, with `by` listing who gives what. mods.room[r] holds a room's whole-room perks: of each
    kind, the strongest placed in that room. */
-const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 0, grade: 0, smog: 0, power: 0, wear: 0, rust: 0, fix: 0, by: [] });
+const noMods = () => ({ speed: 0, yield: 0, value: 0, rp: 0, purity: 0, refine: 0, grade: 0, smog: 0, power: 0, wear: 0, rust: 0, fix: 0, steam: 0, leak: 0, by: [] });
 function computeMods(s) {
   const mods = s.rooms.map(cells => new Array(cells.length).fill(null));
   mods.room = s.rooms.map(() => null);
@@ -1288,6 +1293,7 @@ function newState() {
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
     legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {}, looks: [] }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a look purchase was ever confirmed, the pressures whose demo line has been laid (see DEMOS), and the looks owned
     red: 0, // seconds Red Lining has held (see REDLINE)
+    puff: 0, // seconds Full head of steam has held (see VENT)
     sale: true, // the lift sale, once earned: a setting (see onSale)
     flow: [], // per room, seconds it has held Flawless's busy rule in a row (see flowOK)
     smog: 0, // smog made a second, smoothed (pollution only)
@@ -1488,6 +1494,10 @@ const MILESTONES = [
   Object.assign(Mi('wellkept', '', s => [owned(s, isMachine) >= 1 && worstWear(s) <= 0.1 ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.05 } }), { mech: 'wear' }),
   Object.assign(Mi('crewchief', '', s => [s.runs.depot || 0, 1000], null, { bonus: { wear: 0.1 } }), { mech: 'wear' }),
   Object.assign(Mi('overhaul', '', s => [s.rooms.reduce((n, cells) => n + cells.filter(burning).filter(c => c.t === 'depot').length, 0), 10], null, { bonus: { speed: 0.03 } }), { mech: 'wear' }),
+  // Vents.
+  Object.assign(Mi('fullsteam', 's', s => [Math.min(VENT.hold, Math.floor(s.puff || 0)), VENT.hold], after('line'), { bonus: { steam: 0.1 } }), { mech: 'vents' }),
+  Object.assign(Mi('shortruns', '', s => [s.rooms.some((_, r) => { const st = steamOf(s, r); return st.on.size >= 6 && steamFull(st) && st.nets.reduce((n, x) => n + x.pipes, 0) < 6; }) ? 1 : 0, 1], after('line'), { bonus: { speed: 0.03 } }), { mech: 'vents' }),
+  Object.assign(Mi('onemain', '', s => [s.rooms.some((cells, r) => { const st = steamOf(s, r), k = cells.map((c, i) => isVent(c) ? st.net[i] : -1).filter(k => k >= 0); return k.length >= 3 && k.every(x => x === k[0]); }) ? 1 : 0, 1], s => s.rooms.length >= 2, { bonus: { leak: 0.1 } }), { mech: 'vents' }),
   Object.assign(Mi('netzero', '', s => [s.smog <= 0.01 && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('blueskies'), { bonus: { speed: 0.05 } }), { mech: 'pollution' }),
 ];
 const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s));
@@ -2603,12 +2613,14 @@ function tripsIn(s, r) {
 // Every room has a few steam vents: fixed tiles, like pillars, put at random when the room comes (from the run's own
 // random numbers, so an undo or a reload never moves them), one for every `per` floor tiles and at least `min`, two
 // tiles or more from the room's edge and never touching each other. Pipes (a building, a tile each) join vents side to
-// side into networks. A purchaser or machine with a tile beside a network's pipe or vent draws from it what it would
+// side into networks. A machine with a tile beside a network's pipe or vent draws from it what it would
 // draw in kW of power (drawOf), working or not; one touching several draws from the one with the most to spare. A
 // network gives `steam` a vent, less `leak` for every pipe tile. Ask more and every building on it slows alike, in a
 // straight line from full speed to `crawl` at `over` times what it gives; a building on no network crawls.
 // steam 20 from `node tools/pacing.js --every`: income x0.78 on day 20 alone at prestige 1, the hardest pressure (3 stars).
-const VENT = { per: 45, min: 2, steam: 20, leak: 0.25, crawl: 0.1, over: 3 };
+// Condensers pay `pay` of the dearest room's price a second for each unit of their network's spare steam; Full head of
+// steam wants a room's `full` or more machines all at full speed for `hold` seconds.
+const VENT = { per: 45, min: 2, steam: 20, leak: 0.25, crawl: 0.1, over: 3, pay: 7e-8, full: 12, hold: 300 };
 const isVent = c => !!c && c.t === 'vent';
 const ventsFor = r => Math.max(VENT.min, Math.round(AIR[r] / VENT.per));
 /* Put room r's vents where they fall, on free floor only, in a run with vents on, up to its number. Returns how many. */
@@ -2634,7 +2646,8 @@ function placeVents(s, r) {
 }
 const placeAllVents = s => { for (let r = 0; r < s.rooms.length; r++) placeVents(s, r); };
 /* A fresh run with vents: the Garage's first vent falls under the starter line's smelter, with two pipes laid free
-   to its purchaser, so the first line runs and shows how; the rest fall where they fall (placeAllVents). */
+   along the row, so the first line and a pressure's demo line below it run, and show how pipes join; the rest fall
+   where they fall (placeAllVents). */
 const STARTER_VENT = { vent: [3, 2], pipes: [[1, 2], [2, 2]] };
 function ventStart(s) {
   const W = ROOMS[0].w, cells = s.rooms[0], at = ([x, y]) => y * W + x, all = [STARTER_VENT.vent, ...STARTER_VENT.pipes];
@@ -2645,25 +2658,35 @@ function ventStart(s) {
 }
 /* The share of full speed a network runs at, giving S and asked for D. */
 const steamSpeed = (S, D) => D <= S ? 1 : D >= VENT.over * S ? VENT.crawl : 1 - (1 - VENT.crawl) * (D - S) / ((VENT.over - 1) * S);
-const steamDraw = t => isMachine(t) || t === 'buyer' ? drawOf(t) : 0;
+const steamDraw = t => isMachine(t) ? drawOf(t) : 0; // machines only: purchasers need no steam
 /* Room r's steam: `net[i]` is the network of vent or pipe tile i (-1 for none); each of `nets` has its vents, pipes,
-   what it gives (S), what is asked of it (D), its speed (f) and how many draw on it; `on` maps each purchaser's and
-   machine's tile to its network, or -1. Buildings are taken in floor order, each to the network with most to spare. */
-function steamOf(s, r, B = bonuses(s)) {
-  const cells = s.rooms[r], net = new Array(cells.length).fill(-1), nets = [], on = new Map();
+   what it gives (S), what is asked of it (D), its speed (f) and how many draw on it; `on` maps each machine's tile to its network, or -1. Buildings are taken in floor order, each to the network with most to spare. */
+function steamOf(s, r, B = bonuses(s), mods = null) {
+  const cells = s.rooms[r], net = new Array(cells.length).fill(-1), nets = [], on = new Map(), cond = new Map();
+  // Vents give more or less with research, milestones and the charter; pipes leak less with research and the charter,
+  // more beside a Leaky staffer; a Pipefitter's machines draw less.
+  const give = VENT.steam * Math.max(0.1, 1 + B.steam + charterSum(s, 'steam')), leak = VENT.leak * Math.max(0, 1 - B.leak) * Math.max(0, 1 - charterSum(s, 'leak'));
   const joins = c => !!c && (c.t === 'vent' || c.t === 'pipe');
   for (let i = 0; i < cells.length; i++) if (joins(cells[i]) && net[i] < 0) {
-    const n = { vents: 0, pipes: 0, S: 0, D: 0, f: 1, users: 0 }, k = nets.length, todo = [i];
+    const n = { vents: 0, pipes: 0, leak: 0, S: 0, D: 0, f: 1, users: 0, conds: 0 }, k = nets.length, todo = [i];
     nets.push(n); net[i] = k;
     while (todo.length) {
       const j = todo.pop();
-      if (cells[j].t === 'vent') n.vents++; else n.pipes++;
+      if (cells[j].t === 'vent') n.vents++; else { n.pipes++; n.leak += leak * (1 - staffStat(mods, r, j, 'leak')); }
       for (let d = 0; d < 4; d++) { const m = nb(r, j, d); if (m >= 0 && net[m] < 0 && joins(cells[m])) { net[m] = k; todo.push(m); } }
     }
-    n.S = Math.max(0, n.vents * VENT.steam * (1 + B.steam) - n.pipes * VENT.leak * Math.max(0, 1 - B.leak));
+    n.S = Math.max(0, n.vents * give - n.leak);
   }
+  const near = (i, c) => { // the network beside building i with the most to spare, or -1
+    let best = -1;
+    for (const t of tilesOf(r, i, c)) for (let d = 0; d < 4; d++) {
+      const m = nb(r, t, d), k = m >= 0 ? net[m] : -1;
+      if (k >= 0 && (best < 0 || nets[k].S - nets[k].D > nets[best].S - nets[best].D)) best = k;
+    }
+    return best;
+  };
   for (let i = 0; i < cells.length; i++) {
-    const c = cells[i], want = c ? steamDraw(c.t) : 0;
+    const c = cells[i], want = c ? steamDraw(c.t) * Math.max(0, 1 - staffStat(mods, r, i, 'steam')) : 0;
     if (!want) continue;
     let best = -1;
     for (const t of tilesOf(r, i, c)) for (let d = 0; d < 4; d++) {
@@ -2674,8 +2697,15 @@ function steamOf(s, r, B = bonuses(s)) {
     if (best >= 0) { nets[best].D += want; nets[best].users++; }
   }
   for (const n of nets) n.f = steamSpeed(n.S, n.D);
-  return { net, nets, on };
+  // Condensers, after the machines: each takes its network's spare steam, shared among the condensers on it.
+  cells.forEach((c, i) => { if (c && c.t === 'condenser') { const k = near(i, c); cond.set(i, k); if (k >= 0) nets[k].conds++; } });
+  return { net, nets, on, cond };
 }
+/* What the condensers of room r's steam `st` turn into money a second, all told. */
+const condensePay = (s, st) => st.nets.reduce((n, x) => n + (x.conds ? Math.max(0, x.S - x.D) : 0), 0) * VENT.pay * worthRoom(s);
+const worthRoom = s => Math.max(ROOMS[1].cost, ...s.rooms.map((_, r) => r < BUYABLE ? ROOMS[r].cost : 0)); // the dearest room owned's price
+/* Does every machine on room r's steam run at full speed? */
+const steamFull = st => [...st.on.keys()].every(i => steamAt(st, i) >= 1);
 /* The speed steam lets the building at tile i of room r run at, from steamOf's answer `st`. */
 const steamAt = (st, i) => { const k = st.on.get(i); return k === undefined ? 1 : k < 0 ? VENT.crawl : st.nets[k].f; };
 
@@ -2738,6 +2768,8 @@ const CLAUSES = [
   ['bond', 'all', s => mech(s, 'power') ? ['plant'] : []], // how much a bundle of plants adds
   ['wear', 'all', s => mech(s, 'wear') ? ['machine'] : []],
   ['rust', 'all', s => mech(s, 'rust') ? ['belt'] : []],
+  ['steam', 'all', s => mech(s, 'vents') ? ['vent'] : []], // how much every vent gives
+  ['leak', 'all', s => mech(s, 'vents') ? ['pipe'] : []], // how much pipes leak
 ];
 const PRICEY = new Set(['cost', 'wage', 'wait']); // a boon here makes something cheaper or shorter, by at most `cap`
 const round2 = x => Math.max(0.01, Math.round(x * 100) / 100);
@@ -2867,6 +2899,8 @@ function clauseText(c) {
     case 'bond': out = `Bundle bonus of {generator/s}: ${x} ${up ? 'stronger' : 'weaker'}`; break;
     case 'wear': out = `Speed lost to {wear}: ${x} ${up ? 'less' : 'more'}`; break;
     case 'rust': out = `{Rust}: ${x} ${up ? 'slower' : 'faster'}`; break;
+    case 'steam': out = `{Vent/s} give ${x} ${more} {steam}`; break;
+    case 'leak': out = `{Build:pipe/s} leak ${x} ${up ? 'less' : 'more'}`; break;
     default: out = c.k;
   }
   return Words.tr(out);
@@ -3321,7 +3355,7 @@ function conditions(s, mods = computeMods(s)) {
 function createSim(s) {
   // `sold` counts goods sold by item; `value` and `rpBy` are the money and research each item brought in.
   const sim = { s, mods: computeMods(s), earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, B: bonuses(s), wages: 0, levy: 0, ...CONDITION_COUNTS() };
-  const steamNow = () => mech(s, 'vents') ? s.rooms.map((_, r) => steamOf(s, r)) : null;
+  const steamNow = () => mech(s, 'vents') ? s.rooms.map((_, r) => steamOf(s, r, bonuses(s), sim.mods)) : null;
   sim.refresh = () => { sim.mods = computeMods(s); sim.pay = payroll(s); sim.payN = s.staff.length; sim.cover = scrubCover(s); sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore'); sim.steam = steamNow(); };
   sim.depots = coverOf(s, 'depot'); sim.heat = coverOf(s, 'heatcore'); sim.steam = steamNow();
   const steamy = (r, i) => sim.steam && sim.steam[r] ? steamAt(sim.steam[r], i) : 1;
@@ -3523,7 +3557,12 @@ function createSim(s) {
     const R = sim.mods.room; // whole-room perks: Air wardens and Grid bosses
     sim.powered = mech(s, 'power'); sim.use = 0; sim.gen = 0; sim.volt = voltage(s, R);
     sim.worn = mech(s, 'wear');
-    if (s.tick % 10 === 0) sim.steam = steamNow(); // once a second, so a floor changed anywhere is caught
+    if (s.tick % 10 === 0 && sim.steam) { // once a second, so a floor changed anywhere is caught
+      sim.steam = steamNow();
+      const v = 10 * DT * sim.steam.reduce((n, st) => n + condensePay(s, st), 0); // condensers' money
+      if (v > 0) { s.money += v; s.earned += v; sim.earned += v; sim.condensed = (sim.condensed || 0) + v; }
+      s.puff = sim.steam.some(st => st.on.size >= VENT.full && steamFull(st)) ? (s.puff || 0) + 10 * DT : 0; // Full head of steam's clock
+    }
     sim.rusty = mech(s, 'rust'); sim.rustEvery = rustTiles(s);
     sim.voltSum += sim.volt; sim.ticks++;
     if (sim.volt < 1) s.lost.brown += (1 - sim.volt) * DT;
@@ -3555,7 +3594,7 @@ function createSim(s) {
         if (c.t === 'buyer') {
           const busy = c.out.length < 2 && !c.trip;
           if (busy) {
-            c.p += DT * buyRate(s, m) * sim.volt * steamy(r, i); emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
+            c.p += DT * buyRate(s, m) * sim.volt; emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
             if (c.p >= 1 - EPS) { c.p = Math.max(0, c.p - 1); buy(c, m); }
           }
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
@@ -3922,6 +3961,7 @@ function revive(raw) {
   const isMile = id => MILESTONES.some(m => m.id === id) || (Words.SKINS.length === 1 && /^look_[a-z0-9_]+$/.test(id));
   if (s.mile.flawless) { delete s.mile.flawless; s.mile.flawless_garage = 1; }
   if (!(Number.isFinite(s.red) && s.red >= 0)) s.red = 0;
+  if (!(Number.isFinite(s.puff) && s.puff >= 0)) s.puff = 0;
   s.sale = raw.sale !== false;
   s.flow = Array.isArray(raw.flow) ? raw.flow.slice(0, BUYABLE).map(n => Number.isFinite(n) && n >= 0 ? n : 0) : [];
   const L = s.legacy && typeof s.legacy === 'object' ? s.legacy : {}, ids = (a, ok) => Array.isArray(a) ? [...new Set(a.filter(ok))] : [];
@@ -4089,7 +4129,7 @@ const api = {
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
-  VENT, isVent, ventsFor, placeVents, placeAllVents, ventStart, STARTER_VENT, steamSpeed, steamDraw, steamOf, steamAt,
+  VENT, isVent, ventsFor, placeVents, placeAllVents, ventStart, STARTER_VENT, steamSpeed, steamDraw, steamOf, steamAt, tilesOf, condensePay, worthRoom, steamFull,
   POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
   ported, PORTS, fixedPorts, inPorts, outPorts, inGoods, outGoods, portOk, setPortGood, products, HEAT, heatCap, heatIn, heated, coverOf,
