@@ -1073,6 +1073,7 @@ test('a burning heat core speeds machines two tiles round it, and slows sellers 
   near(n[at(4, 1)] / n[at(4, 7)], F.HEAT.speed, 0.1, 'half as fast again');
   near((v[at(3, 3)] / n[at(3, 3)]) / (v[at(3, 5)] / n[at(3, 5)]), F.HEAT.sell, 0.01, 'its sellers pay less');
   assert(sim.smog >= 0 && core.burn > 0, 'it burns flux');
+  near(sim.speedParts(0, at(3, 1)).find(p => p.k === 'heat').x, F.HEAT.speed, 1e-9); assert(!sim.speedParts(0, at(3, 7)).some(p => p.k === 'heat'), 'its speed card names the core');
   // Labs: the same coal studied in reach and out of it.
   const one = rp => { const t = rich(); if (rp) { put(t, 0, 0, 'heatcore', E); } dig(t, 1, 2, S, 'coal'); put(t, 1, 3, 'lab', 0); const m = F.createSim(t); for (let k = 0; k < 6; k++) { if (rp) cell(t, 0, 0).fx = 4; m.run(10); } return m.rp; };
   near(one(true) / one(false), F.HEAT.rp, 0.02, 'its labs study less');
