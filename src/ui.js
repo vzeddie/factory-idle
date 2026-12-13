@@ -2303,7 +2303,7 @@ function countsText(info) {
   const lvl = F.level(S), on = info.now.length, need = F.full(lvl), hangar = ROOMS[F.PRESTIGE.gate - 1].n;
   if (info.counts) return `This run counts: starting over takes you to prestige ${info.next}.`;
   if (on < need) return `This run has ${on} of ${need} {pressure/s} on: starting over keeps you at prestige ${lvl}.`;
-  if (S.mixed.length) return `This run is a sandbox: its {pressure/s} were switched, so starting over keeps you at prestige ${lvl}.`;
+  if (S.sandbox) return `This run is a sandbox: it earns no new {milestone/s}, and starting over keeps you at prestige ${lvl}.`;
   return `Buy the ${hangar} for this run to count. Starting over before then keeps you at prestige ${lvl}.`;
 }
 /* Journal > Charters: the charter's clock as a bar (green: its term; yellow: lapsed, the old charter holding while a
@@ -2385,8 +2385,7 @@ function prestigeCard() {
   if (lvl) kids.push(...on.map(id => el('p', { class: 'dim' }, `${LEVEL(id).n} ${starsOf(LEVEL(id))}: ${LEVEL(id).short}`)),
     !on.length && el('p', { class: 'dim' }, 'No {pressure/s} this run.'),
     el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`),
-    el('p', {}, countsText(info)),
-    btn('Switch {pressure/s}…', () => pressureModal()));
+    el('p', {}, countsText(info)));
   else kids.push(el('div', { class: 'tease' }, el('b', {}, '{Pressure/s}: ???'), el('p', {}, 'New rules you choose to play under, one more each time you move up.')));
   kids.push(
     el('p', { class: 'dim' }, `Starting over runs everything ${speedText(info.next)} as fast as a first run and starts you with ${seedText(info.seed)}. Blueprints${info.staff ? ', the names of everything found and ' + crewText(info.staff) : ' and the names of everything found'} come along.`),
@@ -2407,7 +2406,7 @@ function prestigeModal(force = false) {
     if (step === 'pick') body = [
       el('h2', {}, 'Start over'),
       el('p', {}, force ? `Dev: this run counts as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.` : countsText(info)),
-      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. You can switch them during the run as a sandbox, but then that run can’t move you up.`),
+      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. Sandbox in the Menu tries any of them without starting over.`),
       pressureCards(pick, info.cap, info.next, render),
       el('div', { class: 'row' }, close, btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
@@ -2439,39 +2438,48 @@ function pressureCards(pick, cap, lvl, render) {
       el('b', { class: 'grow' }, L.n), el('span', { class: 'tag', 'aria-label': `Difficulty ${L.stars} of 3` }, starsOf(L))),
     el('p', { class: 'dim' }, L.short, ' ', tipBtn(L.d)))));
 }
-/* Switching this run's pressures without starting over, to try them out. Anything switched stops counting toward
-   moving up (F.setPressures), so the last step says so when it would cost this run its chance. */
-function pressureModal() {
-  const m = $('modal'), lvl = F.level(S), cap = F.full(lvl), was = F.pressuresOf(S), pick = new Set(was);
+/* Sandbox: every building is removed and refunded, then any mix of pressures is on (F.sandbox). Two steps, like
+   starting over: the pressures, then a last look at what it means, with the save and blueprints advice. */
+function sandboxModal() {
+  const m = $('modal'), lvl = F.level(S), all = F.LEVELS.length, pick = new Set(F.pressuresOf(S));
+  let step = 'pick';
   const render = () => {
-    const flipped = F.LEVELS.map(L => L.mech).filter(id => pick.has(id) !== was.includes(id));
-    const loses = flipped.length && !S.mixed.length; // the first switch makes this run a sandbox
-    m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Switch {pressure/s}' },
-      el('h2', {}, 'Switch {pressure/s}'),
-      el('p', { class: 'dim' }, `Try {pressure/s} on this {factory} as a sandbox: prestige ${lvl} allows ${cap}. ${pick.size} of ${cap} on. A switched run can’t take you to prestige ${lvl + 1}: for that, start over with the {pressure/s} you want and buy the ${ROOMS[F.PRESTIGE.gate - 1].n} under them.`),
-      pressureCards(pick, cap, lvl, render),
-      loses && el('p', { class: 'bad' }, `This run becomes a sandbox: starting over will keep you at prestige ${lvl}.`),
-      el('div', { class: 'row' }, btn('Cancel', () => { m.hidden = true; }),
-        btn('Switch', () => {
-          if (!flipped.length) { m.hidden = true; return; }
-          if (!result(F.setPressures(S, [...pick]))) return;
-          m.hidden = true; buzz(); toast('{Pressure/s} switched'); changed(); renderPanel();
+    const body = step === 'pick' ? [
+      el('h2', {}, 'Sandbox'),
+      el('p', { class: 'dim' }, `Try any {pressure/s} on this {factory}. ${pick.size} of ${all} on.`),
+      pressureCards(pick, all, lvl, render),
+      el('div', { class: 'row' }, btn('Not yet', () => { m.hidden = true; }), btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))
+    ] : [
+      el('h2', {}, S.sandbox ? 'Switch the sandbox?' : 'Make this run a sandbox?'),
+      el('p', {}, `Every building in every {room} is removed and refunded. {Room/s}, money, {research} and {upgrade/s} stay, and {staff} go to the bench.`),
+      el('p', {}, `{Pressure/s}: ${pressureList(F.LEVELS.map(L => L.mech).filter(id => pick.has(id)))}.`),
+      el('p', { class: 'bad' }, `A sandbox earns no new {milestone/s}, and starting over from it keeps you at prestige ${lvl}. To move up, use Prestige and buy the ${ROOMS[F.PRESTIGE.gate - 1].n} in a fresh run.`),
+      bpNote(true),
+      el('div', { class: 'row' }, btn('Back', () => { step = 'pick'; render(); }),
+        btn('Yes, clear it', () => {
+          const res = F.sandbox(S, [...pick]);
+          if (!result(res)) return;
+          ui.pre = null; ui.undo = []; ui.redo = []; ui.sel = null; // the cleared floor can't be undone
+          m.hidden = true; buzz(); toast(`Sandbox: ${money(res.refund)} refunded`); changed(); openPanel('floor');
           if (F.held(S)) toCharters();
-        }, { class: loses ? 'danger' : 'primary', disabled: !flipped.length }))));
+        }, { class: 'danger' }))];
+    m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Sandbox' }, body));
     m.hidden = false;
   };
   render();
 }
 /* Before the floor is cleared: a nudge to save the layouts worth keeping as blueprints, which come along. */
-function bpNote() {
+function bpNote(stay = false) { // `stay`: this run goes on (a sandbox), so the slots don't reset
   const n = loadBps().length, cap = F.bpCap(S), next = F.bpCap(F.newState());
   const review = () => { $('modal').hidden = true; ui.jtab = 'blueprints'; openPanel('journal'); };
   return el('div', { class: 'card' },
-    el('b', {}, 'Like a layout? Save it first.'),
+    el('b', {}, 'Keep what you want first.'),
+    el('p', { class: 'dim' }, 'Download your save to come back to this {factory} later with Import save.'),
     el('p', { class: 'dim' }, `Blueprints come along (${n} of ${cap} slots used). With the Move tool, drag an area and tap Save. ` +
       'They can hold buildings you will have to unlock again: pasting leaves those out until you do.' +
-      (cap > next ? ` The next run starts with ${next} slots again: every blueprint stays and still places, but saving new ones waits until there are fewer than ${next}.` : '')),
-    el('div', { class: 'row' },
+      (cap > next && !stay ? ` The next run starts with ${next} slots again: every blueprint stays and still places, but saving new ones waits until there are fewer than ${next}.` : '')),
+    el('div', { class: 'row wrap' },
+      btn('Download save', downloadSave),
       n < cap ? btn('Save some first', () => { $('modal').hidden = true; openPanel('floor'); setTool('move'); toast('Drag an area, then tap Save'); }) : null,
       n ? btn('Review blueprints', review) : null));
 }
@@ -2861,6 +2869,9 @@ function menuBody() {
   if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })),
     ui.lang === 'zh' && el('p', { class: 'dim' }, `Chinese has these looks so far: ${andList(skinsHere().map(k => k.n))}. Switch the language to English to use the others.`));
+  if (F.canStartOver(S)) out.push(el('h3', {}, 'Prestige'),
+    el('p', { class: 'dim' }, `${countsText(F.prestigeInfo(S))} Sandbox removes every building, refunded, and lets you try any {pressure/s}, but earns no {milestone/s}.`),
+    el('div', { class: 'row' }, btn('Prestige…', () => prestigeModal(), { class: 'primary grow' }), btn('Sandbox…', sandboxModal, { class: 'grow' })));
   out.push(el('h3', {}, 'Save file'),
     (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
@@ -3328,6 +3339,7 @@ function headline(n) {
   if (n.k === 'item') return [itemIcon(n.id, 24), `New good: ${ITEMS[n.id].n}`];
   if (n.k === 'idea') return [null, `Idea: ${F.RESEARCH.find(t => t.id === n.id).n} can be researched`];
   if (n.k === 'room') return [null, '✦ Every {wall} is down and every tile is built on. A hidden {room} opens.'];
+  if (n.k === 'menu') return [null, '✦ Prestige and Sandbox are open in the Menu'];
   return [buildIcon(n.id, 24), `Your crew can tune the ${MACHINES[n.id].n} now`];
 }
 function nextNews() {

@@ -2892,22 +2892,27 @@ test('from prestige 1 a run can be given up at any time; only the Hangar with a 
   const top = F.newState(); top.prestige = 7; top.pressures = F.LEVELS.map(L => L.mech).slice(1); top.rooms = s.rooms;
   assert.strictEqual(F.full(7), F.LEVELS.length); assert(!F.counts(top)); top.pressures.push('purity'); assert(F.counts(top));
 });
-test('pressures can be switched mid-run as a sandbox, and a switched run never counts', () => {
-  assert(!F.setPressures(F.newState(), ['purity']).ok, 'not before prestige 1');
+test('a sandbox clears and refunds every building, opens any pressures, earns no milestones and never counts', () => {
+  assert(!F.sandbox(F.newState(), ['purity']).ok, 'not before starting over is open');
   const s = F.newState(); s.prestige = 2; s.pressures = ['pollution', 'rust']; hangar(s); s.smog = 3;
-  assert(F.counts(s));
-  assert(!F.setPressures(s, ['pollution', 'rust', 'wear']).ok, 'no more than the level allows');
-  assert(F.setPressures(s, ['rust', 'wear']).ok); assert.deepStrictEqual(s.pressures, ['wear', 'rust']);
-  assert.strictEqual(s.smog, 0, 'smog clears with pollution off'); assert(!F.counts(s), 'a switched run no longer counts');
-  assert(F.setPressures(s, ['pollution', 'rust']).ok); assert(!F.counts(s), 'switching back does not undo it');
-  assert.deepStrictEqual(s.mixed, ['pollution', 'wear']);
-  assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).mixed, ['pollution', 'wear'], 'kept in the save');
-  // Starting over clears it, and remembers the buildings unlocked for Build to show greyed.
+  s.staff.push(F.makeStaff(s, 4, seeded(5)));
+  assert(F.counts(s) && F.place(s, 0, at(5, 5), { t: 'seller', d: E }).ok);
+  const money = s.money, paid = s.rooms.reduce((t, cells) => t + cells.reduce((n, c) => n + (c && !F.isFixed(c) && c.t !== 'sub' && c.t !== 'exit' && !c.free ? F.refundOf(s, c) : 0), 0), 0);
+  const res = F.sandbox(s, ['purity', 'power', 'wear', 'rust', 'pollution']);
+  assert(res.ok); assert.strictEqual(res.refund, paid); assert.strictEqual(s.money, money + paid);
+  assert.deepStrictEqual(s.pressures, ['purity', 'pollution', 'power', 'wear', 'rust'], 'more than the level allows');
+  assert(s.sandbox && !F.counts(s), 'a sandbox never counts'); assert.strictEqual(s.smog, 0);
+  assert(s.rooms.every(cells => cells.every(c => !c || F.isFixed(c) || c.paid === 0)), 'only free pieces (demo lines, coal) are left');
+  assert.strictEqual(s.rooms.length, 5, 'rooms stay'); assert.strictEqual(s.staff.length, 1, 'staff stay');
+  s.earned = 1e12; assert(!F.discover(s).some(n => n.k === 'mile'), 'no milestones in a sandbox');
+  assert(F.revive(JSON.parse(JSON.stringify(s))).sandbox, 'kept in the save');
+  // Starting over from a sandbox stays at the level and remembers the buildings unlocked, for Build to show greyed.
   s.research.shaping = true;
   const n = F.prestige(s, ['pollution', 'rust'], 1).state;
-  assert(!n.legacy.runs[0].counted && n.prestige === 2); assert.deepStrictEqual(n.mixed, []);
+  assert(!n.legacy.runs[0].counted && n.prestige === 2 && !n.sandbox);
   assert(n.legacy.builds.includes('press') && !F.unlocked(n, 'press'));
   assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(n))).legacy.builds, n.legacy.builds);
+  hangar(n); assert(F.discover(n).some(x => x.k === 'menu'), 'the Hangar announces Prestige and Sandbox');
 });
 test('a save from before pressures keeps exactly the mechanics it had', () => {
   const from = (prestige, always) => { const o = JSON.parse(JSON.stringify(F.newState())); delete o.pressures; o.prestige = prestige; if (always) o.always = always; if (prestige === undefined) delete o.prestige; return F.revive(o); };

@@ -1198,7 +1198,7 @@ function newState() {
     lost: { rust: 0, brown: 0, trip: 0 }, // what rust has cost sales ($), the floor's output lost to brownouts (seconds of full output), and machine-seconds lost to trips
     charter: null, // the charter in force, its clock and the offer, with Charters on (see charters)
     pressures: null, // the pressures (mechanics, see LEVELS) this run plays under, chosen at its start; null: all its level allows (the dev build's level switch)
-    mixed: [], // pressures switched on or off during the run (see setPressures): they don't count toward moving up
+    sandbox: false, // the run became a sandbox (see sandbox): it earns no milestones and never counts
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
     chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
     skinBuys: 0, // looks bought this run, which sets the next one's price (see skinCost)
@@ -1433,9 +1433,9 @@ const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => ce
 // Once the Hangar is bought, a factory may start over. Each level runs purchasers, machines and belts 20% of a first
 // run's speed faster, up to 3x at level 10 (ratios stay as they were, and away pay and warp follow because they measure
 // the floor; past 3x goods would start skipping belt tiles). The five mechanics in LEVELS are "pressures" on screen:
-// prestige N lets a run switch on up to full(N) of them, any mix, chosen at the start. They can be switched during the
-// run as a sandbox (setPressures), but a switched run never counts: a run that owns the Hangar with full(N) on, never
-// switched, counts, and starting over from it goes to N+1. Any other start over (from prestige 1,
+// prestige N lets a run switch on up to full(N) of them, any mix, chosen at the start. Once starting over is open, a
+// run can become a sandbox instead (see sandbox): any pressures, no milestones, and it never counts. A run that owns
+// the Hangar with full(N) on, and isn't a sandbox, counts: starting over from it goes to N+1. Any other start over (from prestige 1,
 // any time) stays at N. Each fresh start brings seed money and RP (`seedOf`) and keeps every member of staff and the
 // seats bought. Research, milestones and buildings with a `mech` exist only in runs with that pressure on, and a
 // pressure's rules in the simulation ask mech(s, id) before they apply.
@@ -1457,7 +1457,7 @@ const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milest
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate; // the Hangar is owned
-const counts = s => canPrestige(s) && !s.mixed.length && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
+const counts = s => canPrestige(s) && !s.sandbox && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
 const canStartOver = s => level(s) >= 1 || canPrestige(s); // from prestige 1, giving up is allowed at any time
 /* Skins (words.js). A new factory picks one of the first skins (`first`) for free, and owns it. Any other look is
    bought once, for money, more each time in a run (SKIN_COST), and is owned for good (legacy.looks): switching
@@ -1527,23 +1527,27 @@ function setLevel(s, n, fresh = false, now = 0) {
     sow(next); demo(next);
     return { ok: true, state: next };
   }
-  s.prestige = n; s.pressures = MECHS.slice(0, full(n)); s.mixed = [];
+  s.prestige = n; s.pressures = MECHS.slice(0, full(n)); s.sandbox = false;
   if (!mech(s, 'pollution')) s.smog = 0;
   return { ok: true, state: s, refit: fitRoster(s) }; // staff from a higher level lose what isn't in play
 }
-/* Switch this run's pressures without starting over, up to what its level allows: a sandbox. A switched run (`mixed`
-   names what was switched) never counts, so moving up always takes a fresh run from the Garage under the pressures. Smog clears with pollution off; Charters waits for its first pick (charterOf); demo lines wait for a fresh
-   start, since they would land on the floor; a free coal purchaser comes with pollution or power, as at a start. */
-function setPressures(s, pressures) {
-  if (level(s) < 1) return no('{Pressure/s} open at prestige 1');
+/* Make this run a sandbox, or switch a sandbox's pressures: every building in every room is removed and refunded
+   (staff go to the bench), then any mix of pressures is on, whatever the level. Rooms, money, research and upgrades
+   stay. A sandbox earns no milestones and never counts, so moving up takes a fresh run from the Garage. On the
+   cleared floor the demo line of each pressure new to the player is laid, and a free coal purchaser comes with
+   pollution or power, as at a start. Smog clears; Charters waits for its first pick. Returns the refund. */
+function sandbox(s, pressures) {
+  if (!canStartOver(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
   if (!Array.isArray(pressures) || pressures.some(id => !MECHS.includes(id))) return no('No such {pressure}');
-  const list = MECHS.filter(id => pressures.includes(id)), was = pressuresOf(s);
-  if (list.length > full(level(s))) return no(`Prestige ${level(s)} allows ${full(level(s))} {pressure/s}`);
-  s.mixed = MECHS.filter(id => s.mixed.includes(id) || list.includes(id) !== was.includes(id));
-  s.pressures = list;
-  if (!mech(s, 'pollution')) s.smog = 0;
-  if (!oreList(s).includes('coal') && !s.rooms.some(r => r.some(c => c && c.free === 1))) coalStart(s);
-  return { ok: true, refit: fitRoster(s) };
+  const was = s.money;
+  s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
+    if (!cells[i] || isFixed(cells[i])) return;
+    if (keptFree(s, cells[anchorOf(cells, i)])) cells[i] = null; // the free coal purchaser: nothing to refund
+    else remove(s, r, i);
+  }));
+  s.sandbox = true; s.pressures = MECHS.filter(id => pressures.includes(id)); s.smog = 0;
+  demo(s); coalStart(s); fitRoster(s);
+  return { ok: true, refund: s.money - was };
 }
 function prestige(s, pressures = [], now = 0, force = false) {
   if (!force && !canStartOver(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
@@ -1574,8 +1578,9 @@ function prestige(s, pressures = [], now = 0, force = false) {
 function discover(s) {
   const news = [];
   if (hiddenReady(s)) { s.rooms.push(emptyRoom(BUYABLE)); news.push({ k: 'room', id: 'hidden' }); }
-  for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
+  if (!s.sandbox) for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
   const tell = (k, id) => { if (!s.told[k + ':' + id]) { s.told[k + ':' + id] = 1; news.push({ k, id }); } };
+  if (canPrestige(s)) tell('menu', 'prestige'); // the Hangar: Prestige and Sandbox wait in the Menu
   for (const it in ITEMS) if (seen(s, it)) tell('item', it);
   for (const t of RESEARCH) if (ideaState(s, t) === 'open') tell('idea', t.id);
   for (const t in MACHINES) if (tuneOpen(s, t)) tell('tune', t);
@@ -3696,7 +3701,7 @@ function revive(raw) {
   const always = Array.isArray(raw.always) ? raw.always : raw.prestige === undefined ? ['purity'] : [];
   s.pressures = MECHS.filter(id => Array.isArray(raw.pressures) ? raw.pressures.includes(id) : MECHS.slice(0, full(s.prestige)).includes(id) || always.includes(id));
   delete s.always;
-  s.mixed = MECHS.filter(id => Array.isArray(raw.mixed) && raw.mixed.includes(id));
+  s.sandbox = raw.sandbox === true;
   if (!Number.isFinite(s.smog)) s.smog = 0;
   // Build info (see snap in ui.js): for bug reports only, so a damaged one is dropped, never a reason to refuse a save.
   const bi = o => o && typeof o.v === 'string' && typeof o.commit === 'string' ? { v: o.v.slice(0, 24), commit: o.commit.slice(0, 24) } : null;
@@ -3880,7 +3885,7 @@ const api = {
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
-  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, setPressures, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
+  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, sandbox, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
