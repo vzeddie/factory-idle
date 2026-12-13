@@ -163,6 +163,27 @@ const ROOMS = [
 ];
 const BUYABLE = ROOMS.filter(def => !def.hidden).length; // the rooms that can be bought: the hidden one comes last
 ROOMS[5].outdoor = ROOMS[7].outdoor = true; // open air: it clears smog faster (see SMOG)
+/* Plots: once the Hangar is owned, an open rectangle the size of any room already owned, three of each a run (see
+   buyPlot). A plot costs `tile` a tile or `premium` times its room, whichever is more, so an open copy of the newest room
+   always costs more than the room itself; each one bought of a size doubles the next. They come after the hidden room
+   in ROOMS, so s.rooms holds [] for a room or plot not owned below the last one that is. */
+const PLOT = { slots: 3, tile: 8e7, premium: 1.5, step: 2, after: ROOMS.findIndex(def => def.id === 'hangar') };
+const PLOT0 = ROOMS.length;
+const sig2 = n => { const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
+for (let k = 0; k < BUYABLE; k++) for (let j = 0; j < PLOT.slots; j++) {
+  const base = ROOMS[k], cost = sig2(Math.max(PLOT.tile * base.w * base.h, PLOT.premium * base.cost)) * Math.pow(PLOT.step, j);
+  const def = { id: base.id + '_plot' + (j + 1), cost, plan: Array(base.h).fill('.'.repeat(base.w)), w: base.w, h: base.h, outdoor: base.outdoor, plot: k, slot: j };
+  ROOMS.push(Object.defineProperty(def, 'n', { get: () => base.n + ' ' + ['I', 'II', 'III'][j] })); // the base room's name in the skin and language in use
+}
+const isPlot = r => !!ROOMS[r] && ROOMS[r].plot !== undefined;
+// Real rooms bought, the Garage included: they fill s.rooms from the start, in order.
+const roomCount = s => { let n = 0; while (n < BUYABLE && s.rooms[n] && s.rooms[n].length) n++; return n; };
+const plotsOpen = s => roomCount(s) > PLOT.after;
+// The plot of size k for sale next (its index in ROOMS), or -1 when all three are bought or the size isn't owned yet.
+const nextPlot = (s, k) => { if (!plotsOpen(s) || k >= roomCount(s)) return -1; for (let j = 0; j < PLOT.slots; j++) { const r = PLOT0 + k * PLOT.slots + j; if (!(s.rooms[r] && s.rooms[r].length)) return r; } return -1; };
+// Lifts join next-door rooms, and a plot to any room or plot.
+const nextDoor = (a, b) => a !== b && (Math.abs(a - b) === 1 || isPlot(a) || isPlot(b));
+const roomName = (s, r) => (s.names && s.names[r]) || ROOMS[r].n;
 const nb = (r, i, d) => {
   const w = ROOMS[r].w, x = (i % w) + DX[d], y = ((i / w) | 0) + DY[d];
   return x < 0 || y < 0 || x >= w || y >= ROOMS[r].h ? -1 : y * w + x;
@@ -979,7 +1000,7 @@ function makeStaff(state, rar, rng) {
     pool.splice(pool.indexOf(p), 1);
     const perk = { k: p[0], t: p[1] };
     if (namedRoomSpeed(perk)) {
-      perk.room = Math.floor(rng() * state.rooms.length);
+      perk.room = Math.floor(rng() * roomCount(state));
       const scale = Math.sqrt(floorTiles(0) / floorTiles(perk.room));
       perk.m = Math.max(0.02, Math.min(0.10, Math.round((5 + rng() * 5) * breadth * scale) / 100));
     } else perk.m = wholeReach(p[0], strength(p[2], boost * breadth * (p[1] === 'room' ? 1 : focus)));
@@ -1051,7 +1072,7 @@ function wageWeight(a, s = null) { // `s`: the run, whose dormant perks cost not
   return Math.max(WAGE.base / 2, WAGE.base + a.perks.reduce((t, p) => t + (s && dormant(s, p) ? 0 : perkPay(p)), 0) - cut)
     * (1 + (staffReach(a) - 1) / 4) * (f && f.k === 'wage' ? 1 + f.m : 1);
 }
-const wageRate = s => WAGE.rate * Math.pow(Math.min(1, s.rooms.length / BUYABLE), 2); // a point of weight's share
+const wageRate = s => WAGE.rate * Math.pow(roomCount(s) / BUYABLE, 2); // a point of weight's share
 /* The share of every sale one member of staff takes: on the floor, or benched. */
 const wageOf = (s, a, bench = false) => { const w = wageWeight(a, s) * wageRate(s) * (bench ? WAGE.bench : 1) * (1 - charterSum(s, 'wage')); return w < WAGE.min ? 0 : w; };
 function onFloor(s) {
@@ -1296,6 +1317,7 @@ function newState() {
     lastSeen: 0,
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
     open: [], // per room, the partition tiles blasted away
+    names: {}, // plots the player renamed, by room index (see renamePlot)
     seats: 0, // bench seats bought beyond the first three
     smartOpt: 1, // set once splitters' smart routing became opt-in: a save without it has every splitter smart
     tut: 0, // tutorial steps seen; a new run starts at the first
@@ -1368,7 +1390,7 @@ const reqs = (s, t) => t.req.flatMap(q => live(s, byId(q)) ? [q] : reqs(s, byId(
 function ideaState(s, t) {
   if (!live(s, t)) return 'hidden'; // belongs to a prestige mechanic this run doesn't have
   if (s.research[t.id]) return 'done';
-  if (t.room !== undefined && s.rooms.length <= t.room) return 'hidden';
+  if (t.room !== undefined && roomCount(s) <= t.room) return 'hidden';
   const ready = reqs(s, t).every(q => s.research[q]), known = clueMet(s, t);
   return known ? (ready ? 'open' : 'known') : ready ? 'clue' : 'hidden';
 }
@@ -1433,7 +1455,7 @@ const Mi = (id, unit, progress, show, gives) => {
 };
 const after = id => s => !!s.mile[id];
 // Next-door pairs of rooms you can buy joined by at least one lift, for Full chain.
-const chained = s => new Set(s.rooms.flatMap((cells, r) => cells.filter(c => c && c.t === 'lift').map(c => Math.min(r, c.to))).filter(r => r < BUYABLE - 1)).size;
+const chained = s => new Set(s.rooms.flatMap((cells, r) => cells.filter(c => c && c.t === 'lift' && Math.abs(c.to - r) === 1).map(c => Math.min(r, c.to))).filter(r => r < BUYABLE - 1)).size;
 // The look a save shows: a one-look (bare) build shows its first look whatever the save says.
 const shownSkin = s => Words.SKINS.some(k => k.id === s.skin) ? s.skin : Words.SKINS[0].id;
 // Red Lining: seconds in a row the floor has drawn 95-100% of the power supplied, with no trip (see the tick and tripOne).
@@ -1444,10 +1466,10 @@ const MILESTONES = [
   Mi('curious', '', s => [total(s.study), 40], after('black'), { up: 'labs' }),
   Mi('payroll', '$', s => [s.earned, 2000], after('black'), { feature: 'staff' }),
   Mi('line', '', s => [goodsMade(s), 1000], after('black'), { up: 'mach' }),
-  Mi('elbow', '', s => [s.rooms.length, 2], s => roomShown(s) || s.rooms.length > 1, { feature: 'away' }),
-  Mi('portals', '', s => [Math.min(1, owned(s, 'lift')), 1], s => s.rooms.length > 1, { feature: 'liftsale' }),
+  Mi('elbow', '', s => [Math.min(roomCount(s), 2), 2], s => roomShown(s) || roomCount(s) > 1, { feature: 'away' }),
+  Mi('portals', '', s => [Math.min(1, owned(s, 'lift')), 1], s => roomCount(s) > 1, { feature: 'liftsale' }),
   // One for each room bought after the Annex (Elbow room is the Annex's), shown once the room before it is owned.
-  ...ROOMS.slice(2, BUYABLE).map((def, k) => Mi('room_' + def.id, '', s => [s.rooms.length > k + 2 ? 1 : 0, 1], s => s.rooms.length >= k + 2, { bonus: { speed: 0.02 } })),
+  ...ROOMS.slice(2, BUYABLE).map((def, k) => Mi('room_' + def.id, '', s => [roomCount(s) > k + 2 ? 1 : 0, 1], s => roomCount(s) >= k + 2, { bonus: { speed: 0.02 } })),
   Object.assign(Mi('fine', '%', s => [s.best, 55], after('black'), { bonus: { value: 0.05 } }), { mech: 'purity' }),
   Mi('clock', '%', s => [roomLoad(s, 8), 90], after('line'), { bonus: { speed: 0.05 } }),
   Mi('scholar', '', s => [researched(s), 6], after('curious'), { bonus: { rp: 0.1 } }),
@@ -1457,7 +1479,7 @@ const MILESTONES = [
   Mi('star', '', s => [s.staff.some(a => a.rar === RARITY.length - 1) ? 1 : 0, 1], after('payroll'), { bonus: { rp: 0.1 } }),
   Mi('waste', '', s => [(s.runs.recycler || 0) + (s.runs.crusher || 0), 300], 'recycling', { bonus: { speed: 0.05 } }),
   ...ROOMS.slice(0, BUYABLE).map((def, r) => Mi('flawless_' + def.id, 's', s => [Math.min(FLAWLESS.hold, Math.floor(s.flow[r] || 0)), FLAWLESS.hold],
-    s => s.rooms.length > r && !!s.mile.clock, { bonus: { speed: 0.02 } })),
+    s => roomCount(s) > r && !!s.mile.clock, { bonus: { speed: 0.02 } })),
   Mi('professor', '', s => [researched(s), 15], after('scholar'), { bonus: { rp: 0.15 } }),
   Mi('tycoon', '$', s => [s.earned, 1e6], after('trader'), { bonus: { value: 0.1 } }),
   Mi('automaton', '', s => [s.made.robot || 0, 1], 'robotics', { bonus: { speed: 0.05 } }),
@@ -1475,10 +1497,10 @@ const MILESTONES = [
   Mi('virtuoso', '', s => [tunedTo(s, TUNE.max), kindsOf(s).length], after('clockmaker'), { bonus: { value: 0.2 } }),
   Mi('grandmaster', '', s => [tunedTo(s, TUNE.max + TUNE.fine), kindsOf(s).length], 'finetune', { bonus: { speed: 0.15 } }),
   Mi('dreamteam', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
-  Mi('estate', '', s => [Math.min(s.rooms.length, BUYABLE), BUYABLE], s => s.rooms.length >= 5, { bonus: { speed: 0.1 } }),
+  Mi('estate', '', s => [roomCount(s), BUYABLE], s => roomCount(s) >= 5, { bonus: { speed: 0.1 } }),
   Mi('fullchain', '', s => [chained(s), BUYABLE - 1], after('estate'), { bonus: { value: 0.02 } }),
   // One for each look in this build: own the Foundry (the fourth room) while using it. Nothing but the honour.
-  ...Words.SKINS.map(k => Mi('look_' + k.id, '', s => [s.rooms.length >= 4 && shownSkin(s) === k.id ? 1 : 0, 1], s => s.rooms.length >= 4 && skinOpen(s, k.id), {})),
+  ...Words.SKINS.map(k => Mi('look_' + k.id, '', s => [roomCount(s) >= 4 && shownSkin(s) === k.id ? 1 : 0, 1], s => roomCount(s) >= 4 && skinOpen(s, k.id), {})),
   Mi('openplan', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
   Mi('walltowall', '', s => [filled(s), FLOOR_TILES], after('estate'), { bonus: { value: 0.05 } }),
   Mi('nightowl', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
@@ -1504,7 +1526,7 @@ const MILESTONES = [
   // Power.
   Object.assign(Mi('lightson', '', s => [powerOK(s) ? Math.min(20, owned(s, isMachine)) : 0, 20], after('line'), { bonus: { value: 0.02 } }), { mech: 'power' }),
   Object.assign(Mi('sunny', '', s => [owned(s, 'solar'), 40], 'solar', { bonus: { speed: 0.01 } }), { mech: 'power' }),
-  Object.assign(Mi('redline', 's', s => [Math.min(REDLINE.hold, Math.floor(s.red || 0)), REDLINE.hold], s => s.rooms.length >= 3, { bonus: { mains: REDLINE.mains } }), { mech: 'power' }),
+  Object.assign(Mi('redline', 's', s => [Math.min(REDLINE.hold, Math.floor(s.red || 0)), REDLINE.hold], s => roomCount(s) >= 3, { bonus: { mains: REDLINE.mains } }), { mech: 'power' }),
   Object.assign(Mi('surplus', '', s => [supplied(s) >= 2 * s.pw.use && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('lightson'), { bonus: { speed: 0.02 } }), { mech: 'power' }),
   // Rust.
   Object.assign(Mi('spotless', '', s => [s.runs.fresh || 0, 1e4], after('black'), { bonus: { value: 0.05 } }), { mech: 'rust' }),
@@ -1516,7 +1538,7 @@ const MILESTONES = [
   // Vents.
   Object.assign(Mi('fullsteam', 's', s => [Math.min(VENT.hold, Math.floor(s.puff || 0)), VENT.hold], after('line'), { bonus: { steam: 0.1 } }), { mech: 'vents' }),
   Object.assign(Mi('shortruns', '', s => [s.rooms.some((_, r) => { const st = steamOf(s, r); return st.on.size >= 6 && steamFull(st) && st.nets.reduce((n, x) => n + x.pipes, 0) < 6; }) ? 1 : 0, 1], after('line'), { bonus: { speed: 0.03 } }), { mech: 'vents' }),
-  Object.assign(Mi('onemain', '', s => [s.rooms.some((cells, r) => { const st = steamOf(s, r), k = cells.map((c, i) => isVent(c) ? st.net[i] : -1).filter(k => k >= 0); return k.length >= 3 && k.every(x => x === k[0]); }) ? 1 : 0, 1], s => s.rooms.length >= 2, { bonus: { leak: 0.1 } }), { mech: 'vents' }),
+  Object.assign(Mi('onemain', '', s => [s.rooms.some((cells, r) => cells.length && (() => { const st = steamOf(s, r), k = cells.map((c, i) => isVent(c) ? st.net[i] : -1).filter(k => k >= 0); return k.length >= 3 && k.every(x => x === k[0]); })()) ? 1 : 0, 1], s => roomCount(s) >= 2, { bonus: { leak: 0.1 } }), { mech: 'vents' }),
   Object.assign(Mi('netzero', '', s => [s.smog <= 0.01 && owned(s, isMachine) >= 40 ? 1 : 0, 1], after('blueskies'), { bonus: { speed: 0.02 } }), { mech: 'pollution' }),
 ];
 const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s));
@@ -1539,7 +1561,7 @@ function completion(s) {
     [Words.word('part', 'research'), researched(s), ideas(s).length],
     [Words.word('part', 'miles'), counted.filter(m => s.mile[m.id]).length, counted.length],
     [Words.word('part', 'goods'), goodsSeen(s), Object.keys(ITEMS).length],
-    [Words.word('part', 'rooms'), Math.min(s.rooms.length, BUYABLE), BUYABLE], // the hidden room is a secret: it never counts
+    [Words.word('part', 'rooms'), roomCount(s), BUYABLE], // the hidden room is a secret: it never counts
     [Words.word('part', 'walls'), blasted(s), PARTITIONS],
     [Words.word('part', 'ups'), upLevels(s), upMax(s)],
     [Words.word('part', 'tuning'), kindsOf(s).reduce((n, t) => n + Math.min(cap, s.tune[t] || 0), 0), kinds * cap],
@@ -1552,10 +1574,10 @@ function completion(s) {
 }
 const upOpen = (s, id) => RESEARCH.some(t => s.research[t.id] && t.ups.includes(id) && live(s, t)) || MILESTONES.some(m => s.mile[m.id] && m.gives.up === id);
 // The next room shows up for sale once the factory has earned a quarter of its price. The hidden room is never for sale.
-const roomShown = s => s.rooms.length < BUYABLE && s.earned >= roomCost(s, s.rooms.length) / 4;
+const roomShown = s => roomCount(s) < BUYABLE && s.earned >= roomCost(s, roomCount(s)) / 4;
 /* The hidden room opens once every wall is blasted and every tile of every other room is built on: nothing left
-   free, nothing left to blast. Belts, staff and the other parts of big buildings all count as built on. */
-const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => cells.every(c => c && c.t !== 'partition'));
+   free, nothing left to blast. Belts, staff and the other parts of big buildings all count as built on. Plots don't count. */
+const hiddenReady = s => roomCount(s) === BUYABLE && !(s.rooms[BUYABLE] && s.rooms[BUYABLE].length) && s.rooms.slice(0, BUYABLE).every(cells => cells.every(c => c && c.t !== 'partition'));
 
 /* ---------- prestige ---------- */
 // Once the Hangar is bought, a factory may start over. Each level runs purchasers, machines and belts 20% of a first
@@ -1586,7 +1608,7 @@ const mech = (s, id) => pressuresOf(s).includes(id);
 const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milestone or building exist in this run?
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
-const canPrestige = s => s.rooms.length >= PRESTIGE.gate; // the Hangar is owned
+const canPrestige = s => roomCount(s) >= PRESTIGE.gate; // the Hangar is owned
 const counts = s => canPrestige(s) && !s.sandbox && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
 const canStartOver = s => level(s) >= 1 || canPrestige(s); // from prestige 1, giving up is allowed at any time
 /* Skins (words.js). A new factory picks one of the first skins (`first`) for free, and owns it. Any other look is
@@ -1708,7 +1730,7 @@ function prestige(s, pressures = [], now = 0, force = false) {
    {k: 'mile'|'item'|'idea'|'tune'|'room', id}. */
 function discover(s) {
   const news = [];
-  if (hiddenReady(s)) { s.rooms.push(emptyRoom(BUYABLE)); placeAllVents(s); news.push({ k: 'room', id: 'hidden' }); }
+  if (hiddenReady(s)) { s.rooms[BUYABLE] = emptyRoom(BUYABLE); placeAllVents(s); news.push({ k: 'room', id: 'hidden' }); }
   if (!s.sandbox) for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
   const tell = (k, id) => { if (!s.told[k + ':' + id]) { s.told[k + ':' + id] = 1; news.push({ k, id }); } };
   if (canPrestige(s)) tell('menu', 'prestige'); // the Hangar: Prestige and Sandbox wait in the Menu
@@ -1724,7 +1746,7 @@ function unlocked(s, t) {
   if (own(BUILD, t) && BUILD[t].mech && !mech(s, BUILD[t].mech)) return false;
   if (['belt', 'buyer', 'smelter', 'seller', 'scrub1', 'gen1', 'depot', 'pipe'].includes(t)) return true; // scrub1 only with pollution, gen1 with power, depot with wear and pipe with vents, checked above
   if (t === 'lab') return feature(s, 'labs');
-  if (t === 'lift') return s.rooms.length > 1;
+  if (t === 'lift') return roomCount(s) > 1;
   return has(s, 'machines', t);
 }
 const oreList = s => Object.keys(BUY_COST).filter(o => o === 'iron_ore' || has(s, 'ores', o));
@@ -1738,7 +1760,7 @@ const cacheBasePrice = (s, t, r, extra = 0) => BUILD[t].cost * 1.25 ** (extra + 
 /* Lifts join next-door rooms and cost 2% of the dearer one; routing, power, pollution and wear pieces double in price with every room further on. */
 const BY_ROOM = ['split', 'sorter', 'bridge', 'fixer', 'pipe', 'booster', 'solar', 'gen1', 'generator', 'gen3', 'rebooter', 'scrub1', 'scrubber', 'scrub3', 'depot'];
 const liftCost = (r, to) => Math.round(0.02 * Math.max(ROOMS[r].cost, ROOMS[to].cost));
-const roomPrice = (t, r) => BY_ROOM.includes(t) ? BUILD[t].cost * Math.pow(2, r) : BUILD[t].cost;
+const roomPrice = (t, r) => BY_ROOM.includes(t) ? BUILD[t].cost * Math.pow(2, isPlot(r) ? Math.max(ROOMS[r].plot, PLOT.after) : r) : BUILD[t].cost; // a plot prices like its room, the Hangar at least
 // The lift sale (Now you're thinking with portals!): a cent off every lift, while the setting is on.
 const onSale = s => feature(s, 'liftsale') && s.sale !== false;
 const sale = (s, t) => t === 'lift' && onSale(s) ? 0.01 : 0;
@@ -1830,7 +1852,7 @@ function place(s, r, i, spec) {
   if (t === 'sorter' && !((spec.mode || s.pick.sort) === 'purity' && puritySort(s))) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // by good, unless Assaying and asked for purity
   if (t === 'lift') {
     const to = spec.to;
-    if (Math.abs(to - r) !== 1 || !s.rooms[to]) return no('{Build:lift/s} only join next-door {room/s}');
+    if (!int(to, ROOMS.length - 1) || !nextDoor(r, to) || !(s.rooms[to] && s.rooms[to].length)) return no('{Build:lift/s} only join next-door {room/s}, or a {plot} to any');
     const at = spec.at === undefined ? nearestFree(s, to, r, i) : spec.at;
     if (at < 0 || at >= s.rooms[to].length || s.rooms[to][at]) return no('No free tile there');
     Object.assign(extra, { to, at });
@@ -2092,7 +2114,7 @@ function move(s, r, i, r2, i2) {
   if (s.rooms[r2][i2]) return no('That tile is taken');
   if (r2 !== r && (c.t === 'lift' || c.t === 'exit' || BY_ROOM.includes(c.t))) { // another room, another price: settle the difference
     const pair = c.t === 'lift' ? [r2, c.to] : c.t === 'exit' ? [c.from, r2] : null, owner = c.t === 'exit' ? s.rooms[c.from][c.at] : c;
-    if (pair && Math.abs(pair[0] - pair[1]) !== 1) return no('{Build:lift/s} only join next-door {room/s}');
+    if (pair && !nextDoor(...pair)) return no('{Build:lift/s} only join next-door {room/s}, or a {plot} to any');
     const now = pair ? liftCost(...pair) - sale(s, 'lift') : roomPrice(c.t, r2), due = now - refundOf(s, owner);
     if (s.money < due) return no('Need ' + Words.cash(due));
     pay(s, due, 'build'); owner.paid = now;
@@ -2349,18 +2371,36 @@ function undoEdit(s, edit) {
   return { ok: true };
 }
 function buyRoom(s) {
-  const k = s.rooms.length, def = ROOMS[k];
+  const k = roomCount(s), def = ROOMS[k];
   if (!def || def.hidden) return no('You own every {room}');
   const cost = roomCost(s, k);
   if (s.money < cost) return no('Need ' + Words.cash(cost));
-  pay(s, cost, 'rooms'); s.rooms.push(emptyRoom(k, s.open[k])); placeVents(s, k);
+  pay(s, cost, 'rooms'); s.rooms[k] = emptyRoom(k, s.open[k]); placeVents(s, k);
+  return { ok: true, r: k };
+}
+/* Buy the next plot the size of room k. */
+function buyPlot(s, k) {
+  const r = nextPlot(s, k);
+  if (r < 0) return no(plotsOpen(s) && k < roomCount(s) ? 'All ' + PLOT.slots + ' bought this run' : 'Not for sale');
+  const cost = roomCost(s, r);
+  if (s.money < cost) return no('Need ' + Words.cash(cost));
+  pay(s, cost, 'rooms');
+  while (s.rooms.length < r) s.rooms.push([]);
+  s.rooms[r] = emptyRoom(r); placeVents(s, r);
+  return { ok: true, r };
+}
+/* A plot's own name; an empty one goes back to the default (Garage I and so on). */
+function renamePlot(s, r, name) {
+  if (!isPlot(r) || !(s.rooms[r] && s.rooms[r].length)) return no('Only a {plot} you own can be renamed');
+  name = String(name || '').replace(/[{}]/g, '').trim().slice(0, 24); // braces are word tokens on screen
+  if (name && name !== ROOMS[r].n) s.names[r] = name; else delete s.names[r];
   return { ok: true };
 }
 function buyResearch(s, id) {
   const t = RESEARCH.find(x => x.id === id);
   if (!t || !live(s, t)) return no('Nobody here knows of that idea');
   if (s.research[id]) return no('Already done');
-  if (t.room !== undefined && s.rooms.length <= t.room) return no('Open ' + ROOMS[t.room].n + ' first');
+  if (t.room !== undefined && roomCount(s) <= t.room) return no('Open ' + ROOMS[t.room].n + ' first');
   if (!reqs(s, t).every(q => s.research[q])) return no('{Learn} the earlier steps first');
   if (!clueMet(s, t)) return no('Nobody has had that idea yet');
   const cost = ideaCost(s, t);
@@ -2516,7 +2556,7 @@ const AIR = ROOMS.map((_, r) => emptyRoom(r).filter(c => !c).length); // each ro
 const roomsOf = s => computeMods(s).room;
 function clearing(s, B = bonuses(s), R = roomsOf(s)) {
   let n = 0;
-  for (let r = 0; r < s.rooms.length; r++) n += (AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (ROOMS[r].outdoor ? SMOG.outdoor : 1) * (1 + (R && R[r] ? R[r].air : 0));
+  for (let r = 0; r < s.rooms.length; r++) if (s.rooms[r].length) n += (AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (ROOMS[r].outdoor ? SMOG.outdoor : 1) * (1 + (R && R[r] ? R[r].air : 0));
   return n * SMOG.air * (1 + B.air);
 }
 /* The share of every sale the levy takes, for smog made and cleared a second. */
@@ -2673,7 +2713,7 @@ const bondOf = (s, t) => PLANTS[t].bond * Math.max(0, 1 + charterSum(s, 'bond'))
 const plantKw = (s, t, n) => PLANTS[t].kw * (1 + n * bondOf(s, t));
 function mains(s, R = roomsOf(s)) { // a Grid boss on staff raises their room's
   let n = 0;
-  for (let r = 0; r < s.rooms.length; r++) n += (AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (1 + (R && R[r] ? R[r].mains : 0));
+  for (let r = 0; r < s.rooms.length; r++) if (s.rooms[r].length) n += (AIR[r] + (s.open[r] ? s.open[r].length : 0)) * (1 + (R && R[r] ? R[r].mains : 0));
   return n * POWER.mains * (1 + (s.mile.redline ? REDLINE.mains : 0)); // Red Lining's bonus, read here rather than through bonuses(), which is slow for every tick
 }
 /* What a building draws (kW) while it works, before research. */
@@ -2735,7 +2775,7 @@ const ventsFor = r => Math.max(VENT.min, Math.round(AIR[r] / VENT.per));
 /* Put room r's vents where they fall, on free floor only, in a run with vents on, up to its number. Returns how many. */
 function placeVents(s, r) {
   const cells = s.rooms[r], W = ROOMS[r].w, H = ROOMS[r].h;
-  if (!mech(s, 'vents') || !cells) return 0;
+  if (!mech(s, 'vents') || !cells || !cells.length) return 0; // [] holds the place of a room not owned
   const ok = i => {
     const x = i % W, y = (i / W) | 0;
     if (cells[i] || x < 2 || y < 2 || x > W - 3 || y > H - 3) return false;
@@ -2894,7 +2934,7 @@ for (const t in MACHINES) { const out = MACHINES[t].out; if (out && !MADE[out] &
 const groupsOpen = s => GROUPS.map(g => g[0]).filter(g => Object.keys(MACHINES).some(t => MACHINES[t].group === g && unlocked(s, t)));
 const goodsOpen = s => Object.keys(MADE).filter(it => seen(s, it));
 const madeOpen = s => [...new Set(goodsOpen(s).map(it => MADE[it]))];
-const roomsOpen = s => s.rooms.length > 1 ? s.rooms.map((_, r) => 'room:' + r) : []; // one room is the whole factory
+const roomsOpen = s => roomCount(s) > 1 ? s.rooms.slice(0, PLOT0).flatMap((cells, r) => cells.length ? ['room:' + r] : []) : []; // one room is the whole factory; charters never name a plot
 const labsOpen = s => feature(s, 'labs');
 const jobKey = a => a.perks.length ? a.perks[0].k + ':' + a.perks[0].t : null; // a staffer is named for their first perk
 const staffSlices = s => {
@@ -2917,7 +2957,7 @@ const CLAUSES = [
   ['rp', 'one', s => labsOpen(s) ? goodsOpen(s).map(it => 'good:' + it) : []],
   ['belt', 'all', () => ['belt']],
   ['cost', 'all', () => ['build'], true],
-  ['cost', 'all', s => s.rooms.length < BUYABLE ? ['room'] : []],
+  ['cost', 'all', s => roomCount(s) < BUYABLE ? ['room'] : []],
   ['cost', 'all', s => labsOpen(s) ? ['research'] : []],
   ['wage', 'all', s => s.staff.length ? ['staff'] : []],
   ['wait', 'all', s => feature(s, 'staff') ? ['hire'] : []],
@@ -2950,7 +2990,7 @@ function charterShape(rooms) { // n clauses, base size, progress p (0 in the Gar
   return { n: Math.min(CHARTER.most, 2 * rooms), base: Math.min(CHARTER.top, CHARTER.base + CHARTER.grow * (rooms - 1)), p, lean: 2 - p };
 }
 function rollCharter(s, rng = () => random(s)) {
-  const { n, base, p, lean } = charterShape(s.rooms.length);
+  const { n, base, p, lean } = charterShape(roomCount(s));
   const boons = Math.max(1, Math.min(n - 1, Math.round(n / 2) + (n > 2 ? Math.floor(rng() * 3) - 1 : 0))), bad = n - boons;
   const used = new Set(), out = [];
   for (let j = 0; j < n; j++) {
@@ -3734,7 +3774,8 @@ function createSim(s) {
   function tick() {
     if (held(s)) return; // a run with Charters on waits for its first pick
     const ch = charterNow(s); // a new pick, or the penalty ending the old charter, changes what buildings get
-    if (sim.mods.length !== s.rooms.length || ch !== sim.ch) { sim.ch = ch; sim.refresh(); }
+    // a room or plot bought into a [] slot keeps the length, so look at each room too
+    if (sim.mods.length !== s.rooms.length || sim.mods.some((m, r) => m.length !== s.rooms[r].length) || ch !== sim.ch) { sim.ch = ch; sim.refresh(); }
     if (sim.payN !== s.staff.length) { sim.pay = payroll(s); sim.payN = s.staff.length; }
     sim.B = bonuses(s); sim.route = routeLevel(s); sim.ahead = sim.route ? new Map() : null;
     // Pollution: this tick's sales pay the levy for the smog as it stands; what this tick makes moves the reading.
@@ -3770,7 +3811,7 @@ function createSim(s) {
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
     if (s.charter || s.tick % 10 === 0) charterPass(s, s.charter ? DT : 10 * DT); // the charter's clock; a run without one checks now and then whether it has Charters on
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
-    if (s.tick % 10 === 0) for (let r = 0; r < Math.min(BUYABLE, s.rooms.length); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
+    if (s.tick % 10 === 0) for (let r = 0; r < roomCount(s); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
     if (s.tick % 10 === 0) {
       const sup = supplied(s, R); s.red = sim.powered && s.pw.use >= REDLINE.low * sup && s.pw.use <= sup && s.pw.use > 0 ? (s.red || 0) + 10 * DT : 0; // Red Lining's
       if (sim.powered || sim.dirty) addShares(s, 10 * DT, sim.powered ? shareOf(s.pw.use, sup) : 0, sim.dirty ? shareOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0); // the history's
@@ -4093,7 +4134,7 @@ function collectOwed(s, bank, p) {
    fresh start. Beyond that, playing faster spends warp: at 4x, each real second uses three banked ones (two while
    2x is free). The whole clock (prestige, Overclock and the speed button together) never passes FAST.cap. */
 const FAST = { earned: 250000, rooms: 4, free: 2, cap: 15 }; // rooms: the Foundry is the fourth
-const freeFast = s => s.rooms.length < FAST.rooms && (level(s) >= 1 || s.earned >= FAST.earned);
+const freeFast = s => roomCount(s) < FAST.rooms && (level(s) >= 1 || s.earned >= FAST.earned);
 const topSpeed = (s, speed) => Math.min(speed, FAST.cap / clock(s));
 // Returns the speed to run at: `speed`, or as much of it as is free when the warp runs out.
 function spendWarp(s, seconds, speed) {
@@ -4119,7 +4160,10 @@ const okCharter = c => !!c && (c.now === null || okClauses(c.now)) && Number.isF
 function revive(raw) {
   if (!raw) return null;
   if (!raw || ![2, 3, 4, 5].includes(raw.v) || !Array.isArray(raw.rooms) || !raw.rooms.length || raw.rooms.length > ROOMS.length) return null;
-  if (!raw.rooms.every((c, r) => Array.isArray(c) && c.length === ROOMS[r].w * ROOMS[r].h)) return null;
+  // [] holds the place of a room or plot not owned; the rooms you buy in order never skip one.
+  const realN = raw.rooms.slice(0, BUYABLE).findIndex(c => !Array.isArray(c) || !c.length);
+  if (!raw.rooms.every((c, r) => Array.isArray(c) && (c.length === ROOMS[r].w * ROOMS[r].h || (!c.length && r > 0)))) return null;
+  if (realN >= 0 && raw.rooms.slice(realN, BUYABLE).some(c => c.length)) return null;
   const old = raw.v === 2, cheap = raw.v < 5, base = newState();
   const s = Object.assign(base, raw, { pick: Object.assign({}, base.pick, raw.pick), v: 5 });
   s.rep = Object.assign({ belt: 0, buy: 0, assay: 0, mach: 0, market: 0, labs: 0, tick: 0 }, raw.rep);
@@ -4207,6 +4251,7 @@ function revive(raw) {
   if (!okHist(s.hist)) s.hist = { every: HIST.every, pts: [] };
   if (!(Array.isArray(s.hist.sum) && s.hist.sum.length === 3 && s.hist.sum.every(n => Number.isFinite(n) && n >= 0))) s.hist.sum = [0, 0, 0];
   if (!Array.isArray(s.open)) s.open = [];
+  s.names = raw.names && typeof raw.names === 'object' ? Object.fromEntries(Object.entries(raw.names).filter(([r, n]) => isPlot(+r) && s.rooms[+r] && s.rooms[+r].length && typeof n === 'string' && n.trim()).map(([r, n]) => [r, n.trim().slice(0, 24)])) : {};
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpCap(s));
   if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
@@ -4337,7 +4382,7 @@ const api = {
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, memoLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
-  buyRoom, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
+  chained, buyRoom, buyPlot, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,

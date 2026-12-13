@@ -1221,7 +1221,7 @@ test('Deeper belts open with Clog sensing, in two levels', () => {
 /* ---------- rooms ---------- */
 test('rooms grow, and with every partition blasted every open tile in them can reach every other', () => {
   let last = 0;
-  F.ROOMS.forEach((def, r) => {
+  F.ROOMS.slice(0, F.PLOT0).forEach((def, r) => {
     assert(def.plan.every(row => row.length === def.w && /^[.#o=]+$/.test(row)), def.n);
     const cells = F.emptyRoom(r), floor = cells.filter(c => !c).length;
     assert.strictEqual(cells.length, def.w * def.h);
@@ -1234,7 +1234,7 @@ test('rooms grow, and with every partition blasted every open tile in them can r
   });
 });
 test('partitions are bonus floor: a room\'s price buys the rest, and every stretch is priced by its tiles', () => {
-  F.ROOMS.forEach((def, r) => {
+  F.ROOMS.slice(0, F.PLOT0).forEach((def, r) => {
     const s = F.newState(); s.rooms = F.ROOMS.map((_, k) => F.emptyRoom(k)); s.money = 1e18;
     let tiles = 0; const seen = new Set();
     s.rooms[r].forEach((c, i) => { if (c && c.t === 'partition' && !seen.has(i)) { const b = F.blastArea(s, r, i); b.tiles.forEach(j => seen.add(j)); tiles += b.tiles.length; assert.strictEqual(b.cost, Math.round(def.cost * F.BLAST * b.tiles.length)); } });
@@ -1540,7 +1540,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());
     }
     assert.strictEqual(looks.size, Object.keys(F.MACHINES).length, `${sk.id}: every machine looks different`);
-    assert.strictEqual(S.floors.length, F.ROOMS.length, `${sk.id} has a floor for every room`);
+    assert.strictEqual(S.floors.length, F.PLOT0, `${sk.id} has a floor for every room`);
     assert.strictEqual(S.trim.length, F.MAX_GRADE + 1, `${sk.id} trims every contract grade`);
     grid(S.person.rows, 14, 15, `${sk.id}: staff`); grid(S.coin, 10, 10, `${sk.id}: coin`); grid(S.flask, 10, 10, `${sk.id}: flask`); grid(S.spark, 7, 7, `${sk.id}: spark`);
     for (const c of [S.line, S.gold, S.glow, ...Object.values(S.belt), ...S.deck, S.person.mat, ...S.person.shirts]) assert(hex(c), `${sk.id}: ${c} must be #rrggbb`);
@@ -1948,6 +1948,43 @@ test('raw goods and refuse fetch and teach a tenth: a bare ore line is barely wo
   }
 });
 
+test('plots: open copies of owned rooms, 3 of each size, for sale once the Hangar is owned', () => {
+  const hangar = F.PLOT.after, plot = (k, j = 0) => F.PLOT0 + k * F.PLOT.slots + j;
+  const s = rich(hangar); s.money = 1e15;
+  assert(!F.plotsOpen(s) && !F.buyPlot(s, 0).ok, 'none before the Hangar');
+  assert(F.buyRoom(s).ok && F.plotsOpen(s));
+  // Garage I about $5B, Annex I about $10B; each one bought of a size doubles the next.
+  assert.strictEqual(F.ROOMS[plot(0)].cost, 5e9); assert.strictEqual(F.ROOMS[plot(0, 1)].cost, 1e10); assert.strictEqual(F.ROOMS[plot(0, 2)].cost, 2e10);
+  assert.strictEqual(F.ROOMS[plot(1)].cost, 1.1e10);
+  for (let k = 0; k < F.BUYABLE; k++) {
+    const def = F.ROOMS[plot(k)], base = F.ROOMS[k];
+    assert(def.w === base.w && def.h === base.h && F.AIR[plot(k)] === base.w * base.h, `${def.n} is ${base.n}'s size, all open`);
+    assert(def.cost > base.cost, `${def.n} costs more than the ${base.n} itself`);
+  }
+  assert.strictEqual(F.ROOMS[plot(0, 1)].n, F.ROOMS[0].n + ' II');
+  assert.strictEqual(F.nextPlot(s, hangar + 1), -1, 'only sizes already owned');
+  const m = s.money, r = F.buyPlot(s, 2).r;
+  assert.strictEqual(r, plot(2)); assert.strictEqual(m - s.money, F.ROOMS[plot(2)].cost);
+  assert(s.rooms.slice(hangar + 1, r).every(c => Array.isArray(c) && !c.length), 'rooms not owned yet hold their place');
+  assert.strictEqual(F.roomCount(s), hangar + 1, 'a plot is not a room: counts, wages and the next room ignore it');
+  assert(F.buyPlot(s, 2).ok && F.buyPlot(s, 2).ok && !F.buyPlot(s, 2).ok, 'three of a size');
+  // The next real room drops into its place; a plot's lift goes to any room, a room's only next door.
+  const sim = F.createSim(s); sim.step();
+  s.earned = 1e18; assert.strictEqual(F.buyRoom(s).r, hangar + 1);
+  assert(F.place(s, r, 0, { t: 'lift', d: E, to: 0, at: at(6, 8) }).ok, 'plot to the Garage');
+  assert(!F.place(s, 0, at(5, 8), { t: 'lift', d: E, to: 2 }).ok, 'Garage to the Mill is not next door');
+  assert(!F.place(s, r, 1, { t: 'lift', d: E, to: plot(3) }).ok, 'nor to a plot not owned');
+  assert.strictEqual(F.chained(s), 0, 'a plot lift is no link in Full chain');
+  for (let k = 0; k < 20; k++) sim.step(); // a room bought into a held place re-reads the floor
+  // Renaming, and the save keeps it all.
+  assert(F.renamePlot(s, r, '  Smeltery  ').ok && F.roomName(s, r) === 'Smeltery');
+  assert(!F.renamePlot(s, plot(3), 'x').ok, 'only owned plots');
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert(back && back.rooms[r].length && F.roomName(back, r) === 'Smeltery' && F.roomCount(back) === hangar + 2);
+  assert(F.renamePlot(back, r, '').ok && F.roomName(back, r) === F.ROOMS[r].n, 'blank goes back to the default');
+  const bad = JSON.parse(JSON.stringify(s)); bad.rooms[1] = [];
+  assert.strictEqual(F.revive(bad), null, 'a gap among the rooms bought in order is no save');
+});
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
 // Every room bought, so wages are at their full rate; a few research ideas raise the seats, so leave those out.
@@ -4075,7 +4112,7 @@ const TABLES = () => ({
   item: [Object.keys(F.ITEMS), 1],
   machine: [Object.keys(F.MACHINES), 1],
   build: [Object.keys(F.BUILD).filter(k => !F.isMachine(k)).concat('exit'), 1], // a lift's exit is part of the lift
-  room: [F.ROOMS.map(def => def.id), 1],
+  room: [F.ROOMS.slice(0, F.PLOT0).map(def => def.id), 1], // plots borrow their room's name
   research: [F.RESEARCH.map(t => t.id), 1],
   upgrade: [F.REPEAT.map(u => u.id), 2],
   away: [F.AWAY.map(u => u.id), 2],
