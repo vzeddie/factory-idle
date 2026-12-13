@@ -459,7 +459,7 @@ const TEXT = {
   "Paused: you can still build and undo": "已暂停：你仍然可以建造和撤销",
   "Running": "运行中",
   "Tap again to buy": "再点一次购买",
-  "+{0} speed in the {1} and its {plot/s}": "{1}和它的{plot}速度 +{0}",
+  "+{0} speed in the {1} and its {plot/s}, {belt/s} included, and +1 good on each {belt} tile there": "{1}和它的{plot}速度 +{0}（{belt}也算），每格{belt}多放 1 件货物",
   "{0} costs {1}": "{0}价格 {1}",
   "Free 2× ends here: from now on, faster than 1× uses {warp}": "免费 2× 到此为止：从现在起，快于 1× 会消耗{warp}",
   "{Room/s} ▾": "{Room} ▾",

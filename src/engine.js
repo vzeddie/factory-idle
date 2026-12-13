@@ -182,7 +182,8 @@ const plotsOpen = s => roomCount(s) > PLOT.after;
 const plotsOwned = (s, k) => { let n = 0; for (let j = 0; j < PLOT.slots; j++) if (s.rooms[PLOT0 + k * PLOT.slots + j]?.length) n++; return n; };
 /* What a full set of plots adds to the speed of its room and the plots of that size. */
 const PLOT_SET = 0.05;
-const setSpeed = (s, r) => { const k = r < BUYABLE ? r : ROOMS[r].plot; return k !== undefined && s.mile['plots_' + ROOMS[k].id] ? PLOT_SET : 0; };
+const setOn = (s, r) => { const k = r < BUYABLE ? r : ROOMS[r] && ROOMS[r].plot; return k !== undefined && !!s.mile['plots_' + ROOMS[k].id]; }; // r undefined: none
+const setSpeed = (s, r) => setOn(s, r) ? PLOT_SET : 0;
 // The plot of size k for sale next (its index in ROOMS), or -1 when all three are bought or the size isn't owned yet.
 const nextPlot = (s, k) => { if (!plotsOpen(s) || k >= roomCount(s)) return -1; for (let j = 0; j < PLOT.slots; j++) { const r = PLOT0 + k * PLOT.slots + j; if (!(s.rooms[r] && s.rooms[r].length)) return r; } return -1; };
 // Lifts join next-door rooms, and a plot to any room or plot.
@@ -3159,12 +3160,12 @@ function demo(s) {
 /* ---------- simulation ---------- */
 const clock = s => (1 + 0.05 * (s.rep.tick || 0)) * speedOf(level(s)) * (penalized(s) ? CHARTER.penalty : 1); // Overclock and prestige: the whole floor runs faster; a charter's penalty, slower
 const BELT = 0.8; // a belt's speed with no bonuses, in tiles a second
-const beltSpeed = s => BELT * (1 + 0.25 * s.rep.belt) * (1 + charterSum(s, 'belt')) * clock(s); // tiles per second
-/* Goods a belt tile holds: three, and Deeper belts add one each. They sit closer, so a belt carries more a second and a
-   jam holds more goods before it backs up. */
-const slotsOf = s => SLOTS + (s.rep.depth || 0);
-const gapOf = s => 1 / slotsOf(s);
-const beltRate = s => beltSpeed(s) * slotsOf(s); // the most goods per second one belt can carry
+const beltSpeed = (s, r) => BELT * (1 + 0.25 * s.rep.belt) * (1 + charterSum(s, 'belt')) * clock(s) * (1 + setSpeed(s, r)); // tiles per second; in room r, with its full set of plots
+/* Goods a belt tile holds: three, and Deeper belts add one each, and so does a room's full set of plots (in room r). They
+   sit closer, so a belt carries more a second and a jam holds more goods before it backs up. */
+const slotsOf = (s, r) => SLOTS + (s.rep.depth || 0) + (setOn(s, r) ? 1 : 0);
+const gapOf = (s, r) => 1 / slotsOf(s, r);
+const beltRate = (s, r) => beltSpeed(s, r) * slotsOf(s, r); // the most goods per second one belt can carry
 // `m` is a tile's staff boosts and `B` the research and milestone bonuses, worked out once a tick in the simulation.
 const buyRate = (s, m) => (1 + 0.1 * s.rep.buy) * clock(s) * (1 + (m ? m.speed : 0));
 // `lvl` is the machine's tuning level; with none, the best level the kind has reached.
@@ -3338,9 +3339,9 @@ function blockedByFullInput(c, from, it) {
 const jamsOn = (c, from, it, one) => !!c && !c.spill && blockedByFullInput(c, from, it) && (isMixed(c) || one()); // the cheap tests first
 // With `soon`, a queue that is only waiting for its last good to move up counts as having room. `slack` is the points
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
-function canTake(c, from, it, pu, s, soon, slack = 0) { // `s` decides whether purity is in play; without it, it is
+function canTake(c, from, it, pu, s, soon, slack = 0, r) { // `s` decides whether purity is in play; without it, it is
   if (!c) return false;
-  const n = s ? slotsOf(s) : SLOTS, room = q => soon ? q.length < n : hasRoom(q, n);
+  const n = s ? slotsOf(s, r) : SLOTS, room = q => soon ? q.length < n : hasRoom(q, n);
   switch (c.t) {
     case 'cache': case 'bigcache': return from < 0 && c.q.length < CACHE[c.t];
     case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && room(c.q);
@@ -3383,7 +3384,7 @@ function branchAhead(s, r, i, d, budget = ROUTE_LOOK, memo = null, it = null) {
   const cells = s.rooms[r];
   const key = memo && `${r}:${i}:${d}:${budget}:${it}`;
   if (memo && memo.has(key)) return memo.get(key);
-  const slots = slotsOf(s), cap = slots * ROUTE_LOOK;
+  const slots = slotsOf(s, r), cap = slots * ROUTE_LOOK;
   let at = i, dir = d, room = 0, clogged = false, sink = false;
   for (let n = 0; n < budget; n++) {
     const j = nb(r, at, dir), c = j >= 0 && cells[anchorOf(cells, j)];
@@ -3449,7 +3450,7 @@ function splitOrder(s, r, i, L = routeLevel(s), memo = null) {
    Undefined with no way out. */
 function splitAim(s, r, i, mods = null) {
   const cells = s.rooms[r], g = cells[i].q[0], order = splitOrder(s, r, i);
-  const fits = d => { const to = landing(cells, r, i, d); return !!to && canTake(cells[to.j], to.from, g.i, g.pu, s, true, gradeSlack(mods, r, to.j)); };
+  const fits = d => { const to = landing(cells, r, i, d); return !!to && canTake(cells[to.j], to.from, g.i, g.pu, s, true, gradeSlack(mods, r, to.j), r); };
   return (g && order.find(fits)) ?? order[0];
 }
 /* Would tile c take this good, arriving from side `from`, once it has room for it? */
@@ -3600,8 +3601,8 @@ function createSim(s) {
       if ((c.t === 'seller' || c.t === 'bigsell') && !lost) bump(s.runs, 'fresh');
     }
     switch (c.t) {
-      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s) * DT, slotsOf(s)); c.last = from; break;
-      case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s) * DT, slotsOf(s)); break;
+      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s, r) * DT, slotsOf(s, r)); c.last = from; break;
+      case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s, r) * DT, slotsOf(s, r)); break;
       case 'cache': case 'bigcache': g.f = 0; g.p = 1; c.q.push(g); break;
       case 'seller': case 'bigsell': {
         const v = saleValue(s, it, pu, modAt(r, j), sim.B) * (c.t === 'bigsell' ? BULK : 1) * rustCut(sim, pu) * (hot(r, j) ? HEAT.sell : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
@@ -3635,7 +3636,7 @@ function createSim(s) {
     const cells = s.rooms[r], to = landing(cells, r, i, d);
     if (!to) return false;
     const { j, from } = to, c = cells[j];
-    if (!canTake(c, from, it, pu, s, false, gradeSlack(sim.mods, r, j))) {
+    if (!canTake(c, from, it, pu, s, false, gradeSlack(sim.mods, r, j), r)) {
       // A machine turning something away only for its purity says so on the floor.
       if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
       // So does one being offered a good it has no use for: the line may stay stuck if the adjacent queue has nothing useful.
@@ -3746,7 +3747,7 @@ function createSim(s) {
       const sup = supplied(s, R); s.red = sim.powered && s.pw.use >= REDLINE.low * sup && s.pw.use <= sup && s.pw.use > 0 ? (s.red || 0) + 10 * DT : 0; // Red Lining's
       if (sim.powered || sim.dirty) addShares(s, 10 * DT, sim.powered ? shareOf(s.pw.use, sup) : 0, sim.dirty ? shareOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0); // the history's
     }
-    const tick = s.tick, step = beltSpeed(s) * DT, slots = slotsOf(s), src = [];
+    const tick = s.tick, steps = s.rooms.map((_, r) => beltSpeed(s, r) * DT), slotsIn = s.rooms.map((_, r) => slotsOf(s, r)), src = []; // each room's: a full set of plots speeds its belts
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
       for (let i = 0; i < cells.length; i++) {
@@ -3823,7 +3824,7 @@ function createSim(s) {
           for (let k = 0; k < 2; k++) {
             const q = c.lanes[k];
             if (!q.length) continue;
-            advance(q, step, slots);
+            advance(q, steps[r], slotsIn[r]);
             if (q[0].p >= 1 - EPS) src.push(r, i, k);
           }
         } else if (isCache(c.t)) {
@@ -3831,12 +3832,12 @@ function createSim(s) {
           c.cool = Math.max(c.q.length ? -DT : 0, c.cool - DT);
           if (c.q.length && c.cool <= EPS) src.push(r, i, 0);
         } else if (c.q && c.q.length) {
-          advance(c.q, step, slots);
+          advance(c.q, steps[r], slotsIn[r]);
           if (c.q[0].p >= 1 - EPS) src.push(r, i, 0);
         }
       }
     }
-    const carryOf = g => Math.min(Math.max(0, g.p - 1), step);
+    const carryOf = (g, r) => Math.min(Math.max(0, g.p - 1), steps[r]);
     let moved = true;
     while (moved) {
       moved = false;
@@ -3874,13 +3875,13 @@ function createSim(s) {
             const n = pickInput(r, from, c, q, d, 0);
             if (n >= 0) { picked = n; ok = true; }
             else ok = push(r, from, d, g.i, g.pu, 0, g);
-            if (ok) c.cool += 1 / beltRate(s);
+            if (ok) c.cool += 1 / beltRate(s, r);
           } else if (c.t === 'split') {
             // Try all eligible outlets for the front good before looking farther back.
             const order = splitOrder(s, r, i, sim.route, sim.ahead);
             let sent;
             for (const d of order) {
-              if (push(r, i, d, g.i, g.pu, carryOf(g), g)) { sent = d; break; }
+              if (push(r, i, d, g.i, g.pu, carryOf(g, r), g)) { sent = d; break; }
             }
             if (sent === undefined) for (const d of order) {
               const n = pickInput(r, i, c, q, d);
@@ -3892,12 +3893,12 @@ function createSim(s) {
             }
           } else if (c.t === 'lift') {
             const e = s.rooms[c.to] && s.rooms[c.to][c.at];
-            if (e && e.t === 'exit' && hasRoom(e.q, slots)) {
-              enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), step, slots); ok = true; c.sent = (c.sent || 0) + 1;
+            if (e && e.t === 'exit' && hasRoom(e.q, slotsIn[c.to])) {
+              enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g, r), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), steps[c.to], slotsIn[c.to]); ok = true; c.sent = (c.sent || 0) + 1;
             }
           } else {
             const d = c.t === 'bridge' ? opp(g.f) : c.t === 'sorter' && !sortsAhead(c, g.i, g.pu) ? sideDir(c) : c.d;
-            ok = push(r, i, d, g.i, g.pu, carryOf(g), g);
+            ok = push(r, i, d, g.i, g.pu, carryOf(g, r), g);
             if (!ok) {
               const n = pickInput(r, i, c, q, d);
               if (n >= 0) { picked = n; ok = true; }
@@ -3930,7 +3931,7 @@ function createSim(s) {
         if (!sim.measuring && !c.laneTraffic) c.laneTraffic = [{}, {}];
         for (let lane = 0; lane < c.lanes.length; lane++) {
           const q = c.lanes[lane], g = q[0], stuck = !!g && g.p >= 1 - EPS;
-          if (stuck) settle(q, slots);
+          if (stuck) settle(q, slotsIn[r]);
           if (!sim.measuring) {
             const traffic = c.laneTraffic[lane];
             track(traffic, stuck, .4, .25);
@@ -3943,7 +3944,7 @@ function createSim(s) {
         if (!sim.measuring) trackHalt(c, full && stoppedAhead(s, r, outTile(r, i, c), outSide(c), c.q[0], sim.mods));
       } else if (c.q) {
         const stuck = c.q.length > 0 && c.q[0].p >= 1 - EPS;
-        if (stuck) settle(c.q, slots);
+        if (stuck) settle(c.q, slotsIn[r]);
         track(c, stuck, .4, .25);
         // Queuing behind a slow line is one thing (yellow on the floor); held up by a stop is another (red). Only
         // the floor shows it, so a measurement on a copy doesn't spend the time.
@@ -4199,9 +4200,9 @@ function revive(raw) {
         if (!okQueue(c.q, CACHE[c.t])) return null;
         if (!Number.isFinite(c.cool) || c.cool < -DT || c.cool > 1) c.cool = 0;
       }
-      if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q)) return null;
+      if (['belt', 'exit', 'lift', 'split', 'sorter'].includes(c.t) && !okQueue(c.q, slotsOf(s, r))) return null;
       if (c.t === 'bridge') {
-        if (!(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(q => okQueue(q)))) return null;
+        if (!(Array.isArray(c.lanes) && c.lanes.length === 2 && c.lanes.every(q => okQueue(q, slotsOf(s, r))))) return null;
         const trafficOk = t => t && [t.jam, t.halt].every(v => Number.isFinite(v) && v >= 0 && v <= 1)
           && typeof t.clogged === 'boolean' && typeof t.stopped === 'boolean';
         if (!(Array.isArray(c.laneTraffic) && c.laneTraffic.length === 2 && c.laneTraffic.every(trafficOk))) delete c.laneTraffic;
@@ -4296,7 +4297,7 @@ const api = {
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, memoLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
-  chained, buyRoom, buyPlot, plotsOwned, setSpeed, PLOT_SET, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
+  chained, buyRoom, buyPlot, plotsOwned, setOn, setSpeed, PLOT_SET, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,

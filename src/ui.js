@@ -191,7 +191,7 @@ const jammed = c => F.jammed(S, c);
 // How a belt, splitter or sorter is drawn: 0 running freely, 1 queuing (yellow), 2 stopped (red).
 const jamOf = c => c?.stopped ? 2 : c?.clogged ? 1 : 0;
 function draw(alpha, time) {
-  const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S) * DT, gap = F.gapOf(S);
+  const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S, r) * DT, gap = F.gapOf(S, r);
   const frame = Math.floor(ui.belt * T) % 8;
   const px = i => (i % def.w) * T, py = i => ((i / def.w) | 0) * T;
   const at = (i, fn) => { sg.save(); sg.translate(px(i), py(i)); fn(); sg.restore(); };
@@ -2057,7 +2057,7 @@ function renderInspector() {
         }, { class: 'chip', 'aria-pressed': String(waste >= 0), 'data-cost': cost })));
       }
     }
-    if (F.isCache(c.t)) kids.push(line(el('span', { id: 'i-cache' }), el('span', { class: 'dim' }, `· Up to ${per(F.beltRate(S))} /s`)));
+    if (F.isCache(c.t)) kids.push(line(el('span', { id: 'i-cache' }), el('span', { class: 'dim' }, `· Up to ${per(F.beltRate(S, r))} /s`)));
     const ported = F.ported(c.t), fixed = F.fixedPorts(c.t);
     if ((F.isMachine(c.t) || F.isCache(c.t)) && F.isBig(c.t) && (ported || F.feature(S, 'retool2'))) {
       // A map of its edges. A machine bigger than six tiles takes one good to a port: tap one for the next good (free).
@@ -2078,7 +2078,7 @@ function renderInspector() {
         el('span', { class: 'dim' }, mode === 'goods' ? 'One good to a port' : c.inAt ? `Takes goods on ${c.inAt.length} of ${ported ? F.inPorts(Object.assign({}, c, { inAt: null })).length : F.portsOf(c.t)} edges` : 'Takes goods on every edge')));
       kids.push(line(el('span', { class: 'dim' }, mode === 'goods' ? (fixed ? 'Ports · turn it to move them' : 'Ports · one good each, free') : fee()), el('div', { class: 'edges', style: `grid-template-columns:repeat(${fw + 2},var(--cell))` }, body, edges)));
     }
-    if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S))} /s`)));
+    if (c.t === 'belt' || c.t === 'split' || c.t === 'bridge') kids.push(line(el('span', {}, `Up to ${per(F.beltRate(S, r))} /s`)));
     if (c.t === 'belt' || c.t === 'split') {
       // Edit the sides as a draft; the tile changes whenever the draft makes a working piece.
       const kind = c.t, key = `${r}:${i}`, manual = kind === 'belt' ? !!c.ins : !!(c.ins && c.outs);
@@ -2269,7 +2269,7 @@ function gifts(g) {
   for (const id of [].concat(g.up || [], g.ups || [])) out.push('New {upgrade}: ' + F.REPEAT.find(u => u.id === id).n);
   if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} {smog}` : k === 'power' ? `−${pct(g.bonus[k])} {power} drawn`
     : k === 'wear' ? `−${pct(g.bonus[k])} speed lost to {wear}` : k === 'leak' ? `−${pct(g.bonus[k])} lost from {build:pipe/sl}` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
-  if (g.set !== undefined) out.push(`+${pct(F.PLOT_SET)} speed in the ${ROOMS[g.set].n} and its {plot/s}`);
+  if (g.set !== undefined) out.push(`+${pct(F.PLOT_SET)} speed in the ${ROOMS[g.set].n} and its {plot/s}, {belt/s} included, and +1 good on each {belt} tile there`);
   if (!out.length) out.push('Bragging rights'); // the look achievements
   return out;
 }

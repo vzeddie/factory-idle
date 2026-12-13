@@ -1952,6 +1952,15 @@ test('owning all 3 plots of a size: an achievement that speeds that room and its
   const garage = run(0), annex = run(1);
   assert(garage > annex * 1.03 && garage < annex * 1.07, `Garage ${garage}, Annex ${annex}`);
   assert(!F.completion(s).parts.some(([, , of]) => of === F.goals(s).length), 'plots are a side option: sets are not part of everything');
+  // Its belts: 5% faster and one more good a tile, there only.
+  near(F.beltSpeed(s, 0) / F.beltSpeed(s, 1), 1 + F.PLOT_SET, 1e-12); near(F.beltSpeed(s, plot(0, 1)), F.beltSpeed(s, 0), 1e-12);
+  assert(F.slotsOf(s, 0) === F.SLOTS + 1 && F.slotsOf(s, plot(0)) === F.SLOTS + 1 && F.slotsOf(s, 1) === F.SLOTS && F.slotsOf(s) === F.SLOTS);
+  const j = rich(); j.mile.plots_garage = 1;
+  dig(j, 0, 0, E); line(j, [[1, 0, E], [2, 0, E]]); put(j, 3, 0, 'crucible', E); F.createSim(j).run(60); // a jam, as with Deeper belts
+  const q = cell(j, 2, 0).q;
+  assert.strictEqual(q.length, F.SLOTS + 1); q.forEach((g, k) => near(g.p, 1 - k / (F.SLOTS + 1), 1e-6));
+  assert(F.revive(JSON.parse(JSON.stringify(j))), 'the save keeps a fuller belt');
+  delete j.mile.plots_garage; assert.strictEqual(F.revive(JSON.parse(JSON.stringify(j))), null, 'but not without the set');
 });
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
