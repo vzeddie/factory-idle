@@ -2614,13 +2614,14 @@ function tripsIn(s, r) {
 // random numbers, so an undo or a reload never moves them), one for every `per` floor tiles and at least `min`, two
 // tiles or more from the room's edge and never touching each other. Pipes (a building, a tile each) join vents side to
 // side into networks. A machine with a tile beside a network's pipe or vent draws from it what it would
-// draw in kW of power (drawOf), working or not; one touching several draws from the one with the most to spare. A
-// network gives `steam` a vent, less `leak` for every pipe tile. Ask more and every building on it slows alike, in a
-// straight line from full speed to `crawl` at `over` times what it gives; a building on no network crawls.
-// steam 20 from `node tools/pacing.js --every`: income x0.78 on day 20 alone at prestige 1, the hardest pressure (3 stars).
-// Condensers pay `pay` of the dearest room's price a second for each unit of their network's spare steam; Full head of
-// steam wants a room's `full` or more machines all at full speed for `hold` seconds.
-const VENT = { per: 45, min: 2, steam: 20, leak: 0.25, crawl: 0.1, over: 3, pay: 7e-8, full: 12, hold: 300 };
+// draw in kW of power (drawOf), working or not. Each vent gives `steam`; it flows out as pressure, fading `leak` a pipe
+// tile, and machines take it as it passes (steamOf); a machine short of it runs at the share it gets, never below
+// `crawl`, and one on no network crawls.
+// steam 20 from `node tools/pacing.js --every`: income x0.78 on day 20 alone at prestige 1, the hardest pressure (3 stars);
+// kept at 20 for the flow model (Vents alone: the Hangar at 0.84 of a first run's time, as before).
+// Condensers pay `cond` of what the factory earns for each unit of steam its machines draw (condenseValue); Full head
+// of steam wants a room's `full` or more machines all at full speed for `hold` seconds.
+const VENT = { per: 45, min: 2, steam: 20, leak: 0.05, crawl: 0.1, cond: 0.3, full: 12, hold: 300 };
 const isVent = c => !!c && c.t === 'vent';
 const ventsFor = r => Math.max(VENT.min, Math.round(AIR[r] / VENT.per));
 /* Put room r's vents where they fall, on free floor only, in a run with vents on, up to its number. Returns how many. */
@@ -2656,58 +2657,112 @@ function ventStart(s) {
   for (const p of STARTER_VENT.pipes) cells[at(p)] = newCell('pipe', 0, { paid: 0 });
   return true;
 }
-/* The share of full speed a network runs at, giving S and asked for D. */
-const steamSpeed = (S, D) => D <= S ? 1 : D >= VENT.over * S ? VENT.crawl : 1 - (1 - VENT.crawl) * (D - S) / ((VENT.over - 1) * S);
+/* The average speed of machines on a line that gives S and is asked D: the first served in full, the rest at the crawl
+   (the pacing model's view of a starving line; the floor works it out machine by machine in steamOf). */
+const steamSpeed = (S, D) => D <= S ? 1 : S / D + VENT.crawl * (1 - S / D);
 const steamDraw = t => isMachine(t) ? drawOf(t) : 0; // machines only: purchasers need no steam
-/* Room r's steam: `net[i]` is the network of vent or pipe tile i (-1 for none); each of `nets` has its vents, pipes,
-   what it gives (S), what is asked of it (D), its speed (f) and how many draw on it; `on` maps each machine's tile to its network, or -1. Buildings are taken in floor order, each to the network with most to spare. */
+/* Room r's steam, as pressure flowing out from the vents.
+   - A network is vents and pipes joined side to side. Its vents, and the pipes on the shortest paths between them, are
+     its header: one pool of every vent's steam, less what the header's pipes fade.
+   - From the header, steam flows out along the shortest path; where a line forks (the header included), what is left
+     splits evenly among the branches going on. Each pipe tile fades `leak` as steam enters it.
+   - A machine takes from every pipe or vent tile it touches, in proportion to the pressure each would carry with nothing
+     drawn, so a line carrying 8 and one carrying 4 give it two parts to one. What a tile carries goes to the machines on
+     it first (pro rata when it falls short), then to any condenser there, which takes all the rest: nothing goes on.
+   - A machine runs at the share of its draw it gets, never below the crawl; one touching nothing crawls.
+   Returns { net: network of each tile (-1 none), nets: [{ vents, pipes, header, leak, S, D, got, f, users, conds }]
+   (D: what machines ask of it, their parts only; got: what it gives them; f: got / D; users: machines drawing on it),
+   p: pressure at each pipe or vent tile, kids: tile -> tiles it feeds, on: machine -> its main network (-1 none),
+   speed: machine -> share of full speed, got: machine -> steam it gets, cond: condenser -> network (-1 none), took: condenser -> steam it takes }. */
 function steamOf(s, r, B = bonuses(s), mods = null) {
-  const cells = s.rooms[r], net = new Array(cells.length).fill(-1), nets = [], on = new Map(), cond = new Map();
-  // Vents give more or less with research, milestones and the charter; pipes leak less with research and the charter,
+  const cells = s.rooms[r], N = cells.length, net = new Array(N).fill(-1), nets = [], on = new Map(), cond = new Map(), took = new Map(), speed = new Map();
+  const p = new Array(N).fill(0), kids = new Map();
+  // Vents give more or less with research, milestones and the charter; pipes fade less with research and the charter,
   // more beside a Leaky staffer; a Pipefitter's machines draw less.
   const give = VENT.steam * Math.max(0.1, 1 + B.steam + charterSum(s, 'steam')), leak = VENT.leak * Math.max(0, 1 - B.leak) * Math.max(0, 1 - charterSum(s, 'leak'));
+  const fade = j => cells[j].t === 'pipe' ? leak * (1 - staffStat(mods, r, j, 'leak')) : 0;
   const joins = c => !!c && (c.t === 'vent' || c.t === 'pipe');
-  for (let i = 0; i < cells.length; i++) if (joins(cells[i]) && net[i] < 0) {
-    const n = { vents: 0, pipes: 0, leak: 0, S: 0, D: 0, f: 1, users: 0, conds: 0 }, k = nets.length, todo = [i];
-    nets.push(n); net[i] = k;
-    while (todo.length) {
-      const j = todo.pop();
-      if (cells[j].t === 'vent') n.vents++; else { n.pipes++; n.leak += leak * (1 - staffStat(mods, r, j, 'leak')); }
-      for (let d = 0; d < 4; d++) { const m = nb(r, j, d); if (m >= 0 && net[m] < 0 && joins(cells[m])) { net[m] = k; todo.push(m); } }
+  const around = j => { const out = []; for (let d = 0; d < 4; d++) { const m = nb(r, j, d); if (m >= 0 && joins(cells[m])) out.push(m); } return out; };
+  const bfs = from => { const dist = new Map(from.map(j => [j, 0])), order = [...from]; for (let q = 0; q < order.length; q++) for (const m of around(order[q])) if (!dist.has(m)) { dist.set(m, dist.get(order[q]) + 1); order.push(m); } return { dist, order }; };
+  const head = new Array(N).fill(false), parent = new Array(N).fill(-1), seen = new Array(N).fill(false), A = new Array(N).fill(0); // A: what a tile carries with nothing drawn
+  for (let i = 0; i < N; i++) if (joins(cells[i]) && net[i] < 0) {
+    const k = nets.length, tiles = bfs([i]).order, vents = tiles.filter(j => cells[j].t === 'vent');
+    const n = { vents: vents.length, pipes: tiles.length - vents.length, header: 0, leak: 0, S: 0, D: 0, got: 0, f: 1, users: 0, conds: 0, tiles, branches: [] };
+    nets.push(n); for (const j of tiles) net[j] = k;
+    // The header: the vents, and every tile on a shortest path between two of them.
+    const from = vents.map(v => bfs([v]).dist);
+    for (const v of vents) head[v] = true;
+    for (let a = 0; a < vents.length; a++) for (let b = a + 1; b < vents.length; b++) {
+      const ab = from[a].get(vents[b]);
+      for (const j of tiles) if (from[a].get(j) + from[b].get(j) === ab) head[j] = true;
     }
+    for (const j of tiles) if (head[j]) { n.header++; n.leak += fade(j); }
     n.S = Math.max(0, n.vents * give - n.leak);
+    // Shortest paths out from the header: each other tile is fed by its neighbour nearer the header.
+    const hs = tiles.filter(j => head[j]);
+    for (const j of hs) seen[j] = true;
+    for (let q = 0; q < hs.length; q++) for (const m of around(hs[q])) if (!seen[m]) { seen[m] = true; parent[m] = hs[q]; hs.push(m); }
+    for (const j of tiles) if (!head[j] && parent[j] >= 0) { if (head[parent[j]]) n.branches.push(j); (kids.get(parent[j]) || kids.set(parent[j], []).get(parent[j])).push(j); }
+    // With nothing drawn: the header carries S; each branch an even share, faded tile by tile and split at every fork.
+    const pass = (j, x) => { A[j] = Math.max(0, x - fade(j)); const ks = kids.get(j) || []; for (const m of ks) pass(m, A[j] / ks.length); };
+    for (const j of tiles) if (head[j]) A[j] = n.S;
+    for (const j of n.branches) pass(j, n.S / n.branches.length);
   }
-  const near = (i, c) => { // the network beside building i with the most to spare, or -1
-    let best = -1;
-    for (const t of tilesOf(r, i, c)) for (let d = 0; d < 4; d++) {
-      const m = nb(r, t, d), k = m >= 0 ? net[m] : -1;
-      if (k >= 0 && (best < 0 || nets[k].S - nets[k].D > nets[best].S - nets[best].D)) best = k;
+  // What each machine asks of each tile it touches, in proportion to what those tiles carry with nothing drawn.
+  const ask = new Map(), want = new Map(), condAt = new Map(); // ask: tile -> [[machine, steam]]
+  const touching = (i, c) => { const out = new Set(); for (const t of tilesOf(r, i, c)) for (let d = 0; d < 4; d++) { const m = nb(r, t, d); if (m >= 0 && net[m] >= 0) out.add(m); } return [...out]; };
+  for (let i = 0; i < N; i++) {
+    const c = cells[i];
+    if (!c) continue;
+    if (c.t === 'condenser') { const ts = touching(i, c); cond.set(i, ts.length ? net[ts[0]] : -1); took.set(i, 0); for (const t of ts) (condAt.get(t) || condAt.set(t, []).get(t)).push(i); if (ts.length) nets[net[ts[0]]].conds++; continue; }
+    const w = steamDraw(c.t) * Math.max(0, 1 - staffStat(mods, r, i, 'steam'));
+    if (!steamDraw(c.t)) continue;
+    want.set(i, w);
+    const ts = touching(i, c), sum = ts.reduce((x, t) => x + A[t], 0);
+    if (!ts.length) { on.set(i, -1); continue; }
+    let main = -1, most = -1; const by = new Map(); // network -> its part
+    for (const t of ts) {
+      const part = w * (sum > 0 ? A[t] / sum : 1 / ts.length);
+      (ask.get(t) || ask.set(t, []).get(t)).push([i, part]);
+      by.set(net[t], (by.get(net[t]) || 0) + part);
     }
-    return best;
+    for (const [k, part] of by) { nets[k].users++; nets[k].D += part; if (part > most) { most = part; main = k; } }
+    on.set(i, main);
+  }
+  // The flow, with what is drawn: a tile serves its machines, then its condensers take the rest, then it goes on.
+  const gotBy = new Map();
+  const serve = (tiles, x) => { // tiles that share one supply x; returns what is left after machines and condensers
+    let asked = 0; for (const t of tiles) for (const [, a] of ask.get(t) || []) asked += a;
+    const share = asked > 0 ? Math.min(1, x / asked) : 0;
+    for (const t of tiles) for (const [i, a] of ask.get(t) || []) { gotBy.set(i, (gotBy.get(i) || 0) + a * share); nets[net[t]].got += a * share; }
+    let left = Math.max(0, x - asked);
+    const cs = [...new Set(tiles.flatMap(t => condAt.get(t) || []))];
+    if (cs.length && left > 0) { for (const i of cs) took.set(i, took.get(i) + left / cs.length); left = 0; }
+    return left;
   };
-  for (let i = 0; i < cells.length; i++) {
-    const c = cells[i], want = c ? steamDraw(c.t) * Math.max(0, 1 - staffStat(mods, r, i, 'steam')) : 0;
-    if (!want) continue;
-    let best = -1;
-    for (const t of tilesOf(r, i, c)) for (let d = 0; d < 4; d++) {
-      const m = nb(r, t, d), k = m >= 0 ? net[m] : -1;
-      if (k >= 0 && (best < 0 || nets[k].S - nets[k].D > nets[best].S - nets[best].D)) best = k;
-    }
-    on.set(i, best);
-    if (best >= 0) { nets[best].D += want; nets[best].users++; }
+  const flow = (j, x) => { p[j] = Math.max(0, x - fade(j)); const left = serve([j], p[j]), ks = kids.get(j) || []; for (const m of ks) flow(m, left / ks.length); };
+  for (const n of nets) {
+    const hs = n.tiles.filter(j => head[j]);
+    for (const j of hs) p[j] = n.S;
+    const left = serve(hs, n.S);
+    for (const j of n.branches) flow(j, left / n.branches.length);
   }
-  for (const n of nets) n.f = steamSpeed(n.S, n.D);
-  // Condensers, after the machines: each takes its network's spare steam, shared among the condensers on it.
-  cells.forEach((c, i) => { if (c && c.t === 'condenser') { const k = near(i, c); cond.set(i, k); if (k >= 0) nets[k].conds++; } });
-  return { net, nets, on, cond };
+  for (const [i, w] of want) {
+    const g = gotBy.get(i) || 0, k = on.get(i);
+    speed.set(i, k < 0 ? VENT.crawl : Math.max(VENT.crawl, w > 0 ? Math.min(1, g / w) : 1));
+  }
+  for (const n of nets) { n.f = n.D > 0 ? Math.min(1, n.got / n.D) : 1; delete n.tiles; }
+  return { net, nets, p, kids, on, speed, got: gotBy, cond, took, head };
 }
-/* What the condensers of room r's steam `st` turn into money a second, all told. */
-const condensePay = (s, st) => st.nets.reduce((n, x) => n + (x.conds ? Math.max(0, x.S - x.D) : 0), 0) * VENT.pay * worthRoom(s);
-const worthRoom = s => Math.max(ROOMS[1].cost, ...s.rooms.map((_, r) => r < BUYABLE ? ROOMS[r].cost : 0)); // the dearest room owned's price
+/* The speed steam lets the machine at tile i run at, from steamOf's answer `st`. */
+const steamAt = (st, i) => st.speed.has(i) ? st.speed.get(i) : 1;
+/* What a condenser pays for each unit of steam it takes: `cond` of what the factory earns for each unit its machines
+   draw (or its vents give, if more), so steam does more good in a machine than in a condenser. */
+const condenseValue = (rate, drawn, given) => rate > 0 ? VENT.cond * rate / Math.max(1, drawn, given) : 0;
+/* The steam room r's condensers take a second, all told. */
+const condensed = st => [...st.took.values()].reduce((a, b) => a + b, 0);
 /* Does every machine on room r's steam run at full speed? */
-const steamFull = st => [...st.on.keys()].every(i => steamAt(st, i) >= 1);
-/* The speed steam lets the building at tile i of room r run at, from steamOf's answer `st`. */
-const steamAt = (st, i) => { const k = st.on.get(i); return k === undefined ? 1 : k < 0 ? VENT.crawl : st.nets[k].f; };
+const steamFull = st => [...st.speed.values()].every(f => f >= 1);
 
 /* ---------- charters (a pressure: see LEVELS) ---------- */
 /* With Charters on, the factory works to a charter: boons and at least one demerit, drawn at random and sized to the
@@ -3559,8 +3614,17 @@ function createSim(s) {
     sim.worn = mech(s, 'wear');
     if (s.tick % 10 === 0 && sim.steam) { // once a second, so a floor changed anywhere is caught
       sim.steam = steamNow();
-      const v = 10 * DT * sim.steam.reduce((n, st) => n + condensePay(s, st), 0); // condensers' money
+      // Condensers' money: a share of what the factory earns for each unit of steam its machines draw (condenseValue),
+      // from income over the last minute or so, condensers left out; seeded from the ledger's last stretch.
+      if (sim.rate === undefined) { const q = s.hist.pts, a = q[q.length - 2], b = q[q.length - 1]; sim.rate = a && b && b[0] > a[0] ? Math.max(0, (b[1] - a[1]) / (b[0] - a[0])) : 0; sim.was = s.earned; }
+      const sec = 10 * DT, got = Math.max(0, s.earned - sim.was) / sec;
+      sim.rate += (got - sim.rate) * Math.min(1, sec / 60);
+      let drawn = 0, given = 0;
+      for (const st of sim.steam) { for (const n of st.nets) { drawn += n.D; given += n.S; } }
+      sim.steamValue = condenseValue(sim.rate, drawn, given);
+      const v = sec * sim.steamValue * sim.steam.reduce((n, st) => n + condensed(st), 0);
       if (v > 0) { s.money += v; s.earned += v; sim.earned += v; sim.condensed = (sim.condensed || 0) + v; }
+      sim.was = s.earned; // after the condensers' money, so the next second's income leaves it out
       s.puff = sim.steam.some(st => st.on.size >= VENT.full && steamFull(st)) ? (s.puff || 0) + 10 * DT : 0; // Full head of steam's clock
     }
     sim.rusty = mech(s, 'rust'); sim.rustEvery = rustTiles(s);
@@ -4129,7 +4193,7 @@ const api = {
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
-  VENT, isVent, ventsFor, placeVents, placeAllVents, ventStart, STARTER_VENT, steamSpeed, steamDraw, steamOf, steamAt, tilesOf, condensePay, worthRoom, steamFull,
+  VENT, isVent, ventsFor, placeVents, placeAllVents, ventStart, STARTER_VENT, steamSpeed, steamDraw, steamOf, steamAt, tilesOf, condenseValue, condensed, steamFull,
   POWER, PLANTS, PLANT_KINDS, isPlant, bundleOf, bondOf, plantKw, mains, drawOf, supplied, voltage, conditions, WEAR, REPAIR, wearClass, wearRate, fixRate, wearHold, repairOf, wearOf, wornSpeed, reachOf, rustTiles,
   SLOTS, GAP, slotsOf, gapOf, blocked, stall, load, efficiency,
   ported, PORTS, fixedPorts, inPorts, outPorts, inGoods, outGoods, portOk, setPortGood, products, HEAT, heatCap, heatIn, heated, coverOf,

@@ -1205,68 +1205,100 @@ test('a run with vents has them in every room where they fell, and the Garage\'s
   assert(!plain.rooms[0].some(F.isVent) && !F.unlocked(plain, 'pipe') && F.unlocked(t, 'pipe'), 'and no vents or pipes without it');
   assert.strictEqual(F.price(t, 'pipe', null, 2), 4 * F.BUILD.pipe.cost, 'pipes double in price each room on');
 });
-test('steam: a network gives its vents less its leaks, everything on it slows alike past that, and off one it crawls', () => {
-  near(F.steamSpeed(6, 6), 1, 1e-9); near(F.steamSpeed(6, 12), 1 - (1 - F.VENT.crawl) / 2, 1e-9); near(F.steamSpeed(6, 18), F.VENT.crawl, 1e-9);
-  near(F.steamSpeed(6, 99), F.VENT.crawl, 1e-9); near(F.steamSpeed(0, 1), F.VENT.crawl, 1e-9); near(F.steamSpeed(0, 0), 1, 1e-9);
+test('steam: pressure flows out from the vent, fading a little a tile, and the machines nearest take first', () => {
+  near(F.steamSpeed(6, 6), 1, 1e-9); near(F.steamSpeed(6, 12), 0.5 + F.VENT.crawl / 2, 1e-9); near(F.steamSpeed(0, 1), F.VENT.crawl, 1e-9); near(F.steamSpeed(0, 0), 1, 1e-9);
   const s = venty(); ventLine(s, 3);
   s.rooms[0][at(3, 4)] = { t: 'vent' }; put(s, 1, 4, 'pipe', 0); put(s, 2, 4, 'pipe', 0);
-  let st = F.steamOf(s, 0); const k = st.net[at(3, 4)];
-  assert(k >= 0 && st.net[at(1, 4)] === k && st.nets[k].vents === 1 && st.nets[k].pipes === 2);
-  near(st.nets[k].S, F.VENT.steam - 2 * F.VENT.leak, 1e-9); near(st.nets[k].D, F.POWER.run.smelt, 1e-9); assert.strictEqual(st.nets[k].f, 1);
+  let st = F.steamOf(s, 0); const k = st.net[at(3, 4)], n = st.nets[k], g = F.VENT.steam, L = F.VENT.leak;
+  assert(k >= 0 && st.net[at(1, 4)] === k && n.vents === 1 && n.pipes === 2 && n.header === 1);
+  near(n.S, g, 1e-9, 'a lone vent: no header pipes to fade'); near(n.D, F.POWER.run.smelt, 1e-9); assert.strictEqual(n.f, 1);
+  near(st.p[at(2, 4)], g - F.POWER.run.smelt - L, 1e-9, 'the smelter beside the vent takes first');
+  near(st.p[at(1, 4)], g - F.POWER.run.smelt - 2 * L, 1e-9, 'a little less each tile');
+  assert.deepStrictEqual(st.kids.get(at(2, 4)), [at(1, 4)]);
   const off = venty(); ventLine(off, 3);
   assert.strictEqual(F.steamAt(F.steamOf(off, 0), at(3, 3)), F.VENT.crawl);
   F.createSim(s).run(900); F.createSim(off).run(900);
   near(off.made.iron_ingot / s.made.iron_ingot, F.VENT.crawl, 0.05, 'off a network, a tenth as much:');
-  for (const [x, y] of [[4, 4], [3, 5], [0, 4], [1, 5], [2, 5]]) put(s, x, y, 'smelter', E); // five more smelters on it
-  const keep = F.VENT.steam; F.VENT.steam = 6; // a weak vent, so they ask more than it gives
-  try { st = F.steamOf(s, 0); } finally { F.VENT.steam = keep; }
-  const n = st.nets[k];
-  near(n.D, 6 * F.POWER.run.smelt, 1e-9); near(n.f, F.steamSpeed(n.S, n.D), 1e-9); assert(n.f < 0.5 && n.f > F.VENT.crawl);
-  assert.strictEqual(F.steamAt(st, at(1, 3)), 1, 'the purchaser draws none and never slows');
   s.research.traps = true; s.research.superheat = true;
-  near(F.steamOf(s, 0).nets[k].S, F.VENT.steam * 1.25 - 2 * F.VENT.leak * 0.5, 1e-9, 'Steam traps halve leaks, Superheating adds a quarter');
+  near(F.steamOf(s, 0).p[at(1, 4)], g * 1.25 - F.POWER.run.smelt - 2 * L * 0.5, 1e-9, 'Steam traps halve fade, Superheating adds a quarter');
   assert(!F.place(s, 0, at(3, 4), { t: 'pipe', d: 0 }).ok);
 });
-test('a building touching two networks draws from the one with more to spare', () => {
-  const s = venty(), cells = s.rooms[0];
-  cells[at(1, 6)] = { t: 'vent' }; cells[at(5, 6)] = { t: 'vent' }; put(s, 2, 6, 'pipe', 0); put(s, 4, 6, 'pipe', 0);
-  put(s, 1, 5, 'smelter', E); // takes from the left one first
+test('steam: the end of a long line starves, never below the crawl; a purchaser draws none', () => {
+  const s = venty(), cells = s.rooms[0], L = F.VENT.leak, w = F.POWER.run.smelt;
+  cells[at(0, 6)] = { t: 'vent' }; for (let x = 1; x < 7; x++) put(s, x, 6, 'pipe', 0);
+  for (const x of [1, 3, 5]) put(s, x, 5, 'smelter', E);
+  put(s, 2, 5, 'buyer', E, { ore: 'iron_ore' });
+  const keep = F.VENT.steam, with_ = g => { F.VENT.steam = g; try { return F.steamOf(s, 0); } finally { F.VENT.steam = keep; } };
+  let st = with_(5);
+  assert.strictEqual(F.steamAt(st, at(1, 5)), 1); assert.strictEqual(F.steamAt(st, at(3, 5)), 1);
+  near(F.steamAt(st, at(5, 5)), (5 - 2 * w - 5 * L) / w, 1e-9, 'the last gets what is left');
+  assert.strictEqual(F.steamAt(st, at(2, 5)), 1, 'the purchaser draws none and never slows');
+  st = with_(2.5);
+  assert.strictEqual(F.steamAt(st, at(1, 5)), 1); near(F.steamAt(st, at(3, 5)), (2.5 - w - 3 * L) / w, 1e-9);
+  assert.strictEqual(F.steamAt(st, at(5, 5)), F.VENT.crawl, 'nothing reaches it: it crawls');
+  near(st.nets[0].f, st.nets[0].got / st.nets[0].D, 1e-9); assert(!F.steamFull(st));
+});
+test('steam: branches share evenly, from the vent and at every fork', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak;
+  cells[at(3, 6)] = { t: 'vent' }; for (const x of [1, 2, 4, 5]) put(s, x, 6, 'pipe', 0);
+  let st = F.steamOf(s, 0);
+  near(st.p[at(2, 6)], g / 2 - L, 1e-9); near(st.p[at(4, 6)], g / 2 - L, 1e-9); near(st.p[at(1, 6)], g / 2 - 2 * L, 1e-9);
+  const t = venty(); t.rooms[0][at(0, 6)] = { t: 'vent' }; for (const x of [1, 2, 3]) put(t, x, 6, 'pipe', 0); put(t, 2, 5, 'pipe', 0); // a fork at (2, 6)
+  st = F.steamOf(t, 0);
+  near(st.p[at(2, 6)], g - 2 * L, 1e-9); near(st.p[at(3, 6)], (g - 2 * L) / 2 - L, 1e-9); near(st.p[at(2, 5)], (g - 2 * L) / 2 - L, 1e-9);
+});
+test('steam: vents joined by pipes pool into one header, less what its pipes fade', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak;
+  cells[at(1, 6)] = { t: 'vent' }; cells[at(3, 6)] = { t: 'vent' }; put(s, 2, 6, 'pipe', 0); put(s, 4, 6, 'pipe', 0); put(s, 2, 7, 'pipe', 0);
+  const st = F.steamOf(s, 0), n = st.nets[st.net[at(1, 6)]];
+  assert.strictEqual(n.header, 3); near(n.S, 2 * g - L, 1e-9, 'two vents one apart: the two added, less one pipe\'s fade');
+  near(st.p[at(2, 6)], n.S, 1e-9); near(st.p[at(4, 6)], n.S / 2 - L, 1e-9, 'two branches leave the header'); near(st.p[at(2, 7)], n.S / 2 - L, 1e-9);
+});
+test('a machine touching two lines takes from each in proportion to what they carry', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak, w = F.POWER.run.smelt;
+  cells[at(1, 6)] = { t: 'vent' }; put(s, 2, 6, 'pipe', 0); // carries g - L
+  cells[at(5, 6)] = { t: 'vent' }; put(s, 4, 6, 'pipe', 0); put(s, 6, 6, 'pipe', 0); // two branches: g / 2 - L each
   put(s, 3, 6, 'smelter', E);
-  const st = F.steamOf(s, 0);
-  assert.notStrictEqual(st.net[at(1, 6)], st.net[at(5, 6)]);
-  assert.strictEqual(st.on.get(at(3, 6)), st.net[at(5, 6)]);
-  assert.strictEqual(st.on.get(at(1, 5)), st.net[at(1, 6)]);
+  const st = F.steamOf(s, 0), a = st.net[at(1, 6)], b = st.net[at(5, 6)], A = g - L, B = g / 2 - L;
+  assert.notStrictEqual(a, b);
+  near(st.nets[a].D, w * A / (A + B), 1e-9); near(st.nets[b].D, w * B / (A + B), 1e-9);
+  assert.strictEqual(st.on.get(at(3, 6)), a, 'its main is the one it takes most from'); near(st.got.get(at(3, 6)), w, 1e-9);
+  near(st.p[at(2, 6)], A, 1e-9, 'pressure is what reaches a tile; the machine takes from it after');
 });
 
-test('a condenser turns its network\'s spare steam into money, shared by every condenser on it', () => {
-  const s = venty(), cells = s.rooms[0];
-  cells[at(3, 4)] = { t: 'vent' }; put(s, 2, 4, 'pipe', 0); put(s, 4, 4, 'smelter', E);
-  put(s, 1, 4, 'condenser', 0); // 2×1 standing, beside the pipe
-  let st = F.steamOf(s, 0); const k = st.net[at(3, 4)], n = st.nets[k];
-  assert.strictEqual(st.cond.get(at(1, 4)), k); assert.strictEqual(n.conds, 1);
-  const pay = (n.S - n.D) * F.VENT.pay * F.worthRoom(s);
-  near(F.condensePay(s, st), pay, 1e-9); assert(pay > 0);
-  assert.deepStrictEqual(F.footPorts(cells, 0, at(1, 4)).length, 0, 'it takes no goods');
-  const m0 = s.money, sim = F.createSim(s); sim.run(10);
-  assert(s.money - m0 >= pay * 9, `it pays: ${s.money - m0}`);
-  put(s, 0, 1, 'condenser', E); for (const [x, y] of [[2, 3], [2, 2], [1, 2]]) put(s, x, y, 'pipe', 0); // a second, on the same network
-  st = F.steamOf(s, 0); const k2 = st.net[at(3, 4)]; assert.strictEqual(st.nets[k2].conds, 2);
-  near(F.condensePay(s, st), (st.nets[k2].S - st.nets[k2].D) * F.VENT.pay * F.worthRoom(s), 1e-9, 'two share, not double');
+test('a condenser takes whatever reaches its tile, and pays a share of what steam earns in machines', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak, w = F.POWER.run.smelt;
+  cells[at(0, 6)] = { t: 'vent' }; for (let x = 1; x < 5; x++) put(s, x, 6, 'pipe', 0);
+  put(s, 1, 5, 'smelter', E); put(s, 5, 6, 'condenser', 0); // 2×1 standing at the line's end
+  let st = F.steamOf(s, 0); const k = st.net[at(0, 6)];
+  assert.strictEqual(st.cond.get(at(5, 6)), k); assert.strictEqual(st.nets[k].conds, 1);
+  near(st.took.get(at(5, 6)), g - w - 4 * L, 1e-9); near(F.condensed(st), g - w - 4 * L, 1e-9);
+  assert.deepStrictEqual(F.footPorts(cells, 0, at(5, 6)).length, 0, 'it takes no goods');
+  put(s, 2, 7, 'condenser', 0); // one mid-line takes all that reaches it: nothing goes on
+  st = F.steamOf(s, 0);
+  near(st.took.get(at(2, 7)), g - w - 2 * L, 1e-9); assert.strictEqual(st.took.get(at(5, 6)), 0); assert.strictEqual(st.p[at(4, 6)], 0);
+  near(F.condenseValue(100, 2, 20), F.VENT.cond * 100 / 20, 1e-9, 'a share of income for each unit of steam in play');
+  assert.strictEqual(F.condenseValue(0, 2, 20), 0); near(F.condenseValue(10, 0, 0), F.VENT.cond * 10, 1e-9);
   const off = venty(); off.rooms[0][at(3, 4)] = { t: 'vent' }; put(off, 0, 0, 'condenser', 0);
   assert.strictEqual(F.steamOf(off, 0).cond.get(at(0, 0)), -1, 'on no network, nothing');
+  const run = venty(); ventLine(run, 3); run.rooms[0][at(3, 4)] = { t: 'vent' }; put(run, 4, 4, 'condenser', 0);
+  const sim = F.createSim(run); sim.run(600);
+  assert(sim.condensed > 0 && sim.steamValue > 0, 'it pays once the factory earns');
+  assert(sim.condensed < sim.earned - sim.condensed, `less than the line it sits beside earns: ${sim.condensed} of ${sim.earned}`);
 });
-test('pipefitters cut what machines draw, a Leaky staffer makes pipes leak, and the charter moves vents and leaks', () => {
-  const s = venty(), cells = s.rooms[0];
+test('pipefitters cut what machines draw, a Leaky staffer makes pipes fade, and the charter moves vents and fade', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak;
   cells[at(3, 4)] = { t: 'vent' }; put(s, 2, 4, 'pipe', 0); put(s, 4, 4, 'smelter', E);
   const base = F.steamOf(s, 0), k = base.net[at(3, 4)];
   s.staff.push({ id: 99, name: 'T', rar: 0, perks: [{ k: 'steam', t: 'machine', m: 0.2 }], flaw: { k: 'leak', t: 'pipe', m: -1 }, reach: 2, paid: 0 }); // the 8 tiles round it
   put(s, 3, 5, 'staff', 0, { sid: 99 });
   const st = F.steamOf(s, 0, F.bonuses(s), F.computeMods(s));
   near(st.nets[k].D, base.nets[k].D * 0.8, 1e-9, 'draws a fifth less');
-  near(st.nets[k].leak, base.nets[k].leak * 2, 1e-9, 'leaks double');
+  near(g - st.nets[k].D - st.p[at(2, 4)], 2 * L, 1e-9, 'fades twice as much');
+  cells[at(1, 4)] = { t: 'vent' }; // a header of two vents and the pipe between
   s.pressures = ['vents', 'charters']; s.charter = { now: [{ k: 'steam', t: 'vent', m: 0.2 }, { k: 'leak', t: 'pipe', m: -0.5 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
   const ch = F.steamOf(s, 0).nets[k];
-  near(ch.S, F.VENT.steam * 1.2 - F.VENT.leak * 1.5, 1e-9, 'vents give a fifth more, pipes leak half again');
+  near(ch.S, 2 * g * 1.2 - L * 1.5, 1e-9, 'vents give a fifth more, pipes fade half again');
   assert.strictEqual(F.clauseText({ k: 'steam', t: 'vent', m: 0.2 }), 'Steam from vents: 20% more');
   assert.strictEqual(F.clauseText({ k: 'leak', t: 'pipe', m: -0.5 }), 'Steam pipes leak 50% more');
 });

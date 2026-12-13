@@ -782,16 +782,27 @@ Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0
   (2, 2) along the row, which also feed a pressure's demo line below (`ventStart`), before the free coal purchaser and
   the other vents fall.
 - `pipe` is a 1×1 building ($50, doubling each room on, in the Plant menu, drag to lay). Pipes and vents joined side to
-  side make a network. Every machine (not purchasers: the user's call) with a tile beside one of a network's tiles draws `drawOf(t)` from
-  it, working or not; one touching several draws from the one with most to spare, taken in floor order (`steamOf`).
-- A network gives `vents × 20 × (1 + steam bonus) − pipes × 0.25 × (1 − leak bonus)`. Its speed is 1 while asked ≤
-  given, falling in a straight line to 0.1 at three times as much; anything on no network runs at 0.1 (`steamSpeed`).
-  The sim recomputes networks on every floor change and once a second, and multiplies machine speed by it.
+  side make a network. Every machine (not purchasers: the user's call) with a tile beside one of a network's tiles draws
+  `drawOf(t)` from it, working or not. Steam flows as pressure (`steamOf`), the user's model:
+  - A network's **header** is its vents and every tile on a shortest path between two of them: one pool giving
+    `vents × 20 × (1 + steam bonus) − (header pipes) × 0.05 × (1 − fade bonus)` (two vents one apart: 40 − 0.05).
+  - From the header, steam flows out along shortest paths (a BFS from the header). Each pipe tile fades 0.05 as steam
+    enters it (`VENT.leak`); where a line forks, the header included, what is left splits evenly among the branches.
+  - A tile's pressure goes first to the machines beside it (pro rata if short), then to any condenser beside it, which
+    takes all the rest; what is left goes on. So machines nearest the vents take first and the end of a line starves.
+  - A machine touching several tiles asks each in proportion to what it carries with nothing drawn (8 and 4: two parts
+    to one), across networks too. Its speed is the share of its draw it gets, never below 0.1 (`VENT.crawl`); one on no
+    network runs at 0.1. A network's `D` and `got` count only the parts asked of it and given by it.
+  The sim recomputes it on every floor change and once a second, and multiplies machine speed by it. The pacing model
+  uses `steamSpeed(S, D)` = 1 while D ≤ S, else S/D + 0.1 × (1 − S/D): the first served in full, the rest crawling.
 - Research: Steam traps (pipes leak half), Superheating and Supercritical steam (+25% each), Condensers (3M RP, after
   Supercritical steam, clue 300 motors studied).
-- **Condensers** (`condenser`, 2×1, $400K, no ports): each joins the network beside it with the most to spare, after the
-  machines; a network with any condensers pays `max(0, S − D) × VENT.pay (7e-8) × worthRoom` a second, where `worthRoom`
-  is the dearest room owned's price (at least the Annex's). Several on one network share it (`condensePay`).
+- **Condensers** (`condenser`, 2×1, $400K, no ports): each takes whatever pressure reaches the tiles it touches after
+  their machines (`took`), so one belongs at a line's end; one mid-line takes all and starves what lies past it. They
+  pay `took × condenseValue` a second, where `condenseValue(rate, drawn, given) = 0.3 × rate / max(1, drawn, given)`:
+  `rate` is the factory's income over about the last minute, condensers left out (seeded from the ledger), `drawn` all
+  machines' draw and `given` all vents' supply. A unit of steam so pays about 0.3 of what it earns in a machine: worth
+  catching, never worth more than building machines on it.
 - **Staff**: the Pipefitter perk (`steam:machine`, ×1.5, weight 7) cuts what machines in reach draw (`CAPS.steam` 0.6);
   the Leaky flaw (`leak:pipe`, ×3, weight 5) makes pipes in reach leak more, at most triple (`FLOOR.leak` −2). Pipes
   are a staff type of their own in the Types view.
@@ -802,6 +813,7 @@ Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0
   3+ on one network, −10% leaks).
 - **The Steam view** in the Loads cycle: each network tinted its own colour (`NET_INKS`), machines and condensers on it a
   lighter wash, machines on none red; each machine badged with its speed; the head is the room's average machine speed
-  on steam; the legend lists each network's supply, demand and speed, and a tap shows only that network.
+  on steam; each pipe badged with its pressure and an arrow on each tile's edge toward each tile it feeds; the legend lists each
+  network's supply, demand and share given, and a tap shows only that network.
 - The pacing model plays as if every room's vents were joined for free, with a fifth of a pipe tile for every tile of
   line; real floors, where the vents fell, do worse.

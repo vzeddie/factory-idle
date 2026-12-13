@@ -283,6 +283,7 @@ function draw(alpha, time) {
       if (fig) A.badge(sg, fig[0], fig[1]);
     });
   });
+  if (ov && ov.over) ov.over(cells, r, (j, f) => at(j, () => f(sg)));
   const sel = ui.sel && ui.sel.r === r ? ui.sel.i : null;
   if (sel !== null && cells[sel] && cells[sel].t === 'staff') {
     const a = S.staff.find(x => x.id === cells[sel].sid);
@@ -955,8 +956,9 @@ const OVERLAYS = [
       let n = 0; for (const i of st.on.keys()) n += F.steamAt(st, i); return pct(n / st.on.size);
     },
     say: head => head ? `{Machine/s} in this {room} run at ${head} of their speed on {steam}, on average` : 'Nothing in this {room} draws {steam}',
-    badge: (c, r, i) => { // each machine's speed on steam: green at full, down to red at the crawl
-      const st = sim.steam && sim.steam[r]; if (!st || !st.on.has(i)) return null;
+    badge: (c, r, i) => { // each machine's speed on steam: green at full, down to red at the crawl; each pipe's pressure
+      const st = sim.steam && sim.steam[r]; if (st && c.t === 'pipe' && st.net[i] >= 0 && (ui.netOn === null || ui.netOn === st.net[i])) return [st.p[i] < 10 ? st.p[i].toFixed(1) : String(Math.round(st.p[i])), st.p[i] > 0 ? '#8fd8ff' : BAD_INK];
+      if (!st || !st.on.has(i)) return null;
       const f = F.steamAt(st, i);
       return [pct(f), f >= 1 ? OK_INK : f > F.VENT.crawl + 1e-9 ? MID_INK : BAD_INK];
     },
@@ -965,6 +967,11 @@ const OVERLAYS = [
       const ink = k => NET_INKS[k % NET_INKS.length], shown = k => ui.netOn === null || ui.netOn === k;
       st.net.forEach((k, j) => { if (k >= 0 && shown(k)) paint(j, ink(k) + '66'); });
       for (const [i, k] of [...st.on, ...st.cond]) if (k < 0 ? ui.netOn === null : shown(k)) for (const j of F.tilesOf(r, i, cells[i])) paint(j, k < 0 ? 'rgba(255,96,72,.3)' : ink(k) + '30');
+    },
+    // Which way steam flows: an arrow on each tile's edge toward each tile it feeds.
+    over: (cells, r, draw) => {
+      const st = sim.steam && sim.steam[r]; if (!st) return;
+      for (const [j, ks] of st.kids) if (ui.netOn === null || ui.netOn === st.net[j]) for (const m of ks) for (let d = 0; d < 4; d++) if (F.nb(r, j, d) === m) draw(j, g => A.port(g, d, 'out', false));
     },
     // A network each: what it gives and is asked for, and the speed it runs at. Tap one to show only it.
     legend: () => {
@@ -1084,15 +1091,15 @@ function steamLines(c, r, i) {
   if (k === undefined) return [];
   if (c.t === 'condenser') {
     if (k < 0) return [el('span', { class: 'bad' }, 'On no {network}: set it beside a {build:pipe/l} or {vent}')];
-    const n = st.nets[k], spare = Math.max(0, n.S - n.D);
-    return [el('span', { class: spare > 0 ? 'good' : 'dim' }, `Its {network} has ${per(spare)} {steam} to spare: ${cash(per(spare * F.VENT.pay * F.worthRoom(S)))} a second`),
-      ...(n.conds > 1 ? [el('span', { class: 'dim' }, `Shared by the ${n.conds} {build:condenser/sl} on it`)] : [])];
+    const took = st.took.get(i) || 0;
+    return [el('span', { class: took > 0 ? 'good' : 'dim' }, took > 0 ? `Takes the ${per(took)} {steam} that reaches it: ${cash(per(took * (sim.steamValue || 0)))} a second` : 'No {steam} reaches it: what comes before takes it all'),
+      el('span', { class: 'dim' }, `Each unit pays ${pct(F.VENT.cond)} of what one earns in a {machine}, from your income`)];
   }
-  const draws = c.t === 'pipe' ? '' : `Draws ${per(F.steamDraw(c.t) * Math.max(0, 1 - F.staffStat(staffMods(), r, i, 'steam')))} {steam} · `;
-  if (k < 0) return [el('span', { class: 'bad' }, `${draws}on no {network}: runs at ${pct(F.VENT.crawl)}`)];
-  const n = st.nets[k], gives = `${draws ? 'its' : 'Its'} {network} gives ${per(n.S)}, asked for ${per(n.D)}: runs at ${pct(n.f)}`;
-  return [el('span', { class: n.f >= 1 ? 'good' : 'bad' }, draws + gives),
-    el('span', { class: 'dim' }, `{Vent/s}: ${n.vents} · {build:pipe/s}: ${n.pipes}, leaking ${per(n.leak)} · drawing: ${n.users}`)];
+  const n = k >= 0 ? st.nets[k] : null, about = n ? el('span', { class: 'dim' }, `{Network}: {vent/s} ${n.vents}, {build:pipe/s} ${n.pipes} · gives ${per(n.S)}, asked ${per(n.D)}: ${pct(n.f)}`) : null;
+  if (c.t === 'pipe') return [el('span', { class: st.p[i] > 0 ? 'good' : 'bad' }, `Pressure here: ${per(st.p[i])}`), about];
+  const w = F.steamDraw(c.t) * Math.max(0, 1 - F.staffStat(staffMods(), r, i, 'steam')), f = F.steamAt(st, i);
+  if (k < 0) return [el('span', { class: 'bad' }, `Draws ${per(w)} {steam} · on no {network}: runs at ${pct(F.VENT.crawl)}`)];
+  return [el('span', { class: f >= 1 ? 'good' : 'bad' }, `Draws ${per(w)} {steam} · gets ${per(st.got.get(i) || 0)}: runs at ${pct(f)}`), about];
 }
 const HOT_DULLS = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']);
 const itemIcon = (id, size, pu) => icon(size || 24, x => A.item(x, id, 6, 6, pu), 12);
@@ -1582,7 +1589,7 @@ const HELP = {
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
-  pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}, and every {machine} beside that {network} draws its {steam} from it, working or not. Each {vent} gives ${F.VENT.steam} {steam} a second and each {build:pipe/l} tile leaks ${F.VENT.leak}. Ask a {network} for more than it gives and everything on it slows, down to ${pct(F.VENT.crawl)} of its speed at ${F.VENT.over} times as much. Drag to lay a run.`],
+  pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}. Each {vent} gives ${F.VENT.steam} {steam} a second; it flows out along the {build:pipe/sl}, fading ${F.VENT.leak} at each tile, and splits evenly where a line forks. Each {machine} beside it takes its draw as the {steam} passes, nearest the {vent} first, so the end of a long line can starve, down to ${pct(F.VENT.crawl)} of its speed. Drag to lay a run.`],
   heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, fed from any side, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles of it run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}; {research:heat2} allows two. Its reach shows on the {floor} while it is selected.`],
   ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),
   ...Object.fromEntries(F.PLANT_KINDS.map(t => [t, plantHelp(t)])),
@@ -1885,7 +1892,7 @@ function renderInspector() {
         : F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room for it; sellers and labs get the rest' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
-    kids.push(...steamLines(c, r, i).map(x => line(x)));
+    kids.push(...steamLines(c, r, i).filter(Boolean).map(x => line(x)));
     if (c.t === 'heatcore') kids.push(line(el('span', {}, `While it burns: {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster`)),
       line(el('span', { class: 'dim' }, `{Build:seller/s} there pay ${pct(F.HEAT.sell)}, {build:lab/sl} study at ${pct(F.HEAT.rp)} · ${F.heatCap(S) > 1 ? 'two' : 'one'} to a {room}`)));
     if (c.t !== 'heatcore' && sim.heat && F.heated(S.rooms[r], sim.heat[r], i)) kids.push(line(el('span', { class: F.isMachine(c.t) ? 'good' : 'bad' },
@@ -3322,7 +3329,7 @@ const TOPIC = {
   vents: [
     { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Machine/s} run on their {steam}; {purchaser/s} need none. Off a {network}, a {machine} crawls at ${pct(F.VENT.crawl)} of its speed.` },
     { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Any {machine} beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
-    { n: 'Asking too much', text: () => `Ask a {network} for more than it gives and everything on it slows alike; at ${F.VENT.over} times as much it crawls. Inspect a {build:pipe/l} or {machine/a} to see its {network}, or tap the Loads button until it shows {Steam} to see every {network} and each {machine}'s speed. Later, {research:condensers} turn what a {network} has to spare into money.` }],
+    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the Loads button until it shows {Steam} to see the pressure in each {build:pipe/l} and which way it flows. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
