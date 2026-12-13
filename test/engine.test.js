@@ -1178,8 +1178,15 @@ test('projection is fast enough for five full rooms', () => {
 /* ---------- vents (a pressure) ---------- */
 const venty = () => { const s = rich(); s.pressures = ['vents']; return s; };
 const ventLine = (s, y) => { dig(s, 1, y, E); put(s, 2, y, 'belt', E); put(s, 3, y, 'smelter', E); put(s, 4, y, 'belt', E); put(s, 5, y, 'seller', Wd); };
-test('a run with vents has them in every room where they fell, and the Garage\'s first is under the starter line', () => {
+test('a run with vents has them in every room where they fell, and the Garage\'s are always the same, under the starter line', () => {
   const t = F.prestige(F.newState(), ['vents'], 0, true).state, g = t.rooms[0];
+  assert.deepStrictEqual(g.map((c, i) => F.isVent(c) ? i : -1).filter(i => i >= 0), [at(3, 2), at(5, 2)], 'the Garage\'s two, fixed');
+  const mechs = F.LEVELS.map(L => L.mech).filter(m => m !== 'vents');
+  for (let mask = 0; mask < 1 << mechs.length; mask++) { // whatever else is on, the demo lines leave them room
+    const b = F.newState(); b.prestige = 7;
+    const cells = F.prestige(b, ['vents', ...mechs.filter((_, k) => mask >> k & 1)], 0, true).state.rooms[0];
+    assert(F.isVent(cells[at(3, 2)]) && F.isVent(cells[at(5, 2)]) && cells.filter(F.isVent).length === 2, `mix ${mask}`);
+  }
   assert(F.isVent(g[at(3, 2)]) && g[at(1, 2)].t === 'pipe' && g[at(2, 2)].t === 'pipe' && g[at(1, 2)].paid === 0, 'under the starter line\'s smelter, piped free');
   g[at(1, 1)] = F.newCell('buyer', E, { ore: 'iron_ore' }); g[at(3, 1)] = F.newCell('smelter', E);
   const st = F.steamOf(t, 0);
@@ -1191,7 +1198,7 @@ test('a run with vents has them in every room where they fell, and the Garage\'s
     assert.strictEqual(vents.length, F.ventsFor(r), F.ROOMS[r].n);
     for (const i of vents) {
       const x = i % w, y = (i / w) | 0;
-      assert(x >= 2 && y >= 2 && x <= w - 3 && y <= h - 3, 'two tiles from the edge');
+      if (r > 0) assert(x >= 2 && y >= 2 && x <= w - 3 && y <= h - 3, 'two tiles from the edge'); // the Garage's are set by hand
       for (const j of vents) if (j !== i) assert(Math.max(Math.abs(j % w - x), Math.abs(((j / w) | 0) - y)) > 1, 'never touching');
     }
   });
@@ -1215,6 +1222,10 @@ test('steam: pressure flows out from the vent, fading a little a tile, and the m
   near(st.p[at(2, 4)], g - F.POWER.run.smelt - L, 1e-9, 'the smelter beside the vent takes first');
   near(st.p[at(1, 4)], g - F.POWER.run.smelt - 2 * L, 1e-9, 'a little less each tile');
   assert.deepStrictEqual(st.kids.get(at(2, 4)), [at(1, 4)]);
+  const lone = venty(); lone.rooms[0][at(3, 6)] = { t: 'vent' }; put(lone, 3, 5, 'smelter', E); put(lone, 4, 6, 'condenser', 0);
+  const ls = F.steamOf(lone, 0);
+  assert.strictEqual(F.steamAt(ls, at(3, 5)), 1, 'a machine right beside a vent, no pipe, takes from its budget');
+  near(ls.took.get(at(4, 6)), g - F.POWER.run.smelt, 1e-9, 'and leaves the rest of it');
   const off = venty(); ventLine(off, 3);
   assert.strictEqual(F.steamAt(F.steamOf(off, 0), at(3, 3)), F.VENT.crawl);
   F.createSim(s).run(900); F.createSim(off).run(900);

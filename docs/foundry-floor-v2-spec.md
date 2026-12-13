@@ -778,9 +778,12 @@ Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0
   (`{ t: 'vent' }`, `isFixed`), placed by `placeVents` from the run's own random numbers when the room comes: on free floor,
   two tiles or more from the room's edge, never touching another vent, with every side reachable. They count as built
   on for Wall to wall. A save keeps them; a save whose run has vents off drops them.
-- A fresh run's Garage gets its first vent at (3, 2), under the starter line's smelter, and free pipes at (1, 2) and
-  (2, 2) along the row, which also feed a pressure's demo line below (`ventStart`), before the free coal purchaser and
-  the other vents fall.
+- A fresh run's Garage always gets the same two vents (`ventStart`, the user's call: start easy): (3, 2) under the
+  starter line's smelter, with free pipes at (1, 2) and (2, 2) along the row, which also feed a pressure's demo line
+  below, and (5, 2) under its seller, free in every mix of pressures (the demo lines fill most of the rest); a pipe at
+  (4, 2) joins them into a header. They go in before the free coal purchaser; the Garage then has its `ventsFor` (2), so
+  none fall at random there. Other rooms' vents fall at random.
+- A machine right beside a vent, with no pipe, takes from that vent's own budget: the vent is the header of its network.
 - `pipe` is a 1×1 building ($50, doubling each room on, in the Plant menu, drag to lay). Pipes and vents joined side to
   side make a network. Every machine (not purchasers: the user's call) with a tile beside one of a network's tiles draws
   `drawOf(t)` from it, working or not. Steam flows as pressure (`steamOf`), the user's model:
