@@ -196,6 +196,12 @@ const LOOKS = {
     px(g, 2, 15, 6, 6, L); px(g, 3, 16, 4, 4, NIGHT); px(g, 4, 17, 2, 2, L);
     if (on) { const f = step(t, 4, 4); px(g, 17 + f, 3, 1, 1, STAR); px(g, 21 - f, 6, 1, 1, VIOLET); }
   }],
+  wastedepot: ['#2a2a3a', '#08080e', (g, t, on) => { // a sink pulling ejecta in
+    px(g, 2, 15, 5, 5, L); px(g, 4, 17, 1, 1, NIGHT); if (on) px(g, [2, 6, 6, 2][step(t, 6, 4)], [15, 15, 19, 19][step(t, 6, 4)], 1, 1, EMBER);
+  }],
+  sanitation: ['#1a1a2a', '#040408', (g, t, on) => { // a black hole's bright ring
+    px(g, 2, 15, 7, 7, EMBER); px(g, 3, 16, 5, 5, L); if (on) px(g, 2 + step(t, 4, 7), 15, 1, 1, STAR);
+  }],
   center: ['#2a3a5a', '#0a0e1a', spin('#ffd23f')], bigsell: ['#3a3a6a', '#0e0e20', banner('#ffd23f', '#1e2458')], biglab: ['#1e2a4a', '#080c18', twinkle('#c8e8ff')],
   lab: ['#1e2a4a', '#080c18', spin('#c8e8ff')],
 };

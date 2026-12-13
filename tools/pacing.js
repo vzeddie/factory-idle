@@ -310,8 +310,8 @@ function pace(opts = {}) {
   // Caches are for a full floor: the model leaves them until after the Hangar. The Megaworks (the heat core and the
   // fixed-port 3×3s) are the endgame: it leaves them until every room is bought.
   const mega = t => t.machines.some(k => F.fixedPorts(k) || k === 'heatcore') || t.feature === 'heat2';
-  // The Megaworks, condensers and boosters wait for the last room: the model doesn't build them, so its times stay an upper bound.
-  const modelResearch = t => mega(t) || t.machines.includes('condenser') || t.machines.some(F.isBooster) ? F.roomCount(s) >= F.BUYABLE : F.roomCount(s) > HANGAR || !t.machines.some(F.isCache);
+  // The Megaworks, condensers, boosters and waste depots wait for the last room: the model doesn't build them, so its times stay an upper bound.
+  const modelResearch = t => mega(t) || t.machines.includes('condenser') || t.machines.some(F.isBooster) || t.machines.some(F.isDump) ? F.roomCount(s) >= F.BUYABLE : F.roomCount(s) > HANGAR || !t.machines.some(F.isCache);
   const pendingResearch = () => RESEARCH.filter(t =>
     modelResearch(t) &&
     F.live(s, t) && (t.room === undefined || F.roomCount(s) > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));
