@@ -750,11 +750,12 @@ function hud() {
   $('rate').textContent = ui.proj ? cash(per(ui.proj.money)) + ' /s' : '…';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
   const cells = S.rooms[ui.room], jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
-  const ov = overlay(), face = ov || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show()).length > 1;
+  const ov = overlay(), face = ov || OVERLAYS[0], head = face.head(cells);
   $('eff').textContent = head; $('ovl').textContent = tr(face.n);
+  if ($('overlay-picker').open) for (const [o, live] of pickerHeads) live.textContent = o.head(cells) || '–';
   $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
   $('loads').setAttribute('aria-pressed', String(!!ov));
-  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
+  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked. Tap to choose what to show.`));
   const lg = $('legend'), items = ov && ov.legend ? ov.legend(cells) : null, sig = items ? JSON.stringify(items) : '';
   if (lg.dataset.sig !== sig) {
     lg.dataset.sig = sig; lg.hidden = !items;
@@ -854,7 +855,7 @@ function smogTip() {
     `${title('smog:all', true)} {onstaff} cut the {smog} of the buildings around them, and ${FW.article(title('air:room'))} clears more in their {room}.`);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + unit('s') : span(sec);
-/* ---- overlays: the Loads button cycles through them, then off ---- */
+/* ---- overlays: the Loads button opens a menu of them ---- */
 // Each puts one figure on every building it applies to, with a headline for the room on the button. A mechanic that
 // gives every building a figure of its own (power, wear, rust) adds an entry; `show` keeps it out of the cycle until
 // it applies to this run. `tint`, if any, shades tiles under the figures.
@@ -939,24 +940,28 @@ const OVERLAYS = [
     badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
 ];
 const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
-/* Hold the button (or press the menu key on it) to pick a figure instead of cycling to it. */
+/* The Loads button opens this menu: Basic (no figures), Clean (no figures, arrows or warnings), and one row per figure
+   with its number for this room, live while the menu is open (hud refreshes it). The list scrolls if it runs long. */
+let pickerHeads = [];
 function overlayPicker() {
   const picker = $('overlay-picker');
   if (picker.open) return;
-  const pick = id => { ui.overlay = id; picker.close(); buzz(); hud(); };
+  const pick = (id, bare) => { // bare: Basic puts arrows and warnings back, Clean takes them away; a figure leaves them as they are
+    if (bare !== undefined) { setting('ports', !bare); setting('warn', !bare); }
+    ui.overlay = id; picker.close(); buzz(); hud();
+  };
+  const row = (label, on, go, live) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: go }, el('span', {}, label), live);
+  const none = !overlay(), shown = OVERLAYS.filter(o => o.show());
+  pickerHeads = shown.map(o => [o, el('b', { class: 'live' })]);
   picker.replaceChildren(el('div', { class: 'card' },
     el('h2', { id: 'overlay-picker-title' }, 'Show on the {floor}'),
     el('div', { class: 'col' },
-      btn('Nothing', () => pick(null), { 'aria-pressed': String(!ui.overlay) }),
-      ...OVERLAYS.filter(o => o.show()).map(o => btn(o.n, () => pick(o.id), { 'aria-pressed': String(ui.overlay === o.id) }))),
+      row('Basic', none && (ui.ports || ui.warn), () => pick(null, false)),
+      row('Clean', none && !ui.ports && !ui.warn, () => pick(null, true)),
+      ...pickerHeads.map(([o, live]) => row(o.n, ui.overlay === o.id, () => pick(o.id), live))),
     btn('Cancel', () => picker.close())));
   picker.onclick = e => { if (e.target === picker) picker.close(); };
-  hideTip(); picker.showModal();
-}
-function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
-  const list = OVERLAYS.filter(o => o.show()), k = list.findIndex(o => o.id === ui.overlay);
-  ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
-  buzz(); hud();
+  hideTip(); picker.showModal(); hud();
 }
 /* Half speed is always there; 2x joins it while it's free (F.freeFast), and 2x and 4x once warp time is banked.
    The dev build goes up to 10x, free. Every one is trimmed to the 15x cap on the whole clock (F.topSpeed). */
@@ -2506,8 +2511,8 @@ function levelCard() {
       `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; ${FW.plural('rarity', RARITY.length - 1)} never have one.`),
     el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${S.staff.length > 3 ? `All ${staffers(S.staff.length)} are` : `${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'}`} on the bench.${S.staff.some(a => a.perks.concat(a.flaw || []).some(p => F.dormant(S, p))) ? ' Perks for {pressure/s} that are off rest, greyed, until a run that has them.' : ''}` : ''}`),
     has('pollution') && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
-    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
-    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
+    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button and pick {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
+    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button and pick {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
     has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:gen1/s} are there from the start, fed by your free {item:coal/l} {purchaser}; {build:solar/sl} come early and stronger {generator/s} with {research}; all are in the {menu:plant} menu. {Generator/s} side by side make more.${F.mech(S, 'pollution') ? ' {Generator/s} make {smog} too, lower tiers more for their {power}.' : ''}`),
     lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
     has('charters') && el('p', { class: 'dim' }, 'The {factory} waits until you pick your first {charter}, in the {tab:journal} under {Charter/s}. Inspect a building to see what the {charter} does to it.'),
@@ -3275,14 +3280,14 @@ const TOPIC = {
   wear: [
     { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} get {worn} as they work, and run up to ${pct(F.WEAR.loss)} slower for it. This one starts 60% {worn}.` },
     { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {shaped/s} ({item:plate/sl} here) keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Later {machine/s} wear faster and want {shaped/s} further along.' },
-    { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}.' }],
+    { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button and pick {Wear}.' }],
   charters: [
     { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },
     { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
     { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: the old {charter} ends, and the whole {factory} runs at half speed, and goods sell and teach for half, until you pick. Inspect a building to see what the {charter} does to it.' }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
-    { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
+    { n: 'Seeing {rust}', text: 'Tap the Loads button and pick {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
 };
 /* What the coach shows: the first tutorial until it is done, then the first topic started and not finished. */
 function coachNow() {
@@ -3449,14 +3454,7 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
   toast(res.n ? `Cleared ${res.n} ${res.n === 1 ? 'jam' : 'jams'}; threw away ${res.goods} ${res.goods === 1 ? 'good' : 'goods'}` : 'No jams here');
   hud();
 });
-{
-  const loads = $('loads');
-  let holdTimer = 0, held = false; // a hold opens the picker, and the click that ends it must not also cycle
-  loads.addEventListener('pointerdown', () => { held = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = true; overlayPicker(); }, 450); });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) loads.addEventListener(ev, () => clearTimeout(holdTimer));
-  loads.addEventListener('click', () => { if (held) held = false; else cycleOverlay(); });
-  loads.addEventListener('contextmenu', e => { e.preventDefault(); overlayPicker(); }); // right click, the menu key, and a long press on some phones
-}
+$('loads').addEventListener('click', overlayPicker);
 new ResizeObserver(() => resize()).observe(stageEl);
 window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.

@@ -357,8 +357,12 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
 #lift-picker, #overlay-picker, #settings-help { margin: auto; width: 320px; max-width: calc(100% - 24px); max-height: calc(100% - 24px); padding: 0 3px 3px 0; border: 0; background: none; color: var(--ink); }
 #lift-picker::backdrop, #overlay-picker::backdrop, #settings-help::backdrop { background: var(--scrim); }
 #lift-picker .card, #overlay-picker .card, #settings-help .card { padding: 12px; gap: 8px; }
-#overlay-picker .col { display: flex; flex-direction: column; gap: 6px; }
+#overlay-picker[open] { display: flex; }
+#overlay-picker .card { flex: 1; min-height: 0; }
+#overlay-picker .col { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; } /* many figures: the list scrolls, Cancel stays */
 #overlay-picker button { min-height: 44px; }
+#overlay-picker .col button { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; }
+#overlay-picker .live { font-variant-numeric: tabular-nums; }
 #overlay-picker button[aria-pressed="true"] { outline: 2px solid var(--ink); }
 #lift-picker .row button, #settings-help .row button { min-height: 44px; }
 #lift-picker small { display: block; color: var(--cost); }
