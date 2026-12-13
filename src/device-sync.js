@@ -3,9 +3,9 @@ const deviceSync = (() => {
   const api = /*@@SAVE_SYNC_URL@@*/ null;
   const storageKey = LOCAL + '-device-sync';
   const pairMatch = /^#pair=([a-f0-9]{32})\.([a-f0-9]{32})$/;
-  const interval = 30000;
+  const interval = 300000, tickMs = 5000; // automatic uploads at most every 5 minutes; Cloud Save Now is the manual one
   let link = null, pendingPair = null, conflict = null, error = '';
-  let busy = null, edit = 0, attempted = 0, synced = 0, sent = 0, checking = false;
+  let busy = null, edit = 0, attempted = 0, synced = 0, sent = 0, ticked = 0, checking = false;
 
   if (api && !DEV) {
     try {
@@ -167,6 +167,15 @@ const deviceSync = (() => {
     void task(() => upload(text, link.revision, leaving, version), true);
   }
 
+  async function saveNow() {
+    const before = sent;
+    await task(() => upload(snap(), link.revision, false));
+    if (sent === before) return; // failed, or the other device's newer save won instead
+    attempted = ticked = sent;
+    render();
+    setTimeout(render, tickMs);
+  }
+
   function enable() {
     void task(async () => {
       // Confirm that this browser can retain its pairing before creating a remote save.
@@ -289,6 +298,9 @@ const deviceSync = (() => {
         out.push(el('p', {}, 'Two devices made changes. Select the version to keep, then tap it again to confirm.'),
           el('div', { class: 'row wrap' }, button('Keep this device’s save', () => choose(false)), button('Use synced save', () => choose(true))));
       }
+      const shown = Date.now() - ticked;
+      out.push(el('div', { class: 'row wrap' }, button('Cloud Save Now', saveNow),
+        shown < tickMs && el('span', { class: 'save-tick', role: 'img', 'aria-label': 'Saved', style: `animation-delay:-${shown}ms` }, '✓')));
       out.push(el('div', { class: 'row wrap' },
         button('Link another device', invite), button('Disconnect this device', disconnect),
         button('Disconnect all other devices except this one', disconnectOthers)));
