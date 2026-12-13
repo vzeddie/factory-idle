@@ -2703,7 +2703,7 @@ const steamDraw = t => isMachine(t) ? drawOf(t) : 0; // machines only: purchaser
    Returns { net: network of each tile (-1 none), nets: [{ vents, pipes, header, leak, S, D, got, f, users, conds }]
    (D: what machines ask of it, their parts only; got: what it gives them; f: got / D; users: machines drawing on it),
    p: pressure at each pipe or vent tile, kids: tile -> tiles it feeds, on: machine -> its main network (-1 none),
-   speed: machine -> share of full speed, got: machine -> steam it gets, cond: condenser -> network (-1 none), took: condenser -> steam it takes }. */
+   speed: machine -> share of full speed, want: machine -> steam it draws, got: machine -> steam it gets, cond: condenser -> network (-1 none), took: condenser -> steam it takes }. */
 function steamOf(s, r, B = bonuses(s), mods = null) {
   const cells = s.rooms[r], N = cells.length, net = new Array(N).fill(-1), nets = [], on = new Map(), cond = new Map(), took = new Map(), speed = new Map();
   const p = new Array(N).fill(0), kids = new Map();
@@ -2782,7 +2782,7 @@ function steamOf(s, r, B = bonuses(s), mods = null) {
     speed.set(i, k < 0 ? VENT.crawl : Math.max(VENT.crawl, w > 0 ? Math.min(1, g / w) : 1));
   }
   for (const n of nets) { n.f = n.D > 0 ? Math.min(1, n.got / n.D) : 1; delete n.tiles; }
-  return { net, nets, p, kids, on, speed, got: gotBy, cond, took, head };
+  return { net, nets, p, kids, on, speed, want, got: gotBy, cond, took, head };
 }
 /* The speed steam lets the machine at tile i run at, from steamOf's answer `st`. */
 const steamAt = (st, i) => st.speed.has(i) ? st.speed.get(i) : 1;

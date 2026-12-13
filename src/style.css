@@ -108,9 +108,9 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .tchip { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 15px; font-weight: 400; color: var(--dim); vertical-align: middle; }
 .tchip .pill { padding: 0 8px; border-radius: 10px; font-weight: 700; }
 #legend i { display: inline-block; min-width: 1.3em; margin-right: 3px; text-align: center; font-style: normal; font-weight: 700; color: #111; border-radius: 3px; text-shadow: none; }
-#loads { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
-#loads b { font-size: 17px; font-variant-numeric: tabular-nums; }
-#loads span { font-size: 12px; }
+#loads, #steamv { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
+#loads b, #steamv b { font-size: 17px; font-variant-numeric: tabular-nums; }
+#loads span, #steamv span { font-size: 12px; }
 #loads.jam b { color: var(--bad); }
 #speed { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
 #speed[hidden] { display: none; }
@@ -409,7 +409,7 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
 #speed span { font-size: 11px; }
 @media (max-width: 420px) { /* a narrow phone: make room for the money and research figures */
   #hud { gap: 6px; padding-left: 8px; padding-right: 8px; }
-  #loads, #speed { min-width: 48px; padding: 0 3px 2px; }
+  #loads, #steamv, #speed { min-width: 48px; padding: 0 3px 2px; }
   #pause { min-width: 34px; padding: 0 2px 2px; }
   .stat b { font-size: 20px; }
   html[data-text="xlarge"] #hud, html[data-text="xlarge"] #pausebar { zoom: 1.2; } /* Extra large text: the figures bar and the undo bar stay at Large so they fit */

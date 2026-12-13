@@ -767,11 +767,14 @@ function hud() {
   $('rate').textContent = ui.proj ? cash(per(ui.proj.money)) + ' /s' : '…';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
   const cells = S.rooms[ui.room], jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
-  const ov = overlay(), face = ov || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show()).length > 1;
+  const ov = overlay(), cyc = ov && !ov.own ? ov : null, face = cyc || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show() && !o.own).length > 1;
   $('eff').textContent = head; $('ovl').textContent = tr(face.n);
   $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
-  $('loads').setAttribute('aria-pressed', String(!!ov));
-  $('loads').setAttribute('aria-label', tr(`${ov ? 'Showing ' + tr(ov.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
+  $('loads').setAttribute('aria-pressed', String(!!cyc));
+  $('loads').setAttribute('aria-label', tr(`${cyc ? 'Showing ' + tr(cyc.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
+  const sv = OVERLAYS.find(o => o.id === 'steam'), steamOn = !!ov && ov.id === 'steam', sh = sv.show() ? sv.head(cells) : ''; // Steam has a button of its own
+  $('steamv').hidden = !sv.show(); $('steamh').textContent = sh; $('steamn').textContent = tr(sv.n); $('steamv').setAttribute('aria-pressed', String(steamOn));
+  $('steamv').setAttribute('aria-label', tr(`${steamOn ? 'Showing {steam}' : 'Show {steam}'}. ${tr(sv.say(sh))}.`));
   const lg = $('legend'), items = ov && ov.legend ? ov.legend(cells) : null, sig = items ? JSON.stringify(items) : '';
   if (lg.dataset.sig !== sig) {
     lg.dataset.sig = sig; lg.hidden = !items;
@@ -951,17 +954,17 @@ const OVERLAYS = [
       const done = new Set(), reach = F.reachOf(S, 'depot');
       cells.forEach((c, i) => { if (c && c.t === 'depot' && F.burning(c)) for (const j of F.reachCells(r, i, reach)) if (!done.has(j) && !F.isFixed(cells[j])) { done.add(j); paint(j, 'rgba(255,210,63,.22)'); } });
     } },
-  { id: 'steam', n: '{Steam}', show: () => F.mech(S, 'vents'),
+  { id: 'steam', n: '{Steam}', own: true, show: () => F.mech(S, 'vents'), // its own button, not in the Loads cycle
     head: (cells, r = ui.room) => { // the average speed steam lets this room's machines run at
       const st = sim.steam && sim.steam[r]; if (!st || !st.on.size) return '';
       let n = 0; for (const i of st.on.keys()) n += F.steamAt(st, i); return pct(n / st.on.size);
     },
     say: head => head ? `{Machine/s} in this {room} run at ${head} of their speed on {steam}, on average` : 'Nothing in this {room} draws {steam}',
-    badge: (c, r, i) => { // each machine's speed on steam: green at full, down to red at the crawl; each pipe's pressure
+    badge: (c, r, i) => { // the steam each machine takes of what it draws, blue in full, red at the crawl; each pipe's steam
       const st = sim.steam && sim.steam[r]; if (st && c.t === 'pipe' && st.net[i] >= 0 && (ui.netOn === null || ui.netOn === st.net[i])) return [st.p[i] < 10 ? st.p[i].toFixed(1) : String(Math.round(st.p[i])), st.p[i] > 0 ? '#8fd8ff' : BAD_INK];
       if (!st || !st.on.has(i)) return null;
-      const f = F.steamAt(st, i);
-      return [pct(f), f >= 1 ? OK_INK : f > F.VENT.crawl + 1e-9 ? MID_INK : BAD_INK];
+      const f = F.steamAt(st, i), short = n => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
+      return [`${short(st.got.get(i) || 0)}/${short(st.want.get(i))}`, f >= 1 ? '#8fd8ff' : f > F.VENT.crawl + 1e-9 ? MID_INK : BAD_INK];
     },
     tint: (cells, r, paint) => { // each network in its own colour, the machines on it washed lighter; machines on none, red
       const st = sim.steam && sim.steam[r]; if (!st) return;
@@ -996,13 +999,13 @@ function overlayPicker() {
     el('h2', { id: 'overlay-picker-title' }, 'Show on the {floor}'),
     el('div', { class: 'col' },
       btn('Nothing', () => pick(null), { 'aria-pressed': String(!ui.overlay) }),
-      ...OVERLAYS.filter(o => o.show()).map(o => btn(o.n, () => pick(o.id), { 'aria-pressed': String(ui.overlay === o.id) }))),
+      ...OVERLAYS.filter(o => o.show() && !o.own).map(o => btn(o.n, () => pick(o.id), { 'aria-pressed': String(ui.overlay === o.id) }))),
     btn('Cancel', () => picker.close())));
   picker.onclick = e => { if (e.target === picker) picker.close(); };
   hideTip(); picker.showModal();
 }
 function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
-  const list = OVERLAYS.filter(o => o.show()), k = list.findIndex(o => o.id === ui.overlay);
+  const list = OVERLAYS.filter(o => o.show() && !o.own), k = list.findIndex(o => o.id === ui.overlay);
   ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
   buzz(); hud();
 }
@@ -3351,7 +3354,7 @@ const TOPIC = {
   vents: [
     { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Machine/s} run on their {steam}; {purchaser/s} need none. Off a {network}, a {machine} crawls at ${pct(F.VENT.crawl)} of its speed.` },
     { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Any {machine} beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
-    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the Loads button until it shows {Steam} to see how much {steam} each {build:pipe/l} carries and which way it flows. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
+    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the {Steam} button beside Loads to see how much {steam} each {build:pipe/l} carries, which way it flows and what each {machine} takes of what it draws. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
@@ -3527,6 +3530,7 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) loads.addEventListener(ev, () => clearTimeout(holdTimer));
   loads.addEventListener('click', () => { if (held) held = false; else cycleOverlay(); });
   loads.addEventListener('contextmenu', e => { e.preventDefault(); overlayPicker(); }); // right click, the menu key, and a long press on some phones
+  $('steamv').addEventListener('click', () => { ui.overlay = ui.overlay === 'steam' ? null : 'steam'; buzz(); hud(); }); // on and off
 }
 new ResizeObserver(() => resize()).observe(stageEl);
 window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
