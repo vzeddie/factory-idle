@@ -27,8 +27,8 @@ const ui = {
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: stored('erase', 'all'),
   heldMeters: stored('held') === '1', // a setting for this device, off until turned on
-  // Arrows on buildings, and warnings on the floor (clogs, jams, starving, rejects, staff marks, locks): settings for
-  // this device, on until turned off.
+  // Arrows on buildings, and warnings on the floor (clogs, jams, starving, rejects, staff marks, locks): per-device,
+  // on until the Loads menu's Clean turns them off (Basic turns them on).
   ports: stored('ports') !== '0',
   warn: stored('warn') !== '0',
   look: false, // the Menu's Look sub-panel is open
@@ -2851,10 +2851,6 @@ function settingsBody() {
       settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
       'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
-    toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
-      'Shows arrowheads on building edges so you can see where goods go in and come out.'),
-    toggle('warn', 'Warnings on the {floor}', 'Show warning marks and indicators.',
-      'Shows marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong when the warnings are hidden.'),
     settingRow('Interface', 'Choose Compact or Modals.',
       'Compact keeps the build bar and menus on screen. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}). {Tool:build} opens every building in a large window. Hold a building to read about it. Inspecting a tile opens it large too, with big side pickers.',
       settingChoices('modals', 'Interface', [[false, 'Compact'], [true, 'Modals']])),
