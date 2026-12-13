@@ -1047,19 +1047,7 @@ function roomBar() {
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
   const next = F.roomShown(S) && ROOMS[F.roomCount(S)];
   const nextCost = next && F.roomCost(S, F.roomCount(S));
-  if (next) kids.push(btn(ui.arm === 'room' ? 'Tap again to buy' : `+ ${next.n} ${money(nextCost)}`, () => {
-    if (S.money < nextCost) return toast(`${next.n} costs ${money(nextCost)}`);
-    if (!armed('room')) return renderRooms();
-    const was = F.freeFast(S);
-    const res = F.buyRoom(S);
-    if (result(res)) {
-      goRoom(res.r); changed();
-      if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
-        if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
-        toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
-      }
-    }
-  }, { class: 'buy' }));
+  if (next) kids.push(btn(`+ ${next.n} ${money(nextCost)}`, () => roomPreview(F.roomCount(S)), { class: 'buy', 'aria-haspopup': 'dialog' }));
   if (F.plotsOpen(S)) kids.push(btn('+ {Plot/s}', plotPicker, { class: 'buy plot', 'aria-haspopup': 'dialog' }));
   return kids;
 }
@@ -1098,15 +1086,53 @@ function renderRooms() {
   bar.scrollLeft = 0;
   hud(); // its jam mark
 }
+function buyNextRoom() {
+  const was = F.freeFast(S);
+  const res = F.buyRoom(S);
+  if (!result(res)) return;
+  $('modal').hidden = true;
+  goRoom(res.r); changed();
+  if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
+    if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
+    toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
+  }
+}
+/* A room's plan at art size, in the look in use: its floor and walls, with the pillars and partitions it comes with. */
+function roomPlan(k) {
+  const def = ROOMS[k], c = el('canvas', { width: def.w * T, height: def.h * T, class: 'plan', role: 'img', 'aria-label': tr(`Plan of the ${def.n}`) });
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false; g.drawImage(A.floor(k), 0, 0);
+  F.emptyRoom(k).forEach((x, i) => { if (x && x.t !== 'wall') { g.save(); g.translate((i % def.w) * T, ((i / def.w) | 0) * T); A.tile(g, x, {}); g.restore(); } });
+  return c;
+}
+/* The card shown before buying a room: its plan, size and price, and the rooms after it to look ahead at. */
+function roomPreview(k) {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k], now = F.roomCount(S);
+  const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
+  const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
+  if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
+  if (def.outdoor && F.mech(S, 'pollution')) facts.push('Open air: clears {smog} twice as fast');
+  const later = [];
+  for (let j = now; j < F.BUYABLE; j++) later.push(btn(ROOMS[j].n, () => roomPreview(j), { 'aria-pressed': String(j === k) }));
+  const buy = k === now
+    ? btn(`Buy for ${money(cost)}`, buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost })
+    : el('span', { class: 'dim' }, `Buy the ${ROOMS[k - 1].n} first · ${money(cost)}`);
+  m.replaceChildren(el('div', { class: 'card room-preview', role: 'dialog', 'aria-label': tr(def.n) },
+    el('h2', {}, def.n), roomPlan(k), ...facts.map(f => el('div', { class: 'dim' }, f)),
+    later.length > 1 ? el('div', { class: 'row wrap' }, ...later) : null,
+    el('div', { class: 'row' }, buy, btn('Close', close))));
+  m.onclick = e => { if (e.target === m) close(); };
+  m.hidden = false;
+}
 /* The folded rooms bar's picker: every room (with its jam mark) and the buy button, in a card over the floor. */
 function roomPicker() {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
   const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
   for (const b of list) {
-    // Each keeps its own handler (go there, or buy with a second tap); this one runs after it.
+    // Each keeps its own handler (go there, or open the buy preview); this one runs after it.
     if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`); }
     else if (b.classList.contains('plot')) continue; // its shop takes over this card
-    else { b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); b.addEventListener('click', () => { if (ui.arm === 'room') roomPicker(); else close(); }); }
+    else b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); // it opens the preview in this card's place
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
     el('h2', {}, '{Room/s}'), ...list, btn('Close', close)));

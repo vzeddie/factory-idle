@@ -210,6 +210,8 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
 .card.locked .dim { color: var(--locked-ink); }
 .card .row { flex-wrap: nowrap; }
 .card canvas { flex: none; }
+.room-preview canvas.plan { width: 100%; max-width: 420px; max-height: 50vh; object-fit: contain; image-rendering: pixelated; align-self: center; }
+.room-preview { max-width: 460px; }
 .unlocks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
 .unlocks .reward { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; text-align: left;
   background: transparent; border: 1px solid currentColor; box-shadow: none; padding: 4px 7px; }
