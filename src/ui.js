@@ -1049,6 +1049,8 @@ function goRoom(k, lift = null) {
    screen (many rooms, large text), the rooms and the buy button fold into one "Rooms ▾" button that opens a picker. */
 function roomBar() {
   const kids = S.rooms.flatMap((cells, k) => cells.length ? [btn(roomName(k), () => goRoom(k), { 'aria-pressed': String(k === ui.room), 'data-room': k })] : []); // [] holds a place not owned
+  const here = kids.findIndex(b => +b.dataset.room === ui.room);
+  if (here >= 0) kids.splice(here + 1, 0, roomInfoBtn(ui.room));
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
@@ -1089,7 +1091,7 @@ function renderRooms() {
   bar.replaceChildren(...kids);
   if (bar.scrollWidth <= bar.clientWidth + 1) return;
   bar.replaceChildren(btn('{Room/s} ▾', roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${roomName(ui.room)}`, 'aria-haspopup': 'dialog' }),
-    ...kids.filter(b => !b.dataset.room && !b.classList.contains('buy'))); // first, so it shows even if the chips still overflow
+    ...kids.filter(b => !b.dataset.room && !b.dataset.roominfo && !b.classList.contains('buy'))); // first, so it shows even if the chips still overflow
   bar.scrollLeft = 0;
   hud(); // its jam mark
 }
@@ -1134,7 +1136,7 @@ function roomPreview(k) {
 /* The folded rooms bar's picker: every room (with its jam mark) and the buy button, in a card over the floor. */
 function roomPicker() {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
-  const list = roomBar().filter(b => b.dataset.room || b.classList.contains('buy'));
+  const list = roomBar().filter(b => (b.dataset.room && !b.dataset.roominfo) || b.classList.contains('buy'));
   for (const b of list) {
     // Each keeps its own handler (go there, or open the buy preview); this one runs after it.
     if (b.dataset.room) { const n = F.jamsIn(S, +b.dataset.room).length; b.addEventListener('click', close); b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`); }
@@ -1142,8 +1144,37 @@ function roomPicker() {
     else b.classList.toggle('can', S.money >= F.roomCost(S, F.roomCount(S))); // it opens the preview in this card's place
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
-    el('h2', {}, '{Room/s}'), ...list, btn('Close', close)));
+    el('h2', {}, '{Room/s}'), ...list.map(b => b.dataset.room ? el('div', { class: 'row' }, b, roomInfoBtn(+b.dataset.room, roomPicker)) : b), btn('Close', close)));
   m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
+  m.hidden = false;
+}
+function roomInfoBtn(r, back) {
+  const b = tipBtn('', back ? 'chip' : '', null, () => roomInfo(r, back));
+  b.dataset.roominfo = '1'; b.setAttribute('aria-label', tr(`About the ${roomName(r)}`));
+  return b;
+}
+/* What applies to one room alone: a full set of its plots, whole-room staff, the charter's clauses on it, open air. */
+function roomInfo(r, back) {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[r], good = [], bad = [];
+  const add = (x, text) => (x < 0 ? bad : good).push(text);
+  if (F.setOn(S, r)) {
+    good.push(`Full set of {plot/s}: +${pct(F.PLOT_SET)} speed for {machine/s}, {purchaser/s} and {belt/s}`);
+    good.push('Full set of {plot/s}: +1 good on each {belt} tile');
+  }
+  const lead = (sim.mods[r] || []).map(t => t && t.by.find(b => b.room && b.k === 'speed')).find(Boolean);
+  if (lead) add(lead.m, [`+${pct(lead.m)} speed for {purchaser/s} and {machine/s}`, ' (', FW.staffName(lead.name), ')']);
+  const R = sim.mods.room && sim.mods.room[r];
+  if (R) for (const b of R.by) add(b.m, [FW.upperFirst(tr(perkWords({ k: b.k, t: 'room', m: b.m }))), ' (', FW.staffName(b.name), ')']);
+  for (const cl of F.charterNow(S)) if (cl.t === 'room:' + r) add(cl.m, ['{Charter}: ', F.clauseText(cl)]); // apart, so each is translated whole
+  if (def.outdoor && F.mech(S, 'pollution')) good.push('Outdoors: the {air} clears {smog} twice as fast');
+  const list = (head, xs, cls) => xs.length ? [el('h3', {}, head), ...xs.map(x => el('p', { class: cls }, x))] : [];
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': tr(roomName(r)) },
+    el('h2', {}, roomName(r)),
+    el('p', { class: 'dim' }, F.isPlot(r) ? `${def.w}×${def.h}, all {floor}: a {plot} the size of the ${ROOMS[def.plot].n}` : `${def.w}×${def.h}`),
+    ...list('Helps', good, ''), ...list('Hurts', bad, 'bad'),
+    !good.length && !bad.length && el('p', {}, 'Nothing applies to this {room} alone: everything else applies to every {room}.'),
+    el('div', { class: 'row' }, back && btn('Back', back), btn('Close', close))));
+  m.onclick = e => { if (e.target === m) close(); };
   m.hidden = false;
 }
 
