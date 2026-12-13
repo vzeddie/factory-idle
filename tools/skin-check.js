@@ -31,6 +31,7 @@ function lateGame() {
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
+  for (const cells of s.rooms) cells.forEach((c, i) => { if (F.isVent(c)) cells[i] = null; }); // the rooms' vents make way for the fixture (see below)
   for (let level = 0; level <= F.LEVELS.length; level++) s.legacy.runs.push({
     level, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: F.LEVELS.slice(0, level).map(p => p.mech),
     counted: true, skin: W.SKINS[level === 3 ? 4 : level % W.SKINS.length].id,
@@ -49,6 +50,8 @@ function lateGame() {
   put(1, 6, 8, 'bigsell', 1); put(1, 0, 10, 'biglab', 1); put(1, 4, 10, 'center', 1); put(1, 9, 10, 'lift', 1, { to: 2, at: at(2, 1, 1) });
   // The Megaworks: three 3×3s with their ports, and a heat core next to one of them.
   for (const [t, x, y] of [['arcfoundry', 3, 0], ['reactor', 0, 4], ['digester', 4, 4], ['heatcore', 3, 7]]) if (!put(2, x, y, t, 1).ok) throw new Error('fixture: ' + t);
+  // Vents: the Garage's first is piped to its starter line, and a smelter on no network crawls.
+  if (!F.ventStart(s) || !put(0, 4, 2, 'pipe', 0).ok || !put(0, 1, 5, 'smelter', 1).ok) throw new Error('fixture: vents');
   put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
   // A charter in force with a clause of every kind, half boons and half demerits, and the next offer open.
   F.charterOf(s); F.pickCharter(s, 0);

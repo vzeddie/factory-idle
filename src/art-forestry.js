@@ -470,5 +470,6 @@ A.addSkin('forestry', {
   person: { rows: PERSON, shirts: SHIRTS, mat: '#2a3a22' },
   coin: COIN, flask: PRESS, spark: SPARK,
   floors: FLOORS, wall, textures, haze: [70, 90, 40],
+  steam: { grate: '#6a6a62', puff: '#bfe6ff', pipe: '#2e7a3a', core: '#7ad07a' }, // a well and its hoses
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -217,6 +217,7 @@ function draw(alpha, time) {
         A.tile(sg, c, {
           ports: false, time: time + i * .13, working: c.trip ? false : c.t === 'buyer' ? c.out.length < 2 : F.BURNERS[c.t] ? F.burning(c) : c.t === 'fixer' || c.t === 'rebooter' ? !!c.job : c.t === 'solar' || (F.isMachine(c.t) && c.p !== null),
           staff: c.t === 'staff' && S.staff.find(a => a.id === c.sid),
+          joins: c.t === 'pipe' ? [0, 1, 2, 3].reduce((m, d) => { const n = cells[F.nb(r, i, d)]; return n && (n.t === 'pipe' || n.t === 'vent') && F.nb(r, i, d) >= 0 ? m | (1 << d) : m; }, 0) : 0,
         });
         sg.globalAlpha = 1;
       }
@@ -248,7 +249,7 @@ function draw(alpha, time) {
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
-  const mods = sim.mods[r], ov = overlay();
+  const mods = sim.mods[r], ov = overlay(), steamy = sim.steam && sim.steam[r];
   const flash = Math.floor(time * 3) % 2 === 0;
   if (ov && ov.tint) ov.tint(cells, r, (j, color) => at(j, () => { sg.fillStyle = color; sg.fillRect(1, 1, T - 2, T - 2); }));
   cells.forEach((c, i) => {
@@ -269,6 +270,7 @@ function draw(alpha, time) {
         if (F.BURNERS[c.t] && !F.burning(c)) A.starve(sg); // waiting for fuel
         if (mods[i]) { if (mods[i].by.some(b => !b.flaw && !b.charter)) A.boost(sg); if (mods[i].by.some(b => b.flaw && !b.charter)) A.flawMark(sg); } // a charter's reach is everywhere: no marks
         if (sim.heat && F.heated(cells, sim.heat[r], i)) { if (F.isMachine(c.t)) A.flame(sg); else if (HOT_DULLS.has(c.t)) A.shimmer(sg); } // a heat core's boost, and the labs and sellers its heat dulls
+        if (steamy && F.steamDraw(c.t)) { const f = F.steamAt(steamy, i); if (f < 1) A.lowSteam(sg, f <= F.VENT.crawl + 1e-9); } // short of steam
         if ((c.t === 'belt' && c.ins) || (c.t === 'split' && c.ins && c.outs)) A.lock(sg); // set by hand
         if (c.trip) A.tripped(sg, c.trip, time); // stopped by an overloaded grid, with the time left
         else if (why) A.warn(sg, time, why === 'by');
@@ -298,6 +300,11 @@ function draw(alpha, time) {
     sg.fillStyle = hot ? 'rgba(255,140,60,.28)' : 'rgba(120,210,255,.26)'; sg.fillRect(1, 1, T - 2, T - 2);
     sg.fillStyle = hot ? '#ffe2c8' : '#d9f4ff'; for (const [x, y] of [[2, 2], [T - 4, 2], [2, T - 4], [T - 4, T - 4]]) sg.fillRect(x, y, 2, 2);
   });
+  const net = sel !== null && steamy && cells[sel] ? (cells[sel].t === 'pipe' ? steamy.net[sel] : steamy.on.get(sel)) : -1;
+  if (net >= 0) { // the selected pipe's or building's steam network: its pipes and vents, and what draws on it
+    for (let j = 0; j < cells.length; j++) if (steamy.net[j] === net) at(j, () => { sg.fillStyle = 'rgba(200,230,255,.3)'; sg.fillRect(1, 1, T - 2, T - 2); });
+    for (const [j, k] of steamy.on) if (k === net && j !== sel) at(j, () => { sg.fillStyle = 'rgba(200,230,255,.14)'; sg.fillRect(1, 1, T - 2, T - 2); });
+  }
   if (sel !== null && cells[sel] && (cells[sel].t === 'fixer' || cells[sel].t === 'rebooter')) { // a fixer's (or rebooter's) reach: a square
     const reach = F.fixerStat(S, sim.mods, r, sel).reach, x0 = sel % def.w, y0 = (sel / def.w) | 0;
     for (let j = 0; j < cells.length; j++) {
@@ -577,6 +584,11 @@ function eraseAt(i) {
   ui.sel = null;
   changed();
 }
+/* Dragging with the pipe tool lays a pipe on every free tile it crosses (Vents). */
+function pipeAt(i) {
+  if (S.rooms[ui.room][i]) return;
+  if (result(F.place(S, ui.room, i, { t: 'pipe', d: 0 }))) { buzz(); changed(); }
+}
 /* Partitions open with two taps: the first says how much floor it frees and for how much. */
 function blastTap(r, i) {
   const b = F.blastArea(S, r, i);
@@ -692,7 +704,7 @@ stageEl.addEventListener('pointermove', e => {
   if (e.pointerId !== gesture.id) return;
   if (gesture.mode === 'pending') {
     if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < DRAG) return;
-    const building = !ui.lift && (ui.tool === 'belt' || ui.tool === 'erase');
+    const building = !ui.lift && (ui.tool === 'belt' || ui.tool === 'erase' || ui.tool === 'pipe');
     gesture.mode = building && gesture.cell >= 0 ? 'draw' : 'pan';
     // With the Move tool, a drag marks out an area (unless a blueprint is being placed: then it looks around).
     if (!ui.lift && ui.tool === 'move' && !ui.stamp && gesture.cell >= 0) {
@@ -701,6 +713,7 @@ stageEl.addEventListener('pointermove', e => {
     }
     if (gesture.mode === 'draw') {
       if (ui.tool === 'belt') { ui.sel = null; renderInspector(); strokeStart(gesture.cell); }
+      else if (ui.tool === 'pipe') { ui.piping = true; pipeAt(gesture.cell); }
       else { ui.erasing = true; eraseAt(gesture.cell); }
     }
   }
@@ -716,6 +729,7 @@ stageEl.addEventListener('pointermove', e => {
     const n = cellAt(e, true);
     if (n < 0) return;
     if (ui.erasing) eraseAt(n);
+    else if (ui.piping) pipeAt(n);
     else if (ui.stroke && ui.stroke.r === ui.room) strokeTo(n);
   }
 });
@@ -724,7 +738,7 @@ const release = e => {
   if (gesture.mode === 'pinch') { if (!pointers.size) gesture = null; return; }
   if (e.pointerId !== gesture.id) return;
   const done = gesture; gesture = null;
-  if (done.mode === 'draw') { strokeEnd(); ui.erasing = false; return; }
+  if (done.mode === 'draw') { strokeEnd(); ui.erasing = false; ui.piping = false; return; }
   if (done.mode === 'area') { buzz(); renderContext(); return; }
   if (done.mode !== 'pending' || e.type !== 'pointerup' || done.cell < 0 || cellAt(e) !== done.cell) return;
   if (!ui.lift && ui.tool === 'belt' && ui.piece) placePiece(done.cell);
@@ -1039,6 +1053,16 @@ function icon(size, paint, art = T) {
 }
 // The tiles a burner reaches: a big one (the heat core) from every tile of its footprint.
 const burnerReach = (r, i, c) => { const own = F.isBig(c.t) ? F.footTiles(r, i, c.t, c.d) : [i]; return [...new Set(own.flatMap(k => F.reachCells(r, k, F.reachOf(S, c.t))))].filter(j => !own.includes(j)); };
+/* The inspector's lines on steam (Vents), for a pipe or a building that draws it. */
+function steamLines(c, r, i) {
+  const st = sim.steam && sim.steam[r], k = !st ? undefined : c.t === 'pipe' ? st.net[i] : st.on.get(i);
+  if (k === undefined) return [];
+  const draws = c.t === 'pipe' ? '' : `Draws ${per(F.steamDraw(c.t))} {steam} · `;
+  if (k < 0) return [el('span', { class: 'bad' }, `${draws}on no {network}: runs at ${pct(F.VENT.crawl)}`)];
+  const n = st.nets[k], gives = `${draws ? 'its' : 'Its'} {network} gives ${per(n.S)}, asked for ${per(n.D)}: runs at ${pct(n.f)}`;
+  return [el('span', { class: n.f >= 1 ? 'good' : 'bad' }, draws + gives),
+    el('span', { class: 'dim' }, `{Vent/s}: ${n.vents} · {build:pipe/s}: ${n.pipes}, leaking ${per(n.pipes * F.VENT.leak * Math.max(0, 1 - F.bonuses(S).leak))} · drawing: ${n.users}`)];
+}
 const HOT_DULLS = new Set(['seller', 'bigsell', 'lab', 'biglab', 'center']);
 const itemIcon = (id, size, pu) => icon(size || 24, x => A.item(x, id, 6, 6, pu), 12);
 const mysteryIcon = size => icon(size || 24, x => A.unknown(x, 6, 6), 12);
@@ -1100,7 +1124,7 @@ const MENUS = [
   { id: 'make', show: 'smelter', list: () => Object.keys(MACHINES) },
   { id: 'route', show: 'split', list: () => ['split', 'sorter', 'bridge', 'cache', 'bigcache', 'lift', 'fixer'] },
   { id: 'sell', show: 'seller', list: () => ['seller', 'bigsell', 'lab', 'biglab', 'center'] },
-  { id: 'plant', show: null, list: () => [...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
+  { id: 'plant', show: null, list: () => ['pipe', ...F.PLANT_KINDS, 'solar', 'rebooter', ...F.SCRUB_KINDS, 'depot'] }, // `show` null: the first one unlocked
 ];
 const menuOf = t => (MENUS.find(m => m.list().includes(t)) || {}).id;
 function setTool(t) {
@@ -1522,6 +1546,7 @@ const HELP = {
   fixer: ['Clears jams nearby', 'Every few seconds it looks for jammed {machine/s} within a few tiles. Seeing one, its helper goes over, throws away every good in the {machine} (and a stray good blocking its {belt}), and comes back, keeping a tenth of what those goods were worth. It sees to one jam at a time. {Research} brings quicker helpers that reach further.'],
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Every few seconds it looks for {purchaser/s} and {machine/s} {tripped} by too little {power} within a few tiles. Seeing one, its helper goes over and {reboot/s} it, for nothing. It sees to one at a time. The {research} that brings quicker helpers for {build:fixer/sl} brings them here too.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
+  pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}, and every {purchaser} and {machine} beside that {network} draws its {steam} from it, working or not. Each {vent} gives ${F.VENT.steam} {steam} a second and each {build:pipe/l} tile leaks ${F.VENT.leak}. Ask a {network} for more than it gives and everything on it slows, down to ${pct(F.VENT.crawl)} of its speed at ${F.VENT.over} times as much. Drag to lay a run.`],
   heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, fed from any side, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles of it run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}; {research:heat2} allows two. Its reach shows on the {floor} while it is selected.`],
   ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),
   ...Object.fromEntries(F.PLANT_KINDS.map(t => [t, plantHelp(t)])),
@@ -1823,6 +1848,7 @@ function renderInspector() {
         : F.routeLevel(S) >= 2 ? 'Sends each good down the line with the most room for it; sellers and labs get the rest' : 'Skips lines that are queuing or backed up')));
     if (c.t === 'lift') kids.push(line(el('span', { id: 'i-flow' })));
     if (F.BURNERS[c.t]) kids.push(line(el('span', { id: 'i-flux' })));
+    kids.push(...steamLines(c, r, i).map(x => line(x)));
     if (c.t === 'heatcore') kids.push(line(el('span', {}, `While it burns: {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster`)),
       line(el('span', { class: 'dim' }, `{Build:seller/s} there pay ${pct(F.HEAT.sell)}, {build:lab/sl} study at ${pct(F.HEAT.rp)} · ${F.heatCap(S) > 1 ? 'two' : 'one'} to a {room}`)));
     if (c.t !== 'heatcore' && sim.heat && F.heated(S.rooms[r], sim.heat[r], i)) kids.push(line(el('span', { class: F.isMachine(c.t) ? 'good' : 'bad' },
@@ -2489,6 +2515,7 @@ function levelCard() {
     has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
     has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:gen1/s} are there from the start, fed by your free {item:coal/l} {purchaser}; {build:solar/sl} come early and stronger {generator/s} with {research}; all are in the {menu:plant} menu. {Generator/s} side by side make more.${F.mech(S, 'pollution') ? ' {Generator/s} make {smog} too, lower tiers more for their {power}.' : ''}`),
     lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
+    has('vents') && el('p', { class: 'dim' }, 'Pick {build:pipe/sl} in the {menu:plant} menu and drag them from a {vent} to your {machine/s}. Inspect one to see what its {network} gives and is asked for.'),
     has('charters') && el('p', { class: 'dim' }, 'The {factory} waits until you pick your first {charter}, in the {tab:journal} under {Charter/s}. Inspect a building to see what the {charter} does to it.'),
     has('purity') && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
     btn('Start', () => { m.hidden = true; if (F.held(S)) toCharters(); }, { class: 'primary' })));
@@ -3255,6 +3282,10 @@ const TOPIC = {
     { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },
     { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
     { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: the old {charter} ends, and the whole {factory} runs at half speed, and goods sell and teach for half, until you pick. Inspect a building to see what the {charter} does to it.' }],
+  vents: [
+    { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Purchaser/s} and {machine/s} run on their {steam}: off a {network}, they crawl at ${pct(F.VENT.crawl)} of their speed.` },
+    { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Anything beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
+    { n: 'Asking too much', text: () => `Ask a {network} for more than it gives and everything on it slows alike; at ${F.VENT.over} times as much it crawls. Inspect a {build:pipe/l} or {machine/a} to see its {network}, shaded on the {floor}.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],

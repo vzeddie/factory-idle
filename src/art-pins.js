@@ -207,7 +207,7 @@ function compose(g, design, skin) {
     }
   }
   function prestige(n) {
-    const metal = [silver, bronze, silver, gold, ['i', 'I', 'j'], ['i', 'j', 'k'], gold][n], [lo, mid, hi] = metal;
+    const metal = [silver, bronze, silver, gold, ['i', 'I', 'j'], ['i', 'j', 'k'], gold, ['i', 'j', 'k']][n] || gold, [lo, mid, hi] = metal; // 7: Vents
     const crest = [[10, 11], [18, 10], [23, 5], [28, 10], [36, 11], [36, 24], [33, 31], [23, 39], [13, 31], [10, 24]];
     if (n === 3 || n >= 5) {
       leaves(9, 33, 1, mid, hi); leaves(37, 33, -1, mid, hi);
@@ -216,14 +216,14 @@ function compose(g, design, skin) {
     }
     poly(crest, mid); line(11, 12, 18, 11, hi); line(18, 11, 23, 6, hi); line(12, 26, 15, 31, lo);
     const inner = crest.map(([x, y]) => [23 + (x - 23) * 0.76, 21 + (y - 21) * 0.79]);
-    poly(inner, ['n', 'g', 'v', 'r', 'I', 'I', 'I'][n], lo);
+    poly(inner, ['n', 'g', 'v', 'r', 'I', 'I', 'I', 'r'][n] || 'I', lo);
     if (n >= 4) {
       poly([[15, 14], [22, 12], [18, 21], [14, 25]], 'j', 'I');
       poly([[22, 12], [29, 14], [32, 24], [25, 21]], 'k', 'j');
       poly([[15, 25], [20, 27], [23, 34], [18, 30]], 'i', 'I');
       poly([[26, 23], [32, 25], [24, 34]], 'j', 'I'); shine(22, 9);
     }
-    ring(35, 33, 7, 7, metal, n === 6 ? 'n' : 'e');
+    ring(35, 33, 7, 7, metal, n === 6 ? 'n' : n === 7 ? 'v' : 'e');
   }
   if (form === 'key') key(rank);
   if (form === 'portals') {

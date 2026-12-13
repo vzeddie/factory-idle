@@ -32,7 +32,7 @@ const dict = {
     belt: '传送带', buyer: '矿石采购站', seller: '销售点', lab: '实验室', split: '分流器', cache: '缓存箱', bigcache: '大缓存箱',
     bridge: '天桥', sorter: '分拣器', lift: '升降机', exit: '升降机出口', center: '研究中心', bigsell: '批发码头', biglab: '实验大厅',
     scrub1: '排烟罩', scrubber: '洗涤器', scrub3: '洗涤塔', gen1: '辅助锅炉', generator: '燃煤发电机', gen3: '燃料电池堆',
-    depot: '维修站', solar: '太阳能板', fixer: '工具房', rebooter: '断路器柜', heatcore: '热核',
+    depot: '维修站', solar: '太阳能板', fixer: '工具房', rebooter: '断路器柜', heatcore: '热核', pipe: '蒸汽管',
   },
   room: {
     garage: '车库', annex: '附楼', mill: '磨坊', foundry: '铸造厂', hangar: '机库', yard: '堆场', works: '工场', launch: '发射场',
@@ -53,7 +53,7 @@ const dict = {
     scrubbing3: '洗涤塔', scrubtune: '洗涤器调校', catalysts: '催化剂', stacks: '高烟囱', solar: '太阳能', breakers: '断路器',
     coalpower: '燃煤发电', fuelcells: '燃料电池', drives: '高效驱动', grid: '智能电网', hardened: '硬化部件', crews: '现场维修队',
     coating: '涂层传送带', terms: '条款清单', negotiation: '谈判', lobbying: '游说', sealed: '密封线路',
-    heat: '热核', arcworks: '电弧铸造', catalysis: '催化', digestion: '废料消化', heat2: '双热核',
+    heat: '热核', arcworks: '电弧铸造', catalysis: '催化', digestion: '废料消化', heat2: '双热核', traps: '疏水阀', superheat: '过热', superheat2: '超临界蒸汽',
   },
   upgrade: {
     belt: ['更快的传送带', '传送带速度 +25%'], depth: ['更深的传送带', '每格传送带 +1 件货物，排得更紧'],
@@ -122,6 +122,9 @@ const dict = {
     charters: ['特许状', '条件由别人定。下一座工厂要按特许状经营，每隔几个小时就要续签。',
       '工厂按特许状经营：随机抽取的若干好处和至少一项缺点，规模与你拥有的厂房相当。它会等你选出第一份，在 日志 > 特许状 中三选一（可重抽一次，以后会有更多次）。一份特许状持续 3 小时（研究后 2 到 6 小时）；然后它失效：新的报价开放，旧特许状再维持 3 小时。到时还没选，惩罚就开始：旧特许状结束，整座工厂半速运行，货物的售价和研究价值减半，直到你选择为止。离开的时间也算。',
       '没有新员工来应聘，但特许状可能让你的一些员工工作能力大大提升或下降。', '按一份有好处也有缺点的特许状经营，每 3 小时续签。'],
+    vents: ['蒸汽口', '蒸汽会很稀缺。下一座工厂建在几个热蒸汽口上，机器都要靠它们。',
+      '每个{room}都有几个{vent}，位置随机固定，每一轮都不同。{purchaser}和{machine}需要{steam}：{build:pipe}每段占一格{floor}，把{vent}连成{network}，挨着{network}的建筑都从中取用，无论是否在工作。每格{build:pipe}都会漏掉一点。向{network}要的超过它能给的，上面的一切都会变慢；要到三倍时，只剩十分之一的速度。不在任何{network}上的建筑也一样慢。',
+      '没有新{staff}随之而来：{vent}落在哪里、{build:pipe}铺在哪里，全看你自己。', '{machine}需要从{vent}引来的{steam}，要铺过{floor}；要得太多，{network}就会慢如爬行。'],
   },
   rarity: { 0: '普通', 1: '优秀', 2: '稀有', 3: '史诗', 4: '传奇' },
   perk: {
@@ -168,7 +171,7 @@ const dict = {
     milestone: '成就', pressure: '压力', upgrade: '升级', warp: '加速时间', seed: '启动资金', purity: '纯度', pure: '纯',
     purer: '更纯', smog: '烟雾', air: '空气', levy: '污染税', power: '电力', kW: 'kW', mains: '市电', mainsgive: '提供',
     brownout: '降压', trip: '跳闸', tripped: '跳闸', reboot: '重启', wear: '磨损', worn: '磨损', rust: '锈蚀', rustverb: '锈蚀',
-    rusts: '锈蚀',
+    rusts: '锈蚀', vent: '蒸汽口', steam: '蒸汽', network: '管网',
   },
 };
 /* The looks Chinese names, by id; any other shows as the first while Chinese is in use (words.js: speaks). A look's
@@ -212,7 +215,7 @@ looks.agrarian = fill('agrarian', { // Harvest Home
     belt: '车道', buyer: '农产箱', seller: '农产摊', lab: '品鉴桌', split: '路标', cache: '储物柜', bigcache: '粮囤', bridge: '跨梯',
     sorter: '分拣桌', lift: '吊篮', exit: '吊篮落点', center: '农会长桌', bigsell: '农夫市集摊', biglab: '品鉴长桌',
     scrub1: '鸟箱', scrubber: '喂鸟台', scrub3: '鸽笼', gen1: '固定式蒸汽机', generator: '牵引蒸汽机', gen3: '巡游蒸汽机',
-    depot: '工具架', solar: '踏车', fixer: '铃柱', rebooter: '饮水槽', heatcore: '灶台',
+    depot: '工具架', solar: '踏车', fixer: '铃柱', rebooter: '饮水槽', heatcore: '灶台', pipe: '水沟',
   },
   room: {
     garage: '农舍', annex: '谷仓', mill: '粮仓', foundry: '围墙花园', hangar: '什一税仓', yard: '牧场', works: '马厩院',
@@ -244,6 +247,9 @@ looks.agrarian = fill('agrarian', { // Harvest Home
     charters: ['租约', '条件由别人定。下一座农场要按租约经营，每隔几个小时就要续租。',
       '农场按租约经营：随机抽取的若干补贴和至少一项义务，规模与你拥有的地块相当。它会等你选出第一份，在 日记 > 租约 中三选一（可重抽一次，以后会有更多次）。一份租约持续 3 小时（钻研后 2 到 6 小时）；然后就拖欠了：新的报价开放，旧租约再维持 3 小时。到时还没选，惩罚就开始：旧租约结束，整座农场半速运行，货物的售价和品鉴价值减半，直到你选择为止。离开的时间也算。',
       '没有新帮工来应聘，但租约可能让你的一些帮工干活能力大大提升或下降。', '按一份有补贴也有义务的租约经营，每 3 小时续租。'],
+    vents: ['泉眼', '水会很稀缺。下一座农场建在几处泉眼上，工作台都要靠它们。',
+      '每个{room}都有几个{vent}，位置随机固定，每一轮都不同。{purchaser}和{machine}需要{steam}：{build:pipe}每段占一格{floor}，把{vent}连成{network}，挨着{network}的建筑都从中取用，无论是否在工作。每格{build:pipe}都会漏掉一点。向{network}要的超过它能给的，上面的一切都会变慢；要到三倍时，只剩十分之一的速度。不在任何{network}上的建筑也一样慢。',
+      '没有新{staff}随之而来：{vent}落在哪里、{build:pipe}铺在哪里，全看你自己。', '{machine}需要从{vent}引来的{steam}，要铺过{floor}；要得太多，{network}就会慢如爬行。'],
   },
   rarity: { 0: '劳工', 1: '自耕农', 2: '管家', 3: '庄头', 4: '乡绅' },
   perk: {
@@ -283,7 +289,7 @@ looks.agrarian = fill('agrarian', { // Harvest Home
     learn: '钻研', contract: '买卖', research: '诀窍', rp: '年鉴笔记', pressure: '难处', upgrade: '改良', warp: '日光',
     seed: '遗产', purity: '新鲜度', pure: '新鲜', purer: '更新鲜', smog: '害虫', air: '野生动物', levy: '损失', power: '马力',
     kW: '马力', mains: '马厩', brownout: '乏力', trip: '罢工', tripped: '罢工', reboot: '饮马', wear: '风化', worn: '风化',
-    rust: '变质', rustverb: '变质', rusts: '变质',
+    rust: '变质', rustverb: '变质', rusts: '变质', vent: '泉眼', steam: '水', network: '水渠',
   },
   research: {
     shaping: '揉面', copper: '葡萄园', logistics: '车道', fixing: '零活', fixarm: '抓叉', fixdrone: '信鸽', assaying: '熟度检验',
@@ -299,7 +305,7 @@ looks.agrarian = fill('agrarian', { // Harvest Home
     scrubbing3: '鸽笼', scrubtune: '喂鸟', catalysts: '香草花境', stacks: '树篱', solar: '踏车', breakers: '饮马',
     coalpower: '牵引蒸汽机', fuelcells: '巡游蒸汽机', drives: '减轻负担', grid: '更大的马厩', hardened: '上油的工具',
     crews: '游方铁匠', coating: '带篷推车', terms: '季度结算日', negotiation: '讨价还价', lobbying: '庄园里的朋友', sealed: '冷藏室',
-    heat: '灶台', arcworks: '面包坊', catalysis: '酸面发酵', digestion: '粪堆', heat2: '双灶台',
+    heat: '灶台', arcworks: '面包坊', catalysis: '酸面发酵', digestion: '粪堆', heat2: '双灶台', traps: '黏土衬底', superheat: '深挖泉眼', superheat2: '自流泉',
   },
   milestone: {
     black: ['第一笔买卖', '累计赚到 £250'], supply: ['存货充足', '拥有 4 个农产箱'], curious: ['好品味', '让品鉴桌品尝 40 件货物'],
@@ -1674,6 +1680,19 @@ const TEXT = {
   "Only a machine bigger than six tiles has ports to set": "只有大于六格的机器才有可设置的端口",
   "That port can’t change": "这个端口不能更改",
   "It has only one good for that": "它在这里只有一种货物",
+  "Carries {steam}": "输送{steam}",
+  "A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}, and every {purchaser} and {machine} beside that {network} draws its {steam} from it, working or not. Each {vent} gives {0} {steam} a second and each {build:pipe/l} tile leaks {1}. Ask a {network} for more than it gives and everything on it slows, down to {2} of its speed at {3} times as much. Drag to lay a run.": "一格{build:pipe}。它把旁边的{vent}和{build:pipe}连成{network}，挨着这个{network}的每个{purchaser}和{machine}都从中取用{steam}，无论是否在工作。每个{vent}每秒给 {0} {steam}，每格{build:pipe}漏掉 {1}。向{network}要的超过它能给的，上面的一切都会变慢，要到 {3} 倍时只剩 {2} 的速度。拖动可以铺一整段。",
+  "Draws {0} {steam} · on no {network}: runs at {1}": "取用 {0} {steam} · 不在任何{network}上：以 {1} 运行",
+  "Draws {0} {steam} · its {network} gives {1}, asked for {2}: runs at {3}": "取用 {0} {steam} · 它的{network}给 {1}，被要 {2}：以 {3} 运行",
+  "Its {network} gives {0}, asked for {1}: runs at {2}": "它的{network}给 {0}，被要 {1}：以 {2} 运行",
+  "{Vent/s}: {0} · {build:pipe/s}: {1}, leaking {2} · drawing: {3}": "{vent}：{0} · {build:pipe}：{1}，漏掉 {2} · 取用者：{3}",
+  "Pick {build:pipe/sl} in the {menu:plant} menu and drag them from a {vent} to your {machine/s}. Inspect one to see what its {network} gives and is asked for.": "在{menu:plant}菜单里选{build:pipe}，从{vent}拖到你的{machine}。检查其中一个，就能看到它的{network}给多少、被要多少。",
+  "{Vent/s}": "{vent}",
+  "{Build:pipe/s}": "{Build:pipe}",
+  "Asking too much": "要得太多",
+  "Every {room} has a few {vent/s}, fixed where they fell this run. {Purchaser/s} and {machine/s} run on their {steam}: off a {network}, they crawl at {0} of their speed.": "每个{room}都有几个{vent}，这一轮落在哪里就固定在哪里。{purchaser}和{machine}靠它们的{steam}运转：不在{network}上，就只有 {0} 的速度。",
+  "Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Anything beside the {network} draws from it. Each {vent} gives {0} {steam} a second, and each {build:pipe/l} tile leaks {1}.": "在{menu:plant}菜单里选{build:pipe}，从{vent}开始拖动。挨着{network}的建筑都从中取用。每个{vent}每秒给 {0} {steam}，每格{build:pipe}漏掉 {1}。",
+  "Ask a {network} for more than it gives and everything on it slows alike; at {0} times as much it crawls. Inspect a {build:pipe/l} or {machine/a} to see its {network}, shaded on the {floor}.": "向{network}要的超过它能给的，上面的一切都会一起变慢；要到 {0} 倍时就慢如爬行。检查一格{build:pipe}或一台{machine}，就能看到它的{network}，在{floor}上以阴影标出。",
 };
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -770,3 +770,22 @@ Everything a mechanic does lives in the simulation, so the projection, away pay,
 
 1. **Charters (prestige 6).** Built: see "Charters, the sixth pressure" above. Instead of three named charters picked once at the start, charters are drawn at random from clauses, renewed every 3 hours (2–6 with research), with a penalty if not renewed in time.
 2. **Beyond.** Levels past the last mechanic keep adding 10% speed and a staff place (up to 6). New mechanics append to `LEVELS`; their order is the only thing that numbers them, so they can be reordered without touching their code, as purity and pollution were.
+
+### Vents, the seventh pressure (added after the Megaworks)
+
+Prestige 7 brings a seventh pressure, picked like the others (3 stars: income x0.78 on day 20 alone at prestige 1, the hardest).
+- Every room has `ventsFor(r)` vents: one per 45 floor tiles, at least 2 (Garage 2 … Hidden room 12). They are fixed cells
+  (`{ t: 'vent' }`, `isFixed`), placed by `placeVents` from the run's own random numbers when the room comes: on free floor,
+  two tiles or more from the room's edge, never touching another vent, with every side reachable. They count as built
+  on for Wall to wall. A save keeps them; a save whose run has vents off drops them.
+- A fresh run's Garage gets its first vent at (3, 2), under the starter line's smelter, and free pipes at (1, 2) and
+  (2, 2) to its purchaser (`ventStart`), before the free coal purchaser and the other vents fall.
+- `pipe` is a 1×1 building ($50, doubling each room on, in the Plant menu, drag to lay). Pipes and vents joined side to
+  side make a network. Every purchaser and machine with a tile beside one of a network's tiles draws `drawOf(t)` from
+  it, working or not; one touching several draws from the one with most to spare, taken in floor order (`steamOf`).
+- A network gives `vents × 20 × (1 + steam bonus) − pipes × 0.25 × (1 − leak bonus)`. Its speed is 1 while asked ≤
+  given, falling in a straight line to 0.1 at three times as much; anything on no network runs at 0.1 (`steamSpeed`).
+  The sim recomputes networks on every floor change and once a second, and multiplies purchaser and machine speed by it.
+- Research: Steam traps (pipes leak half), Superheating and Supercritical steam (+25% each).
+- The pacing model plays as if every room's vents were joined for free, with a fifth of a pipe tile for every tile of
+  line; real floors, where the vents fell, do worse.

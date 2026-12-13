@@ -368,5 +368,6 @@ A.addSkin('stardust', {
   person: { rows: PERSON, shirts: SHIRTS, mat: '#141a3a', visor: '#1b1b22' },
   coin: COIN, flask: SCOPE, spark: SPARK,
   floors: FLOORS, wall, textures, haze: [150, 60, 170],
+  steam: { grate: '#24103a', puff: '#ffb0f0', pipe: '#5a2a7a', core: '#ff8ae0' }, // a flare and its filaments
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

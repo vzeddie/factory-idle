@@ -521,5 +521,6 @@ A.addSkin('agrarian', {
   person: { rows: PERSON, shirts: SHIRTS, mat: '#3a2a18' },
   coin: COINJAR, flask: TASTE, spark: COIN,
   floors: FLOORS, wall, textures, haze: [110, 90, 50],
+  steam: { grate: '#4a6a7a', puff: '#bfe6ff', pipe: '#7a5a3a', core: '#5aa8e0' }, // a spring and its ditches
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -218,10 +218,24 @@ function pace(opts = {}) {
     const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? held / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
     return kept > worn ? { wf: kept, kept: true } : { wf: worn, kept: false };
   }
+  /* ---- vents: steam from every room's vents, less what the pipes leak, against what the lines draw ---- */
+  // The player pipes every line, PIPE_SHARE of a tile of pipe for every tile of it (a run between two rows of
+  // machines), so each pipe tile leaks; the floor then runs at the speed its steam allows (F.steamSpeed), as one
+  // network: the model can't see where the vents fell, so it plays as if they were joined for free. dV is more vents.
+  const venty = () => F.mech(s, 'vents'), PIPE_SHARE = 0.2;
+  function steam(dK = 0, dV = 0) {
+    if (!venty()) return { pf: 1, vf: 1 };
+    const list = prod();
+    let D = dK, used = 0, vents = dV;
+    for (const G in tiles) if (list[G] && tiles[G]) { D += tiles[G] * list[G].kwt; used += tiles[G]; }
+    for (let r = 0; r < s.rooms.length; r++) vents += F.ventsFor(r);
+    const S = Math.max(0, vents * F.VENT.steam * (1 + B.steam) - used * PIPE_SHARE * F.VENT.leak * Math.max(0, 1 - B.leak));
+    return { pf: 1 / (1 + PIPE_SHARE), vf: F.steamSpeed(S, Math.max(0, D)) };
+  }
   /* The factory's utilities: power and wear, then smog and the levy. `f` is the share of full output left after them
      all. dS and dC are more smog and more air, to judge a purchase; `scrub` holds the scrubber choice fixed. */
-  function air(dK = 0, dM = 0, dS = 0, dC = 0, scrub) {
-    const g = grid(dK, dM), w = wear(), e = g.pf * g.volt * w.wf;
+  function air(dK = 0, dM = 0, dS = 0, dC = 0, scrub, dV = 0) {
+    const g = grid(dK, dM), w = wear(), v = steam(dK, dV), e = g.pf * g.volt * w.wf * v.pf * v.vf;
     if (!smoggy()) return { f: e, L: 0, smog: 0, clear: 1, scrub: false, g, w };
     const list = prod(), clear = F.clearing(s, B) + dC, gross = income();
     const at = sc => {
@@ -235,8 +249,8 @@ function pace(opts = {}) {
   }
   /* What a purchase earns after the levy and power: g more gross income a second, dS more smog, dC more air, dK more
      kW drawn, dM more mains, given the utilities `a` and gross income `inc` as they are. */
-  function afterLevy(a, inc, g, dS = 0, dC = 0, dK = 0, dM = 0) {
-    const b = air(dK, dM, dS, dC, a.scrub);
+  function afterLevy(a, inc, g, dS = 0, dC = 0, dK = 0, dM = 0, dV = 0) {
+    const b = air(dK, dM, dS, dC, a.scrub, dV);
     return (inc + g) * b.f * (1 - b.L) - inc * a.f * (1 - a.L);
   }
 
@@ -383,7 +397,7 @@ function pace(opts = {}) {
     const next = ROOMS[s.rooms.length];
     if (next && F.roomShown(s)) {
       const n = OPEN[s.rooms.length], f = fill(n);
-      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(s.rooms.length), dM: F.AIR[s.rooms.length] * F.POWER.mains, go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(s.rooms.length), dM: F.AIR[s.rooms.length] * F.POWER.mains, dV: F.ventsFor(s.rooms.length), go: () => { s.rooms.push(F.emptyRoom(s.rooms.length, s.open[s.rooms.length])); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
     }
     for (let r = 0; r < s.rooms.length; r++) for (const p of PARTS[r]) {
       if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;
@@ -424,7 +438,7 @@ function pace(opts = {}) {
       out.push({ what: 'away ' + u.id, cost: F.awayCost(s, u), gain: (after - before) * income() / DAY + 1e-12, go: () => { s.away[u.id]++; } });
     }
     // With pollution, what each buy earns is counted after the levy it adds or lifts.
-    if (smoggy() || powered()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC, x.dK, x.dM);
+    if (smoggy() || powered() || venty()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC, x.dK, x.dM, x.dV);
     return out;
   }
   // How many machines of a kind the model's factory has, for what tuning them all costs.

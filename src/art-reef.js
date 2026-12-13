@@ -413,5 +413,6 @@ A.addSkin('reef', {
   person: { rows: PERSON, shirts: SHIRTS, mat: '#123a4a', visor: '#5ac8e8' },
   coin: COIN, flask: SCOPE, spark: SPARK,
   floors: FLOORS, wall, textures, haze: [70, 130, 80],
+  steam: { grate: '#1a4a5a', puff: '#a8f4ff', pipe: '#d8e0e4', core: '#5ac8e8' }, // an upwelling and its conduits
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

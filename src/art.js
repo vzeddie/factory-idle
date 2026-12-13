@@ -307,7 +307,7 @@ function ports(g, c, o) {
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
   if (c.t === 'lift' || F.BURNERS[c.t]) { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
-  if (c.t === 'solar' || c.t === 'fixer' || c.t === 'rebooter') return; // takes nothing in
+  if (c.t === 'solar' || c.t === 'fixer' || c.t === 'rebooter' || c.t === 'pipe') return; // takes nothing in
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -913,6 +913,8 @@ function tile(g, c, o) {
   // Pillars and partitions never change: painted once, pixel by pixel, then copied (hundreds of rectangles a tile otherwise).
   if (c.t === 'pillar' || c.t === 'partition') return still(g, 'fixed:' + c.t, x => c.t === 'pillar' ? S.crate(x) : S.partition(x));
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
+  if (c.t === 'vent') return vent(g, time);
+  if (c.t === 'pipe') return pipe(g, o.joins || 0);
   if (plainShown && plainBlock(g, c, o)) return;
   if (F.isBig(c.t)) {
     const [fw, fh] = F.footSize(c.t, c.d);
@@ -973,7 +975,7 @@ function plainBlock(g, c, o) {
     px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
   } else if (rec && stashShown) stash(g, c, rec, bx + 1, by + 1, bw);
   if (rec && rec.min && pureShown) gem(g, W - 7, H - 7, F.tierOf(rec.min));
-  if (!big && !['solar', 'fixer', 'rebooter'].includes(c.t) && o.ports !== false) ports(g, c, o);
+  if (!big && !['solar', 'fixer', 'rebooter', 'pipe'].includes(c.t) && o.ports !== false) ports(g, c, o);
   return true;
 }
 /* A plain building's label, in the middle of it. The floor draws it again over the arrows, which would hide its ends.
@@ -1011,6 +1013,36 @@ function boost(g) {
 function flame(g) {
   px(g, 0, 0, 7, 9, LINE);
   px(g, 2, 1, 2, 2, '#ffb05a'); px(g, 1, 3, 5, 4, '#ff7b2a'); px(g, 2, 4, 3, 3, '#ffd23f'); px(g, 3, 1, 1, 1, '#ff7b2a'); px(g, 3, 5, 1, 2, '#fff3c0');
+}
+/* A building short of steam (Vents): a little gauge on its right side with its needle fallen, red at the crawl. */
+function lowSteam(g, crawl) {
+  const ink = crawl ? '#e8402c' : '#ffb327';
+  px(g, 17, 8, 7, 8, LINE); px(g, 18, 9, 5, 5, '#e8ecf0'); px(g, 18, 9, 5, 1, '#ffffff');
+  px(g, 20, 11, 1, 1, LINE); px(g, 19, 12, 1, 1, ink); px(g, 18, 13, 1, 1, ink); px(g, 18, 14, 5, 1, ink);
+}
+/* A vent (Vents): a grate in the floor in the look's colours, with puffs rising from it. */
+function vent(g, time) {
+  const v = S.steam || INDUSTRIAL.steam;
+  still(g, 'vent', x => {
+    px(x, 2, 2, 20, 20, LINE); px(x, 3, 3, 18, 18, v.grate); px(x, 3, 3, 18, 1, light(v.grate));
+    for (let k = 0; k < 4; k++) px(x, 5, 5 + k * 4, 14, 2, dark(v.grate));
+  });
+  for (let k = 0; k < 3; k++) {
+    const t = (time * 0.5 + k / 3) % 1, y = Math.round(16 - t * 14), x = 6 + k * 4 + Math.round(Math.sin((time + k) * 2.5));
+    g.globalAlpha = 0.85 * (1 - t); px(g, x, y, 4, 3, v.puff); px(g, x + 1, y - 1, 2, 1, v.puff); g.globalAlpha = 1;
+  }
+}
+/* A pipe (Vents): a run from the middle to each side it joins another pipe or a vent on (`joins`: bit d for side d). */
+function pipe(g, joins) {
+  const v = S.steam || INDUSTRIAL.steam;
+  still(g, 'pipe:' + joins, x => {
+    const sides = [0, 1, 2, 3].filter(d => joins & (1 << d));
+    const arm = (d, w) => { const a = MID - w / 2; return [[a, 0, w, MID], [MID, a, MID, w], [a, MID, w, MID], [0, a, MID, w]][d]; };
+    for (const [w, ink] of [[8, LINE], [6, v.pipe], [2, v.core]]) {
+      for (const d of sides) px(x, ...arm(d, w), ink);
+      const h = w + 2; px(x, MID - h / 2, MID - h / 2, h, h, ink); // the hub
+    }
+  });
 }
 /* A seller or lab a heat core's heat dulls: three orange-red wavy lines in the bottom left corner. */
 function shimmer(g) {
@@ -1247,6 +1279,7 @@ const INDUSTRIAL = {
   person: { rows: PERSON, shirts: SHIRT, mat: '#4a342a' },
   coin: COIN, flask: FLASK, spark: SPARK,
   floors: FLOORS, wall, textures: industrialTextures, haze: [92, 70, 44],
+  steam: { grate: '#3a3842', puff: '#eef2f6', pipe: '#8a94a6', core: '#c9d0dc' }, // Vents: a vent's grate and puffs, a pipe and its highlight
 };
 const SKINS = { industrial: INDUSTRIAL };
 let S = INDUSTRIAL;
@@ -1266,7 +1299,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portGood, portrait, glyph, boost, flawMark, flame, shimmer, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portGood, portrait, glyph, boost, flawMark, flame, shimmer, lowSteam, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
