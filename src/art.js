@@ -284,6 +284,15 @@ function sideRect(g, side, x, y, w, h, c) {
   else if (side === 2) px(g, T - x - w, T - y - h, w, h, c);
   else px(g, y, T - x - w, h, w, c);
 }
+/* A small blue arrowhead on one edge, pointing out: which way steam flows on, in the Steam view. Smaller than a port's
+   and steam-blue, so the two never read alike. */
+function steamArrow(g, side) {
+  g.drawImage(cached(`steam:${side}`, T, T, c => {
+    [2, 4, 6].forEach((w, y) => sideRect(c, side, MID - w / 2 - 1, y + 1, w + 2, 1, '#123a52'));
+    sideRect(c, side, MID - 3, 4, 6, 1, '#123a52');
+    [2, 4, 6].forEach((w, y) => sideRect(c, side, MID - w / 2, y + 1, w, 1, '#8fd8ff'));
+  }), 0, 0);
+}
 /* A fat arrowhead on one edge, pointing into the fixture for an input and out of it for an output. */
 function port(g, side, kind, inward) {
   g.drawImage(cached(`port:${side}:${kind}:${inward ? 1 : 0}`, T, T, c => {
@@ -1303,7 +1312,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portGood, portrait, glyph, boost, flawMark, flame, shimmer, lowSteam, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, steamArrow, portGood, portrait, glyph, boost, flawMark, flame, shimmer, lowSteam, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
