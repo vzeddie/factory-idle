@@ -27,8 +27,8 @@ const ui = {
   area: null, stamp: null, piece: null, // piece: the belt [in, out] a tap lays, or null for automatic // a selected rectangle { r, x0, y0, x1, y1 }, and a blueprint being placed { bp, x, y }
   eraseFilter: stored('erase', 'all'),
   heldMeters: stored('held') === '1', // a setting for this device, off until turned on
-  // Arrows on buildings, and warnings on the floor (clogs, jams, starving, rejects, staff marks, locks): settings for
-  // this device, on until turned off.
+  // Arrows on buildings, and warnings on the floor (clogs, jams, starving, rejects, staff marks, locks): per-device,
+  // on until the Loads menu's Clean turns them off (Basic turns them on).
   ports: stored('ports') !== '0',
   warn: stored('warn') !== '0',
   look: false, // the Menu's Look sub-panel is open
@@ -39,6 +39,7 @@ const ui = {
   calm: stored('calm') === '1',
   fps: stored('fps', 'auto'), // the floor's frame rate: 'auto' (60, or 30 on a device that can't keep up), '60' or '30'
   hints: stored('hints') !== '0', // the (i) tips in Inspect and Build: on until turned off
+  ghosts: stored('ghosts') !== '0', // Build shows, greyed, buildings unlocked in earlier runs but not yet in this one
   // The interface, for this device: Modals (five big tools; Build and Inspect open over the floor, larger; the default)
   // or Compact (the build bar and panels).
   modals: stored('modals', '1') === '1',
@@ -767,11 +768,12 @@ function hud() {
   $('rate').textContent = ui.proj ? cash(per(ui.proj.money)) + ' /s' : '…';
   $('rprate').textContent = ui.proj ? per(ui.proj.rp) + ' /s' : '';
   const cells = S.rooms[ui.room], jams = cells.filter(c => c && F.isMaker(c.t) && c.clogged).length;
-  const ov = overlay(), cyc = ov && !ov.own ? ov : null, face = cyc || OVERLAYS[0], head = face.head(cells), more = OVERLAYS.filter(o => o.show() && !o.own).length > 1;
+  const ov = overlay(), cyc = ov && !ov.own ? ov : null, face = cyc || OVERLAYS[0], head = face.head(cells); // Steam has a button of its own
   $('eff').textContent = head; $('ovl').textContent = tr(face.n);
+  if ($('overlay-picker').open) for (const [o, live] of pickerHeads) live.textContent = o.head(cells) || '–';
   $('loads').classList.toggle('jam', face.id === 'loads' && jams > 0);
   $('loads').setAttribute('aria-pressed', String(!!cyc));
-  $('loads').setAttribute('aria-label', tr(`${cyc ? 'Showing ' + tr(cyc.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked.${more ? ' Tap to show the next figure, or hold to choose one.' : ''}`));
+  $('loads').setAttribute('aria-label', tr(`${cyc ? 'Showing ' + tr(cyc.n).toLowerCase() : 'Show loads'}. ${tr(face.say(head))}, ${jams} blocked. Tap to choose what to show.`));
   const sv = OVERLAYS.find(o => o.id === 'steam'), steamOn = !!ov && ov.id === 'steam', sh = sv.show() ? sv.head(cells) : ''; // Steam has a button of its own
   $('steamv').hidden = !sv.show(); $('steamh').textContent = sh; $('steamn').textContent = tr(sv.n); $('steamv').setAttribute('aria-pressed', String(steamOn));
   $('steamv').setAttribute('aria-label', tr(`${steamOn ? 'Showing {steam}' : 'Show {steam}'}. ${tr(sv.say(sh))}.`));
@@ -874,7 +876,7 @@ function smogTip() {
     `${title('smog:all', true)} {onstaff} cut the {smog} of the buildings around them, and ${FW.article(title('air:room'))} clears more in their {room}.`);
 }
 const warpText = sec => sec < 60 ? Math.ceil(sec) + unit('s') : span(sec);
-/* ---- overlays: the Loads button cycles through them, then off ---- */
+/* ---- overlays: the Loads button opens a menu of them ---- */
 // Each puts one figure on every building it applies to, with a headline for the room on the button. A mechanic that
 // gives every building a figure of its own (power, wear, rust) adds an entry; `show` keeps it out of the cycle until
 // it applies to this run. `tint`, if any, shades tiles under the figures.
@@ -990,24 +992,28 @@ const OVERLAYS = [
     badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
 ];
 const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
-/* Hold the button (or press the menu key on it) to pick a figure instead of cycling to it. */
+/* The Loads button opens this menu: Basic (no figures), Clean (no figures, arrows or warnings), and one row per figure
+   with its number for this room, live while the menu is open (hud refreshes it). The list scrolls if it runs long. */
+let pickerHeads = [];
 function overlayPicker() {
   const picker = $('overlay-picker');
   if (picker.open) return;
-  const pick = id => { ui.overlay = id; picker.close(); buzz(); hud(); };
+  const pick = (id, bare) => { // bare: Basic puts arrows and warnings back, Clean takes them away; a figure leaves them as they are
+    if (bare !== undefined) { setting('ports', !bare); setting('warn', !bare); }
+    ui.overlay = id; picker.close(); buzz(); hud();
+  };
+  const row = (label, on, go, live) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: go }, el('span', {}, label), live);
+  const none = !overlay(), shown = OVERLAYS.filter(o => o.show() && !o.own); // Steam has a button of its own
+  pickerHeads = shown.map(o => [o, el('b', { class: 'live' })]);
   picker.replaceChildren(el('div', { class: 'card' },
     el('h2', { id: 'overlay-picker-title' }, 'Show on the {floor}'),
     el('div', { class: 'col' },
-      btn('Nothing', () => pick(null), { 'aria-pressed': String(!ui.overlay) }),
-      ...OVERLAYS.filter(o => o.show() && !o.own).map(o => btn(o.n, () => pick(o.id), { 'aria-pressed': String(ui.overlay === o.id) }))),
+      row('Basic', none && (ui.ports || ui.warn), () => pick(null, false)),
+      row('Clean', none && !ui.ports && !ui.warn, () => pick(null, true)),
+      ...pickerHeads.map(([o, live]) => row(o.n, ui.overlay === o.id, () => pick(o.id), live))),
     btn('Cancel', () => picker.close())));
   picker.onclick = e => { if (e.target === picker) picker.close(); };
-  hideTip(); picker.showModal();
-}
-function cycleOverlay() { // off, then each overlay this run has, in turn, then off again
-  const list = OVERLAYS.filter(o => o.show() && !o.own), k = list.findIndex(o => o.id === ui.overlay);
-  ui.overlay = k + 1 < list.length ? list[k + 1].id : null;
-  buzz(); hud();
+  hideTip(); picker.showModal(); hud();
 }
 /* Half speed is always there; 2x joins it while it's free (F.freeFast), and 2x and 4x once warp time is banked.
    The dev build goes up to 10x, free. Every one is trimmed to the 15x cap on the whole clock (F.topSpeed). */
@@ -1209,28 +1215,40 @@ function renderSheet() {
   const grid = cards => el('div', { class: 'grid' }, cards);
   // In the Build window a card's (i) opens its details large (bigInfo) instead of the small tip.
   const pick = pickCard;
+  // Buildings unlocked in an earlier run but not yet in this one show greyed (`ghost`), unless the player hides them.
+  const ghost = t => !F.unlocked(S, t) && F.live(S, F.BUILD[t]) && S.legacy.builds.includes(t);
+  const shown = t => F.unlocked(S, t) || (ui.ghosts && ghost(t));
   const card = t => {
-    const cost = F.price(S, t, null, ui.room), go = () => setTool(t), name = F.BUILD[t].n;
+    const lock = !F.unlocked(S, t), cost = F.price(S, t, null, ui.room), go = lock ? () => toast(lockWhy(t)) : () => setTool(t), name = F.BUILD[t].n;
     const open = build && (() => bigInfo(t, null, name, cost, go));
     const i = F.isMachine(t) ? hintBtn(machineTip(t), 'corner', factNote(MACHINES[t].out, t), open) : HELP[t] && hintBtn(HELP[t][1].replace('the @ROOM', 'another {room}'), 'corner', undefined, open);
-    return pick(t, name, cost, ui.tool === t, go, null, F.isMachine(t) ? [recipe(t, 18), i] : i);
+    const c = pick(t, name, cost, ui.tool === t, go, null, F.isMachine(t) ? [recipe(t, 18), i] : i);
+    if (lock) { c.classList.add('ghost'); c.setAttribute('aria-disabled', 'true'); }
+    return c;
   };
-  const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' }))], all = !menu;
+  const anyGhost = (menu ? [menu] : MENUS).some(m => m.list().some(ghost));
+  const kids = [build && el('div', { class: 'row mhead' }, el('h2', { class: 'grow' }, FW.word('tool', 'build')), btn('✕', () => openMenu('build'), { class: 'close', 'aria-label': 'Close' })),
+    anyGhost && el('div', { class: 'row' }, btn('🔒 Show locked', () => setting('ghosts', !ui.ghosts), { class: 'chip', 'aria-pressed': String(ui.ghosts) }))], all = !menu;
   for (const m of menu ? [menu] : MENUS) {
     const title = all && m.id !== 'make' && el('h3', {}, FW.word('menu', m.id)); // Make's groups head themselves
     if (m.id === 'ores') kids.push(title, grid(F.oreList(S).map(o => pick('buyer', ITEMS[o].n, F.price(S, 'buyer', o), ui.tool === 'buyer' && S.pick.buyer === o, () => { S.pick.buyer = o; setTool('buyer'); }, o))));
     else if (m.id === 'make') {
       for (const [group, title] of F.GROUPS) {
-        const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && F.unlocked(S, t));
+        const list = Object.keys(MACHINES).filter(t => MACHINES[t].group === group && shown(t));
         if (list.length) kids.push(el('h3', {}, title), grid(list.map(card)));
       }
     } else {
-      const list = m.list().filter(t => F.unlocked(S, t));
+      const list = m.list().filter(shown);
       if (list.length) kids.push(title, grid(list.map(card)));
     }
   }
   const top = box.scrollTop;
   box.replaceChildren(...kids.filter(Boolean)); box.scrollTop = top;
+}
+// What a greyed building in Build waits for in this run.
+function lockWhy(t) {
+  const idea = F.RESEARCH.find(r => r.machines.includes(t) && F.live(S, r));
+  return idea ? `🔒 Research ${idea.n} to build it again` : '🔒 Not unlocked yet in this run';
 }
 /* Modals: in the Build window a card's (i) opens a larger card of what its tip says, with Pick. */
 function bigInfo(t, ore, name, cost, go) {
@@ -2414,6 +2432,7 @@ function countsText(info) {
   const lvl = F.level(S), on = info.now.length, need = F.full(lvl), hangar = ROOMS[F.PRESTIGE.gate - 1].n;
   if (info.counts) return `This run counts: starting over takes you to prestige ${info.next}.`;
   if (on < need) return `This run has ${on} of ${need} {pressure/s} on: starting over keeps you at prestige ${lvl}.`;
+  if (S.sandbox) return `This run is a sandbox: it earns no new {milestone/s}, and starting over keeps you at prestige ${lvl}.`;
   return `Buy the ${hangar} for this run to count. Starting over before then keeps you at prestige ${lvl}.`;
 }
 /* Journal > Charters: the charter's clock as a bar (green: its term; yellow: lapsed, the old charter holding while a
@@ -2516,16 +2535,8 @@ function prestigeModal(force = false) {
     if (step === 'pick') body = [
       el('h2', {}, 'Start over'),
       el('p', {}, force ? `Dev: this run counts as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.` : countsText(info)),
-      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. They are locked until you start over again.`),
-      el('div', { class: 'pressures' }, F.LEVELS.map(L => el('div', { class: 'card' },
-        el('div', { class: 'row' },
-          btn(pick.has(L.mech) ? 'On' : 'Off', () => {
-            if (pick.has(L.mech)) pick.delete(L.mech); else if (pick.size < info.cap) pick.add(L.mech);
-            else return toast(`Prestige ${info.next} allows ${info.cap}: switch one off first`);
-            render();
-          }, { class: 'chip', 'aria-pressed': String(pick.has(L.mech)), 'aria-label': L.n }),
-          el('b', { class: 'grow' }, L.n), el('span', { class: 'tag', 'aria-label': `Difficulty ${L.stars} of 3` }, starsOf(L))),
-        el('p', { class: 'dim' }, L.short, ' ', tipBtn(L.d))))),
+      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. Sandbox in the Menu tries any of them without starting over.`),
+      pressureCards(pick, info.cap, info.next, render),
       el('div', { class: 'row' }, close, btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
       const on = F.LEVELS.filter(L => pick.has(L.mech)).map(L => L.mech);
@@ -2544,16 +2555,60 @@ function prestigeModal(force = false) {
   };
   render();
 }
+/* A card per pressure with an On/Off chip, up to `cap` on (prestige `lvl` allows that many); `pick` is the set. */
+function pressureCards(pick, cap, lvl, render) {
+  return el('div', { class: 'pressures' }, F.LEVELS.map(L => el('div', { class: 'card' },
+    el('div', { class: 'row' },
+      btn(pick.has(L.mech) ? 'On' : 'Off', () => {
+        if (pick.has(L.mech)) pick.delete(L.mech); else if (pick.size < cap) pick.add(L.mech);
+        else return toast(`Prestige ${lvl} allows ${cap}: switch one off first`);
+        render();
+      }, { class: 'chip', 'aria-pressed': String(pick.has(L.mech)), 'aria-label': L.n }),
+      el('b', { class: 'grow' }, L.n), el('span', { class: 'tag', 'aria-label': `Difficulty ${L.stars} of 3` }, starsOf(L))),
+    el('p', { class: 'dim' }, L.short, ' ', tipBtn(L.d)))));
+}
+/* Sandbox: every building is removed and refunded, then any mix of pressures is on (F.sandbox). Two steps, like
+   starting over: the pressures, then a last look at what it means, with the save and blueprints advice. */
+function sandboxModal() {
+  const m = $('modal'), lvl = F.level(S), all = F.LEVELS.length, pick = new Set(F.pressuresOf(S));
+  let step = 'pick';
+  const render = () => {
+    const body = step === 'pick' ? [
+      el('h2', {}, 'Sandbox'),
+      el('p', { class: 'dim' }, `Try any {pressure/s} on this {factory}. ${pick.size} of ${all} on.`),
+      pressureCards(pick, all, lvl, render),
+      el('div', { class: 'row' }, btn('Not yet', () => { m.hidden = true; }), btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))
+    ] : [
+      el('h2', {}, S.sandbox ? 'Switch the sandbox?' : 'Make this run a sandbox?'),
+      el('p', {}, `Every building in every {room} is removed and refunded. {Room/s}, money, {research} and {upgrade/s} stay, and {staff} go to the bench.`),
+      el('p', {}, `{Pressure/s}: ${pressureList(F.LEVELS.map(L => L.mech).filter(id => pick.has(id)))}.`),
+      el('p', { class: 'bad' }, `A sandbox earns no new {milestone/s}, and starting over from it keeps you at prestige ${lvl}. To move up, use Prestige and buy the ${ROOMS[F.PRESTIGE.gate - 1].n} in a fresh run.`),
+      bpNote(true),
+      el('div', { class: 'row' }, btn('Back', () => { step = 'pick'; render(); }),
+        btn('Yes, clear it', () => {
+          const res = F.sandbox(S, [...pick]);
+          if (!result(res)) return;
+          ui.pre = null; ui.undo = []; ui.redo = []; ui.sel = null; // the cleared floor can't be undone
+          m.hidden = true; buzz(); toast(`Sandbox: ${money(res.refund)} refunded`); changed(); openPanel('floor');
+          if (F.held(S)) toCharters();
+        }, { class: 'danger' }))];
+    m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Sandbox' }, body));
+    m.hidden = false;
+  };
+  render();
+}
 /* Before the floor is cleared: a nudge to save the layouts worth keeping as blueprints, which come along. */
-function bpNote() {
+function bpNote(stay = false) { // `stay`: this run goes on (a sandbox), so the slots don't reset
   const n = loadBps().length, cap = F.bpCap(S), next = F.bpCap(F.newState());
   const review = () => { $('modal').hidden = true; ui.jtab = 'blueprints'; openPanel('journal'); };
   return el('div', { class: 'card' },
-    el('b', {}, 'Like a layout? Save it first.'),
+    el('b', {}, 'Keep what you want first.'),
+    el('p', { class: 'dim' }, 'Download your save to come back to this {factory} later with Import save.'),
     el('p', { class: 'dim' }, `Blueprints come along (${n} of ${cap} slots used). With the Move tool, drag an area and tap Save. ` +
       'They can hold buildings you will have to unlock again: pasting leaves those out until you do.' +
-      (cap > next ? ` The next run starts with ${next} slots again: every blueprint stays and still places, but saving new ones waits until there are fewer than ${next}.` : '')),
-    el('div', { class: 'row' },
+      (cap > next && !stay ? ` The next run starts with ${next} slots again: every blueprint stays and still places, but saving new ones waits until there are fewer than ${next}.` : '')),
+    el('div', { class: 'row wrap' },
+      btn('Download save', downloadSave),
       n < cap ? btn('Save some first', () => { $('modal').hidden = true; openPanel('floor'); setTool('move'); toast('Drag an area, then tap Save'); }) : null,
       n ? btn('Review blueprints', review) : null));
 }
@@ -2580,8 +2635,8 @@ function levelCard() {
       `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; ${FW.plural('rarity', RARITY.length - 1)} never have one.`),
     el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${S.staff.length > 3 ? `All ${staffers(S.staff.length)} are` : `${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'}`} on the bench.${S.staff.some(a => a.perks.concat(a.flaw || []).some(p => F.dormant(S, p))) ? ' Perks for {pressure/s} that are off rest, greyed, until a run that has them.' : ''}` : ''}`),
     has('pollution') && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
-    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button until it shows {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
-    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
+    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button and pick {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
+    has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button and pick {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
     has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:gen1/s} are there from the start, fed by your free {item:coal/l} {purchaser}; {build:solar/sl} come early and stronger {generator/s} with {research}; all are in the {menu:plant} menu. {Generator/s} side by side make more.${F.mech(S, 'pollution') ? ' {Generator/s} make {smog} too, lower tiers more for their {power}.' : ''}`),
     lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
     has('vents') && el('p', { class: 'dim' }, 'Pick {build:pipe/sl} in the {menu:plant} menu and drag them from a {vent} to your {machine/s}. Inspect one to see what its {network} gives and is asked for.'),
@@ -2852,13 +2907,14 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints' };
+const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints', ghosts: 'ghosts' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
   if (k === 'menuLeft') $('app').dataset.side = on ? 'left' : 'right';
   if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
+  if (k === 'ghosts') renderSheet();
   if (k === 'hints') { hideTip(); toolSig = ''; renderTools(); renderSheet(); renderInspector(); }
   if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
   if (k === 'lang') { ui[k] = on = FW.setLang(on); staticWords(); if (on === 'zh') ui.look = false; applySkin(); }
@@ -2920,10 +2976,6 @@ function settingsBody() {
       settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
       'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
-    toggle('ports', 'Arrows on buildings', 'Show where goods go in and out.',
-      'Shows arrowheads on building edges so you can see where goods go in and come out.'),
-    toggle('warn', 'Warnings on the {floor}', 'Show warning marks and indicators.',
-      'Shows marks for clogged, jammed, starved and refusing {machine/s}, {staff} boosts and flaws, locked {build:belt/sl}, and the red ! on a {room} with a jam. Inspecting a building still says what is wrong when the warnings are hidden.'),
     settingRow('Interface', 'Choose Compact or Modals.',
       'Compact keeps the build bar and menus on screen. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}). {Tool:build} opens every building in a large window. Hold a building to read about it. Inspecting a tile opens it large too, with big side pickers.',
       settingChoices('modals', 'Interface', [[false, 'Compact'], [true, 'Modals']])),
@@ -2943,6 +2995,9 @@ function menuBody() {
   if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })),
     ui.lang === 'zh' && el('p', { class: 'dim' }, `Chinese has these looks so far: ${andList(skinsHere().map(k => k.n))}. Switch the language to English to use the others.`));
+  if (F.canStartOver(S)) out.push(el('h3', {}, 'Prestige'),
+    el('p', { class: 'dim' }, `${countsText(F.prestigeInfo(S))} Sandbox removes every building, refunded, and lets you try any {pressure/s}, but earns no {milestone/s}.`),
+    el('div', { class: 'row' }, btn('Prestige…', () => prestigeModal(), { class: 'primary grow' }), btn('Sandbox…', sandboxModal, { class: 'grow' })));
   out.push(el('h3', {}, 'Save file'),
     (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
@@ -3346,7 +3401,7 @@ const TOPIC = {
   wear: [
     { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} get {worn} as they work, and run up to ${pct(F.WEAR.loss)} slower for it. This one starts 60% {worn}.` },
     { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {shaped/s} ({item:plate/sl} here) keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Later {machine/s} wear faster and want {shaped/s} further along.' },
-    { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button until it shows {Wear}.' }],
+    { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button and pick {Wear}.' }],
   charters: [
     { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },
     { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
@@ -3357,7 +3412,7 @@ const TOPIC = {
     { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the {Steam} button beside Loads to see how much {steam} each {build:pipe/l} carries, which way it flows and what each {machine} takes of what it draws. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
-    { n: 'Seeing {rust}', text: 'Tap the Loads button until it shows {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
+    { n: 'Seeing {rust}', text: 'Tap the Loads button and pick {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
 };
 /* What the coach shows: the first tutorial until it is done, then the first topic started and not finished. */
 function coachNow() {
@@ -3414,6 +3469,7 @@ function headline(n) {
   if (n.k === 'item') return [itemIcon(n.id, 24), `New good: ${ITEMS[n.id].n}`];
   if (n.k === 'idea') return [null, `Idea: ${F.RESEARCH.find(t => t.id === n.id).n} can be researched`];
   if (n.k === 'room') return [null, '✦ Every {wall} is down and every tile is built on. A hidden {room} opens.'];
+  if (n.k === 'menu') return [null, '✦ Prestige and Sandbox are open in the Menu'];
   return [buildIcon(n.id, 24), `Your crew can tune the ${MACHINES[n.id].n} now`];
 }
 function nextNews() {
@@ -3523,15 +3579,8 @@ $('unjam').addEventListener('click', () => { // free, by hand: throws away what 
   toast(res.n ? `Cleared ${res.n} ${res.n === 1 ? 'jam' : 'jams'}; threw away ${res.goods} ${res.goods === 1 ? 'good' : 'goods'}` : 'No jams here');
   hud();
 });
-{
-  const loads = $('loads');
-  let holdTimer = 0, held = false; // a hold opens the picker, and the click that ends it must not also cycle
-  loads.addEventListener('pointerdown', () => { held = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = true; overlayPicker(); }, 450); });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) loads.addEventListener(ev, () => clearTimeout(holdTimer));
-  loads.addEventListener('click', () => { if (held) held = false; else cycleOverlay(); });
-  loads.addEventListener('contextmenu', e => { e.preventDefault(); overlayPicker(); }); // right click, the menu key, and a long press on some phones
-  $('steamv').addEventListener('click', () => { ui.overlay = ui.overlay === 'steam' ? null : 'steam'; buzz(); hud(); }); // on and off
-}
+$('loads').addEventListener('click', overlayPicker);
+$('steamv').addEventListener('click', () => { ui.overlay = ui.overlay === 'steam' ? null : 'steam'; buzz(); hud(); }); // Steam: on and off, a button of its own
 new ResizeObserver(() => resize()).observe(stageEl);
 window.addEventListener('resize', () => { if (S) renderRooms(); }); // the rooms bar folds or unfolds to fit
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.

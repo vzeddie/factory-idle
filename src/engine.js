@@ -1295,7 +1295,7 @@ function newState() {
     // when the factory began (set by the page), and its income history (see record).
     spent: {}, rpEarned: 0, rpSpent: 0, awayTime: 0, born: 0, skew: 0, hist: { every: HIST.every, pts: [], sum: [0, 0, 0] },
     prestige: 0, // the prestige level: how many fresh starts this factory has had (see LEVELS)
-    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {}, looks: [] }, // what earlier runs found, the level each milestone was last reached at, how each run went, whether a look purchase was ever confirmed, the pressures whose demo line has been laid (see DEMOS), and the looks owned
+    legacy: { goods: [], ideas: [], miles: [], mile: {}, runs: [], skinWarned: false, demos: {}, looks: [], builds: [] }, // what earlier runs found (builds: buildings unlocked, shown greyed in Build), the level each milestone was last reached at, how each run went, whether a look purchase was ever confirmed, the pressures whose demo line has been laid (see DEMOS), and the looks owned
     red: 0, // seconds Red Lining has held (see REDLINE)
     puff: 0, // seconds Full head of steam has held (see VENT)
     sale: true, // the lift sale, once earned: a setting (see onSale)
@@ -1305,7 +1305,8 @@ function newState() {
     seed: { money: 0, rp: 0 }, // what this run started with besides the usual (see seedOf), for the ledger
     lost: { rust: 0, brown: 0, trip: 0 }, // what rust has cost sales ($), the floor's output lost to brownouts (seconds of full output), and machine-seconds lost to trips
     charter: null, // the charter in force, its clock and the offer, with Charters on (see charters)
-    pressures: null, // the pressures (mechanics, see LEVELS) this run plays under, chosen at its start and locked; null: all its level allows (the dev build's level switch)
+    pressures: null, // the pressures (mechanics, see LEVELS) this run plays under, chosen at its start; null: all its level allows (the dev build's level switch)
+    sandbox: false, // the run became a sandbox (see sandbox): it earns no milestones and never counts
     skin: 'industrial', // the look and words the player chose (see words.js); it changes nothing else
     chosen: false, // whether the player has picked this factory's skin yet: a new factory asks first
     skinBuys: 0, // looks bought this run, which sets the next one's price (see skinCost)
@@ -1546,8 +1547,9 @@ const hiddenReady = s => s.rooms.length === BUYABLE && s.rooms.every(cells => ce
 // Once the Hangar is bought, a factory may start over. Each level runs purchasers, machines and belts 20% of a first
 // run's speed faster, up to 3x at level 10 (ratios stay as they were, and away pay and warp follow because they measure
 // the floor; past 3x goods would start skipping belt tiles). The five mechanics in LEVELS are "pressures" on screen:
-// prestige N lets a run switch on up to full(N) of them, any mix, chosen at the start and locked for the run. A run that
-// owns the Hangar with full(N) on counts: starting over from it goes to N+1. Any other start over (from prestige 1,
+// prestige N lets a run switch on up to full(N) of them, any mix, chosen at the start. Once starting over is open, a
+// run can become a sandbox instead (see sandbox): any pressures, no milestones, and it never counts. A run that owns
+// the Hangar with full(N) on, and isn't a sandbox, counts: starting over from it goes to N+1. Any other start over (from prestige 1,
 // any time) stays at N. Each fresh start brings seed money and RP (`seedOf`) and keeps every member of staff and the
 // seats bought. Research, milestones and buildings with a `mech` exist only in runs with that pressure on, and a
 // pressure's rules in the simulation ask mech(s, id) before they apply.
@@ -1569,7 +1571,7 @@ const live = (s, x) => !x.mech || mech(s, x.mech); // does this research, milest
 const ideas = s => RESEARCH.filter(t => live(s, t));
 const goals = s => MILESTONES.filter(m => live(s, m));
 const canPrestige = s => s.rooms.length >= PRESTIGE.gate; // the Hangar is owned
-const counts = s => canPrestige(s) && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
+const counts = s => canPrestige(s) && !s.sandbox && pressuresOf(s).length >= full(level(s)); // starting over goes up a level
 const canStartOver = s => level(s) >= 1 || canPrestige(s); // from prestige 1, giving up is allowed at any time
 /* Skins (words.js). A new factory picks one of the first skins (`first`) for free, and owns it. Any other look is
    bought once, for money, more each time in a run (SKIN_COST), and is owned for good (legacy.looks): switching
@@ -1639,10 +1641,28 @@ function setLevel(s, n, fresh = false, now = 0) {
     sow(next); demo(next); ventStart(next); placeAllVents(next);
     return { ok: true, state: next };
   }
-  s.prestige = n; s.pressures = MECHS.slice(0, full(n));
+  s.prestige = n; s.pressures = MECHS.slice(0, full(n)); s.sandbox = false;
   if (!mech(s, 'pollution')) s.smog = 0;
   placeAllVents(s);
   return { ok: true, state: s, refit: fitRoster(s) }; // staff from a higher level lose what isn't in play
+}
+/* Make this run a sandbox, or switch a sandbox's pressures: every building in every room is removed and refunded
+   (staff go to the bench), then any mix of pressures is on, whatever the level. Rooms, money, research and upgrades
+   stay. A sandbox earns no milestones and never counts, so moving up takes a fresh run from the Garage. On the
+   cleared floor the demo line of each pressure new to the player is laid, and a free coal purchaser comes with
+   pollution or power, as at a start. Smog clears; Charters waits for its first pick. Returns the refund. */
+function sandbox(s, pressures) {
+  if (!canStartOver(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
+  if (!Array.isArray(pressures) || pressures.some(id => !MECHS.includes(id))) return no('No such {pressure}');
+  const was = s.money;
+  s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
+    if (!cells[i] || isFixed(cells[i])) return;
+    if (keptFree(s, cells[anchorOf(cells, i)])) cells[i] = null; // the free coal purchaser: nothing to refund
+    else remove(s, r, i);
+  }));
+  s.sandbox = true; s.pressures = MECHS.filter(id => pressures.includes(id)); s.smog = 0;
+  demo(s); coalStart(s); fitRoster(s);
+  return { ok: true, refund: s.money - was };
 }
 function prestige(s, pressures = [], now = 0, force = false) {
   if (!force && !canStartOver(s)) return no(`Buy the ${ROOMS[PRESTIGE.gate - 1].n} first`);
@@ -1659,7 +1679,7 @@ function prestige(s, pressures = [], now = 0, force = false) {
     mile: Object.assign({}, L.mile, ...Object.keys(s.mile).map(id => ({ [id]: level(s) }))),
     runs: L.runs.concat([{ level: level(s), earned: s.earned, rp: s.rpEarned, sold: total(s.sales), studied: total(s.study), born: s.born, end: now, share: completion(s).share,
       pressures: pressuresOf(s), counted: up, finished: force || canPrestige(s), skin: s.skin }]),
-    skinWarned: L.skinWarned, demos: L.demos, looks: L.looks, ...(L.goodsFrom ? { goodsFrom: L.goodsFrom } : {}),
+    skinWarned: L.skinWarned, demos: L.demos, looks: L.looks, builds: union(L.builds, Object.keys(BUILD).filter(t => unlocked(s, t))), ...(L.goodsFrom ? { goodsFrom: L.goodsFrom } : {}),
   };
   Object.assign(next, { rng: s.rng, nextId: s.nextId, tut: s.tut, tips: doneTips(s), born: now, lastSeen: s.lastSeen, skin: s.skin, chosen: true });
   next.warp = Math.min(s.warp, warpCap(next));
@@ -1673,8 +1693,9 @@ function prestige(s, pressures = [], now = 0, force = false) {
 function discover(s) {
   const news = [];
   if (hiddenReady(s)) { s.rooms.push(emptyRoom(BUYABLE)); placeAllVents(s); news.push({ k: 'room', id: 'hidden' }); }
-  for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
+  if (!s.sandbox) for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
   const tell = (k, id) => { if (!s.told[k + ':' + id]) { s.told[k + ':' + id] = 1; news.push({ k, id }); } };
+  if (canPrestige(s)) tell('menu', 'prestige'); // the Hangar: Prestige and Sandbox wait in the Menu
   for (const it in ITEMS) if (seen(s, it)) tell('item', it);
   for (const t of RESEARCH) if (ideaState(s, t) === 'open') tell('idea', t.id);
   for (const t in MACHINES) if (tuneOpen(s, t)) tell('tune', t);
@@ -4036,6 +4057,7 @@ function revive(raw) {
   const always = Array.isArray(raw.always) ? raw.always : raw.prestige === undefined ? ['purity'] : [];
   s.pressures = MECHS.filter(id => Array.isArray(raw.pressures) ? raw.pressures.includes(id) : MECHS.slice(0, full(s.prestige)).includes(id) || always.includes(id));
   delete s.always;
+  s.sandbox = raw.sandbox === true;
   if (!Number.isFinite(s.smog)) s.smog = 0;
   // Build info (see snap in ui.js): for bug reports only, so a damaged one is dropped, never a reason to refuse a save.
   const bi = o => o && typeof o.v === 'string' && typeof o.commit === 'string' ? { v: o.v.slice(0, 24), commit: o.commit.slice(0, 24) } : null;
@@ -4071,6 +4093,8 @@ function revive(raw) {
         finished: x.finished === true || x.counted !== false, skin: typeof x.skin === 'string' && x.skin ? x.skin : s.skin })) : [],
     // A factory from before owned looks owns the ones it has played in.
     looks: [...new Set((Array.isArray(L.looks) ? L.looks : [s.skin, ...(Array.isArray(L.runs) ? L.runs.map(x => x && x.skin) : [])]).filter(id => Words.SKINS.some(k => k.id === id)))],
+    // A factory from before this was kept: the buildings of the ideas earlier runs found (a few may only have been open).
+    builds: Array.isArray(L.builds) ? ids(L.builds, t => own(BUILD, t)) : [...new Set(RESEARCH.filter(t => Array.isArray(L.ideas) && L.ideas.includes(t.id)).flatMap(t => t.machines))],
     skinWarned: L.skinWarned === true, ...(typeof L.goodsFrom === 'string' ? { goodsFrom: L.goodsFrom.slice(0, 24) } : {}), // the version that began counting goods sold and studied per run
     // A factory from before demos has had the pressures it plays under now, and every one below its level.
     demos: L.demos && typeof L.demos === 'object' && !Array.isArray(L.demos) ? Object.fromEntries(MECHS.filter(m => L.demos[m] === 1).map(m => [m, 1]))
@@ -4225,7 +4249,7 @@ const api = {
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
-  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
+  PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, sandbox, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   BOOSTERS, BOOST_KINDS, BOOST_FUEL, isBooster, boostOf, boostSum, fuelTime, fuelOk, kindTunable,
   SMOG, SCRUB, SCRUBBERS, SCRUB_KINDS, isScrubber, scrubCut, burnTime, bestScrub, coalStart, keptFree, scrubTunable, tuneTop, AIR, clearing, levyOf, levy, smogOf, scrubbing, BURNERS, burning,
   VENT, isVent, ventsFor, placeVents, placeAllVents, ventStart, STARTER_VENT, steamSpeed, steamDraw, steamOf, steamAt, tilesOf, condenseValue, condensed, steamFull,
