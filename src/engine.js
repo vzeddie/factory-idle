@@ -179,6 +179,10 @@ const isPlot = r => !!ROOMS[r] && ROOMS[r].plot !== undefined;
 // Real rooms bought, the Garage included: they fill s.rooms from the start, in order.
 const roomCount = s => { let n = 0; while (n < BUYABLE && s.rooms[n] && s.rooms[n].length) n++; return n; };
 const plotsOpen = s => roomCount(s) > PLOT.after;
+const plotsOwned = (s, k) => { let n = 0; for (let j = 0; j < PLOT.slots; j++) if (s.rooms[PLOT0 + k * PLOT.slots + j]?.length) n++; return n; };
+/* What a full set of plots adds to the speed of its room and the plots of that size. */
+const PLOT_SET = 0.05;
+const setSpeed = (s, r) => { const k = r < BUYABLE ? r : ROOMS[r].plot; return k !== undefined && s.mile['plots_' + ROOMS[k].id] ? PLOT_SET : 0; };
 // The plot of size k for sale next (its index in ROOMS), or -1 when all three are bought or the size isn't owned yet.
 const nextPlot = (s, k) => { if (!plotsOpen(s) || k >= roomCount(s)) return -1; for (let j = 0; j < PLOT.slots; j++) { const r = PLOT0 + k * PLOT.slots + j; if (!(s.rooms[r] && s.rooms[r].length)) return r; } return -1; };
 // Lifts join next-door rooms, and a plot to any room or plot.
@@ -1485,6 +1489,8 @@ const MILESTONES = [
   Mi('dreamteam', '', s => [legends(s), 3], after('star'), { bonus: { speed: 0.05 } }),
   Mi('estate', '', s => [roomCount(s), BUYABLE], s => roomCount(s) >= 5, { bonus: { speed: 0.1 } }),
   Mi('fullchain', '', s => [chained(s), BUYABLE - 1], after('estate'), { bonus: { value: 0.02 } }),
+  // One for each room size: own all its plots this run, and the room and its plots run faster (see setSpeed).
+  ...ROOMS.slice(0, BUYABLE).map((def, k) => Mi('plots_' + def.id, '', s => [plotsOwned(s, k), PLOT.slots], s => plotsOpen(s) && roomCount(s) > k, { set: k })),
   // One for each look in this build: own the Foundry (the fourth room) while using it. Nothing but the honour.
   ...Words.SKINS.map(k => Mi('look_' + k.id, '', s => [roomCount(s) >= 4 && shownSkin(s) === k.id ? 1 : 0, 1], s => roomCount(s) >= 4 && skinOpen(s, k.id), {})),
   Mi('openplan', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
@@ -1542,7 +1548,7 @@ const feature = (s, f) => RESEARCH.some(t => t.feature === f && s.research[t.id]
 /* Everything there is to get, as [name, have, of]: finishing the game is having all of it. */
 function completion(s) {
   const kinds = kindsOf(s).length, cap = TUNE.max + TUNE.fine;
-  const counted = goals(s).filter(m => !m.id.startsWith('look_') || skinOpen(s, m.id.slice(5))); // a locked look's achievement can't be had yet
+  const counted = goals(s).filter(m => m.gives.set === undefined && (!m.id.startsWith('look_') || skinOpen(s, m.id.slice(5)))); // a locked look's achievement can't be had yet; plots are a side option and don't count
   const parts = [
     [Words.word('part', 'research'), researched(s), ideas(s).length],
     [Words.word('part', 'miles'), counted.filter(m => s.mile[m.id]).length, counted.length],
@@ -3754,7 +3760,7 @@ function createSim(s) {
         if (c.t === 'buyer') {
           const busy = c.out.length < 2 && !c.trip;
           if (busy) {
-            c.p += DT * buyRate(s, m) * sim.volt * (1 + boosted(r, i)); emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
+            c.p += DT * buyRate(s, m) * sim.volt * (1 + boosted(r, i)) * (1 + setSpeed(s, r)); emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
             if (c.p >= 1 - EPS) { c.p = Math.max(0, c.p - 1); buy(c, m); }
           }
           c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
@@ -3780,7 +3786,7 @@ function createSim(s) {
             c.wr = Math.max(0, Math.min(1, w + DT * ((busy ? wearRate(c.t, c.op) : 0) - w * fixRate(repaired(r, i)))));
           }
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * opOf(c).speed * sim.volt * steamy(r, i) * (hot(r, i) ? HEAT.speed : 1) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
+            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * (1 + setSpeed(s, r)) * opOf(c).speed * sim.volt * steamy(r, i) * (hot(r, i) ? HEAT.speed : 1) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
             c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT); draw(r, i, drawOf(c.t));
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
@@ -4290,7 +4296,7 @@ const api = {
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, memoLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
-  chained, buyRoom, buyPlot, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
+  chained, buyRoom, buyPlot, plotsOwned, setSpeed, PLOT_SET, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,

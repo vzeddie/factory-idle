@@ -11,7 +11,7 @@ function rich(rooms = 1) {
   const s = F.newState(); s.pressures = ['purity']; // purity on at level 0, as in a save from before it moved to prestige 1
   s.money = 1e15; s.rooms = [F.emptyRoom(0)];
   for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true;
-  for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
+  for (const m of F.MILESTONES) if (!m.gives.bonus && m.gives.set === undefined) s.mile[m.id] = 1;
   s.sale = false; // and no lift sale: prices at their base
   while (s.rooms.length < rooms) assert(F.buyRoom(s).ok);
   s.money = 1e9; // enough for anything a test builds, small enough to count cents
@@ -1935,6 +1935,24 @@ test('plots: open copies of owned rooms, 3 of each size, for sale once the Hanga
   const bad = JSON.parse(JSON.stringify(s)); bad.rooms[1] = [];
   assert.strictEqual(F.revive(bad), null, 'a gap among the rooms bought in order is no save');
 });
+test('owning all 3 plots of a size: an achievement that speeds that room and its plots by 5%, outside completion', () => {
+  const hangar = F.PLOT.after, plot = (k, j = 0) => F.PLOT0 + k * F.PLOT.slots + j;
+  const s = rich(hangar + 1); s.money = 1e15;
+  const set = F.MILESTONES.find(m => m.id === 'plots_garage'), done = () => set.progress(s)[0] >= set.progress(s)[1];
+  assert(set && F.mileShown(s, set) && !done());
+  assert(F.buyPlot(s, 0).ok && F.buyPlot(s, 0).ok && !done(), 'two of three is not a set');
+  assert(F.buyPlot(s, 0).ok && done());
+  assert(F.discover(s).some(n => n.id === 'plots_garage') && s.mile.plots_garage);
+  for (const r of [0, plot(0), plot(0, 2)]) near(F.setSpeed(s, r), F.PLOT_SET, 0);
+  for (const r of [1, plot(1), F.BUYABLE]) near(F.setSpeed(s, r), 0, 0); // another size, and the hidden room
+  // A smelter in the Garage runs 5% faster than the same one in the Annex.
+  const run = r => { const t = rich(hangar + 1); t.mile.plots_garage = 1; t.rooms[r] = F.emptyRoom(r);
+    for (const [x, ty, d] of [[0, 'buyer', E], [1, 'smelter', E], [2, 'seller', 0]]) assert(F.place(t, r, 3 * F.ROOMS[r].w + x, Object.assign({ t: ty, d }, ty === 'buyer' ? { ore: 'iron_ore' } : {})).ok);
+    F.createSim(t).run(600); return t.made.iron_ingot || 0; };
+  const garage = run(0), annex = run(1);
+  assert(garage > annex * 1.03 && garage < annex * 1.07, `Garage ${garage}, Annex ${annex}`);
+  assert(!F.completion(s).parts.some(([, , of]) => of === F.goals(s).length), 'plots are a side option: sets are not part of everything');
+});
 /* ---------- wages and the bench ---------- */
 const worker = (s, id, rar, m, paid) => { s.staff.push({ id, name: 'W' + id, title: 'Smelter', rar, perks: [{ k: 'speed', t: 'smelt', m }], look: 1, paid }); return s.staff[s.staff.length - 1]; };
 // Every room bought, so wages are at their full rate; a few research ideas raise the seats, so leave those out.
@@ -3262,7 +3280,7 @@ test('a save from before pressures keeps exactly the mechanics it had', () => {
 test('without purity (prestige 0) every purity system is gone, and it all comes back at prestige 1', () => {
   const s = F.newState(); s.money = 1e9;
   for (const t of F.RESEARCH) if (!t.bonus) s.research[t.id] = true; // even Assaying marked done counts for nothing here
-  for (const m of F.MILESTONES) if (!m.gives.bonus) s.mile[m.id] = 1;
+  for (const m of F.MILESTONES) if (!m.gives.bonus && m.gives.set === undefined) s.mile[m.id] = 1;
   assert(!F.pure(s));
   // Goods: bought at par, worth their value times their stage's markup; no minimums, no contracts.
   const sim = F.createSim(s); sim.run(20);
@@ -3351,7 +3369,7 @@ test('pollution exists only from its prestige level: its research, milestones an
   const here = x => !x.mech || F.LEVELS.slice(0, SMOGGY).some(L => L.mech === x.mech); // this level's mechanics and those before
   assert(F.unlocked(s, 'scrubber')); assert(F.ideas(s).length === F.RESEARCH.filter(here).length && F.goals(s).length === F.MILESTONES.filter(here).length);
   const parts = Object.fromEntries(F.completion(s).parts.map(([n, , of]) => [n, of]));
-  assert.strictEqual(parts.Research, F.ideas(s).length); assert.strictEqual(parts.Achievements, F.goals(s).length); // prestige 1 and up: every look is open
+  assert.strictEqual(parts.Research, F.ideas(s).length); assert.strictEqual(parts.Achievements, F.goals(s).filter(m => m.gives.set === undefined).length); // prestige 1 and up: every look is open; full sets of plots are a side option
   s.prestige = F.LEVELS.length; s.pressures = null; assert(F.ideas(s).length === F.RESEARCH.length && F.goals(s).length === F.MILESTONES.length, 'the top level has everything');
 });
 test('the levy is a straight line: each 10% of smog over what the air clears takes 5% of sales, up to 90%', () => {

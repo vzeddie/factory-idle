@@ -1868,7 +1868,7 @@ function renderInspector() {
       if (F.keptFree(S, c)) kids.push(line(el('span', { class: 'dim' }, `Free, to feed your ${andList([F.mech(S, 'pollution') && '{build:scrub1/sl}', F.mech(S, 'power') && '{build:gen1/sl}'].filter(Boolean))}: you can move it, but it stays until {research:alloys} opens {item:coal/l} {purchaser/s}.`)));
       const now = F.purityRange(S, c.g);
       if (F.pure(S)) kids.push(line(purityBar(now), el('span', {}, `${range(now)} · grade ${c.g + 1} of ${F.MAX_GRADE + 1}`)));
-      kids.push(rate(F.buyRate(S, mod) * (1 + boostNow(r, i))));
+      kids.push(rate(F.buyRate(S, mod) * (1 + boostNow(r, i)) * (1 + F.setSpeed(S, r))));
       if (F.pure(S) && c.g < F.MAX_GRADE) {
         const cost = F.upgradeCost(c.ore, c.g);
         actions.push(btn(`▲ ${range(F.purityRange(S, c.g + 1))} ${money(cost)}`, () => { if (result(F.upgradeBuyer(S, r, i))) changed(); }, { class: 'primary', 'data-cost': cost, 'data-act': 'upgrade' }));
@@ -1876,7 +1876,7 @@ function renderInspector() {
     }
     if (F.isMachine(c.t)) {
       kids.push(line(recipe(c.t, 24)));
-      const runs = F.craftRate(S, c.t, mod, undefined, F.activeTune(c)) * F.opOf(c).speed; // the level it runs at, not the kind's best
+      const runs = F.craftRate(S, c.t, mod, undefined, F.activeTune(c)) * (1 + F.setSpeed(S, r)) * F.opOf(c).speed; // the level it runs at, not the kind's best
       kids.push(rate(runs * F.makes(MACHINES[c.t])));
       const ops = Object.keys(F.OPS).filter(k => F.opFits(S, c.t, k));
       if (F.feature(S, 'modes') && ops.length > 1) { // no buttons when every mode would only change speed
@@ -2269,6 +2269,7 @@ function gifts(g) {
   for (const id of [].concat(g.up || [], g.ups || [])) out.push('New {upgrade}: ' + F.REPEAT.find(u => u.id === id).n);
   if (g.bonus) for (const k in g.bonus) out.push(k === 'smog' ? `−${pct(g.bonus[k])} {smog}` : k === 'power' ? `−${pct(g.bonus[k])} {power} drawn`
     : k === 'wear' ? `−${pct(g.bonus[k])} speed lost to {wear}` : k === 'leak' ? `−${pct(g.bonus[k])} lost from {build:pipe/sl}` : `+${pct(g.bonus[k])} ${BONUS_NAME[k]}`);
+  if (g.set !== undefined) out.push(`+${pct(F.PLOT_SET)} speed in the ${ROOMS[g.set].n} and its {plot/s}`);
   if (!out.length) out.push('Bragging rights'); // the look achievements
   return out;
 }

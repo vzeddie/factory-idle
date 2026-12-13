@@ -44,6 +44,7 @@ const roomMarks = ['gear', 'plan', 'wheel', 'flame', 'plane', 'leaf', 'spanner',
 for (const [i, room] of F.ROOMS.slice(0, F.BUYABLE).entries()) {
   if (i > 1) PINS['room_' + room.id] = ['key', roomMarks[i], i - 1];
   PINS['flawless_' + room.id] = ['rosette', roomMarks[i], i];
+  PINS['plots_' + room.id] = ['map', roomMarks[i], i]; // a full set of its plots
 }
 
 // Silhouettes stamped into enamel. A one-pixel metal line separates each small inlay from its field.
