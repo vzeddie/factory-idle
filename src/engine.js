@@ -2674,14 +2674,16 @@ function placeVents(s, r) {
   return n;
 }
 const placeAllVents = s => { for (let r = 0; r < s.rooms.length; r++) placeVents(s, r); };
-/* A fresh run with vents: the Garage's first vent falls under the starter line's smelter, with two pipes laid free
-   along the row, so the first line and a pressure's demo line below it run, and show how pipes join; the rest fall
-   where they fall (placeAllVents). */
-const STARTER_VENT = { vent: [3, 2], pipes: [[1, 2], [2, 2]] };
+/* A fresh run with vents: the Garage's vents are always the same, to start easy (its `ventsFor` is 2, so none fall at
+   random there). The first is under the starter line's smelter, with two pipes laid free along the row, so the first
+   line and a pressure's demo line below it run and show how pipes join; the second is two tiles east, under the
+   seller, where one more pipe joins the two into a header. (5, 2) is free whatever pressures are on: the demo lines
+   fill most of the rest. The other rooms' vents fall where they fall (placeAllVents). */
+const STARTER_VENT = { vents: [[3, 2], [5, 2]], pipes: [[1, 2], [2, 2]] };
 function ventStart(s) {
-  const W = ROOMS[0].w, cells = s.rooms[0], at = ([x, y]) => y * W + x, all = [STARTER_VENT.vent, ...STARTER_VENT.pipes];
+  const W = ROOMS[0].w, cells = s.rooms[0], at = ([x, y]) => y * W + x, all = [...STARTER_VENT.vents, ...STARTER_VENT.pipes];
   if (!mech(s, 'vents') || cells.some(isVent) || all.some(p => cells[at(p)])) return false;
-  cells[at(STARTER_VENT.vent)] = { t: 'vent' };
+  for (const v of STARTER_VENT.vents) cells[at(v)] = { t: 'vent' };
   for (const p of STARTER_VENT.pipes) cells[at(p)] = newCell('pipe', 0, { paid: 0 });
   return true;
 }

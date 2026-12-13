@@ -972,7 +972,7 @@ const OVERLAYS = [
     // Which way steam flows: an arrow on each tile's edge toward each tile it feeds.
     over: (cells, r, draw) => {
       const st = sim.steam && sim.steam[r]; if (!st) return;
-      for (const [j, ks] of st.kids) if (ui.netOn === null || ui.netOn === st.net[j]) for (const m of ks) for (let d = 0; d < 4; d++) if (F.nb(r, j, d) === m) draw(j, g => A.port(g, d, 'out', false));
+      for (const [j, ks] of st.kids) if (ui.netOn === null || ui.netOn === st.net[j]) for (const m of ks) for (let d = 0; d < 4; d++) if (F.nb(r, j, d) === m) draw(j, g => A.steamArrow(g, d));
     },
     // A network each: what it gives and is asked for, and the speed it runs at. Tap one to show only it.
     legend: () => {
