@@ -1,0 +1,927 @@
+{
+ "skin": {
+  "id": "scifi",
+  "n": "Star Foundry",
+  "d": "An orbital fabrication station, mining asteroids to build starships.",
+  "ready": true
+ },
+ "dict": {
+  "item": {
+   "iron_ore": "Ferrite",
+   "copper_ore": "Cuprite",
+   "coal": "Carbon",
+   "sand": "Silica",
+   "gold_ore": "Aurite",
+   "bauxite": "Alumite",
+   "lithium": "Ionite",
+   "titanium_ore": "Titanite",
+   "rare_earth": "Xenite",
+   "slag": "Residue",
+   "scrap": "Debris",
+   "iron_ingot": "Ferrobar",
+   "copper_ingot": "Cuprobar",
+   "glass": "Silicon",
+   "gold_ingot": "Aurobar",
+   "aluminium": "Aerium",
+   "plate": "Plating",
+   "wire": "Filament",
+   "gear": "Rotor",
+   "lens": "Optic",
+   "foil": "Film",
+   "steel": "Durasteel",
+   "beam": "Strut",
+   "motor": "Dynamo",
+   "circuit": "Wafer",
+   "cell": "Powercell",
+   "chip": "Qubit",
+   "engine": "Reactor",
+   "sensor": "Scanner",
+   "computer": "Cortex|Cortices",
+   "drone": "Scout",
+   "robot": "Android",
+   "satellite": "Probe",
+   "flux": "Catalyst",
+   "assay_report": "Survey",
+   "stress_report": "Simulation",
+   "dossier": "Archive",
+   "titanium": "Hullmetal",
+   "magnet": "Magcore",
+   "frame": "Hull",
+   "servo": "Actuator",
+   "fuel": "Plasma",
+   "thruster": "Warp coil",
+   "avionics": "Navcom",
+   "rocket": "Starship"
+  },
+  "machine": {
+   "smelter": "Plasma smelter",
+   "blast": "Arc furnace",
+   "crucible": "Ion crucible",
+   "kiln": "Crystallizer",
+   "refinery": "Aurite refinery",
+   "electro": "Ion separator",
+   "crusher": "Compactor",
+   "recycler": "Reclaimer",
+   "press": "Stamper",
+   "drawer": "Spinner",
+   "cutter": "Lathe",
+   "grinder": "Polisher",
+   "roller": "Laminator",
+   "beammill": "Extruder",
+   "converter": "Alloy vat",
+   "winder": "Dynamo winder",
+   "etcher": "Lithographer",
+   "chipfab": "Qubit fab",
+   "cellplant": "Cell forge",
+   "bench": "Scanner works|Scanner works",
+   "motorshop": "Reactor works|Reactor works",
+   "compute": "Mind forge",
+   "dronebay": "Scout bay",
+   "robotshop": "Android foundry|Android foundries",
+   "satbay": "Probe bay",
+   "fluxmill": "Catalyzer",
+   "washer": "Recalibrator",
+   "assaylab": "Surveyor",
+   "stresslab": "Sim lab",
+   "analytics": "Data vault",
+   "tifurnace": "Hull foundry|Hull foundries",
+   "magnetizer": "Polarizer",
+   "welder": "Hull welder",
+   "fuelplant": "Plasma still",
+   "servoline": "Actuator line",
+   "thrusterworks": "Coil works|Coil works",
+   "avionics": "Navcom bay",
+   "rocketyard": "Shipyard"
+  },
+  "build": {
+   "belt": "Grav-rail",
+   "buyer": "Cargo drop",
+   "seller": "Trade port",
+   "lab": "Analyzer",
+   "split": "Junction",
+   "cache": "Cargo buffer",
+   "bigcache": "Cargo depot",
+   "bridge": "Flyover",
+   "sorter": "Filter",
+   "lift": "Teleporter",
+   "exit": "Teleporter pad",
+   "center": "Science hub",
+   "bigsell": "Trade hub",
+   "biglab": "Analysis wing",
+   "scrub1": "Shield emitter",
+   "scrubber": "Shield node",
+   "scrub3": "Shield array",
+   "gen1": "Carbon burner",
+   "generator": "Carbon reactor",
+   "gen3": "Fusion core",
+   "depot": "Repair bay",
+   "solar": "Solar array",
+   "fixer": "Service hub",
+   "rebooter": "Reset relay"
+  },
+  "room": {
+   "garage": "Docking bay",
+   "annex": "Cargo hold",
+   "mill": "Hab wing",
+   "foundry": "Reactor ring",
+   "hangar": "Shuttle bay",
+   "yard": "Surface",
+   "works": "Twin hull",
+   "launch": "Mass driver",
+   "hidden": "Derelict vault"
+  },
+  "research": {
+   "shaping": "Fabrication",
+   "copper": "Cuprite",
+   "logistics": "Rail networks",
+   "fixing": "Fault response",
+   "fixarm": "Manipulator arms",
+   "fixdrone": "Repair swarms",
+   "assaying": "Spectrometry",
+   "turbo": "Arc smelting",
+   "wire": "Filament spinning",
+   "gears": "Rotor milling",
+   "routing": "Pathing AI",
+   "buffers": "Cargo buffering",
+   "bulkstorage": "Cargo depots",
+   "sensing": "Jam detection",
+   "dock1": "Twin hatches",
+   "dock2": "Cargo bays",
+   "dock3": "Bulk intake",
+   "dock4": "Open deck",
+   "timing": "Throughput sims",
+   "activetune": "Active tuning",
+   "undo2": "Rollback",
+   "retool": "Reconfiguring",
+   "retool2": "Reconfiguring II",
+   "retool3": "Reconfiguring III",
+   "drafting": "Schematics",
+   "recycling": "Reclamation",
+   "alloys": "Composites",
+   "lube": "Nano-lubricant",
+   "modes": "Run profiles",
+   "glass": "Silicon",
+   "motors": "Dynamos",
+   "beams": "Struts",
+   "ledger": "Telemetry",
+   "circuits": "Wafers",
+   "gold": "Aurite and qubits",
+   "undo3": "Deep rollback",
+   "archives": "Pattern vaults",
+   "balance": "Flow AI",
+   "assembly": "Integration",
+   "appraisal": "Market analysis",
+   "aluminium": "Aerium",
+   "computing": "Cortex design",
+   "batteries": "Powercells",
+   "optics": "Scanning",
+   "fluxing": "Catalysis",
+   "reports": "Surveys",
+   "testing": "Simulation",
+   "analytics": "Data archives",
+   "precision": "Nano-tooling",
+   "talentnetwork": "Talent network",
+   "headhunting": "Talent search",
+   "drones": "Scouts",
+   "robotics": "Androids",
+   "orbital": "Probes",
+   "titanium": "Hullmetal",
+   "magnetics": "Magcores",
+   "propellant": "Plasma",
+   "airframes": "Hulls",
+   "servos": "Actuators",
+   "thrust": "Warp coils",
+   "avionics": "Navcom",
+   "rocketry": "Starships",
+   "finetune": "Microtuning",
+   "personnel": "Crew office",
+   "quarters": "Crew quarters",
+   "township": "Colony",
+   "scrubbing": "Shielding",
+   "scrubbing3": "Shield arrays",
+   "scrubtune": "Shield tuning",
+   "catalysts": "Rad sinks",
+   "stacks": "Exhaust vents",
+   "solar": "Solar arrays",
+   "breakers": "Surge breakers",
+   "coalpower": "Carbon reactors",
+   "fuelcells": "Fusion cores",
+   "drives": "Low-draw cores",
+   "grid": "Power AI",
+   "hardened": "Reinforced parts",
+   "crews": "Repair drones",
+   "coating": "Shielded rails",
+   "terms": "Mandate cycles",
+   "negotiation": "Diplomacy",
+   "lobbying": "Council seats",
+   "sealed": "Sealed rails"
+  },
+  "upgrade": {
+   "belt": [
+    "Faster rails",
+    "+25% rail speed"
+   ],
+   "depth": [
+    "Denser rails",
+    "+1 good per rail tile, packed closer"
+   ],
+   "buy": [
+    "Faster drops",
+    "+10% cargo drop rate"
+   ],
+   "assay": [
+    "Prime suppliers",
+    "+2% ore calibration"
+   ],
+   "mach": [
+    "Process AI",
+    "+10% speed for every fabricator"
+   ],
+   "market": [
+    "Trade deals",
+    "+10% sale value"
+   ],
+   "labs": [
+    "Analysis methods",
+    "+15% data"
+   ],
+   "tick": [
+    "Time dilation",
+    "+5% speed for cargo drops, fabricators and rails alike"
+   ],
+   "scouts": [
+    "Talent AI",
+    "+1 reroll in the bank"
+   ]
+  },
+  "away": {
+   "cap": [
+    "Night cycle",
+    "+4 hours away"
+   ],
+   "eff": [
+    "Remote telemetry",
+    "+12.5% away rate"
+   ]
+  },
+  "milestone": {
+   "black": [
+    "Solvent",
+    "Earn 250 cr in total"
+   ],
+   "supply": [
+    "Supply line",
+    "Own 4 cargo drops"
+   ],
+   "curious": [
+    "First data",
+    "Have analyzers study 40 goods"
+   ],
+   "payroll": [
+    "Crew budget",
+    "Earn 2,000 cr in total"
+   ],
+   "line": [
+    "Fab line",
+    "Make 1,000 goods in fabricators"
+   ],
+   "elbow": [
+    "Expansion",
+    "Open a second module"
+   ],
+   "fine": [
+    "In spec",
+    "Sell a good of Fine calibration (55%+)"
+   ],
+   "clock": [
+    "Synchronized",
+    "Keep a module of 8+ fabricators 90% busy"
+   ],
+   "scholar": [
+    "Analyst",
+    "Complete 6 research"
+   ],
+   "tinker": [
+    "Tweaker",
+    "Tune one kind of fabricator to level 3"
+   ],
+   "trader": [
+    "Dealer",
+    "Earn 25,000 cr in total"
+   ],
+   "pristine": [
+    "Exacting",
+    "Sell a good of Exact calibration (85%+)"
+   ],
+   "star": [
+    "S-rank",
+    "Have a Class S in your crew"
+   ],
+   "waste": [
+    "Reclaimer",
+    "Run reclaimers and compactors 300 times"
+   ],
+   "flawless_garage": [
+    "Zero downtime: Docking bay",
+    "Keep 6+ fabricators of 3+ kinds in the Docking bay 95% busy for 5 minutes"
+   ],
+   "flawless_annex": [
+    "Zero downtime: Cargo hold",
+    "Keep 12+ fabricators of 4+ kinds in the Cargo hold 95% busy for 5 minutes"
+   ],
+   "flawless_mill": [
+    "Zero downtime: Hab wing",
+    "Keep 18+ fabricators of 6+ kinds in the Hab wing 95% busy for 5 minutes"
+   ],
+   "flawless_foundry": [
+    "Zero downtime: Reactor ring",
+    "Keep 24+ fabricators of 8+ kinds in the Reactor ring 95% busy for 5 minutes"
+   ],
+   "flawless_hangar": [
+    "Zero downtime: Shuttle bay",
+    "Keep 30+ fabricators of 10+ kinds in the Shuttle bay 95% busy for 5 minutes"
+   ],
+   "flawless_yard": [
+    "Zero downtime: Surface",
+    "Keep 36+ fabricators of 12+ kinds in the Surface 95% busy for 5 minutes"
+   ],
+   "flawless_works": [
+    "Zero downtime: Twin hull",
+    "Keep 40+ fabricators of 14+ kinds in the Twin hull 95% busy for 5 minutes"
+   ],
+   "flawless_launch": [
+    "Zero downtime: Mass driver",
+    "Keep 45+ fabricators of 16+ kinds in the Mass driver 95% busy for 5 minutes"
+   ],
+   "professor": [
+    "Lead scientist",
+    "Complete 15 research"
+   ],
+   "tycoon": [
+    "Credit baron",
+    "Earn 1M cr in total"
+   ],
+   "automaton": [
+    "Synthetic",
+    "Make an android"
+   ],
+   "liftoff": [
+    "First probe",
+    "Make a probe"
+   ],
+   "washed": [
+    "Recalibrated",
+    "Recalibrate 200 ores with catalyst"
+   ],
+   "peer": [
+    "Data review",
+    "Have analyzers study 50 reports"
+   ],
+   "magnate": [
+    "Corporation",
+    "Earn 100M cr in total"
+   ],
+   "mass": [
+    "Megafab",
+    "Make 10M goods in fabricators"
+   ],
+   "topgrade": [
+    "Premium supply",
+    "Run a cargo drop on the best contract"
+   ],
+   "perfect": [
+    "Perfect calibration",
+    "Sell a good of 100% calibration"
+   ],
+   "symphony": [
+    "Harmonic",
+    "Keep a module of 40+ fabricators 97% busy"
+   ],
+   "perfectionist": [
+    "Optimizer",
+    "Tune one kind of fabricator to level 10"
+   ],
+   "clockmaker": [
+    "Systems engineer",
+    "Tune every kind of fabricator to level 5"
+   ],
+   "virtuoso": [
+    "Prodigy",
+    "Tune every kind of fabricator to level 10"
+   ],
+   "grandmaster": [
+    "Singularity",
+    "Tune every kind of fabricator to level 15"
+   ],
+   "dreamteam": [
+    "Elite squad",
+    "Have 3 Class S in your crew"
+   ],
+   "estate": [
+    "Full station",
+    "Own every module"
+   ],
+   "portals": [
+    "Now you’re thinking with teleporters!",
+    "Build a teleporter"
+   ],
+   "room_mill": [
+    "Living quarters",
+    "Open the Hab wing"
+   ],
+   "room_foundry": [
+    "Critical mass",
+    "Open the Reactor ring"
+   ],
+   "room_hangar": [
+    "Docking clearance",
+    "Open the Shuttle bay"
+   ],
+   "room_yard": [
+    "Planetfall",
+    "Open the Surface"
+   ],
+   "room_works": [
+    "Double hull",
+    "Open the Twin hull"
+   ],
+   "room_launch": [
+    "Muzzle velocity",
+    "Open the Mass driver"
+   ],
+   "fullchain": [
+    "Full network",
+    "Own every module, each joined to the next by a teleporter"
+   ],
+   "look_industrial": [
+    "The Foundry",
+    "Own the Reactor ring while using the Foundry Floor look"
+   ],
+   "look_scifi": [
+    "The Engineer",
+    "Own the Reactor ring while using the Star Foundry look"
+   ],
+   "look_fantasy": [
+    "The Wizard",
+    "Own the Reactor ring while using the Arcane Works look"
+   ],
+   "look_agrarian": [
+    "The Farmer",
+    "Own the Reactor ring while using the Harvest Home look"
+   ],
+   "look_forestry": [
+    "The Forester",
+    "Own the Reactor ring while using the Greenwood look"
+   ],
+   "look_reef": [
+    "The Marine Biologist",
+    "Own the Reactor ring while using the Living Reef look"
+   ],
+   "look_encore": [
+    "The Rock Star",
+    "Own the Reactor ring while using the Encore look"
+   ],
+   "look_stardust": [
+    "The Astronomer",
+    "Own the Reactor ring while using the Stardust look"
+   ],
+   "redline": [
+    "Redline",
+    "Use 95–100% of your energy for 10 minutes without a fault"
+   ],
+   "openplan": [
+    "Open decks",
+    "Cut open every bulkhead"
+   ],
+   "walltowall": [
+    "Full deck",
+    "Build on every tile of every module"
+   ],
+   "nightowl": [
+    "Night watch",
+    "Max both night-cycle upgrades"
+   ],
+   "collector": [
+    "Catalogued",
+    "Discover every good"
+   ],
+   "polymath": [
+    "Omniscient",
+    "Complete every research"
+   ],
+   "maxed": [
+    "Maxed out",
+    "Max every research upgrade"
+   ],
+   "thinktank": [
+    "Data lake",
+    "Have analyzers study 1M goods"
+   ],
+   "archivist": [
+    "Data hoarder",
+    "Have analyzers study 500 archives"
+   ],
+   "zerowaste": [
+    "Closed loop",
+    "Run reclaimers and compactors 1M times"
+   ],
+   "sweep": [
+    "True north",
+    "Recalibrate 1M ores with catalyst"
+   ],
+   "swarm": [
+    "Scout fleet",
+    "Make 1,000 scouts"
+   ],
+   "workforce": [
+    "Synthetic legion",
+    "Make 1,000 androids"
+   ],
+   "constellation": [
+    "Probe network",
+    "Make 500 probes"
+   ],
+   "titanic": [
+    "Hull stock",
+    "Make 10,000 hullmetal"
+   ],
+   "industry": [
+    "Megacorp",
+    "Earn 100B cr in total"
+   ],
+   "mogul": [
+    "Galactic",
+    "Earn 1T cr in total"
+   ],
+   "escape": [
+    "Maiden voyage",
+    "Make a starship"
+   ],
+   "program": [
+    "Fleet",
+    "Make 1,000 starships"
+   ],
+   "armada": [
+    "Galactic armada",
+    "Make 100,000 starships"
+   ],
+   "blueskies": [
+    "Clean readings",
+    "Own 20 fabricators while the shielding absorbs all your radiation"
+   ],
+   "freshair": [
+    "Shields up",
+    "Burn 1,000 catalyst in shield nodes"
+   ],
+   "lightson": [
+    "Full power",
+    "Own 20 fabricators with no brownout"
+   ],
+   "sunny": [
+    "Sun catcher",
+    "Own 40 solar arrays"
+   ],
+   "surplus": [
+    "Overcapacity",
+    "Have twice the energy you use, with 40+ fabricators"
+   ],
+   "spotless": [
+    "Zero drift",
+    "Sell 10,000 goods that lost no calibration on the way"
+   ],
+   "tightship": [
+    "Tight orbit",
+    "Have 30 fabricators whose goods arrive less than a point the worse"
+   ],
+   "wellkept": [
+    "Mint condition",
+    "Own 20 fabricators, none fatigued past 10%"
+   ],
+   "crewchief": [
+    "Repair log",
+    "Use 1,000 fabricated parts in repair bays"
+   ],
+   "overhaul": [
+    "Dry dock",
+    "Have 10 repair bays at work at once"
+   ],
+   "netzero": [
+    "Rad neutral",
+    "Absorb all the radiation you make, with 40+ fabricators"
+   ]
+  },
+  "level": {
+   "purity": [
+    "Calibration",
+    "Not all ore is equal. Scan closer at what the cargo drops bring in, and some of it will turn out to be worth far more than the rest.",
+    "Every good now has a calibration, from 0 to 100%. Better calibrated goods sell and teach for more, up to 2.3 times as much, and advanced fabricators turn away anything below their minimum. Upgraded contracts bring in better calibrated ore, filters can split a line by calibration, and the recalibrator tunes ore up.",
+    "New crew apply: Aligners raise the calibration of what the fabricators around them make, and Riggers let those fabricators take goods under their minimum.",
+    "Goods have a calibration, and better calibrated goods are worth more."
+   ],
+   "pollution": [
+    "Radiation",
+    "Something on the hull readings. The next station's work will leave it glowing, and someone will want paying for it.",
+    "Cargo drops, fabricators and trade ports give off radiation as they work. Radiation beyond what the shielding of your modules can absorb takes a share of every sale. Reclaiming waste, Eco mode and shield nodes cut it.",
+    "New crew apply: Rad techs cut the radiation of the buildings around them, and a Class A or Class S Shield chief helps the shielding of a whole module absorb more.",
+    "Work gives off radiation, and what the shielding can’t absorb takes a cut of sales."
+   ],
+   "power": [
+    "Energy",
+    "The lights flicker. The next station will want more than the grid can give it.",
+    "Cargo drops and fabricators draw energy while they work. Every module brings a little from the grid; solar arrays and carbon reactors make more. When the deck wants more than it has, everything runs slower in proportion: a brownout. The further over, the more often a cargo drop or fabricator faults and stops for three minutes, unless you restart it.",
+    "New crew apply: Sparks cut what the buildings around them draw, and a Class A or Class S Reactor chief raises the grid of a whole module.",
+    "Fabricators draw energy; short of it, everything slows and faults."
+   ],
+   "wear": [
+    "Fatigue",
+    "Things will start to rattle. The next station's fabricators won't stay new for long.",
+    "Fabricators fatigue as they run, and a fatigued fabricator runs a quarter slower; it takes a few minutes of work. Repair bays, fed any fabricated part, keep the fabricators around them in repair and bring fatigued ones back to new. Later fabricators fatigue faster, and parts further along repair faster.",
+    "New crew apply: Droid techs make fatigue cost the fabricators around them less speed, and a Class A or Class S Chief engineer does it for a whole module.",
+    "Fabricators fatigue as they run and slow down; repair bays fix them."
+   ],
+   "rust": [
+    "Drift",
+    "Signals wander. In the next station, goods won't hold their calibration for long out on the rails.",
+    "Goods lose calibration as they ride: a point for every 3 rail tiles (junctions, filters, teleporters and flyovers all count). Short lines keep goods calibrated; Shielded rails and Sealed rails, from research, slow it. With Calibration off, each point lost costs 2% of a good’s value instead.",
+    "New crew apply: Rail techs slow drift on the rails around them, and a Class A or Class S Rail chief on a whole module's rails.",
+    "Goods lose calibration, or value, the further they ride on rails."
+   ],
+   "charters": [
+    "Mandates",
+    "Someone else sets the terms. The next station works to a mandate, and every few hours it’s up for renewal.",
+    "The station works to a mandate: allowances and at least one restriction, drawn at random and sized to the modules you own. It waits until you pick your first, one of three in Log > Mandates (one reroll; more come later). A mandate runs 3 hours (2 to 6 with research); then it is suspended: a new offer opens, and the old mandate holds 3 hours more. Pick nothing by then and the penalty starts: the old one ends, and the whole station runs at half speed and goods sell and teach for half until you do. Time away counts.",
+    "No new crew apply, but a mandate can make some of yours far better or worse at their jobs.",
+    "Work to a mandate of allowances and restrictions, renewed every 3 hours."
+   ]
+  },
+  "rarity": {
+   "0": "Class D",
+   "1": "Class C",
+   "2": "Class B",
+   "3": "Class A",
+   "4": "Class S|Class S"
+  },
+  "perk": {
+   "speed:buyer": "Quartermaster",
+   "speed:smelt": "Plasma tech",
+   "speed:parts": "Fabber",
+   "speed:combine": "Synthesist",
+   "speed:assemble": "Integrator",
+   "speed:room": "Deck supervisor",
+   "speed:any": "Overseer",
+   "yield:buyer": "Prospector",
+   "yield:smelt": "Alloyist",
+   "yield:parts": "Nanosmith",
+   "yield:combine": "Compounder",
+   "yield:assemble": "Auditor",
+   "value:seller": "Negotiator",
+   "rp:lab": "Xenologist",
+   "purity:buyer": "Calibrator",
+   "refine:machine": "Aligner",
+   "grade:machine": "Rigger",
+   "smog:all": "Rad tech",
+   "power:all": "Sparks|Sparks",
+   "wear:machine": "Droid tech",
+   "rust:belt": "Rail tech",
+   "air:room": "Shield chief",
+   "mains:room": "Reactor chief",
+   "wear:room": "Chief engineer",
+   "rust:room": "Rail chief",
+   "fix:fixer": "Fault tech"
+  },
+  "flaw": {
+   "value:seller": "Soft touch",
+   "rp:lab": "Chatterbot",
+   "speed:buyer": "Laggard",
+   "speed:smelt": "Laggard",
+   "speed:parts": "Laggard",
+   "speed:combine": "Laggard",
+   "speed:assemble": "Laggard",
+   "wage:self": "Premium",
+   "refine:machine": "Glitchy",
+   "smog:all": "Leaky",
+   "power:all": "Power hog",
+   "wear:machine": "Butterfingers",
+   "rust:belt": "Scatterbrain",
+   "fix:fixer": "Fumbler"
+  },
+  "names": [
+   "Axa",
+   "Brix",
+   "Cyra",
+   "Dax",
+   "Eon",
+   "Fyx",
+   "Gaia",
+   "Hux",
+   "Io",
+   "Jett",
+   "Kael",
+   "Lux",
+   "Mira",
+   "Nyx",
+   "Orin",
+   "Pike",
+   "Qix",
+   "Rho",
+   "Sora",
+   "Tal",
+   "Ume",
+   "Vex",
+   "Wyn",
+   "Yara",
+   "Zane",
+   "Mox",
+   "Hal",
+   "Nova",
+   "Bix",
+   "Cass",
+   "Doc",
+   "Flint",
+   "Glim",
+   "Ixa",
+   "Lyra",
+   "Mako",
+   "Onyx",
+   "Pyx",
+   "Syl",
+   "Tycho"
+  ],
+  "tier": {
+   "0": "Rough",
+   "1": "Standard",
+   "2": "Fine",
+   "3": "Precise",
+   "4": "Exact"
+  },
+  "op": {
+   "std": "Nominal",
+   "clean": "Eco",
+   "over": "Redline"
+  },
+  "group": {
+   "smelt": [
+    "Refine",
+    "refining",
+    "refining"
+   ],
+   "parts": [
+    "Fabricate",
+    "fabrication",
+    "fabricating"
+   ],
+   "combine": [
+    "Synthesize",
+    "synthesis",
+    "synthesizing"
+   ],
+   "assemble": [
+    "Integrate",
+    "integration",
+    "integrating"
+   ]
+  },
+  "spent": {
+   "build": "Buildings",
+   "rooms": "Modules and bulkheads",
+   "tuning": "Tuning",
+   "contracts": "Contracts",
+   "staff": "Crew and bunks",
+   "wages": "Wages",
+   "levy": "Radiation fines",
+   "night": "Night cycle",
+   "fixes": "Service fees",
+   "look": "Changes of look"
+  },
+  "part": {
+   "research": "Research",
+   "miles": "Achievements",
+   "goods": "Goods found",
+   "rooms": "Modules",
+   "walls": "Bulkheads cut",
+   "ups": "Upgrades",
+   "tuning": "Tuning",
+   "night": "Night cycle",
+   "seats": "Bunks"
+  },
+  "tab": {
+   "floor": "Deck",
+   "research": "Research",
+   "staff": "Crew",
+   "journal": "Log",
+   "menu": "Menu"
+  },
+  "menu": {
+   "ores": "Mining",
+   "make": "Fab",
+   "route": "Route",
+   "sell": "Trade",
+   "plant": "Utility"
+  },
+  "tool": {
+   "select": "Scan",
+   "move": "Move",
+   "erase": "Delete",
+   "belt": "Rail",
+   "build": "Build"
+  },
+  "clue": {
+   "study": "analysis",
+   "make": "make",
+   "sell": "sell",
+   "jam": "seconds jammed",
+   "trip": "faults",
+   "seat": "{Seat} capacity",
+   "scrub": "radiation shielded"
+  },
+  "tutorial": {
+   "0": [
+    "Cargo drops",
+    "This pod is a cargo drop. It brings in ferrite and sends it out of its yellow arrow onto the rail. More are under Mining; each costs a little more than the last. Drag with the Rail tool to join things up."
+   ],
+   "1": [
+    "Fabricators",
+    "The plasma smelter turns ferrite into ferrobars. Goods go in at green arrows and come out at yellow ones. One cargo drop keeps two smelters busy, so this line has room for another. Every fabricator is under Fabricate."
+   ],
+   "2": [
+    "Trade ports",
+    "The trade port pays for whatever reaches its open side. Each step of making is worth more than the last. Your credits, and what you earn a second, are at the top."
+   ],
+   "3": [
+    "Pause and speed",
+    "⏸ stops the deck so you can plan: you can still build and delete, and undo or redo your last few edits. The speed button plays at half speed. Time away earns too, and later you can bank it as warp to play back at 2× or 4×."
+   ],
+   "4": [
+    "Unlocking more",
+    "Most of the game is hidden at first. Goals turn up in the Log, and reaching one unlocks something new, starting with analyzers. Analyzers turn goods into data, and ideas show up as ??? clues to chase. Tap any i for help."
+   ]
+  },
+  "term": {
+   "factory": "station",
+   "floor": "deck",
+   "room": "module",
+   "wall": "bulkhead",
+   "blast": "cut",
+   "blasted": "cut",
+   "belt": "rail",
+   "machine": "fabricator",
+   "staff": "crew|crew",
+   "staffer": "crewmate",
+   "member": "crewmate",
+   "onstaff": "in the crew",
+   "scrubbing": "shielding",
+   "charter": "mandate",
+   "boon": "allowance",
+   "demerit": "restriction",
+   "lapse": "suspension",
+   "seat": "bunk",
+   "raw": "raw cargo|raw cargo",
+   "experience": "logging flight hours",
+   "purchaser": "cargo drop",
+   "buys": "drop",
+   "smelter": "refiner",
+   "generator": "reactor",
+   "panel": "array",
+   "depot": "repair bay",
+   "shaped": "fabricated part",
+   "dossier": "archive",
+   "partition": "bulkhead",
+   "sentup": "sent through",
+   "nightshift": "night-cycle",
+   "learn": "research",
+   "contract": "contract",
+   "research": "research|research",
+   "rp": "data|data",
+   "milestone": "achievement",
+   "pressure": "hazard",
+   "upgrade": "upgrade",
+   "warp": "warp|warp",
+   "seed": "startup grant",
+   "purity": "calibration|calibration",
+   "pure": "calibrated",
+   "purer": "better calibrated",
+   "smog": "radiation|radiation",
+   "air": "shielding",
+   "levy": "fine",
+   "power": "energy|energy",
+   "kW": "MW|MW",
+   "mains": "grid",
+   "mainsgive": "gives",
+   "brownout": "brownout",
+   "trip": "fault",
+   "tripped": "faulted",
+   "reboot": "restart",
+   "wear": "fatigue|fatigue",
+   "worn": "fatigued",
+   "rust": "drift|drift",
+   "rustverb": "drift",
+   "rusts": "drifts"
+  },
+  "money": [
+   "",
+   " cr"
+  ],
+  "rp": "data"
+ },
+ "facts": null
+}

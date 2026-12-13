@@ -31,6 +31,7 @@ function lateGame() {
   for (const t of F.RESEARCH) s.research[t.id] = true;
   for (const m of F.MILESTONES.slice(0, 30)) s.mile[m.id] = 1;
   while (s.rooms.length < 5 && F.buyRoom(s).ok);
+  for (const cells of s.rooms) cells.forEach((c, i) => { if (F.isVent(c)) cells[i] = null; }); // the rooms' vents make way for the fixture (see below)
   for (let level = 0; level <= F.LEVELS.length; level++) s.legacy.runs.push({
     level, earned: 1e12, rp: 1e9, born: 0, end: 1, share: 0.5, pressures: F.LEVELS.slice(0, level).map(p => p.mech),
     counted: true, skin: W.SKINS[level === 3 ? 4 : level % W.SKINS.length].id,
@@ -47,12 +48,17 @@ function lateGame() {
     .forEach((t, k) => put(1, (k % 5) * 2, Math.floor(k / 5) * 2, t, 1));
   put(1, 0, 8, 'buyer', 1, { ore: 'copper_ore' }); put(1, 1, 8, 'belt', 1); put(1, 2, 8, 'crucible', 1); put(1, 3, 8, 'belt', 1); put(1, 4, 8, 'seller', 3);
   put(1, 6, 8, 'bigsell', 1); put(1, 0, 10, 'biglab', 1); put(1, 4, 10, 'center', 1); put(1, 9, 10, 'lift', 1, { to: 2, at: at(2, 1, 1) });
+  // The Megaworks: three 3×3s with their ports, and a heat core next to one of them.
+  for (const [t, x, y] of [['arcfoundry', 3, 0], ['reactor', 0, 4], ['digester', 4, 4], ['heatcore', 3, 7]]) if (!put(2, x, y, t, 1).ok) throw new Error('fixture: ' + t);
+  // Vents: the Garage's two joined into a header under its starter line, a condenser at the east end, and a smelter on no network.
+  if (!F.ventStart(s) || !put(0, 4, 2, 'pipe', 0).ok || !put(0, 1, 5, 'smelter', 1).ok || !put(0, 6, 2, 'condenser', 0).ok) throw new Error('fixture: vents');
   put(0, 5, 5, 'staff', 0, { sid: s.staff[4].id }); put(0, 5, 7, 'staff', 0, { sid: s.staff[1].id });
   // A charter in force with a clause of every kind, half boons and half demerits, and the next offer open.
   F.charterOf(s); F.pickCharter(s, 0);
   s.charter.now = F.CLAUSES.map(([k, , list], j) => ({ k, t: list(s)[0], m: j % 2 || k === 'cost' ? -0.2 : 0.2 })).filter(c => c.t);
   s.charter.left = F.CHARTER.grace - 60; F.charterOf(s);
   F.createSim(s).run(120);
+  Object.assign(s.rooms[2][at(2, 3, 7)], { fx: F.BURNERS.heatcore.hold, burn: 5 }); // burning, so its marks show
   s.rooms[1][0].trip = 100; s.tripped.crusher = 3; s.lost.trip = 600; // a tripped machine, for its mark, Reboot and the Ledger's line
   s.hist.pts = [[1000, 10, 1], [1300, 5000, 300, 0.6, 0.4], [1600, 20000, 800, 1.3, 0.9], [1900, 90000, 2000, 0.95, 1.2]]; // an old point without shares, then points with
   s.money = 1e15; s.rp = 1e12;
@@ -229,7 +235,8 @@ async function lockedNames(browser) {
   else { await page.click('#panel button:has-text("Look:")'); await page.waitForTimeout(200); shown.push(await text('#panel')); }
   await page.close();
   const all = shown.join('\n');
-  if (!/\?\?\? · \d+ more looks? opens? later/.test(all)) errors.push('no "??? · N more looks open later" line');
+  const later = W.SKINS.some(k => !k.first && k.ready); // every look in play may be a first look: then there is no such line
+  if (later !== /\?\?\? · \d+ more looks? opens? later/.test(all)) errors.push(later ? 'no "??? · N more looks open later" line' : 'a "??? · N more looks open later" line with none to open');
   return errors.concat(W.SKINS.filter(k => !k.first && all.includes(k.n)).map(k => `${k.n} is named at prestige 0`));
 }
 

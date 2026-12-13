@@ -20,20 +20,6 @@
   color-scheme: light;
 }
 /*@@LOOKS@@*/ /* every other look's colours, left out of the bare build */
-/* Star Foundry: gunmetal and deep navy, lit cyan. */
-:root[data-skin="scifi"] {
-  --line: #070b18; --ink: #0d1a2e; --cream: #d6e4f2; --paper: #e6eef8;
-  --wood: #34506e; --wood-hi: #5d86ad; --wood-lo: #223650; --gold: #59dcff; --gold-lo: #1d8cb8;
-  --dim: #47607d; --good: #157a52; --bad: #c22a44; --accent: #1f62b0; --rp: #6a3ec4;
-  --brick-bg: var(--tx-brick, none) #121a2c; --wood-bg: var(--tx-wood, none) #34506e;
-  --board-bg: var(--tx-board, none) #0f1626; --paper-bg: var(--tx-paper, none) #e6eef8;
-  --chrome: #0f1626; --wood-top: #a9c8e6; --gold-top: #c8f4ff; --money: #6ff2ff; --rp-ink: #c9a2ff;
-  --cream-hi: #f2f8ff; --cream-lo: #8fb0d0; --label: #d8f2ff; --card-edge: #9cc4e8; --cost: #2c4a70; --field: #f4f8fc;
-  --locked: #b4c4d6; --locked-edge: #8ea4bc; --locked-ink: #2a3a52; --clue: #c8d8ea; --clue-edge: #9ab4d0; --clue-ink: #3a3070;
-  --well: #26364c; --buy: #7f9ab8; --buy-lo: #4a6280; --shade: rgba(2, 6, 20, .5); --shade-lo: rgba(2, 6, 20, .35); --scrim: rgba(4, 8, 20, .8);
-  --tease: #1a1440; --tease-edge: #5a4ab8; --tease-ink: #e4e0ff; --tease-head: #8fe8ff; --prestige-edge: #9a8cff; --tip: #2f7fd4;
-  --graph-grid: #b6cbe0; --graph-text: #3a5070; --track: rgba(7, 11, 24, .2);
-}
 /* Harvest Home: red barn boards, oak, green paint and cream cloth, lit straw gold. */
 :root[data-skin="agrarian"] {
   --line: #2a1a0e; --ink: #2e2214; --cream: #f6ecd0; --paper: #fbf4e0;
@@ -76,20 +62,6 @@
   --tease: #123a52; --tease-edge: #3a8aa8; --tease-ink: #e8f8fa; --tease-head: #ffd27a; --prestige-edge: #ff9a7a; --tip: #1a6a8a;
   --graph-grid: #c0d4d4; --graph-text: #24465a; --track: rgba(10, 26, 36, .18);
 }
-/* Encore: black acoustic panels, a worn stage floor, black tolex and a cream gig poster, lit stage red and amber. */
-:root[data-skin="encore"] {
-  --line: #120e14; --ink: #24202a; --cream: #f2ebdd; --paper: #f6efe0;
-  --wood: #6a4a32; --wood-hi: #8e6a4c; --wood-lo: #46301e; --gold: #ffb43a; --gold-lo: #c87a1a;
-  --dim: #5e5464; --good: #2a7a4a; --bad: #c81e34; --accent: #c81e34; --rp: #3a5ab8;
-  --brick-bg: var(--tx-brick, none) #141116; --wood-bg: var(--tx-wood, none) #6a4a32;
-  --board-bg: var(--tx-board, none) #1e1a22; --paper-bg: var(--tx-paper, none) #f6efe0;
-  --chrome: #1e1a22; --wood-top: #d8b890; --gold-top: #ffe0a8; --money: #ffc85a; --rp-ink: #a8c4ff;
-  --cream-hi: #fffaf0; --cream-lo: #c4b8a0; --label: #fff4e0; --card-edge: #d4c4a4; --cost: #4a2a3a; --field: #fffbf2;
-  --locked: #c8bcac; --locked-edge: #a49888; --locked-ink: #3a3034; --clue: #e4d8c4; --clue-edge: #bcae98; --clue-ink: #3a2a4a;
-  --well: #3a3034; --buy: #b4a490; --buy-lo: #74645a; --shade: rgba(18, 10, 20, .45); --shade-lo: rgba(18, 10, 20, .3); --scrim: rgba(14, 8, 16, .8);
-  --tease: #1e1a22; --tease-edge: #e8243c; --tease-ink: #f8f0e4; --tease-head: #ffc85a; --prestige-edge: #ff5a6a; --tip: #c81e34;
-  --graph-grid: #d8ccb8; --graph-text: #4a3a44; --track: rgba(18, 14, 20, .18);
-}
 /* Stardust: night sky, a telescope's painted steel, a deep-sky blackboard and a gridded star chart, lit starlight gold and violet. */
 :root[data-skin="stardust"] {
   --line: #05071a; --ink: #1a1e3e; --cream: #ecebf6; --paper: #f2f0f8;
@@ -103,20 +75,6 @@
   --well: #24284a; --buy: #9a9ac0; --buy-lo: #5a5a80; --shade: rgba(4, 6, 24, .45); --shade-lo: rgba(4, 6, 24, .3); --scrim: rgba(4, 6, 26, .8);
   --tease: #141a3a; --tease-edge: #6a5ac8; --tease-ink: #eceaff; --tease-head: #ffd27a; --prestige-edge: #a87aff; --tip: #5a3ab8;
   --graph-grid: #ccc8e0; --graph-text: #2a2a5a; --track: rgba(10, 12, 40, .18);
-}
-/* Arcane Works: grey castle stone, dark oak and vellum, lit violet and teal. */
-:root[data-skin="fantasy"] {
-  --line: #1a1220; --ink: #2a1c30; --cream: #efe4cc; --paper: #f5ecd6;
-  --wood: #6e4c32; --wood-hi: #9a7048; --wood-lo: #4a3020; --gold: #b88cff; --gold-lo: #6f48b8;
-  --dim: #6a5466; --good: #2e7a3a; --bad: #a8283a; --accent: #6a2c9a; --rp: #1f7a6a;
-  --brick-bg: var(--tx-brick, none) #3c3646; --wood-bg: var(--tx-wood, none) #6e4c32;
-  --board-bg: var(--tx-board, none) #3a2a20; --paper-bg: var(--tx-paper, none) #f5ecd6;
-  --chrome: #2a2030; --wood-top: #c9a47a; --gold-top: #e6d4ff; --money: #ffd84d; --rp-ink: #9ff0d0;
-  --cream-hi: #fff8e8; --cream-lo: #c4a87c; --label: #f4e8ff; --card-edge: #d4b88a; --cost: #5a3a5a; --field: #fffaf0;
-  --locked: #c8b69c; --locked-edge: #a8946f; --locked-ink: #4a3424; --clue: #e0d0b8; --clue-edge: #b8a07e; --clue-ink: #4a2c6a;
-  --well: #4a3a40; --buy: #a89070; --buy-lo: #6e5a40; --shade: rgba(16, 8, 20, .45); --shade-lo: rgba(16, 8, 20, .3); --scrim: rgba(16, 8, 24, .78);
-  --tease: #2a1a40; --tease-edge: #7a5ab8; --tease-ink: #f0e4ff; --tease-head: #9ff0d0; --prestige-edge: #b89cf0; --tip: #6a4ac4;
-  --graph-grid: #d8c4a4; --graph-text: #5a4440; --track: rgba(26, 18, 32, .18);
 }
 /*@@LOOKS@@*/
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -150,9 +108,9 @@ h2 { font-size: 22px; } h3 { font-size: 18px; }
 .tchip { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 15px; font-weight: 400; color: var(--dim); vertical-align: middle; }
 .tchip .pill { padding: 0 8px; border-radius: 10px; font-weight: 700; }
 #legend i { display: inline-block; min-width: 1.3em; margin-right: 3px; text-align: center; font-style: normal; font-weight: 700; color: #111; border-radius: 3px; text-shadow: none; }
-#loads { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
-#loads b { font-size: 17px; font-variant-numeric: tabular-nums; }
-#loads span { font-size: 12px; }
+#loads, #steamv { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
+#loads b, #steamv b { font-size: 17px; font-variant-numeric: tabular-nums; }
+#loads span, #steamv span { font-size: 12px; }
 #loads.jam b { color: var(--bad); }
 #speed { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 38px; padding: 0 6px 2px; line-height: 1; }
 #speed[hidden] { display: none; }
@@ -460,7 +418,7 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
 #speed span { font-size: 11px; }
 @media (max-width: 420px) { /* a narrow phone: make room for the money and research figures */
   #hud { gap: 6px; padding-left: 8px; padding-right: 8px; }
-  #loads, #speed { min-width: 48px; padding: 0 3px 2px; }
+  #loads, #steamv, #speed { min-width: 48px; padding: 0 3px 2px; }
   #pause { min-width: 34px; padding: 0 2px 2px; }
   .stat b { font-size: 20px; }
   html[data-text="xlarge"] #hud, html[data-text="xlarge"] #pausebar { zoom: 1.2; } /* Extra large text: the figures bar and the undo bar stay at Large so they fit */

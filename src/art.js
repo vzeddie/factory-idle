@@ -52,6 +52,7 @@ const SHAPES = {
   canister: ['...oooo...', '...osso...', '..oooooo..', '.olllmmdo.', '.olmmmmdo.', '.olwwmmdo.', '.olmmmmdo.', '.olmmmmdo.', '.oddddddo.', '..oooooo..'],
   nozzle: ['...oooo...', '...olmo...', '...olmo...', '..olmmdo..', '..olmmdo..', '.olmmmmdo.', 'olmmmmmmdo', 'oooooooooo', '..ryyyyr..', '...rrrr...'],
   avionics: ['..y....y..', '..o....o..', 'oooooooooo', 'olllllllmo', 'olkkkkomdo', 'olkmmkowdo', 'olkkkkomdo', 'olmmmmmmdo', 'oddddddddo', 'oooooooooo'],
+  pellet: ['..........', '..oo..oo..', '.olmooldo.', '.ommoommo.', '..oolmdo..', '.ooommooo.', 'olmo.oolmo', 'ommo..ommo', '.oo....oo.', '..........'], // catalyst pellets
   rocket: ['....oo....', '...orro...', '...owmo...', '..owmmdo..', '..owbmdo..', '..owmmdo..', '.oowmmdoo.', 'orowmmdoro', 'oooommoooo', '...yrry...'],
 };
 // An undiscovered good: a dark crate with a question mark.
@@ -70,7 +71,7 @@ const FONT = {
   3: ['111', '001', '111', '001', '111'], 4: ['101', '101', '111', '001', '001'], 5: ['111', '100', '111', '001', '111'],
   6: ['111', '100', '111', '101', '111'], 7: ['111', '001', '001', '010', '010'], 8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'], '%': ['101', '001', '010', '100', '101'],
-  '.': ['0', '0', '0', '0', '1'], ':': ['0', '1', '0', '1', '0'], '-': ['000', '000', '111', '000', '000'], '+': ['000', '010', '111', '010', '000'],
+  '.': ['0', '0', '0', '0', '1'], '/': ['001', '001', '010', '100', '100'], ':': ['0', '1', '0', '1', '0'], '-': ['000', '000', '111', '000', '000'], '+': ['000', '010', '111', '010', '000'],
   '^': ['00100', '01110', '10101', '00100', '00100'], v: ['00100', '00100', '10101', '01110', '00100'],
   // Capitals, for the labels on plain buildings (see plainBlock).
   A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'], C: ['011', '100', '100', '100', '011'],
@@ -122,7 +123,7 @@ let basePalette = { o: LINE, w: '#ffffff', k: '#1b1b22', y: '#ffd23f', s: '#cfd6
 // tells goods of one stage apart without colour.
 const PLAIN_STAGES = {
   square: 'iron_ore copper_ore coal sand gold_ore bauxite lithium titanium_ore rare_earth slag scrap',
-  circle: 'iron_ingot copper_ingot glass gold_ingot aluminium plate wire steel magnet titanium foil flux fuel',
+  circle: 'iron_ingot copper_ingot glass gold_ingot aluminium plate wire steel magnet titanium foil flux fuel catalyst',
   diamond: 'gear lens beam motor circuit cell chip assay_report stress_report frame',
   hexagon: 'engine sensor computer drone robot satellite dossier servo thruster avionics rocket',
 };
@@ -283,6 +284,15 @@ function sideRect(g, side, x, y, w, h, c) {
   else if (side === 2) px(g, T - x - w, T - y - h, w, h, c);
   else px(g, y, T - x - w, h, w, c);
 }
+/* A small blue arrowhead on one edge, pointing out: which way steam flows on, in the Steam view. Smaller than a port's
+   and steam-blue, so the two never read alike. */
+function steamArrow(g, side) {
+  g.drawImage(cached(`steam:${side}`, T, T, c => {
+    [2, 4, 6].forEach((w, y) => sideRect(c, side, MID - w / 2 - 1, y + 1, w + 2, 1, '#123a52'));
+    sideRect(c, side, MID - 3, 4, 6, 1, '#123a52');
+    [2, 4, 6].forEach((w, y) => sideRect(c, side, MID - w / 2, y + 1, w, 1, '#8fd8ff'));
+  }), 0, 0);
+}
 /* A fat arrowhead on one edge, pointing into the fixture for an input and out of it for an output. */
 function port(g, side, kind, inward) {
   g.drawImage(cached(`port:${side}:${kind}:${inward ? 1 : 0}`, T, T, c => {
@@ -294,6 +304,11 @@ function port(g, side, kind, inward) {
     sideRect(c, side, MID - 1, inward ? 1 : 3, 2, 2, shine);
   }), 0, 0);
 }
+/* The good a port of a big machine takes or gives: a swatch of its colour beside the arrow, on the same edge. */
+function portGood(g, side, it) {
+  const col = lookOf(it)[1];
+  sideRect(g, side, MID + 7, 0, 5, 5, LINE); sideRect(g, side, MID + 8, 1, 3, 3, col);
+}
 /* Where goods go in and come out, drawn over the top of everything so a queue never hides it.
    `o.fed` lists the sides a belt arrives on (for sellers and labs); `o.stuck` flashes a blocked output. */
 function ports(g, c, o) {
@@ -301,7 +316,7 @@ function ports(g, c, o) {
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
   if (c.t === 'lift' || F.BURNERS[c.t]) { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
-  if (c.t === 'solar' || c.t === 'fixer' || c.t === 'rebooter') return; // takes nothing in
+  if (c.t === 'solar' || c.t === 'fixer' || c.t === 'rebooter' || c.t === 'pipe') return; // takes nothing in
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
   if (c.t === 'split') { // arrows on connected sides only, or a grey one on every side while nothing is attached
     const ins = o.ins || [3], outs = o.outs || [0, 1, 2];
@@ -372,8 +387,9 @@ function bigTile(g, c, o, fw, fh) {
   const k = fw > 1 && fh > 1 ? 2 : 1, hs = 14 * k, x0 = Math.round(W / 2 - hs / 2), y0 = Math.round(H / 2 - hs / 2) - k;
   px(g, x0 - 1, y0 - 1, hs + 2, hs + 2, LINE); px(g, x0, y0, hs, hs, look[1]); px(g, x0, y0, hs, k, dark(look[1], .3));
   const rec = MACHINES[c.t];
-  if (!rec) { // a coin or a flask, drawn at the hatch's own scale
-    const art = c.t === 'bigsell' ? S.coin : S.flask;
+  if (c.t === 'heatcore') item(g, 'flux', W / 2, y0 + hs / 2, undefined, k); // the fuel it burns
+  else if (!rec) { // a coin or a flask, drawn at the hatch's own scale
+    const art = c.t === 'bigsell' || c.t === 'condenser' ? S.coin : S.flask;
     g.drawImage(cached(`big:${c.t}:${k}`, 10 * k, 10 * k, x => rows(x, k === 2 ? double(art) : art, Object.assign({}, basePalette, { b: '#63ecc9' }))), x0 + (hs - 10 * k) / 2, y0 + (hs - 10 * k) / 2);
   }
   else {
@@ -621,6 +637,29 @@ const LOOK = {
     for (const x of [2, 20]) { px(g, x, 1, 2, 22, '#aab6c8'); for (let y = 3; y < 22; y += 4) px(g, x - 1, y, 4, 1, '#6a7890'); }
     const f = on ? step(t, 4, 6) : -1;
     for (let k = 0; k < 6; k++) px(g, k < 3 ? 2 : 20, 3 + (k % 3) * 8, 2, 2, f === k ? '#ff6b5a' : '#5a2a2a');
+  }],
+  // Megaworks: each 3×3 draws one of these on every tile, and the heat core on each of its four.
+  arcfoundry: ['#6a4a3a', '#1c0e08', (g, t, on) => { // two electrodes and an arc jumping between them
+    for (const x of [3, 18]) { px(g, x, 2, 3, 9, LINE); px(g, x + 1, 3, 1, 7, '#c0c6d2'); }
+    if (on) { const f = step(t, 10, 3); for (let x = 6; x < 18; x++) px(g, x, 6 + ((x + f) % 3) - 1, 1, 1, f === 2 ? '#ffffff' : '#9ad8ff'); }
+  }],
+  reactor: ['#3a6a62', '#0c201c', (g, t, on) => { // a column of catalyst bed, bubbling
+    px(g, 2, 2, 4, 20, LINE); px(g, 3, 3, 2, 18, '#5fd6b4');
+    for (let y = 5; y < 20; y += 4) px(g, 3, y, 2, 1, '#2a7a64');
+    if (on) { const f = step(t, 6, 4); px(g, 19, 18 - f * 4, 2, 2, '#c8fff0'); px(g, 20, 16 - ((f + 2) % 4) * 4, 1, 1, '#ffffff'); }
+  }],
+  digester: ['#5a5a3a', '#16160a', (g, t, on) => { // a churning drum of waste
+    px(g, 2, 2, 6, 6, LINE); px(g, 3, 3, 4, 4, '#8a7a5a');
+    const a = on ? step(t, 6, 4) : 0, [dx, dy] = [[0, 0], [2, 0], [2, 2], [0, 2]][a];
+    px(g, 3 + dx, 3 + dy, 2, 2, '#c8b890'); px(g, 18, 18, 3, 3, LINE); px(g, 19, 19, 1, 1, on ? '#ffd23f' : '#5a4a2a');
+  }],
+  heatcore: ['#8a3a1a', '#2a0a04', (g, t, on) => { // a firebox and heat rising off it
+    px(g, 2, 15, 6, 6, LINE); px(g, 3, 16, 4, 4, on ? ['#ff7b3d', '#ffd23f', '#ff5a1a'][step(t, 8, 3)] : '#4a2010');
+    if (on) for (let k = 0; k < 3; k++) { const y = 3 + ((step(t, 5, 6) + k * 2) % 6); px(g, 17 + k * 2, y, 1, 2, '#ffb05a'); }
+  }],
+  condenser: ['#6a8a9a', '#16242c', (g, t, on) => { // coils, beaded with water that drips while it works
+    for (const y of [4, 8, 12]) px(g, 3, y, 18, 1, '#b8d0dc');
+    if (on) px(g, 6 + step(t, 4, 3) * 5, 14 + step(t, 6, 3) * 2, 1, 2, '#8fd8ff');
   }],
   center: ['#5b3f8a', '#1a1030', (g, t) => { // four lit study lamps
     corners((x, y, k) => { px(g, x, y, 4, 4, LINE); px(g, x + 1, y + 1, 2, 2, ['#ffd23f', '#63ecc9', '#ff8fb0', '#8fd8ff'][k]); });
@@ -887,6 +926,8 @@ function tile(g, c, o) {
   // Pillars and partitions never change: painted once, pixel by pixel, then copied (hundreds of rectangles a tile otherwise).
   if (c.t === 'pillar' || c.t === 'partition') return still(g, 'fixed:' + c.t, x => c.t === 'pillar' ? S.crate(x) : S.partition(x));
   if (c.t === 'staff') { if (o.staff) portrait(g, o.staff, time); return; }
+  if (c.t === 'vent') return vent(g, time);
+  if (c.t === 'pipe') return pipe(g, o.joins || 0);
   if (plainShown && plainBlock(g, c, o)) return;
   if (F.isBig(c.t)) {
     const [fw, fh] = F.footSize(c.t, c.d);
@@ -947,7 +988,7 @@ function plainBlock(g, c, o) {
     px(g, bx, by, bw + 2, 3, LINE); px(g, bx + 1, by + 1, bw, 1, '#5a463c'); px(g, bx + 1, by + 1, Math.round(bw * Math.min(1, c.p)), 1, '#8dff96');
   } else if (rec && stashShown) stash(g, c, rec, bx + 1, by + 1, bw);
   if (rec && rec.min && pureShown) gem(g, W - 7, H - 7, F.tierOf(rec.min));
-  if (!big && !['solar', 'fixer', 'rebooter'].includes(c.t) && o.ports !== false) ports(g, c, o);
+  if (!big && !['solar', 'fixer', 'rebooter', 'pipe'].includes(c.t) && o.ports !== false) ports(g, c, o);
   return true;
 }
 /* A plain building's label, in the middle of it. The floor draws it again over the arrows, which would hide its ends.
@@ -980,6 +1021,46 @@ function labelOf(t) {
 function boost(g) {
   px(g, 18, 0, 5, 7, LINE); px(g, 17, 1, 7, 5, LINE);
   px(g, 20, 1, 1, 5, '#8dff96'); px(g, 18, 3, 5, 1, '#8dff96'); px(g, 19, 2, 3, 3, '#8dff96');
+}
+/* A machine a burning heat core speeds up: an orange flame in the top left corner. */
+function flame(g) {
+  px(g, 0, 0, 7, 9, LINE);
+  px(g, 2, 1, 2, 2, '#ffb05a'); px(g, 1, 3, 5, 4, '#ff7b2a'); px(g, 2, 4, 3, 3, '#ffd23f'); px(g, 3, 1, 1, 1, '#ff7b2a'); px(g, 3, 5, 1, 2, '#fff3c0');
+}
+/* A building short of steam (Vents): a little gauge on its right side with its needle fallen, red at the crawl. */
+function lowSteam(g, crawl) {
+  const ink = crawl ? '#e8402c' : '#ffb327';
+  px(g, 17, 8, 7, 8, LINE); px(g, 18, 9, 5, 5, '#e8ecf0'); px(g, 18, 9, 5, 1, '#ffffff');
+  px(g, 20, 11, 1, 1, LINE); px(g, 19, 12, 1, 1, ink); px(g, 18, 13, 1, 1, ink); px(g, 18, 14, 5, 1, ink);
+}
+/* A vent (Vents): a grate in the floor in the look's colours, with puffs rising from it. */
+function vent(g, time) {
+  const v = S.steam || INDUSTRIAL.steam;
+  still(g, 'vent', x => {
+    px(x, 2, 2, 20, 20, LINE); px(x, 3, 3, 18, 18, v.grate); px(x, 3, 3, 18, 1, light(v.grate));
+    for (let k = 0; k < 4; k++) px(x, 5, 5 + k * 4, 14, 2, dark(v.grate));
+  });
+  for (let k = 0; k < 3; k++) {
+    const t = (time * 0.5 + k / 3) % 1, y = Math.round(16 - t * 14), x = 6 + k * 4 + Math.round(Math.sin((time + k) * 2.5));
+    g.globalAlpha = 0.85 * (1 - t); px(g, x, y, 4, 3, v.puff); px(g, x + 1, y - 1, 2, 1, v.puff); g.globalAlpha = 1;
+  }
+}
+/* A pipe (Vents): a run from the middle to each side it joins another pipe or a vent on (`joins`: bit d for side d). */
+function pipe(g, joins) {
+  const v = S.steam || INDUSTRIAL.steam;
+  still(g, 'pipe:' + joins, x => {
+    const sides = [0, 1, 2, 3].filter(d => joins & (1 << d));
+    const arm = (d, w) => { const a = MID - w / 2; return [[a, 0, w, MID], [MID, a, MID, w], [a, MID, w, MID], [0, a, MID, w]][d]; };
+    for (const [w, ink] of [[8, LINE], [6, v.pipe], [2, v.core]]) {
+      for (const d of sides) px(x, ...arm(d, w), ink);
+      const h = w + 2; px(x, MID - h / 2, MID - h / 2, h, h, ink); // the hub
+    }
+  });
+}
+/* A seller or lab a heat core's heat dulls: three orange-red wavy lines in the bottom left corner. */
+function shimmer(g) {
+  px(g, 0, T - 8, 8, 8, LINE);
+  for (let k = 0; k < 3; k++) for (let y = 0; y < 6; y++) px(g, 1 + k * 2 + ((y >> 1) % 2), T - 7 + y, 1, 1, '#ff6a3a');
 }
 /* A tile some staff member's flaw reaches: a red minus in the corner below where a boost's plus goes. */
 function flawMark(g) {
@@ -1211,6 +1292,7 @@ const INDUSTRIAL = {
   person: { rows: PERSON, shirts: SHIRT, mat: '#4a342a' },
   coin: COIN, flask: FLASK, spark: SPARK,
   floors: FLOORS, wall, textures: industrialTextures, haze: [92, 70, 44],
+  steam: { grate: '#3a3842', puff: '#eef2f6', pipe: '#8a94a6', core: '#c9d0dc' }, // Vents: a vent's grate and puffs, a pipe and its highlight
 };
 const SKINS = { industrial: INDUSTRIAL };
 let S = INDUSTRIAL;
@@ -1230,7 +1312,7 @@ const haze = () => S.haze;
 const kit = { HANDY, STRIDE, walker, claw, drone, T, MID, px, rows, mix, light, dark, step, corners, wheel, leds, stack, sideRect, item, gem, text, random, textureUrl, liftLabel, lip, cached,
   SHAPES, PERSON, COIN, FLASK, SPARK, GEM, F, ITEMS, MACHINES, ROOMS, TIERS, RARITY, line: () => LINE, gold: () => GOLD };
 
-const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, portrait, glyph, boost, flawMark, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
+const API = { T, SHAPES, ICONS, COIN, FLASK, PERSON, FONT, GEM, UNKNOWN, LOOK, pinItem, item, unknown, gem, track, bridge, pathPoint, helper, boom, measure, tile, ports, port, steamArrow, portGood, portrait, glyph, boost, flawMark, flame, shimmer, lowSteam, warn, tripped, starve, reject, wrong, mode, mastery, lock, loadBadge, badge, brackets, showPurity, showStash, showPlain, PLAIN, labelOf, plainLabel, coin, floor, textures,
   INDUSTRIAL, SKINS, addSkin, useSkin, skinArt, haze, lookOf, double, kit };
 root.FFArt = API;
 if (typeof module !== 'undefined') module.exports = API;
