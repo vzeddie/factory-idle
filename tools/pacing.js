@@ -10,7 +10,7 @@
    node tools/pacing.js --prestige 1 --pressures power,rust
                                      a run at that level with exactly those pressures on, instead of the level's own
    node tools/pacing.js --every      each pressure alone at prestige 1 (its difficulty stars), then every mix at prestige 5,
-                                     by income on day 20 against no pressures; takes a few minutes
+                                     by money earned in 20 days against no pressures; takes a few minutes
 
    The player plays at 2x while it is free (until the Foundry) and at 1x after; it never spends warp.
 
@@ -201,7 +201,7 @@ function pace(opts = {}) {
   }
   /* ---- wear: worn machines, or depots and the floor and goods they take ---- */
   // Without depots every machine runs worn, so each line needs more of them. Or the player keeps every line in
-  // repair, at a depot and its share of a line of Shape goods for every 8 tiles (12 with Field crews), each fed the
+  // repair, at a depot and its share of a line of Shape goods for every 12 tiles (24 with Field crews), each fed the
   // tier its machines' class wants, so they settle at about 5% worn. Whichever leaves more output; `wf` is the share
   // of full output left.
   const DEPOT_FLOOR = 2;
@@ -215,7 +215,7 @@ function pace(opts = {}) {
       out += tiles[G] * p.l.floor / (p.l.floor + mfl * (1 / keep - 1)); all += tiles[G];
     }
     const held = 1 - (1 - keep) * F.WEAR.fix / F.WEAR.rise; // speed kept at the 5% a matched good holds them to
-    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? held / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
+    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? held / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 24 : 12)) : 0;
     return kept > worn ? { wf: kept, kept: true } : { wf: worn, kept: false };
   }
   /* The factory's utilities: power and wear, then smog and the levy. `f` is the share of full output left after them
@@ -322,7 +322,8 @@ function pace(opts = {}) {
       add(s.scrubbed, k, Math.max(0, r.smog) * cut / (1 - cut) * dt);
     }
     if (F.mech(s, 'rust') && rideLoss() < 1) { let n = 0; for (const x in r.sold) n += r.sold[x]; add(s.runs, 'fresh', n * (1 - rideLoss()) * dt); } // goods that lost nothing
-    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a good each 10 s
+    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 24 : 12) / F.BURNERS.depot.every * dt); // a depot per 12 tiles, a good each 10 s
+    else if (F.mech(s, 'wear') && !s.mile.crewchief) add(s.runs, 'depot', P.trickle * dt); // or a few, fed for Crew chief
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
     if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
@@ -352,7 +353,7 @@ function pace(opts = {}) {
       for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: kinds[k % kinds.length] || 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
       if (r + 1 < s.rooms.length) cells.push({ t: 'lift', to: r + 1 }); // a lift to the next room (Thinking with portals, Full chain): cheap, so free here
       if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
-      if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
+      if (r === 0 && F.mech(s, 'wear') && (wear().kept || !s.mile.overhaul)) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work, or ten for a while for Overhaul
       return cells;
     });
     s.staff = [...Array(legends)].map((_, k) => ({ id: k, rar: F.RARITY.length - 1, perks: [] }));
@@ -524,7 +525,12 @@ function pace(opts = {}) {
     // Net zero: lines that clear their own refuse still make smog, so a player out for it sells its purchasers back
     // for a minute (they refund in full) while slag crushers and recyclers work through what is stocked.
     if (smoggy() && s.mile.blueskies && !s.mile.netzero && F.unlocked(s, 'crusher') && F.unlocked(s, 'recycler')) s.smog = 0;
-    if (powered()) { const g = grid(); s.pw = { use: g.kw, gen: g.gen }; } // and the power ones
+    if (powered()) { // and the power ones
+      const g = grid(); s.pw = { use: g.kw, gen: g.gen };
+      // Red Lining and then Surplus want the grid held just under, then at twice, what the floor draws: a strong
+      // player trims or adds panels for a while to get them, cheap next to the floor by then.
+      if (F.unlocked(s, 'solar') && s.mile.lightson) { if (!s.mile.redline) s.red = (s.red || 0) + 5 * o.step; else if (!s.mile.surplus) s.pw.gen = Math.max(g.gen, 2 * g.kw - F.mains(s)); }
+    }
     for (const n of F.discover(s)) {
       if (n.k === 'mile') { note('mile', n.id, MILESTONES.find(x => x.id === n.id).n); dirty(); }
       if (n.k === 'idea') dirty();
@@ -590,14 +596,14 @@ if (require.main === module) {
   console.log(`Missing achievements: ${F.goals(r.s).filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
 }
 
-/* Each pressure alone at prestige 1 against none, then all 31 mixes at prestige 5: income on day 20 as a share of the
-   same run's with no pressures, and the day the Hangar comes. Income, not days to everything, because with power or
-   wear on the model doesn't finish within 60 days (at prestige 3 and up even before pressures were chosen). A
-   pressure's stars (LEVELS in src/engine.js) come from the first column: 1 star at 0.97 or more, 2 at 0.85 or more. */
+/* Each pressure alone at prestige 1 against none, then all 31 mixes at prestige 5: money earned in the first 20 days as
+   a share of the same run's with no pressures, and the day the Hangar comes. Earnings, not income on day 20, which
+   swings 10% with whatever was bought that evening. A pressure's stars (LEVELS in src/engine.js) come from the first
+   column: 1 star at 0.97 or more, 2 at 0.85 or more. */
 function every() {
   const ids = F.LEVELS.map(L => L.mech);
-  const measure = o => { const r = pace(Object.assign({ days: 20 }, o)), h = r.events.find(x => x.id === 'Hangar'); return { pay: r.log[19].money, hangar: h ? h.t / DAY : Infinity }; };
-  const line = (name, m, base) => `  ${name.padEnd(40)} income x${(m.pay / base.pay).toFixed(2)}, Hangar ${m.hangar.toFixed(1)} d`;
+  const measure = o => { const r = pace(Object.assign({ days: 20 }, o)), h = r.events.find(x => x.id === 'Hangar'); return { pay: r.s.earned, hangar: h ? h.t / DAY : Infinity }; };
+  const line = (name, m, base) => `  ${name.padEnd(40)} earned x${(m.pay / base.pay).toFixed(2)}, Hangar ${m.hangar.toFixed(1)} d`;
   const one = measure({ prestige: 1, pressures: [] });
   console.log('Prestige 1, each pressure alone, against none:');
   for (const id of ids) { const m = measure({ prestige: 1, pressures: [id] }), x = m.pay / one.pay; console.log(line(id, m, one) + `: ${x >= 0.97 ? 1 : x >= 0.85 ? 2 : 3} star(s)`); }
