@@ -2637,7 +2637,7 @@ function conditionsCard(p) {
   if (deal) rows.push(row('{Charter}', ph === 'held' ? 'none yet' : ph === 'penalty' ? 'Penalty' : `${deal.now.filter(x => x.m > 0).length} {boon/s}, ${deal.now.filter(x => x.m < 0).length} {demerit/s}`,
     { held: 'The {factory} waits until you pick one in the {tab:journal}.', term: `{Charter} time left: ${hms(charterLeft())}.`, lapsed: `{Charter} {lapse}: pick a new one in the {tab:journal} within ${hms(charterLeft())}, or the penalty: half speed and half worth.`, penalty: 'Half speed, and goods sell and teach for half, until you pick a new one in the {tab:journal}.' }[ph],
     ph !== 'term'));
-  const out = [['gen1', '{item:coal/l}'], ['generator', '{item:coal/l}'], ['gen3', '{item:cell/sl}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{shaped/s}'], ['booster', 'fuel'], ['booster2', 'fuel']].filter(([t]) => c.out[t])
+  const out = [['gen1', '{item:coal/l}'], ['generator', '{item:coal/l}'], ['gen3', '{item:cell/sl}'], ['scrub1', '{item:coal/l}'], ['scrubber', '{item:flux/l}'], ['scrub3', '{item:flux/l}'], ['depot', '{shaped/s}'], ['booster', '{item:slag/l} or {item:flux/l}'], ['booster2', '{item:slag/l} or {item:flux/l}']].filter(([t]) => c.out[t])
     .map(([t, fuel]) => `${fmt(c.out[t])} ${(c.out[t] === 1 ? F.BUILD[t].n : FW.plural(F.isMachine(t) ? 'machine' : 'build', t)).toLowerCase()} out of ${fuel}`);
   if (out.length) rows.push(row('Out of fuel', fmt(Object.values(c.out).reduce((a, b) => a + b, 0)), andList(out) + '.', true));
   return rows.length ? el('div', { class: 'card ledger conditions' }, el('h3', {}, 'Conditions'), rows) : null;
