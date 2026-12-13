@@ -35,6 +35,8 @@ const line = (s, pts, r = 0) => pts.forEach(([x, y, d]) => put(s, x, y, 'belt', 
 const dig = (s, x, y, d, ore = 'iron_ore', g = 0, r = 0) => { put(s, x, y, 'buyer', d, { ore }, r); cell(s, x, y, r).g = g; };
 const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg || ''} got ${a}, wanted ${b} ± ${tol}`);
 const goods = (id, pu) => ({ i: id, pu, p: 1, f: Wd, m: 0 });
+// The looks in play are all first looks; this makes Stardust one that isn't, for the length of fn, to test the gate.
+const notFirst = fn => { const k = FW.SKINS.find(x => x.id === 'stardust'); k.first = false; try { return fn(); } finally { k.first = true; } };
 const seeded = (n = 1) => () => { n = (n * 16807) % 2147483647; return (n - 1) / 2147483646; };
 
 /* ---------- basics ---------- */
@@ -152,6 +154,7 @@ test('one input comes from behind, three from behind and both sides', () => {
 });
 test('byproduct ports sit where goods do not come in', () => {
   for (const [t, m] of Object.entries(F.MACHINES)) for (let d = 0; d < 4; d++) for (const side of [1, 3]) {
+    if (F.fixedPorts(t)) continue; // its byproduct has a port of its own (PORTS)
     const c = F.newCell(t, d, { side }), by = F.byDir(c);
     if (!m.by) { assert.strictEqual(by, -1); assert.strictEqual(F.outDirs(c).length, 1); continue; }
     assert(by !== d && !F.takesFrom(c, by), `${t}: byproduct port ${by} facing ${d}`);
@@ -539,7 +542,7 @@ test('perks cover whole machine families', () => {
   put(s, 1, 2, 'staff', 0, { sid: 99 });
   const m = F.computeMods(s)[0];
   assert.strictEqual(m[at(1, 1)].speed, 0.3); assert.strictEqual(m[at(2, 2)], null);
-  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
+  for (const p of F.PERKS.concat(F.FLAWS)) assert(['buyer', 'seller', 'lab', 'any', 'machine', 'all', 'belt', 'room', 'self', 'fixer', 'pipe'].includes(p[1]) || F.GROUPS.some(g => g[0] === p[1]), p[1]);
 });
 test('a yield perk adds output without extra input', () => {
   const s = F.newState(), before = F.project(s).money;
@@ -761,7 +764,7 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, m.id.startsWith('look_') ? 0 : 1, m.id + ' gives one thing (a look achievement nothing)');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains', 'steam', 'leak'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
@@ -956,10 +959,10 @@ test('the ledger measures where the money and research come from', () => {
 test('every building is unlocked somewhere, and each product has its own', () => {
   const gated = new Set(F.RESEARCH.flatMap(t => t.machines));
   for (const k of Object.keys(F.MACHINES)) if (k !== 'smelter') assert(gated.has(k), k + ' is never unlocked');
-  const main = Object.entries(F.MACHINES).filter(([k, m]) => k !== 'blast' && k !== 'recycler' && !m.wash).map(([, m]) => m.out);
+  const main = Object.entries(F.MACHINES).filter(([k, m]) => k !== 'blast' && k !== 'recycler' && !m.wash && !m.outs).map(([, m]) => m.out); // the Megaworks make goods others make
   assert.strictEqual(new Set(main).size, main.length);
   for (const [k, m] of Object.entries(F.MACHINES)) {
-    assert((m.wash ? m.out === null : F.ITEMS[m.out]) && m.in.every(i => F.ITEMS[i]) && (!m.by || F.ITEMS[m.by]), k); // a washer gives back its ore
+    assert((m.wash ? m.out === null : F.ITEMS[m.out]) && m.in.every(i => F.ITEMS[i]) && (!m.by || F.ITEMS[m.by]) && (!m.outs || (m.out in m.outs && Object.keys(m.outs).every(i => F.ITEMS[i]))), k); // a washer gives back its ore
     assert(F.GROUPS.some(g => g[0] === m.group), k);
     assert(F.BUILD[k].cost > 0 && F.BUILD[k].n, k);
   }
@@ -971,9 +974,152 @@ test('the best contracts can feed the pickiest machine', () => {
 test('every recipe adds value', () => {
   for (const [k, m] of Object.entries(F.MACHINES)) {
     if (m.wash) continue; // gives back the ore it took, purer
-    const cost = m.in.reduce((t, i) => t + F.ITEMS[i].v, 0);
-    assert(F.ITEMS[m.out].v > cost * 2, `${k}: ${F.ITEMS[m.out].v} vs ${cost}`);
+    const cost = m.in.reduce((t, i) => t + F.ITEMS[i].v * (m.outs ? (i === 'catalyst' ? 1 - m.cat : m.q[i] || 1) : 1), 0);
+    const worth = m.outs ? Object.entries(m.outs).reduce((t, [i, n]) => t + F.ITEMS[i].v * n, 0) : F.ITEMS[m.out].v;
+    assert(worth > cost * 2, `${k}: ${worth} vs ${cost}`);
   }
+});
+
+/* ---------- Megaworks: the heat core and the 3×3s that take one good to a port ---------- */
+// An Arc foundry at (2,1) facing East: ore purchasers and belts on its West edge, a belt and seller on each port out.
+function arcLine(ores = ['iron_ore', 'copper_ore', 'coal']) {
+  const s = rich(); put(s, 2, 1, 'arcfoundry', E);
+  ores.forEach((o, k) => { dig(s, 0, 1 + k, E, o); put(s, 1, 1 + k, 'belt', E); });
+  for (let k = 0; k < 3; k++) { put(s, 5, 1 + k, 'belt', E); put(s, 6, 1 + k, 'seller', 0); }
+  put(s, 3, 4, 'belt', S); put(s, 3, 5, 'seller', 0);
+  return s;
+}
+test('an Arc foundry takes one good to a port and gives each product, and its slag, from a port of its own', () => {
+  const s = arcLine(), ports = F.footPorts(s.rooms[0], 0, at(2, 1)).filter(p => p.kind !== 'closed').map(p => [p.j % 7, (p.j / 7) | 0, p.side, p.kind, p.it].join());
+  assert.deepStrictEqual(ports.sort(), ['2,1,3,in,iron_ore', '2,2,3,in,copper_ore', '2,3,3,in,coal', '4,1,1,out,iron_ingot', '4,2,1,out,copper_ingot', '4,3,1,out,steel', '3,3,2,out,slag'].sort());
+  const sim = F.createSim(s); sim.run(600);
+  const runs = s.runs.arcfoundry;
+  assert(runs > 20, `it runs: ${runs}`);
+  for (const [it, n] of Object.entries(F.MACHINES.arcfoundry.outs)) near(sim.sold[it], runs * n, n * 2, it);
+  near(sim.sold.slag, runs, 2, 'slag every cycle, out of the bottom middle');
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert(back && back.rooms[0][at(2, 1)].inv.iron_ore, 'a busy one saves and loads, with what it holds');
+  assert(F.revive(JSON.parse(JSON.stringify(Object.assign({}, s, { rooms: [s.rooms[0].map(c => c && c.t === 'arcfoundry' ? Object.assign({}, c, { po: 'junk' }) : c)] })))).rooms[0][at(2, 1)].po.constructor === Object, 'bad port queues are emptied');
+  // A mixed belt can't feed it: copper on the iron port is refused, so nothing runs.
+  const mixed = arcLine(['copper_ore', 'iron_ore', 'coal']); F.createSim(mixed).run(120);
+  assert(!mixed.runs.arcfoundry, 'goods on the wrong ports');
+});
+test('turning a Megaworks machine turns its ports, and retooling can\'t move them', () => {
+  const s = rich(); put(s, 2, 2, 'arcfoundry', S);
+  const ins = F.footPorts(s.rooms[0], 0, at(2, 2)).filter(p => p.kind === 'in');
+  assert(ins.length === 3 && ins.every(p => p.side === N_), 'facing South, it takes from the North');
+  assert(!F.setOut(s, 0, at(2, 2), at(2, 4), S).ok && !F.setIn(s, 0, at(2, 2), at(2, 2), N_).ok, 'fixed ports');
+});
+test('tapping a port moves it to the next good, and a good leaving its last port swaps with the one arriving', () => {
+  const s = arcLine(), c = cell(s, 2, 1);
+  assert(F.setPortGood(s, 0, at(2, 1), at(2, 1), Wd).ok);
+  assert.deepStrictEqual(F.inGoods(c), ['copper_ore', 'iron_ore', 'coal'], 'iron and copper swap');
+  assert(F.setPortGood(s, 0, at(2, 1), at(4, 3), E).ok);
+  assert.deepStrictEqual(F.outGoods(c), ['steel', 'copper_ingot', 'iron_ingot'], 'and the products too');
+  assert(!F.setPortGood(s, 0, at(2, 1), at(3, 3), S).ok, 'the slag port is fixed');
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(F.inGoods(back.rooms[0][at(2, 1)]), ['copper_ore', 'iron_ore', 'coal'], 'kept in the save');
+  // The Rocket yard is bigger than six tiles too: its usual edges, one good each, every good on at least one.
+  const y = rich(); put(y, 2, 2, 'rocketyard', E); const rc = cell(y, 2, 2), g = F.inGoods(rc), yard = F.MACHINES.rocketyard.in;
+  assert(yard.every(i => g.includes(i)) && g.length === F.inPorts(rc).length && F.inPorts(rc).length === 11);
+  assert(F.portOk(rc, -2, g[0]) && !F.portOk(rc, -2, yard.find(i => i !== g[0])), 'no mixed belts');
+  // A Scrap digester has four ports for two goods: a port can double up as long as each good keeps one.
+  const t = rich(); put(t, 2, 2, 'digester', E); const d = cell(t, 2, 2);
+  assert.deepStrictEqual(F.inGoods(d), ['slag', 'scrap', 'slag', 'scrap']);
+  assert(F.setPortGood(t, 0, at(2, 2), at(2, 2), Wd).ok); assert.deepStrictEqual(F.inGoods(d), ['scrap', 'scrap', 'slag', 'scrap']);
+  assert(F.setPortGood(t, 0, at(2, 2), at(2, 4), Wd).ok); assert.deepStrictEqual(F.inGoods(d), ['slag', 'scrap', 'scrap', 'scrap'], 'slag keeps a port');
+});
+test('the Megaworks beat the machines they replace, and the digester eats a lot of waste for a little ore', () => {
+  const worth = o => Object.entries(o).reduce((t, [i, n]) => t + F.ITEMS[i].v * n, 0);
+  const arc = F.MACHINES.arcfoundry; // the same ore through smelters, crucibles and converters: 12 iron, 6 copper, 4 coal
+  const apart = worth({ iron_ingot: 12 - 2 * arc.q.coal, steel: arc.q.coal, copper_ingot: arc.q.copper_ore });
+  assert(worth(arc.outs) > apart * 1.25, `the Arc foundry: ${worth(arc.outs)} vs ${apart}`);
+  const re = F.MACHINES.reactor; // 6 wire and 3 glass etch 3 circuits; a chip fab would spend 2 of them on its chip
+  const fab = worth({ circuit: re.q.wire / 2 - 2, chip: 1 });
+  assert(worth(re.outs) > fab * 1.25, `the reactor: ${worth(re.outs)} vs ${fab}`);
+  const dg = F.MACHINES.digester;
+  assert(dg.q.slag + dg.q.scrap >= 15 && worth(dg.outs) < (dg.q.slag + dg.q.scrap), 'lots of waste in, a few ore out');
+});
+test('the catalytic reactor uses a catalyst a cycle and gives back nine in ten at its own port', () => {
+  const s = rich(); put(s, 2, 1, 'reactor', E);
+  for (let y = 1; y <= 3; y++) put(s, 1, y, 'belt', E);
+  put(s, 2, 0, 'belt', S); // the catalyst in, top left
+  put(s, 4, 0, 'belt', E); put(s, 5, 0, 'seller', 0); // and out, top right
+  for (const y of [2, 3]) { put(s, 5, y, 'belt', E); put(s, 6, y, 'seller', 0); }
+  const c = cell(s, 2, 1);
+  assert.deepStrictEqual(F.inGoods(c), ['wire', 'glass', 'gold_ingot', 'catalyst']);
+  const sim = F.createSim(s);
+  for (let k = 0; k < 40; k++) { for (const [it, n] of Object.entries({ wire: 6, glass: 3, gold_ingot: 1, catalyst: 1 })) c.inv[it] = Array(n * 2).fill(100); sim.run(10); }
+  const runs = s.runs.reactor;
+  assert(runs > 30, `it runs: ${runs}`);
+  near(sim.sold.catalyst, runs * 0.9, 2, 'catalysts back');
+  near(sim.sold.circuit, runs * 3, 4); near(sim.sold.chip, runs, 2);
+});
+test('a burning heat core speeds machines two tiles round it, and slows sellers and labs there', () => {
+  const s = rich(); delete s.research.heat2;
+  put(s, 0, 0, 'heatcore', E); // covers (0,0) to (1,1); its reach runs to x 3, y 3
+  dig(s, 2, 1, E); put(s, 3, 1, 'smelter', E); put(s, 4, 1, 'seller', 0); // in reach, its seller not
+  dig(s, 2, 7, E); put(s, 3, 7, 'smelter', E); put(s, 4, 7, 'seller', 0); // out of reach
+  dig(s, 2, 3, E, 'copper_ore'); put(s, 3, 3, 'seller', 0); dig(s, 2, 5, E, 'copper_ore'); put(s, 3, 5, 'seller', 0); // selling ore, in reach and not
+  const cover = F.coverOf(s, 'heatcore')[0];
+  assert(cover.get(at(3, 1)) && cover.get(at(3, 3)) && !cover.get(at(4, 1)) && !cover.get(at(3, 5)), 'two tiles from its footprint');
+  assert(!F.place(s, 0, at(5, 2), { t: 'heatcore', d: E }).ok, 'one to a room');
+  s.research.heat2 = true; put(s, 5, 2, 'heatcore', E); assert(!F.place(s, 0, at(4, 4), { t: 'heatcore', d: E }).ok, 'two after Twin cores');
+  F.remove(s, 0, at(5, 2));
+  const core = cell(s, 0, 0), sim = F.createSim(s), n = {}, v = {};
+  let last = 0;
+  sim.onSale = (r, j) => { const all = Object.values(sim.value).reduce((a, b) => a + b, 0); n[j] = (n[j] || 0) + 1; v[j] = (v[j] || 0) + all - last; last = all; };
+  for (let k = 0; k < 60; k++) { core.fx = F.BURNERS.heatcore.hold; sim.run(10); }
+  near(n[at(4, 1)] / n[at(4, 7)], F.HEAT.speed, 0.1, 'half as fast again');
+  near((v[at(3, 3)] / n[at(3, 3)]) / (v[at(3, 5)] / n[at(3, 5)]), F.HEAT.sell, 0.01, 'its sellers pay less');
+  assert(sim.smog >= 0 && core.burn > 0, 'it burns flux');
+  // Labs: the same coal studied in reach and out of it.
+  const one = rp => { const t = rich(); if (rp) { put(t, 0, 0, 'heatcore', E); } dig(t, 1, 2, S, 'coal'); put(t, 1, 3, 'lab', 0); const m = F.createSim(t); for (let k = 0; k < 6; k++) { if (rp) cell(t, 0, 0).fx = 4; m.run(10); } return m.rp; };
+  near(one(true) / one(false), F.HEAT.rp, 0.02, 'its labs study less');
+});
+
+/* ---------- purchaser boosters ---------- */
+test('a dispatch office reaches the 3×3 round it, a logistics hub the 5×5', () => {
+  const s = rich(); put(s, 3, 3, 'booster', 0); put(s, 3, 7, 'booster2', 0);
+  const cover = F.coverOf(s, F.BOOST_KINDS)[0], by = (x, y) => (cover.get(at(x, y)) || []).length;
+  dig(s, 2, 2, N_); dig(s, 4, 4, N_); dig(s, 1, 3, N_); dig(s, 5, 3, N_); dig(s, 1, 7, N_); dig(s, 0, 7, N_);
+  const c2 = F.coverOf(s, F.BOOST_KINDS)[0], has = (x, y, b) => (c2.get(at(x, y)) || []).includes(at(b[0], b[1]));
+  assert(has(2, 2, [3, 3]) && has(4, 4, [3, 3]), 'the 8 tiles round an office');
+  assert(!has(1, 3, [3, 3]) && !has(5, 3, [3, 3]), 'not two away');
+  assert(has(1, 7, [3, 7]) && !has(0, 7, [3, 7]), 'two tiles round a hub, no further');
+  assert.strictEqual(by(0, 0), 0);
+});
+test('boosters burn slag, scrap or flux, flux twice as long as a load, and add up on a purchaser', () => {
+  const s = rich(); put(s, 3, 3, 'booster', 0);
+  const b = cell(s, 3, 3);
+  assert(['slag', 'scrap', 'flux'].every(g => F.fuelOk('booster', g)) && !F.fuelOk('booster2', 'coal'), 'waste or flux, nothing else');
+  assert.strictEqual(F.fuelTime(s, b, 'slag') * 3, F.BURNERS.booster.every, 'three waste make a load');
+  assert.strictEqual(F.fuelTime(s, b, 'flux'), 2 * F.BURNERS.booster.every, 'flux, made on purpose, two loads');
+  // A purchaser into a seller, in reach of one office, of two, and of none.
+  const one = n => {
+    const t = rich(); dig(t, 2, 2, E); put(t, 3, 2, 'seller', 0);
+    for (let k = 0; k < n; k++) put(t, 1 + k * 2, 3, 'booster', 0);
+    const m = F.createSim(t);
+    for (let k = 0; k < 30; k++) { for (let q = 0; q < n; q++) { const c = cell(t, 1 + q * 2, 3); c.fx = F.BURNERS.booster.hold; c.fq = Array(c.fx).fill('flux'); } m.run(10); }
+    return m.sold.iron_ore;
+  };
+  const none = one(0), add = F.BOOSTERS.booster.add;
+  near(one(1) / none, 1 + add, 0.05, 'one office');
+  near(one(2) / none, 1 + 2 * add, 0.05, 'two add, not multiply');
+});
+test('booster tuning is by kind: steady up to the last level, and a hub\'s last level jumps', () => {
+  const s = rich(); s.money = 1e15;
+  assert.strictEqual(F.boostOf(s, 'booster'), F.BOOSTERS.booster.add);
+  assert(F.kindTunable(s, 'booster') && F.buyTune(s, 'booster').ok, 'tunable as soon as it is open');
+  near(F.boostOf(s, 'booster'), F.BOOSTERS.booster.add + (F.BOOSTERS.booster.top - F.BOOSTERS.booster.add) / F.TUNE.max, 1e-9);
+  s.tune.booster2 = F.TUNE.max - 1; const before = F.boostOf(s, 'booster2'); assert(F.buyTune(s, 'booster2').ok);
+  assert.strictEqual(F.boostOf(s, 'booster2'), F.BOOSTERS.booster2.peak); assert(F.boostOf(s, 'booster2') - before > 0.2, 'the last level is a big one');
+  assert(!F.buyTune(s, 'booster2').ok, 'not past the top');
+  delete s.research.dispatch; assert(!F.kindTunable(s, 'booster'), 'not before the research');
+  put(s, 2, 2, 'booster2', 0); const c = cell(s, 2, 2); c.fx = 2; c.fq = ['slag', 'flux']; c.fi = 'scrap'; c.burn = 15;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(back.rooms[0][at(2, 2)].fq, ['slag', 'flux']); assert.strictEqual(back.rooms[0][at(2, 2)].burn, 15);
+  assert.strictEqual(back.tune.booster2, F.TUNE.max, 'its tuning is kept');
 });
 
 /* ---------- deeper belts ---------- */
@@ -1073,6 +1219,156 @@ test('projection is fast enough for five full rooms', () => {
   console.log(`   projection of ${tiles} busy tiles: ${ms} ms, ${all} ms with every prestige mechanic`); assert(ms < 4000 && all < 4000);
 });
 
+/* ---------- vents (a pressure) ---------- */
+const venty = () => { const s = rich(); s.pressures = ['vents']; return s; };
+const ventLine = (s, y) => { dig(s, 1, y, E); put(s, 2, y, 'belt', E); put(s, 3, y, 'smelter', E); put(s, 4, y, 'belt', E); put(s, 5, y, 'seller', Wd); };
+test('a run with vents has them in every room where they fell, and the Garage\'s are always the same, under the starter line', () => {
+  const t = F.prestige(F.newState(), ['vents'], 0, true).state, g = t.rooms[0];
+  assert.deepStrictEqual(g.map((c, i) => F.isVent(c) ? i : -1).filter(i => i >= 0), [at(3, 2), at(5, 2)], 'the Garage\'s two, fixed');
+  const mechs = F.LEVELS.map(L => L.mech).filter(m => m !== 'vents');
+  for (let mask = 0; mask < 1 << mechs.length; mask++) { // whatever else is on, the demo lines leave them room
+    const b = F.newState(); b.prestige = 7;
+    const cells = F.prestige(b, ['vents', ...mechs.filter((_, k) => mask >> k & 1)], 0, true).state.rooms[0];
+    assert(F.isVent(cells[at(3, 2)]) && F.isVent(cells[at(5, 2)]) && cells.filter(F.isVent).length === 2, `mix ${mask}`);
+  }
+  assert(F.isVent(g[at(3, 2)]) && g[at(1, 2)].t === 'pipe' && g[at(2, 2)].t === 'pipe' && g[at(1, 2)].paid === 0, 'under the starter line\'s smelter, piped free');
+  g[at(1, 1)] = F.newCell('buyer', E, { ore: 'iron_ore' }); g[at(3, 1)] = F.newCell('smelter', E);
+  const st = F.steamOf(t, 0);
+  assert(st.on.get(at(3, 1)) >= 0 && F.steamAt(st, at(3, 1)) === 1 && F.steamAt(st, at(1, 1)) === 1 && !st.on.has(at(1, 1)), 'the starter line runs at full speed; purchasers need no steam');
+  g[at(1, 1)] = g[at(3, 1)] = null;
+  t.money = 1e15; t.earned = 1e15; while (t.rooms.length < 6) assert(F.buyRoom(t).ok);
+  t.rooms.forEach((cells, r) => {
+    const { w, h } = F.ROOMS[r], vents = cells.map((c, i) => F.isVent(c) ? i : -1).filter(i => i >= 0);
+    assert.strictEqual(vents.length, F.ventsFor(r), F.ROOMS[r].n);
+    for (const i of vents) {
+      const x = i % w, y = (i / w) | 0;
+      if (r > 0) assert(x >= 2 && y >= 2 && x <= w - 3 && y <= h - 3, 'two tiles from the edge'); // the Garage's are set by hand
+      for (const j of vents) if (j !== i) assert(Math.max(Math.abs(j % w - x), Math.abs(((j / w) | 0) - y)) > 1, 'never touching');
+    }
+  });
+  assert.deepStrictEqual([0, 4, 8].map(F.ventsFor), [2, 4, 12], 'one for every 45 tiles, at least two');
+  assert(!F.remove(t, 0, at(3, 2)).ok && !F.place(t, 0, at(3, 2), { t: 'belt', d: E }).ok, 'fixed, like a pillar');
+  const back = F.revive(JSON.parse(JSON.stringify(t)));
+  assert.deepStrictEqual(back.rooms, t.rooms, 'a save keeps them');
+  const off = JSON.parse(JSON.stringify(t)); off.pressures = ['purity'];
+  assert(!F.revive(off).rooms.some(cells => cells.some(F.isVent)), 'a save without the pressure has none');
+  const plain = F.prestige(F.newState(), ['purity'], 0, true).state;
+  assert(!plain.rooms[0].some(F.isVent) && !F.unlocked(plain, 'pipe') && F.unlocked(t, 'pipe'), 'and no vents or pipes without it');
+  assert.strictEqual(F.price(t, 'pipe', null, 2), 4 * F.BUILD.pipe.cost, 'pipes double in price each room on');
+});
+test('steam: pressure flows out from the vent, fading a little a tile, and the machines nearest take first', () => {
+  near(F.steamSpeed(6, 6), 1, 1e-9); near(F.steamSpeed(6, 12), 0.5 + F.VENT.crawl / 2, 1e-9); near(F.steamSpeed(0, 1), F.VENT.crawl, 1e-9); near(F.steamSpeed(0, 0), 1, 1e-9);
+  const s = venty(); ventLine(s, 3);
+  s.rooms[0][at(3, 4)] = { t: 'vent' }; put(s, 1, 4, 'pipe', 0); put(s, 2, 4, 'pipe', 0);
+  let st = F.steamOf(s, 0); const k = st.net[at(3, 4)], n = st.nets[k], g = F.VENT.steam, L = F.VENT.leak;
+  assert(k >= 0 && st.net[at(1, 4)] === k && n.vents === 1 && n.pipes === 2 && n.header === 1);
+  near(n.S, g, 1e-9, 'a lone vent: no header pipes to fade'); near(n.D, F.POWER.run.smelt, 1e-9); assert.strictEqual(n.f, 1);
+  near(st.p[at(2, 4)], g - F.POWER.run.smelt - L, 1e-9, 'the smelter beside the vent takes first');
+  near(st.p[at(1, 4)], g - F.POWER.run.smelt - 2 * L, 1e-9, 'a little less each tile');
+  assert.deepStrictEqual(st.kids.get(at(2, 4)), [at(1, 4)]);
+  const lone = venty(); lone.rooms[0][at(3, 6)] = { t: 'vent' }; put(lone, 3, 5, 'smelter', E); put(lone, 4, 6, 'condenser', 0);
+  const ls = F.steamOf(lone, 0);
+  assert.strictEqual(F.steamAt(ls, at(3, 5)), 1, 'a machine right beside a vent, no pipe, takes from its budget');
+  near(ls.took.get(at(4, 6)), g - F.POWER.run.smelt, 1e-9, 'and leaves the rest of it');
+  const off = venty(); ventLine(off, 3);
+  assert.strictEqual(F.steamAt(F.steamOf(off, 0), at(3, 3)), F.VENT.crawl);
+  F.createSim(s).run(900); F.createSim(off).run(900);
+  near(off.made.iron_ingot / s.made.iron_ingot, F.VENT.crawl, 0.05, 'off a network, a tenth as much:');
+  s.research.traps = true; s.research.superheat = true;
+  near(F.steamOf(s, 0).p[at(1, 4)], g * 1.25 - F.POWER.run.smelt - 2 * L * 0.5, 1e-9, 'Steam traps halve fade, Superheating adds a quarter');
+  assert(!F.place(s, 0, at(3, 4), { t: 'pipe', d: 0 }).ok);
+});
+test('steam: the end of a long line starves, never below the crawl; a purchaser draws none', () => {
+  const s = venty(), cells = s.rooms[0], L = F.VENT.leak, w = F.POWER.run.smelt;
+  cells[at(0, 6)] = { t: 'vent' }; for (let x = 1; x < 7; x++) put(s, x, 6, 'pipe', 0);
+  for (const x of [1, 3, 5]) put(s, x, 5, 'smelter', E);
+  put(s, 2, 5, 'buyer', E, { ore: 'iron_ore' });
+  const keep = F.VENT.steam, with_ = g => { F.VENT.steam = g; try { return F.steamOf(s, 0); } finally { F.VENT.steam = keep; } };
+  let st = with_(5);
+  assert.strictEqual(F.steamAt(st, at(1, 5)), 1); assert.strictEqual(F.steamAt(st, at(3, 5)), 1);
+  near(F.steamAt(st, at(5, 5)), (5 - 2 * w - 5 * L) / w, 1e-9, 'the last gets what is left');
+  assert.strictEqual(F.steamAt(st, at(2, 5)), 1, 'the purchaser draws none and never slows');
+  st = with_(2.5);
+  assert.strictEqual(F.steamAt(st, at(1, 5)), 1); near(F.steamAt(st, at(3, 5)), (2.5 - w - 3 * L) / w, 1e-9);
+  assert.strictEqual(F.steamAt(st, at(5, 5)), F.VENT.crawl, 'nothing reaches it: it crawls');
+  near(st.nets[0].f, st.nets[0].got / st.nets[0].D, 1e-9); assert(!F.steamFull(st));
+});
+test('steam: branches share evenly, from the vent and at every fork', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak;
+  cells[at(3, 6)] = { t: 'vent' }; for (const x of [1, 2, 4, 5]) put(s, x, 6, 'pipe', 0);
+  let st = F.steamOf(s, 0);
+  near(st.p[at(2, 6)], g / 2 - L, 1e-9); near(st.p[at(4, 6)], g / 2 - L, 1e-9); near(st.p[at(1, 6)], g / 2 - 2 * L, 1e-9);
+  const t = venty(); t.rooms[0][at(0, 6)] = { t: 'vent' }; for (const x of [1, 2, 3]) put(t, x, 6, 'pipe', 0); put(t, 2, 5, 'pipe', 0); // a fork at (2, 6)
+  st = F.steamOf(t, 0);
+  near(st.p[at(2, 6)], g - 2 * L, 1e-9); near(st.p[at(3, 6)], (g - 2 * L) / 2 - L, 1e-9); near(st.p[at(2, 5)], (g - 2 * L) / 2 - L, 1e-9);
+});
+test('steam: vents joined by pipes pool into one header, less what its pipes fade', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak;
+  cells[at(1, 6)] = { t: 'vent' }; cells[at(3, 6)] = { t: 'vent' }; put(s, 2, 6, 'pipe', 0); put(s, 4, 6, 'pipe', 0); put(s, 2, 7, 'pipe', 0);
+  const st = F.steamOf(s, 0), n = st.nets[st.net[at(1, 6)]];
+  assert.strictEqual(n.header, 3); near(n.S, 2 * g - L, 1e-9, 'two vents one apart: the two added, less one pipe\'s fade');
+  near(st.p[at(2, 6)], n.S, 1e-9); near(st.p[at(4, 6)], n.S / 2 - L, 1e-9, 'two branches leave the header'); near(st.p[at(2, 7)], n.S / 2 - L, 1e-9);
+});
+test('a machine touching two lines takes from each in proportion to what they carry', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak, w = F.POWER.run.smelt;
+  cells[at(1, 6)] = { t: 'vent' }; put(s, 2, 6, 'pipe', 0); // carries g - L
+  cells[at(5, 6)] = { t: 'vent' }; put(s, 4, 6, 'pipe', 0); put(s, 6, 6, 'pipe', 0); // two branches: g / 2 - L each
+  put(s, 3, 6, 'smelter', E);
+  const st = F.steamOf(s, 0), a = st.net[at(1, 6)], b = st.net[at(5, 6)], A = g - L, B = g / 2 - L;
+  assert.notStrictEqual(a, b);
+  near(st.nets[a].D, w * A / (A + B), 1e-9); near(st.nets[b].D, w * B / (A + B), 1e-9);
+  assert.strictEqual(st.on.get(at(3, 6)), a, 'its main is the one it takes most from'); near(st.got.get(at(3, 6)), w, 1e-9);
+  near(st.p[at(2, 6)], A, 1e-9, 'pressure is what reaches a tile; the machine takes from it after');
+});
+
+test('a condenser takes whatever reaches its tile, and pays a share of what steam earns in machines', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak, w = F.POWER.run.smelt;
+  cells[at(0, 6)] = { t: 'vent' }; for (let x = 1; x < 5; x++) put(s, x, 6, 'pipe', 0);
+  put(s, 1, 5, 'smelter', E); put(s, 5, 6, 'condenser', 0); // 2×1 standing at the line's end
+  let st = F.steamOf(s, 0); const k = st.net[at(0, 6)];
+  assert.strictEqual(st.cond.get(at(5, 6)), k); assert.strictEqual(st.nets[k].conds, 1);
+  near(st.took.get(at(5, 6)), g - w - 4 * L, 1e-9); near(F.condensed(st), g - w - 4 * L, 1e-9);
+  assert.deepStrictEqual(F.footPorts(cells, 0, at(5, 6)).length, 0, 'it takes no goods');
+  put(s, 2, 7, 'condenser', 0); // one mid-line takes all that reaches it: nothing goes on
+  st = F.steamOf(s, 0);
+  near(st.took.get(at(2, 7)), g - w - 2 * L, 1e-9); assert.strictEqual(st.took.get(at(5, 6)), 0); assert.strictEqual(st.p[at(4, 6)], 0);
+  near(F.condenseValue(100, 2, 20), F.VENT.cond * 100 / 20, 1e-9, 'a share of income for each unit of steam in play');
+  assert.strictEqual(F.condenseValue(0, 2, 20), 0); near(F.condenseValue(10, 0, 0), F.VENT.cond * 10, 1e-9);
+  const off = venty(); off.rooms[0][at(3, 4)] = { t: 'vent' }; put(off, 0, 0, 'condenser', 0);
+  assert.strictEqual(F.steamOf(off, 0).cond.get(at(0, 0)), -1, 'on no network, nothing');
+  const run = venty(); ventLine(run, 3); run.rooms[0][at(3, 4)] = { t: 'vent' }; put(run, 4, 4, 'condenser', 0);
+  const sim = F.createSim(run); sim.run(600);
+  assert(sim.condensed > 0 && sim.steamValue > 0, 'it pays once the factory earns');
+  assert(sim.condensed < sim.earned - sim.condensed, `less than the line it sits beside earns: ${sim.condensed} of ${sim.earned}`);
+});
+test('pipefitters cut what machines draw, a Leaky staffer makes pipes fade, and the charter moves vents and fade', () => {
+  const s = venty(), cells = s.rooms[0], g = F.VENT.steam, L = F.VENT.leak;
+  cells[at(3, 4)] = { t: 'vent' }; put(s, 2, 4, 'pipe', 0); put(s, 4, 4, 'smelter', E);
+  const base = F.steamOf(s, 0), k = base.net[at(3, 4)];
+  s.staff.push({ id: 99, name: 'T', rar: 0, perks: [{ k: 'steam', t: 'machine', m: 0.2 }], flaw: { k: 'leak', t: 'pipe', m: -1 }, reach: 2, paid: 0 }); // the 8 tiles round it
+  put(s, 3, 5, 'staff', 0, { sid: 99 });
+  const st = F.steamOf(s, 0, F.bonuses(s), F.computeMods(s));
+  near(st.nets[k].D, base.nets[k].D * 0.8, 1e-9, 'draws a fifth less');
+  near(g - st.nets[k].D - st.p[at(2, 4)], 2 * L, 1e-9, 'fades twice as much');
+  cells[at(1, 4)] = { t: 'vent' }; // a header of two vents and the pipe between
+  s.pressures = ['vents', 'charters']; s.charter = { now: [{ k: 'steam', t: 'vent', m: 0.2 }, { k: 'leak', t: 'pipe', m: -0.5 }], left: 1e9, term: 1e9, len: 3, offer: null, rolls: 0 };
+  const ch = F.steamOf(s, 0).nets[k];
+  near(ch.S, 2 * g * 1.2 - L * 1.5, 1e-9, 'vents give a fifth more, pipes fade half again');
+  assert.strictEqual(F.clauseText({ k: 'steam', t: 'vent', m: 0.2 }), 'Steam from vents: 20% more');
+  assert.strictEqual(F.clauseText({ k: 'leak', t: 'pipe', m: -0.5 }), 'Steam pipes leak 50% more');
+});
+test('the steam achievements: one main, short runs and a full head of steam', () => {
+  const s = venty(), cells = s.rooms[0], mile = id => F.MILESTONES.find(m => m.id === id), done = id => { const [a, b] = mile(id).progress(s); return a >= b; };
+  for (const [x, y] of [[2, 2], [4, 2], [2, 4]]) cells[at(x, y)] = { t: 'vent' };
+  assert(!done('onemain'));
+  put(s, 3, 2, 'pipe', 0); put(s, 2, 3, 'pipe', 0); assert(done('onemain'), 'three vents, one network');
+  for (const [x, y] of [[1, 2], [5, 2], [1, 4], [3, 4], [2, 5], [1, 3]]) put(s, x, y, 'smelter', E);
+  assert(done('shortruns'), 'six machines at full speed on two pipes');
+  for (let k = 0; k < 6; k++) put(s, k, 7, 'smelter', E); // off the network: not at full speed
+  assert(!done('shortruns'));
+  s.puff = F.VENT.hold; assert(done('fullsteam'));
+});
+
 /* ---------- saves ---------- */
 test('save round trip, junk rejected', () => {
   const s = rich(5); dig(s, 0, 0, E); put(s, 1, 0, 'sorter', E); put(s, 2, 0, 'cutter', E); put(s, 3, 0, 'lift', E, { to: 1 });
@@ -1165,7 +1461,7 @@ test('every building has its own look', () => {
   assert.strictEqual(looks.size, Object.keys(F.MACHINES).length);
 });
 test('every skin draws every good, machine and building, and the rest of its look', () => {
-  const A = require('../src/art.js'); require('../src/art-scifi.js'); require('../src/art-fantasy.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-encore.js'); require('../src/art-stardust.js');
+  const A = require('../src/art.js'); require('../src/art-agrarian.js'); require('../src/art-forestry.js'); require('../src/art-reef.js'); require('../src/art-stardust.js');
   const base = '.omldwkysbrg', hex = c => /^#[0-9a-f]{6}$/i.test(c), grid = (rows, w, h, what) => {
     assert.strictEqual(rows.length, h, what); rows.forEach(r => assert.strictEqual(r.length, w, `${what}: "${r}"`));
   };
@@ -1188,7 +1484,7 @@ test('every skin draws every good, machine and building, and the rest of its loo
       assert(hex(col), `${sk.id}: ${id}'s colour must be #rrggbb`);
     }
     const looks = new Set();
-    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab']) {
+    for (const k of [...Object.keys(F.MACHINES), 'lab', 'center', 'bigsell', 'biglab', 'heatcore', 'condenser', ...F.BOOST_KINDS]) {
       const look = S.looks[k];
       assert(look && hex(look[0]) && hex(look[1]) && typeof look[2] === 'function', `${sk.id}: ${k} has a look`);
       if (F.MACHINES[k]) looks.add(look.slice(0, 2).join() + look[2].toString());
@@ -1324,7 +1620,7 @@ test('big buildings cover their footprint and turn about their top-left tile', (
   assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 2).map(xy), [[2, 2], [2, 3]]);
   assert.deepStrictEqual(F.footTiles(0, at(2, 2), 'motorshop', 1).map(xy), [[2, 2], [3, 2]]);
   assert.strictEqual(F.footTiles(0, at(6, 0), 'motorshop', 1), null, 'runs off the floor');
-  for (const t of Object.keys(F.FOOT)) assert(!(F.MACHINES[t] || {}).by, t + ': big buildings have no byproduct port');
+  for (const t of Object.keys(F.FOOT)) assert(!(F.MACHINES[t] || {}).by || F.PORTS[t].by, t + ': big buildings have no byproduct port, but a Megaworks one has a port of its own');
 });
 test('a big building takes its whole footprint, and goes as one from any part', () => {
   const s = rich(), m = s.money;
@@ -3398,7 +3694,7 @@ test('a rebooter walks out to the nearest trip in its fixer\'s reach and reboots
 });
 /* ---------- wear ---------- */
 const WORN = F.LEVELS.findIndex(L => L.mech === 'wear') + 1; // the first level with wear
-test('machines wear while they run, to a quarter slower in about five minutes; idle ones don\'t', () => {
+test('machines wear while they run, to 30% slower in about five minutes; idle ones don\'t', () => {
   const s = rich(); s.prestige = WORN; s.pressures = null; s.research.modes = true;
   put(s, 1, 1, 'smelter', E); put(s, 1, 3, 'crucible', E); put(s, 1, 5, 'smelter', E); assert(F.setOp(s, 0, at(1, 3), 'over').ok);
   const sim = F.createSim(s), feed = () => { for (const [y, ore] of [[1, 'iron_ore'], [3, 'copper_ore']]) { cell(s, 1, y).inv = { [ore]: [40, 40] }; cell(s, 1, y).out = []; cell(s, 1, y).by = []; } };
@@ -3431,7 +3727,7 @@ test('a maintenance depot is there from the start and burns any Shape good; good
   // One tier short holds a machine at three times the wear, two short at nine times; a tier over, at a third.
   near(F.wearHold('grinder', 1), 0.15, 1e-9); near(F.wearHold('rocketyard', 1), 0.45, 1e-9); near(F.wearHold('rocketyard', 3), 0.05, 1e-9);
   near(F.wearHold('smelter', 2), 0.05 / 3, 1e-9); assert.strictEqual(F.wearHold('smelter', 0), 1, 'no depot: fully worn in time');
-  assert.strictEqual(F.reachOf(s, 'depot'), 2); s.research.crews = true; assert.strictEqual(F.reachOf(s, 'depot'), 3, 'Field crews reach 12 tiles');
+  assert.strictEqual(F.reachOf(s, 'depot'), 3, '12 tiles'); s.research.crews = true; assert.strictEqual(F.reachOf(s, 'depot'), 4, 'Field crews reach 24 tiles');
   assert(F.layoutSig(cell(s, 1, 1)) === F.layoutSig(Object.assign({}, cell(s, 1, 1), { wr: 0.7 })), 'wear is not a floor edit');
   assert(F.layoutSig(d) === F.layoutSig(Object.assign({}, d, { fq: ['beam'], fi: 'foil' })), 'nor is fuel');
   d.fx = 2; d.fq = ['beam', 'lens']; d.fi = 'foil';
@@ -3462,13 +3758,13 @@ function ride(level, n, extra = () => {}) {
   for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0, 1).q.length) cell(s, 0, 0, 1).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
   return { s, seller: cell(s, n + 1, 0, 1), best: s.best };
 }
-test('goods lose a point of purity for every 3 belt tiles they ride, the same every time', () => {
+test('goods lose a point of purity for every 2 belt tiles they ride, the same every time', () => {
   const r = ride(RUSTY, 6);
-  near(r.seller.rl, 2, 1e-6, 'six tiles: two points'); assert.strictEqual(r.best, 58);
-  assert.strictEqual(ride(RUSTY, 2).best, 60, 'two tiles: none yet');
-  assert.strictEqual(ride(RUSTY, 6, s => { s.research.coating = true; }).best, 59, 'Coated belts: a point every 6 tiles');
+  near(r.seller.rl, 3, 1e-6, 'six tiles: three points'); assert.strictEqual(r.best, 57);
+  assert.strictEqual(ride(RUSTY, 1).best, 60, 'one tile: none yet');
+  assert.strictEqual(ride(RUSTY, 4, s => { s.research.coating = true; }).best, 59, 'Coated belts: a point every 4 tiles');
   assert.strictEqual(ride(RUSTY - 1, 6).best, 60, 'no rust below its level');
-  assert(ride(RUSTY, 2).s.runs.fresh > 0 && !ride(RUSTY, 6).s.runs.fresh, 'goods that lost nothing count for Spotless');
+  assert(ride(RUSTY, 1).s.runs.fresh > 0 && !ride(RUSTY, 6).s.runs.fresh, 'goods that lost nothing count for Spotless');
 });
 test('rust counts belts, splitters, sorters, bridges and lifts (not a lift\'s exit), and its count is saved', () => {
   const s = rich(2); s.prestige = RUSTY; s.pressures = null; delete s.research.coating; delete s.research.sealed;
@@ -3476,7 +3772,7 @@ test('rust counts belts, splitters, sorters, bridges and lifts (not a lift\'s ex
   put(s, 6, 5, 'seller', Wd, {}, 1); s.rooms[1][at(6, 5, 1)].ins = [3];
   const sim = F.createSim(s);
   for (let k = 0; k < 400; k++) { if (!cell(s, 0, 0).q.length) cell(s, 0, 0).q = [{ i: 'iron_ingot', pu: 60, p: 0, f: Wd, m: -1 }]; sim.step(); }
-  near(s.rooms[1][at(6, 5, 1)].rl, 1, 1e-9, 'bridge, belt and lift are three tiles: a point; the exit counts for nothing');
+  near(s.rooms[1][at(6, 5, 1)].rl, 1, 1e-9, 'bridge, belt and lift are three tiles: a point, the third tile toward the next; the exit counts for nothing');
   cell(s, 0, 0).q = [{ i: 'plate', pu: 50, p: 0.2, f: Wd, m: 0, w: 2, l: 4 }];
   const back = F.revive(JSON.parse(JSON.stringify(s)));
   assert.deepStrictEqual([back.rooms[0][at(0, 0)].q[0].w, back.rooms[0][at(0, 0)].q[0].l], [2, 4]);
@@ -3491,7 +3787,7 @@ test('the Ledger\'s conditions: purity sold, what rust costs at the sellers, the
   const p = F.project(s);
   assert(p.pu > 40, 'the purity of what was sold: ' + p.pu);
   assert(p.rustLoss > 0, 'rust on the way cost money');
-  assert(p.cond.rust === 2 && p.cond.out.generator === 1 && p.cond.machines === 0, 'eight belt tiles: two points');
+  assert(p.cond.rust === 4 && p.cond.out.generator === 1 && p.cond.machines === 0, 'eight belt tiles: four points');
   const t = rich(); t.prestige = F.LEVELS.length; t.pressures = null; put(t, 1, 1, 'smelter', E);
   const sim = F.createSim(t);
   for (let k = 0; k < 50; k++) { t.pw.use = 2 * F.supplied(t); cell(t, 1, 1).inv = { iron_ore: [40, 40] }; sim.step(); }
@@ -3678,11 +3974,11 @@ test('Mechanics lessen what wear costs, Heavy-handed staff add to it, and the st
   const c = F.conditions(s); near(c.keep, (keep(1, 1) + keep(5, 7)) / 2, 1e-9, 'the Ledger counts staff');
 });
 test('Greasers and Line bosses slow rust on belts; Careless staff speed it up', () => {
-  assert.strictEqual(ride(RUSTY, 6).best, 58);
-  assert.strictEqual(ride(RUSTY, 6, s => crew(s, 1, 1, 0, [{ k: 'rust', t: 'belt', m: 1 }], null, 1)).best, 59, 'one tile free: five tiles, a point');
+  assert.strictEqual(ride(RUSTY, 6).best, 57);
+  assert.strictEqual(ride(RUSTY, 6, s => crew(s, 1, 1, 0, [{ k: 'rust', t: 'belt', m: 1 }], null, 1)).best, 58, 'one tile free: five tiles, two points');
   assert.strictEqual(ride(RUSTY, 6, s => crew(s, 8, 2, 3, [{ k: 'rust', t: 'room', m: 0.5 }], null, 1)).best, 59, 'half rate all room: three tiles, a point');
-  assert.strictEqual(ride(RUSTY, 5).best, 59);
-  assert.strictEqual(ride(RUSTY, 5, s => { for (const x of [1, 2]) crew(s, x, 1, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'rust', t: 'belt', m: -1 }, 1); }).best, 58, 'two tiles count double');
+  assert.strictEqual(ride(RUSTY, 5).best, 58);
+  assert.strictEqual(ride(RUSTY, 5, s => { for (const x of [1, 2]) crew(s, x, 1, 0, [{ k: 'rp', t: 'lab', m: 0.1 }], { k: 'rust', t: 'belt', m: -1 }, 1); }).best, 57, 'two tiles count double: seven tiles, three points');
 });
 test('an Air warden clears more smog in their room and a Grid boss gives more mains; the strongest counts', () => {
   const s = rich(2); s.prestige = TOP; s.pressures = null; const air = F.clearing(s), kw = F.mains(s);
@@ -3829,21 +4125,21 @@ test('tokens: capitals, plurals, articles and names, in each skin', () => {
   assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}'), 'A splitter and belts');
   assert.strictEqual(FW.tr('{purchaser/a}, {Machine/s}, {item:lens/sl}'), 'a purchaser, Machines, lenses');
   assert.strictEqual(FW.tr('{nonsense} stays'), '{nonsense} stays', 'an unknown token is left for the tests to catch');
-  inSkin('scifi', () => assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}, {item:computer/s}'), 'A junction and rails, Cortices'));
-  inSkin('fantasy', () => assert.strictEqual(FW.tr('{purchaser/a} and {build:lab/sl}'), 'a trader’s cart and scriptoria'));
+  inSkin('reef', () => assert.strictEqual(FW.tr('{Build:split/la} and {belt/s}, {item:computer/s}'), 'A tee and flumes, Gene banks'));
+  inSkin('agrarian', () => assert.strictEqual(FW.tr('{purchaser/a} and {build:lab/sl}'), 'a produce crate and tasting tables'));
   // Names the engine shows read from the dictionary at the moment they are shown.
-  inSkin('fantasy', () => {
-    assert.strictEqual(F.ITEMS.rocket.n, 'Galleon'); assert.strictEqual(F.MACHINES.smelter.n, 'Forge'); assert.strictEqual(F.BUILD.smelter.n, 'Forge');
-    assert.strictEqual(F.ROOMS[3].n, 'Dragon’s lair'); assert.strictEqual(F.LEVELS[0].n, 'Potency'); assert.strictEqual(F.RARITY[4].n, 'Archmage');
-    assert.strictEqual(F.GROUPS[2][1], 'Brew'); assert.strictEqual(F.OPS.over.n, 'Frenzy');
+  inSkin('agrarian', () => {
+    assert.strictEqual(F.ITEMS.rocket.n, 'Harvest feast'); assert.strictEqual(F.MACHINES.smelter.n, 'Grist mill'); assert.strictEqual(F.BUILD.smelter.n, 'Grist mill');
+    assert.strictEqual(F.ROOMS[3].n, 'Walled garden'); assert.strictEqual(F.LEVELS[0].n, 'Freshness'); assert.strictEqual(F.RARITY[4].n, 'Squire');
+    assert.strictEqual(F.GROUPS[2][1], 'Mix'); assert.strictEqual(F.OPS.over.n, 'Rush');
   });
   assert.strictEqual(F.ITEMS.rocket.n, 'Rocket', 'and back');
 });
 test('refusals come in the skin in use, money and all', () => {
   const s = F.newState(); s.money = 0;
   assert.strictEqual(F.buyRoom(s).err, 'Need $' + F.ROOMS[1].cost);
-  inSkin('scifi', () => assert.strictEqual(F.buyRoom(s).err, `Need ${F.ROOMS[1].cost} cr`));
-  inSkin('fantasy', () => assert.strictEqual(F.reroll(F.newState()).err, 'Needs Town criers', 'research named in the fantasy skin'));
+  inSkin('agrarian', () => assert.strictEqual(F.buyRoom(s).err, `Need £${F.ROOMS[1].cost}`));
+  inSkin('reef', () => assert.strictEqual(F.reroll(F.newState()).err, 'Needs Recruitment', 'research named in the reef skin'));
 });
 test('an educational skin has a true one-line fact for every good, and notes only where the game bends the truth', () => {
   for (const sk of FW.SKINS) {
@@ -3863,17 +4159,17 @@ test('the skin is kept in the save, carries across prestige, and changes nothing
   const s = rich(5);
   assert.strictEqual(s.skin, 'industrial', 'a new factory starts industrial');
   assert(!F.skinsOpen(s), 'skins are closed before the first prestige');
-  s.skin = 'fantasy';
+  s.skin = 'reef';
   const back = F.revive(JSON.parse(JSON.stringify(s)));
-  assert.strictEqual(back.skin, 'fantasy');
+  assert.strictEqual(back.skin, 'reef');
   const plain = JSON.parse(JSON.stringify(s)); delete plain.skin;
   assert.strictEqual(F.revive(plain).skin, 'industrial', 'a save from before skins is industrial');
   assert.strictEqual(F.revive(Object.assign(JSON.parse(JSON.stringify(s)), { skin: 'steampunk' })).skin, 'industrial', 'an unknown skin falls back');
   // The same save in two skins is the same factory: only the field that names the skin differs.
-  const a = F.revive(JSON.parse(JSON.stringify(s))), b = inSkin('scifi', () => F.revive(JSON.parse(JSON.stringify(s))));
+  const a = F.revive(JSON.parse(JSON.stringify(s))), b = inSkin('stardust', () => F.revive(JSON.parse(JSON.stringify(s))));
   assert.deepStrictEqual(a, b, 'loading in another skin changes nothing');
   const next = F.prestige(s, [], 0, true).state;
-  assert.strictEqual(next.skin, 'fantasy', 'the look carries over a fresh start');
+  assert.strictEqual(next.skin, 'reef', 'the look carries over a fresh start');
   assert(F.skinsOpen(next), 'and every skin opens with the first prestige');
   assert(F.skinsOpen(Object.assign(F.newState(), { prestige: 1, pressures: null })), 'a factory at prestige 1 has skins');
 });
@@ -3882,8 +4178,8 @@ test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or
   const s = F.newState();
   assert(!s.chosen, 'a new factory has not picked yet');
   assert(['agrarian', 'industrial', 'forestry', 'reef'].every(id => F.skinOpen(s, id)), 'every first skin is on offer');
-  assert(!F.skinOpen(s, 'scifi') && !F.skinOpen(s, 'fantasy'), 'the others are not');
-  assert.strictEqual(F.chooseSkin(s, 'fantasy').err, 'That look opens at prestige 1');
+  assert(FW.SKINS.every(k => k.first), 'every look in play is a first look: the others are archived');
+  notFirst(() => { assert(!F.skinOpen(s, 'stardust'), 'a look that isn\'t a first look is not on offer'); assert.strictEqual(F.chooseSkin(s, 'stardust').err, 'That look opens at prestige 1'); });
   assert.strictEqual(F.chooseSkin(s, 'steampunk').err, 'No such look');
   assert(F.chooseSkin(s, 'agrarian').ok && s.skin === 'agrarian' && !s.chosen, 'trying one on does not settle it');
   assert(F.chooseSkin(s, 'industrial').ok, 'so the other can still be tried');
@@ -3899,7 +4195,7 @@ test('a new factory picks Foundry Floor, Harvest Home, Greenwood, Living Reef or
   const next = F.prestige(s, [], 0, true).state;
   assert(next.chosen && next.skin === 'agrarian', 'a fresh start keeps the pick and does not ask again');
   next.money = 1e9;
-  assert(['scifi', 'fantasy', 'industrial'].every(id => F.chooseSkin(next, id).ok), 'and every skin opens with it');
+  assert(notFirst(() => ['stardust', 'reef', 'industrial'].every(id => F.chooseSkin(next, id).ok)), 'and every skin opens with it');
   assert(F.setLevel(s, 2, true).state.chosen, 'nor does a fresh factory from the dev tools');
 });
 test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and owned for good; Foundry Floor is always free', () => {
@@ -3909,7 +4205,7 @@ test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and own
   assert.strictEqual(F.chooseSkin(s, 'forestry').err, 'Buying a look costs ' + FW.cash(5e4), 'refused without the money');
   assert(s.skin === 'agrarian' && s.money === 120 && !s.legacy.skinWarned, 'and nothing changes');
   s.money = 1e9;
-  assert.strictEqual(F.chooseSkin(s, 'scifi').err, 'That look opens at prestige 1', 'at prestige 0 only the first looks');
+  notFirst(() => assert.strictEqual(F.chooseSkin(s, 'stardust').err, 'That look opens at prestige 1', 'at prestige 0 only the first looks'));
   const paid = [];
   for (const id of ['forestry', 'reef', 'industrial', 'forestry', 'agrarian', 'stardust']) {
     const before = s.money; assert(F.chooseSkin(s, id).ok && s.skin === id); paid.push(before - s.money);
@@ -3930,18 +4226,18 @@ test('a look is bought once ($50K, then ×10 a time up to $50M, per run) and own
   { const m = next.money; assert(F.chooseSkin(next, 'reef').ok && next.money === m, 'owned looks stay owned after a fresh start'); }
   next.money = 1e9;
   assert(FW.SKINS.every(k => F.skinOpen(next, k.id)), 'at prestige 1 every look can be bought');
-  assert(F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4 && F.chooseSkin(next, 'industrial').ok && F.chooseSkin(next, 'scifi').ok && next.money === 1e9 - 5e4);
+  assert(FW.SKINS.every(k => F.chooseSkin(next, k.id).ok) && next.money === 1e9, 'every look is owned by now: switching costs nothing');
 });
 test('staff keep industrial names and titles in the save, whatever the skin, and show the skin\'s', () => {
   const s = rich(); s.prestige = 3; s.pressures = null;
-  const made = inSkin('scifi', () => Array.from({ length: 40 }, (_, k) => F.makeStaff(s, k % 5, seeded(k + 1))));
+  const made = inSkin('reef', () => Array.from({ length: 40 }, (_, k) => F.makeStaff(s, k % 5, seeded(k + 1))));
   for (const a of made) {
     assert(FW.DICT.names[0].includes(a.name), `${a.name} is an industrial name`);
     assert.strictEqual(a.title, FW.canon('perk', a.perks[0].k + ':' + a.perks[0].t), 'the title kept is industrial');
   }
   const a = made[0], k = FW.DICT.names[0].indexOf(a.name);
-  inSkin('fantasy', () => {
-    assert.strictEqual(FW.staffName(a.name), FW.DICT.names[2][k], 'shown by the same place in the fantasy list');
+  inSkin('forestry', () => {
+    assert.strictEqual(FW.staffName(a.name), FW.DICT.names[2][k], 'shown by the same place in the forestry list');
     assert.strictEqual(F.staffTitle(a), FW.DICT.perk[a.perks[0].k + ':' + a.perks[0].t][2].split('|')[0]);
   });
   assert.strictEqual(FW.staffName('Somebody'), 'Somebody', 'a name no list has shows as it is');
@@ -3972,7 +4268,7 @@ test('a strong player still has away upgrades left at the Mill', () => {
   assert(mill.events.some(e => e.id === 'Mill'));
   for (const u of F.AWAY) assert(mill.s.away[u.id] < u.max, u.n + ' is not maxed at the Mill');
 });
-test('a strong player takes about a month to get everything, each room longer than the last', () => {
+test('a strong player takes about a month and a half to get everything, each room longer than the last', () => {
   const { pace } = require('../tools/pacing.js');
   const r = pace(), at = id => { const e = r.events.find(x => x.id === id); return e ? e.t : Infinity; }, DAY = 86400;
   const rooms = F.ROOMS.slice(1, F.BUYABLE).map(def => at(def.n));
@@ -3980,13 +4276,14 @@ test('a strong player takes about a month to get everything, each room longer th
   assert(rooms[0] < 3600, 'the Annex comes within the first hour');
   for (let k = 2; k < rooms.length; k++) assert(rooms[k] - rooms[k - 1] > rooms[k - 1] - rooms[k - 2], `waiting for the ${F.ROOMS[k + 1].n} should take longer than for the ${F.ROOMS[k].n}`);
   assert(at('rocketry') > 14 * DAY, 'rockets are a late-game good');
-  assert(at('all') > 24 * DAY && at('all') < 40 * DAY, 'everything in about a month, not ' + (at('all') / DAY).toFixed(1) + ' days');
+  // The Megaworks come after the last room and add a few days; the model doesn't count what heat cores and the 3×3s give back.
+  assert(at('all') > 24 * DAY && at('all') < 45 * DAY, 'everything in about a month and a half, not ' + (at('all') / DAY).toFixed(1) + ' days');
 });
 test('each pressure\'s demo line runs and earns, alone and with every pressure on', () => {
   const ALL = F.LEVELS.map(L => L.mech);
   for (const m of ALL.filter(k => F.DEMOS[k])) for (const on of [[m], ALL]) {
     const s = unheld(F.newState()); s.pressures = on; s.legacy.demos = Object.fromEntries(ALL.filter(k => k !== m).map(k => [k, 1])); // only this one is new
-    const placed = F.demo(s);
+    const placed = F.demo(s); F.ventStart(s); // as a fresh run does: with vents on, the first vent and its pipes, under the starter line
     assert.deepStrictEqual(Object.keys(placed), [m]);
     for (let x = 1; x <= 5; x++) s.rooms[0][at(x, 1)] = null; // without the starter line, every sale is the demo's
     const sim = F.createSim(s); sim.run(300);
@@ -4224,7 +4521,7 @@ test('a look achievement for each look: own the Foundry while using it; nothing 
   const news = F.discover(s).map(n => n.id);
   assert(news.includes('look_agrarian') && !news.includes('look_industrial'));
   assert.deepStrictEqual(mileOf('look_agrarian').gives, {});
-  s.prestige = 1; assert(F.mileShown(s, mileOf('look_encore')), 'every look from prestige 1');
+  s.prestige = 1; assert(F.mileShown(s, mileOf('look_stardust')), 'every look from prestige 1');
 });
 test('Red Lining: 95-100% of the power supplied for 10 minutes running, reset by a trip or a drop; it adds 10% to the mains', () => {
   const s = rich(3); s.prestige = POWERED; s.pressures = null; put(s, 1, 1, 'smelter', E);
@@ -4258,7 +4555,7 @@ test('Hangar finishes stamp the outgoing pressure count and look regardless of t
   assert.deepStrictEqual(F.prestigePins(again), [[0, 'forestry'], [3, 'reef']]);
   again.skin = 'stardust'; hangar(again);
   const fewer = F.prestige(again, []).state;
-  fewer.skin = 'fantasy';
+  fewer.skin = 'agrarian';
   const abandoned = F.prestige(fewer, ['power']).state;
   assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(abandoned)))), [[0, 'forestry'], [3, 'stardust']]);
   assert.strictEqual(abandoned.legacy.runs[1].skin, 'reef', 'earlier run history keeps its original look');
@@ -4267,7 +4564,7 @@ test('old counted runs use the loaded look once, and an old abandoned run awards
   const s = F.newState(); s.skin = 'forestry';
   const oldRun = {level: 2, earned: 12, rp: 0, born: 0, end: 4, share: 0.1};
   s.legacy.runs = [oldRun, {...oldRun, level: 4, counted: false}];
-  const back = F.revive(s); back.skin = 'encore';
+  const back = F.revive(s); back.skin = 'agrarian';
   assert.deepStrictEqual(F.prestigePins(F.revive(JSON.parse(JSON.stringify(back)))), [[2, 'forestry']]);
 });
 
@@ -4299,11 +4596,11 @@ test('every Chinese line keeps its holes and tokens fill in', () => {
   }
 });
 test('Chinese shows Foundry Floor or Harvest Home, any other look as the first, and puts the chosen one back', () => {
-  FW.use('fantasy');
+  FW.use('reef');
   assert.strictEqual(FW.setLang('zh'), 'zh');
   assert.strictEqual(FW.skin(), 'industrial');
-  FW.use('scifi'); assert.strictEqual(FW.skin(), 'industrial'); // a look Chinese doesn't name shows as the first
-  assert(!FW.speaks('scifi') && FW.speaks('agrarian'));
+  FW.use('reef'); assert.strictEqual(FW.skin(), 'industrial'); // a look Chinese doesn't name shows as the first
+  assert(!FW.speaks('reef') && FW.speaks('agrarian'));
   FW.use('agrarian'); assert.strictEqual(FW.skin(), 'agrarian');
   assert.strictEqual(F.ITEMS.iron_ore.n, '小麦');
   assert.strictEqual(FW.tr('{Belt/s} only'), '只有车道');
@@ -4319,8 +4616,8 @@ test('Chinese shows Foundry Floor or Harvest Home, any other look as the first, 
   assert.strictEqual(FW.tr('Undo (3 of 15)'), '撤销（3/15）'); // a pattern, its holes filled
   assert.strictEqual(FW.tr('Clear goods\nNothing to clear'), '清空货物\n没有可清空的东西'); // line by line
   assert.strictEqual(FW.tr('Not a phrase anyone wrote'), 'Not a phrase anyone wrote'); // unlisted text stays English
-  assert.strictEqual(FW.setLang('en'), 'en'); FW.use('scifi');
-  assert.strictEqual(FW.skin(), 'scifi');
+  assert.strictEqual(FW.setLang('en'), 'en'); FW.use('reef');
+  assert.strictEqual(FW.skin(), 'reef');
   assert.strictEqual(FW.tr('{Belt/s} only'), FW.upperFirst(FW.plural('term', 'belt')) + ' only');
   FW.use('industrial');
 });

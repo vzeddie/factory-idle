@@ -1,0 +1,8 @@
+[{"name":"P0 none","opts":{"prestige":0}},
+ {"name":"P1 none","opts":{"prestige":1,"pressures":[]}},
+ {"name":"purity","opts":{"prestige":1,"pressures":["purity"]}},
+ {"name":"pollution","opts":{"prestige":1,"pressures":["pollution"]}},
+ {"name":"power","opts":{"prestige":1,"pressures":["power"]}},
+ {"name":"wear","opts":{"prestige":1,"pressures":["wear"]}},
+ {"name":"rust","opts":{"prestige":1,"pressures":["rust"]}},
+ {"name":"charters","opts":{"prestige":1,"pressures":["charters"]}}]

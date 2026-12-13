@@ -10,7 +10,7 @@
    node tools/pacing.js --prestige 1 --pressures power,rust
                                      a run at that level with exactly those pressures on, instead of the level's own
    node tools/pacing.js --every      each pressure alone at prestige 1 (its difficulty stars), then every mix at prestige 5,
-                                     by income on day 20 against no pressures; takes a few minutes
+                                     by money earned in 20 days against no pressures; takes a few minutes
 
    The player plays at 2x while it is free (until the Foundry) and at 1x after; it never spends warp.
 
@@ -54,7 +54,7 @@ const PLAYER = {
 
 /* The building that makes each good. Blast furnaces and recyclers are second ways to make iron ingots. */
 const MAKER = {};
-for (const [k, m] of Object.entries(MACHINES)) if (m.out && k !== 'blast' && k !== 'recycler') MAKER[m.out] = k;
+for (const [k, m] of Object.entries(MACHINES)) if (m.out && !m.outs && k !== 'blast' && k !== 'recycler') MAKER[m.out] = k;
 const ORES = Object.keys(BUY_COST), KINDS = Object.keys(MACHINES), WASTE = ['slag', 'scrap'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const add = (o, k, n) => { o[k] = (o[k] || 0) + n; };
@@ -201,7 +201,7 @@ function pace(opts = {}) {
   }
   /* ---- wear: worn machines, or depots and the floor and goods they take ---- */
   // Without depots every machine runs worn, so each line needs more of them. Or the player keeps every line in
-  // repair, at a depot and its share of a line of Shape goods for every 8 tiles (12 with Field crews), each fed the
+  // repair, at a depot and its share of a line of Shape goods for every 12 tiles (24 with Field crews), each fed the
   // tier its machines' class wants, so they settle at about 5% worn. Whichever leaves more output; `wf` is the share
   // of full output left.
   const DEPOT_FLOOR = 2;
@@ -215,13 +215,27 @@ function pace(opts = {}) {
       out += tiles[G] * p.l.floor / (p.l.floor + mfl * (1 / keep - 1)); all += tiles[G];
     }
     const held = 1 - (1 - keep) * F.WEAR.fix / F.WEAR.rise; // speed kept at the 5% a matched good holds them to
-    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? held / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 12 : 8)) : 0;
+    const worn = all ? out / all : keep, kept = F.unlocked(s, 'depot') ? held / (1 + DEPOT_FLOOR / (F.feature(s, 'crews') ? 24 : 12)) : 0;
     return kept > worn ? { wf: kept, kept: true } : { wf: worn, kept: false };
+  }
+  /* ---- vents: steam from every room's vents, less what the pipes leak, against what the lines draw ---- */
+  // The player pipes every line, PIPE_SHARE of a tile of pipe for every tile of it (a run between two rows of
+  // machines), so each pipe tile leaks; the floor then runs at the speed its steam allows (F.steamSpeed), as one
+  // network: the model can't see where the vents fell, so it plays as if they were joined for free. dV is more vents.
+  const venty = () => F.mech(s, 'vents'), PIPE_SHARE = 0.2;
+  function steam(dK = 0, dV = 0) {
+    if (!venty()) return { pf: 1, vf: 1 };
+    const list = prod();
+    let D = dK, used = 0, vents = dV;
+    for (const G in tiles) if (list[G] && tiles[G]) { D += tiles[G] * list[G].kwt; used += tiles[G]; }
+    for (let r = 0; r < s.rooms.length; r++) if (s.rooms[r].length) vents += F.ventsFor(r);
+    const S = Math.max(0, vents * F.VENT.steam * (1 + B.steam) - used * PIPE_SHARE * F.VENT.leak * Math.max(0, 1 - B.leak));
+    return { pf: 1 / (1 + PIPE_SHARE), vf: F.steamSpeed(S, Math.max(0, D)) };
   }
   /* The factory's utilities: power and wear, then smog and the levy. `f` is the share of full output left after them
      all. dS and dC are more smog and more air, to judge a purchase; `scrub` holds the scrubber choice fixed. */
-  function air(dK = 0, dM = 0, dS = 0, dC = 0, scrub) {
-    const g = grid(dK, dM), w = wear(), e = g.pf * g.volt * w.wf;
+  function air(dK = 0, dM = 0, dS = 0, dC = 0, scrub, dV = 0) {
+    const g = grid(dK, dM), w = wear(), v = steam(dK, dV), e = g.pf * g.volt * w.wf * v.pf * v.vf;
     if (!smoggy()) return { f: e, L: 0, smog: 0, clear: 1, scrub: false, g, w };
     const list = prod(), clear = F.clearing(s, B) + dC, gross = income();
     const at = sc => {
@@ -235,8 +249,8 @@ function pace(opts = {}) {
   }
   /* What a purchase earns after the levy and power: g more gross income a second, dS more smog, dC more air, dK more
      kW drawn, dM more mains, given the utilities `a` and gross income `inc` as they are. */
-  function afterLevy(a, inc, g, dS = 0, dC = 0, dK = 0, dM = 0) {
-    const b = air(dK, dM, dS, dC, a.scrub);
+  function afterLevy(a, inc, g, dS = 0, dC = 0, dK = 0, dM = 0, dV = 0) {
+    const b = air(dK, dM, dS, dC, a.scrub, dV);
     return (inc + g) * b.f * (1 - b.L) - inc * a.f * (1 - a.L);
   }
 
@@ -293,7 +307,11 @@ function pace(opts = {}) {
     }
     return have;
   }
-  const modelResearch = t => F.roomCount(s) > HANGAR || !t.machines.some(F.isCache);
+  // Caches are for a full floor: the model leaves them until after the Hangar. The Megaworks (the heat core and the
+  // fixed-port 3×3s) are the endgame: it leaves them until every room is bought.
+  const mega = t => t.machines.some(k => F.fixedPorts(k) || k === 'heatcore') || t.feature === 'heat2';
+  // The Megaworks, condensers and boosters wait for the last room: the model doesn't build them, so its times stay an upper bound.
+  const modelResearch = t => mega(t) || t.machines.includes('condenser') || t.machines.some(F.isBooster) ? F.roomCount(s) >= F.BUYABLE : F.roomCount(s) > HANGAR || !t.machines.some(F.isCache);
   const pendingResearch = () => RESEARCH.filter(t =>
     modelResearch(t) &&
     F.live(s, t) && (t.room === undefined || F.roomCount(s) > t.room) && !s.research[t.id] && F.reqs(s, t).every(q => s.research[q]));
@@ -322,7 +340,8 @@ function pace(opts = {}) {
       add(s.scrubbed, k, Math.max(0, r.smog) * cut / (1 - cut) * dt);
     }
     if (F.mech(s, 'rust') && rideLoss() < 1) { let n = 0; for (const x in r.sold) n += r.sold[x]; add(s.runs, 'fresh', n * (1 - rideLoss()) * dt); } // goods that lost nothing
-    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 12 : 8) / F.BURNERS.depot.every * dt); // a depot per 8 tiles, a good each 10 s
+    if (r.kept) add(s.runs, 'depot', Object.values(tiles).reduce((a, b) => a + b, 0) / (F.feature(s, 'crews') ? 24 : 12) / F.BURNERS.depot.every * dt); // a depot per 12 tiles, a good each 10 s
+    else if (F.mech(s, 'wear') && !s.mile.crewchief) add(s.runs, 'depot', P.trickle * dt); // or a few, fed for Crew chief
     if (F.unlocked(s, 'crusher')) add(s.runs, 'crusher', 0.5 * (r.made.slag || 0) * dt);
     if (F.unlocked(s, 'recycler')) add(s.runs, 'recycler', 0.5 * (r.made.scrap || 0) * dt);
     if (F.unlocked(s, 'washer')) { let ore = 0; for (const x of ORES) ore += r.made[x] || 0; add(s.runs, 'washer', 0.05 * ore * dt); }
@@ -351,9 +370,9 @@ function pace(opts = {}) {
       if (s.mile.estate && r < F.BUYABLE) cells.forEach((c, i) => { if (!c) cells[i] = { t: 'belt' }; });
       for (const ore of ORES) for (let k = Math.round(Math.ceil(bought[ore] - 1e-9) * share); k > 0; k--) cells.push({ t: 'buyer', g: grade[ore] });
       for (let k = Math.round(machines * share); k > 0; k--) cells.push(Object.assign({ t: kinds[k % kinds.length] || 'smelter', u: 0.97 }, F.mech(s, 'rust') ? { rl: rideLoss() } : {}));
-      if (r + 1 < s.rooms.length) cells.push({ t: 'lift', to: r + 1 }); // a lift to the next room (Thinking with portals, Full chain): cheap, so free here
+      if (r + 1 < F.roomCount(s)) cells.push({ t: 'lift', to: r + 1 }); // a lift to the next room (Thinking with portals, Full chain): cheap, so free here
       if (r === 0 && F.unlocked(s, 'solar')) for (let k = 0; k < 40; k++) cells.push({ t: 'solar' }); // panels are cheap: a strong player has a field of them
-      if (r === 0 && F.mech(s, 'wear') && wear().kept) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work
+      if (r === 0 && F.mech(s, 'wear') && (wear().kept || !s.mile.overhaul)) for (let k = 0; k < 10; k++) cells.push({ t: 'depot', burn: 1 }); // depots at work, or ten for a while for Overhaul
       return cells;
     });
     s.staff = [...Array(legends)].map((_, k) => ({ id: k, rar: F.RARITY.length - 1, perks: [] }));
@@ -381,13 +400,13 @@ function pace(opts = {}) {
     const k = F.roomCount(s), next = ROOMS[k];
     if (next && F.roomShown(s)) {
       const n = OPEN[k], f = fill(n);
-      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(k), dM: F.AIR[k] * F.POWER.mains, go: () => { s.rooms[k] = F.emptyRoom(k, s.open[k]); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
+      out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(k), dM: F.AIR[k] * F.POWER.mains, dV: F.ventsFor(k), go: () => { s.rooms[k] = F.emptyRoom(k, s.open[k]); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
     }
     // Plots: an open copy of a room owned, bought like a room when its floor pays back.
     if (o.plots !== false) for (let b = 0; b < F.BUYABLE; b++) {
       const r = F.nextPlot(s, b); if (r < 0) continue;
       const n = OPEN[r], f = fill(n), price = F.roomCost(s, r);
-      out.push({ what: 'plot', cost: price + f.cost, price, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(r), dM: F.AIR[r] * F.POWER.mains, go: () => { while (s.rooms.length < r) s.rooms.push([]); s.rooms[r] = F.emptyRoom(r); free += n; note('plot', ROOMS[r].id, 'Buy ' + ROOMS[r].n); } });
+      out.push({ what: 'plot', cost: price + f.cost, price, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(r), dM: F.AIR[r] * F.POWER.mains, dV: F.ventsFor(r), go: () => { while (s.rooms.length < r) s.rooms.push([]); s.rooms[r] = F.emptyRoom(r); free += n; note('plot', ROOMS[r].id, 'Buy ' + ROOMS[r].n); } });
     }
     for (let r = 0; r < s.rooms.length; r++) if (s.rooms[r].length) for (const p of PARTS[r]) {
       if (s.open[r] && s.open[r].includes(p.tiles[0])) continue;
@@ -428,7 +447,7 @@ function pace(opts = {}) {
       out.push({ what: 'away ' + u.id, cost: F.awayCost(s, u), gain: (after - before) * income() / DAY + 1e-12, go: () => { s.away[u.id]++; } });
     }
     // With pollution, what each buy earns is counted after the levy it adds or lifts.
-    if (smoggy() || powered()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC, x.dK, x.dM);
+    if (smoggy() || powered() || venty()) for (const x of out) x.gain = x.what.startsWith('away') ? x.gain * A.f * (1 - A.L) : afterLevy(A, inc0, x.gain, x.dS, x.dC, x.dK, x.dM, x.dV);
     return out;
   }
   // How many machines of a kind the model's factory has, for what tuning them all costs.
@@ -531,7 +550,12 @@ function pace(opts = {}) {
     // Net zero: lines that clear their own refuse still make smog, so a player out for it sells its purchasers back
     // for a minute (they refund in full) while slag crushers and recyclers work through what is stocked.
     if (smoggy() && s.mile.blueskies && !s.mile.netzero && F.unlocked(s, 'crusher') && F.unlocked(s, 'recycler')) s.smog = 0;
-    if (powered()) { const g = grid(); s.pw = { use: g.kw, gen: g.gen }; } // and the power ones
+    if (powered()) { // and the power ones
+      const g = grid(); s.pw = { use: g.kw, gen: g.gen };
+      // Red Lining and then Surplus want the grid held just under, then at twice, what the floor draws: a strong
+      // player trims or adds panels for a while to get them, cheap next to the floor by then.
+      if (F.unlocked(s, 'solar') && s.mile.lightson) { if (!s.mile.redline) s.red = (s.red || 0) + 5 * o.step; else if (!s.mile.surplus) s.pw.gen = Math.max(g.gen, 2 * g.kw - F.mains(s)); }
+    }
     for (const n of F.discover(s)) {
       if (n.k === 'mile') { note('mile', n.id, MILESTONES.find(x => x.id === n.id).n); dirty(); }
       if (n.k === 'idea') dirty();
@@ -597,14 +621,14 @@ if (require.main === module) {
   console.log(`Missing achievements: ${F.goals(r.s).filter(m => !r.s.mile[m.id]).map(m => m.n).join(', ') || 'none'}. Goods not found: ${Object.keys(F.ITEMS).filter(it => !F.seen(r.s, it)).join(', ') || 'none'}. (${Date.now() - t0} ms)`);
 }
 
-/* Each pressure alone at prestige 1 against none, then all 31 mixes at prestige 5: income on day 20 as a share of the
-   same run's with no pressures, and the day the Hangar comes. Income, not days to everything, because with power or
-   wear on the model doesn't finish within 60 days (at prestige 3 and up even before pressures were chosen). A
-   pressure's stars (LEVELS in src/engine.js) come from the first column: 1 star at 0.97 or more, 2 at 0.85 or more. */
+/* Each pressure alone at prestige 1 against none, then all 31 mixes at prestige 5: money earned in the first 20 days as
+   a share of the same run's with no pressures, and the day the Hangar comes. Earnings, not income on day 20, which
+   swings 10% with whatever was bought that evening. A pressure's stars (LEVELS in src/engine.js) come from the first
+   column: 1 star at 0.97 or more, 2 at 0.85 or more. */
 function every() {
   const ids = F.LEVELS.map(L => L.mech);
-  const measure = o => { const r = pace(Object.assign({ days: 20 }, o)), h = r.events.find(x => x.id === 'Hangar'); return { pay: r.log[19].money, hangar: h ? h.t / DAY : Infinity }; };
-  const line = (name, m, base) => `  ${name.padEnd(40)} income x${(m.pay / base.pay).toFixed(2)}, Hangar ${m.hangar.toFixed(1)} d`;
+  const measure = o => { const r = pace(Object.assign({ days: 20 }, o)), h = r.events.find(x => x.id === 'Hangar'); return { pay: r.s.earned, hangar: h ? h.t / DAY : Infinity }; };
+  const line = (name, m, base) => `  ${name.padEnd(40)} earned x${(m.pay / base.pay).toFixed(2)}, Hangar ${m.hangar.toFixed(1)} d`;
   const one = measure({ prestige: 1, pressures: [] });
   console.log('Prestige 1, each pressure alone, against none:');
   for (const id of ids) { const m = measure({ prestige: 1, pressures: [id] }), x = m.pay / one.pay; console.log(line(id, m, one) + `: ${x >= 0.97 ? 1 : x >= 0.85 ? 2 : 3} star(s)`); }
