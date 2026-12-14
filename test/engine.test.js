@@ -787,6 +787,8 @@ test('crates: from the Mill, pay minutes of income, boost sales, bank Overtime t
     if (r.kind === 'rush') assert(s.box.rush >= C.last[0] && s.box.rush <= C.last[1] * 1.1);
   }
   assert.deepStrictEqual(Object.keys(seen).sort(), Object.keys(C.odds).sort(), 'every kind comes up');
+  for (let k = 0; k < 100; k++) { s.box.up = true; assert(!['idea', 'spark'].includes(F.openCrate(s, { money: 100, rp: 0 }).kind), 'no research from a crate while labs make none'); }
+  s.box.n = 400;
   assert(s.box.n === 400 && F.discover(s).some(n => n.id === 'crates_20') && s.mile.crates_100 && s.mile.crates_400 && !s.mile.crates_1000);
   assert(Math.abs(F.bonuses(s).crate - 3 * C.bonus) < 1e-9, 'each crate achievement adds its bonus');
   // Overtime: never once 8 hours are banked, and the bank keeps what it holds past the Night shift cap.
