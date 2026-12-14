@@ -569,16 +569,17 @@ function pace(opts = {}) {
      crates, and how many a second of play opens. Rush and Spark count their extra; Overtime's warp is never spent. */
   function crates() {
     const C = F.CRATE, odds = F.crateKinds(s).reduce((n, k) => n + C.odds[k], 0), share = k => C.odds[k] / odds;
-    const more = 1 + B.crate, gap = (C.wait[0] + C.wait[1]) / 2, mins = (C.mins[0] + C.mins[1] / 4) * more * 60; // u³ averages 1/4
-    const boost = (C.last[0] + C.last[1]) / 2 * more * (C.boost - 1);
-    return { n: P.crates / gap, money: P.crates * (share('cash') * mins + share('rush') * boost) / gap, rp: P.crates * (share('idea') * mins + share('spark') * boost) / gap };
+    const more = 1 + B.crate, gap = (C.wait[0] + C.wait[1]) / 2, gold = C.gold * (1 + B.gold);
+    const mins = (C.mins[0] + C.mins[1] / 4) * more * 60 * (1 - gold + gold * C.goldX); // u³ averages 1/4; a golden one is worth goldX
+    const boost = (C.last[0] + C.last[1]) / 2 * more * ((1 - gold) * (C.boost - 1) + gold * (C.goldX - 1));
+    return { n: P.crates / gap, gold: P.crates * gold / gap, money: P.crates * (share('cash') * mins + share('rush') * boost) / gap, rp: P.crates * (share('idea') * mins + share('spark') * boost) / gap };
   }
   // While 2x is free (F.freeFast) the player plays at 2x: the floor and the waits run twice as fast, building doesn't.
   function play(seconds) {
     for (let t = 0, n = 0; t < seconds; t += o.step, n++) {
       const dt = Math.min(o.step, seconds - t), r = rates(), x2 = F.freeFast(s) ? F.FAST.free : 1, gt = dt * x2;
       s.money = Math.max(0, s.money + (r.money - r.wages) * gt); s.earned += r.money * gt; s.rp += r.rp * gt;
-      if (F.crateOpen(s)) { const c = crates(), got = Math.max(0, r.money - r.wages) * c.money * gt; s.money += got; s.earned += got; s.rp += r.rp * c.rp * gt; s.box.n += c.n * gt; }
+      if (F.crateOpen(s)) { const c = crates(), got = Math.max(0, r.money - r.wages) * c.money * gt; s.money += got; s.earned += got; s.rp += r.rp * c.rp * gt; s.box.n += c.n * gt; s.box.g += c.gold * gt; }
       for (const x in r.made) add(s.made, x, r.made[x] * gt);
       for (const x in r.sold) add(s.sales, x, r.sold[x] * gt);
       for (const x in r.study) add(s.study, x, r.study[x] * gt);

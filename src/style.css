@@ -309,6 +309,7 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
 #crate { position: absolute; pointer-events: auto; padding: 0; border: 0; background: none; text-align: center; cursor: pointer; filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, .45)); animation: crate-rattle 2.2s linear infinite; }
 #crate[hidden] { display: none; }
 #crate.still { animation: none; }
+#crate.gold { filter: sepia(1) saturate(5) hue-rotate(-12deg) brightness(1.15) drop-shadow(0 0 4px #ffd84a) drop-shadow(1px 2px 0 rgba(0, 0, 0, .45)); } /* a golden crate (see CRATE.gold) */
 #crate:focus-visible { outline: 3px solid #fff; border-radius: 4px; }
 @keyframes crate-rattle { 0%, 70%, 100% { transform: none; } 73% { transform: rotate(-9deg); } 76% { transform: rotate(8deg); } 79% { transform: rotate(-7deg); } 82% { transform: rotate(5deg); } 85% { transform: rotate(-3deg); } 88% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { #crate { animation: none; } }
