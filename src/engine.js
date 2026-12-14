@@ -393,6 +393,8 @@ const hasSide = t => t === 'sorter' || (isMachine(t) && !!MACHINES[t].by && port
    the mark; in item mode (with Smart routing) it matches by kind, or by being waste. */
 const WASTE = '*waste', WASTE_ITEMS = ['slag', 'scrap'];
 const sortsAhead = (c, it, pu) => c.mode === 'item' ? (c.item === WASTE ? WASTE_ITEMS.includes(it) : it === c.item) : pu >= c.min;
+/* The side a sorter sends good g out of. A smart one (Clog sensing) sends everything aside while it is backed up. */
+const sortDir = (c, g) => sortsAhead(c, g.i, g.pu) && !(c.smart && c.clogged) ? c.d : sideDir(c);
 /* Operating modes. Clean makes no byproduct but runs slower; Overdrive runs faster, doubles the byproduct and
    costs ten points of purity. Each multiplies with tuning, staff and research. */
 const OPS = {
@@ -2144,10 +2146,11 @@ function setPrio(s, r, i, side) {
   c.prio = side;
   return { ok: true };
 }
-/* Turn a splitter's smart routing (Clog sensing, Load balancing) on, or back off so it just takes turns. Off to begin with. */
+/* Turn a splitter's smart routing (Clog sensing, Load balancing) on, or back off so it just takes turns; a sorter's
+   (see sortDir) the same way. Off to begin with. */
 function setSmart(s, r, i, on) {
   const c = s.rooms[r][i];
-  if (!c || c.t !== 'split') return no('Not a splitter');
+  if (!c || (c.t !== 'split' && c.t !== 'sorter')) return no('Not a splitter or sorter');
   if (!on) { delete c.smart; return { ok: true }; }
   if (!routeLevel(s)) return no('Needs {research:sensing}');
   c.smart = true;
@@ -2242,6 +2245,7 @@ function turn(s, r, i) {
     if (c.ins) c.ins = c.ins.map(k => (k + 1) & 3).sort();
     if (c.outs) c.outs = c.outs.map(k => (k + 1) & 3).sort();
     if (c.prio !== undefined) c.prio = (c.prio + 1) & 3;
+    if (c.oe !== undefined) c.oe = (c.oe + 1) & 3; // a waste depot's outlet turns with it
     return { ok: true };
   }
   for (let k = 1; k < 4; k++) {
@@ -2356,7 +2360,7 @@ function stamp(s, r, x, y, bp) {
     if (!res.ok) return res; // cannot happen once the checks above pass
     const c = s.rooms[r][i];
     if (e.t === 'split' && int(e.prio, 3) && feature(s, 'routing')) c.prio = e.prio;
-    if (e.t === 'split' && e.smart === true && routeLevel(s)) c.smart = true;
+    if ((e.t === 'split' || e.t === 'sorter') && e.smart === true && routeLevel(s)) c.smart = true;
     if (e.t === 'belt' && okSides(e.ins) && !e.ins.includes(e.d)) c.ins = e.ins.slice();
     if (e.t === 'split' && okSides(e.ins) && okSides(e.outs) && !e.ins.some(k => e.outs.includes(k))) Object.assign(c, { ins: e.ins.slice(), outs: e.outs.slice() });
     if (isDoor(e.t) && Array.isArray(e.ins) && intakeLevel(s) >= 2 && intakeLevel(s) < 4 && e.ins.length <= intakeCap(intakeLevel(s)) && e.ins.every(k => int(k, 3))) c.ins = e.ins.slice();
@@ -3512,7 +3516,7 @@ function offering(c, d, tick) {
     return !!g && opp(g.f) === d && ready(g);
   }
   if (c.t === 'split') return ready(c.q[0]); // which sides it can use is up to splitLinks
-  if (c.t === 'sorter') return ready(c.q[0]) && d === (sortsAhead(c, c.q[0].i, c.q[0].pu) ? c.d : sideDir(c));
+  if (c.t === 'sorter') return ready(c.q[0]) && d === sortDir(c, c.q[0]);
   if (c.t === 'buyer') return c.d === d && c.out.length > 0 && c.m !== tick;
   if (!isMachine(c.t)) return false;
   if (fixedPorts(c.t)) return c.m !== tick && (Object.values(c.po || {}).some(q => q.length) || c.by.length > 0 || (c.cq || []).length > 0); // which port it is was settled by outsAt
@@ -3630,7 +3634,7 @@ function halted(s, r, i, c, mods = null) { // `mods`: staff figures, for Graders
   const g = c.q[0];
   if (c.t === 'lift') { const e = s.rooms[c.to] && s.rooms[c.to][c.at]; return !e || !!e.stopped; }
   if (c.t === 'split') return splitLinks(s.rooms[r], r, i).outs.every(d => stoppedAhead(s, r, i, d, g, mods));
-  if (c.t === 'sorter') return stoppedAhead(s, r, i, sortsAhead(c, g.i, g.pu) ? c.d : sideDir(c), g, mods);
+  if (c.t === 'sorter') return stoppedAhead(s, r, i, sortDir(c, g), g, mods);
   return stoppedAhead(s, r, i, c.d, g, mods);
 }
 /* Counters for the Ledger's conditions, measured with everything else: purity of goods sold, money rust cost at
@@ -3861,7 +3865,7 @@ function createSim(s) {
     for (let n = first; n < q.length; n++) {
       const g = q[n];
       if (g.m === s.tick || !wants(c, to.from, g.i) || g.pu + slack < minPu(s, c.t)) continue;
-      if (router.t === 'sorter' && d !== (sortsAhead(router, g.i, g.pu) ? router.d : sideDir(router))) continue;
+      if (router.t === 'sorter' && d !== sortDir(router, g)) continue;
       if (router.t === 'bridge' && opp(g.f) !== d) continue;
       if (candidate < 0) candidate = n;
       const needed = rec.in.includes(g.i) ? (c.inv[g.i]?.length || 0) < need(rec, g.i) : needsOre && WASHABLE(g.i);
@@ -4091,7 +4095,7 @@ function createSim(s) {
               enqueue(e.q, Object.assign({ i: g.i, pu: g.pu, p: carryOf(g, r), f: opp(e.d), m: tick }, g.w !== undefined ? { w: g.w, l: g.l } : {}), steps[c.to], slotsIn[c.to]); ok = true; c.sent = (c.sent || 0) + 1;
             }
           } else {
-            const d = c.t === 'bridge' ? opp(g.f) : c.t === 'sorter' && !sortsAhead(c, g.i, g.pu) ? sideDir(c) : c.d;
+            const d = c.t === 'bridge' ? opp(g.f) : c.t === 'sorter' ? sortDir(c, g) : c.d;
             ok = push(r, i, d, g.i, g.pu, carryOf(g, r), g);
             if (!ok) {
               const n = pickInput(r, i, c, q, d);
@@ -4423,7 +4427,7 @@ function revive(raw) {
       if (c.t === 'sorter' && c.mode !== undefined && !(c.mode === 'item' && (c.item === WASTE || own(ITEMS, c.item)))) { delete c.mode; delete c.item; }
       if (c.t === 'split' && c.prio !== undefined && !int(c.prio, 3)) delete c.prio;
       if (c.t === 'split' && !raw.smartOpt) { if (!c.plain) c.smart = true; delete c.plain; } // before smart routing was opt-in, every splitter was smart
-      if (c.smart !== undefined && !(c.t === 'split' && c.smart === true)) delete c.smart;
+      if (c.smart !== undefined && !((c.t === 'split' || c.t === 'sorter') && c.smart === true)) delete c.smart;
       if (c.t === 'belt' && c.from !== undefined) { if (int(c.from, 3) && c.from !== c.d) c.ins = [c.from]; delete c.from; } // one input side, as it was
       if (c.t === 'belt' && c.ins !== undefined && !(okSides(c.ins) && !c.ins.includes(c.d))) delete c.ins;
       if (c.t === 'split' && (c.ins !== undefined || c.outs !== undefined) && !(okSides(c.ins) && okSides(c.outs) && !c.ins.some(k => c.outs.includes(k)))) { delete c.ins; delete c.outs; }
@@ -4504,7 +4508,7 @@ const api = {
   tuneOpen, activeTune, levelOf, masteredAt, setTuneLevel, tuneCost, machineTuneCost, buyTune, tuneMachine, tuneMax, maxTune, blasted, upMax, completion,
   isMachine, isMaker, family, sideDir, byDir, hasSide, portsOf, takesFrom, outDirs, splitLinks, memoLinks, splitAim, tierOf, worth, purityRange, upgradeCost,
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
-  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
+  clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, sortDir, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   chained, buyRoom, buyPlot, plotsOwned, setOn, setSpeed, PLOT_SET, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
   bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, crateBoost, openCrate, missCrate, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,

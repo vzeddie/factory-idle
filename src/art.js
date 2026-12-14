@@ -970,7 +970,10 @@ function tile(g, c, o) {
     const look = S.looks[c.t];
     if (!look) return;
     still(g, 'body:' + look[0], x => S.body(x, look[0]));
+    const spin = c.d && (F.isBooster(c.t) || F.isDump(c.t)); // turned by hand: its fittings go round, the goods stay upright
+    if (spin) { g.save(); g.translate(MID, MID); g.rotate(c.d * Math.PI / 2); g.translate(-MID, -MID); }
     look[2](g, time, on);
+    if (spin) g.restore();
     S.hatch(g, look[1]);
     if (c.t === 'lab') rows(g, S.flask, Object.assign({}, basePalette, { b: '#63ecc9' }), 7, 6);
     else if (F.isDump(c.t)) { // the waste it holds, and how full it is

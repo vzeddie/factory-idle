@@ -247,7 +247,7 @@ function draw(alpha, time) {
       const aim = c.q.length ? F.splitAim(S, r, i, sim.mods) : undefined; // where the engine will really send it, full lines skipped
       queue(c.q, () => aim === undefined ? null : aim, .5);
     }
-    else if (c.t === 'sorter') queue(c.q, it => F.sortsAhead(c, it.i, it.pu) ? c.d : F.sideDir(c), .5);
+    else if (c.t === 'sorter') queue(c.q, it => F.sortDir(c, it), .5);
     else if (c.t === 'lift') queue(c.q, () => null);
     else if (c.t === 'bridge') c.lanes.forEach(q => queue(q, it => opp(it.f)));
   });
@@ -2051,6 +2051,10 @@ function renderInspector() {
         Object.keys(ITEMS).filter(k => F.seen(S, k)).map(k => btn(itemIcon(k, 22), () => { if (result(F.setSort(S, r, i, 'item', k))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.item === k), 'aria-label': ITEMS[k].n, title: ITEMS[k].n }))));
       if (item) kids.push(line(el('span', {}, c.item === F.WASTE ? 'Sends waste ahead: {item:slag/l} and {item:scrap/l}' : `Sends ${ITEMS[c.item].n} ahead`))); // icons alone look alike
+      if (F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing'),
+        btn('Plain', () => { if (result(F.setSmart(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.smart) }),
+        btn('Smart', () => { if (result(F.setSmart(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.smart) })),
+        line(el('span', { class: 'dim' }, c.smart ? 'Backed up, it sends everything aside' : 'Matches wait for room ahead')));
     }
     if (c.t === 'split' && F.feature(S, 'routing')) {
       const outs = F.splitLinks(S.rooms[r], r, i).outs;
@@ -2234,7 +2238,7 @@ function renderInspector() {
       }, { 'data-act': 'clear' }));
     }
     if (c.t === 'exit') actions.push(btn('Go to ' + roomName(c.from), () => { goRoom(c.from); select(c.from, c.at); }));
-    if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
+    if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || F.isBooster(c.t) || F.isDump(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));
@@ -2382,7 +2386,7 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(([id]) => btn(FW.word('tab', id), () => openPanel(id), { 'data-tab': id, 'aria-pressed': String((ui.panel || 'floor') === id) })));
   hud();
 }
-const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
+const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up; {build:sorter/s} can send everything aside when backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
   intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl}, wide ones too, open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in {tab:research} → {Upgrade/s}', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
   talentnetwork: 'Moves 5% of applicants up one rarity',
   activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
