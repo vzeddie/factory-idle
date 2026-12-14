@@ -1130,13 +1130,13 @@ test('staff and the charter make a heat core stronger or weaker', () => {
 });
 
 /* ---------- purchaser boosters ---------- */
-test('a dispatch office reaches the 3×3 round it, a logistics hub the 5×5', () => {
+test('a dispatch office and a logistics hub both reach the 5×5 round them', () => {
   const s = rich(); put(s, 3, 3, 'booster', 0); put(s, 3, 7, 'booster2', 0);
   const cover = F.coverOf(s, F.BOOST_KINDS)[0], by = (x, y) => (cover.get(at(x, y)) || []).length;
-  dig(s, 2, 2, N_); dig(s, 4, 4, N_); dig(s, 1, 3, N_); dig(s, 5, 3, N_); dig(s, 1, 7, N_); dig(s, 0, 7, N_);
+  dig(s, 2, 2, N_); dig(s, 4, 4, N_); dig(s, 1, 3, N_); dig(s, 0, 3, N_); dig(s, 1, 7, N_); dig(s, 0, 7, N_);
   const c2 = F.coverOf(s, F.BOOST_KINDS)[0], has = (x, y, b) => (c2.get(at(x, y)) || []).includes(at(b[0], b[1]));
-  assert(has(2, 2, [3, 3]) && has(4, 4, [3, 3]), 'the 8 tiles round an office');
-  assert(!has(1, 3, [3, 3]) && !has(5, 3, [3, 3]), 'not two away');
+  assert(has(2, 2, [3, 3]) && has(4, 4, [3, 3]) && has(1, 3, [3, 3]), 'two tiles round an office');
+  assert(!has(0, 3, [3, 3]), 'not three away');
   assert(has(1, 7, [3, 7]) && !has(0, 7, [3, 7]), 'two tiles round a hub, no further');
   assert.strictEqual(by(0, 0), 0);
 });

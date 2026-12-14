@@ -772,9 +772,9 @@ From the conversation recorded in docs/ideas/2026-12-02-EXPANSION_IDEAS.md ("Dec
 
 ### Purchaser boosters (added 2026-12-13)
 
-The user's ask: a mid-game building that speeds every purchaser in the 8 tiles round it, a late upgrade that reaches one tile further and adds more, tunable, eating waste or flux. Their answers: tier 1 is the 3×3, tier 2 the 5×5; boosts stack additively, never compounding; a boosted purchaser shows the staffer's green plus; flux counts for more than waste because it is made on purpose.
+The user's ask: a mid-game building that speeds every purchaser in the 8 tiles round it, a late upgrade that reaches one tile further and adds more, tunable, eating waste or flux. Their answers: tier 1 is the 3×3, tier 2 the 5×5 (2026-12-14: the user made the office a 5×5 too, so both reach the same square and the hub is stronger only); boosts stack additively, never compounding; a boosted purchaser shows the staffer's green plus; flux counts for more than waste because it is made on purpose.
 
-- **Buildings** (`BOOSTERS`, both burners in `BURNERS`, 1×1): the **dispatch office** (`booster`, $8,000, reach 2: the 3×3) adds 25% to a purchaser's speed, up to 50% at `TUNE.max`; the **logistics hub** (`booster2`, $3M, reach 4: the 5×5) adds 50%, up to 75% at level 9 and 100% at level 10 (`peak`). `boostOf` gives a kind's boost with its tuning.
+- **Buildings** (`BOOSTERS`, both burners in `BURNERS`, 1×1): the **dispatch office** (`booster`, $8,000, reach 4: the 5×5) adds 25% to a purchaser's speed, up to 50% at `TUNE.max`; the **logistics hub** (`booster2`, $3M, reach 4: the 5×5) adds 50%, up to 75% at level 9 and 100% at level 10 (`peak`). `boostOf` gives a kind's boost with its tuning.
 - **Fuel** (`BOOST_FUEL`): a load is `every` (10) seconds; slag and scrap are a third of a load each, in any mix, flux two loads. Each holds 6 goods (`fq`, as the depot's), burning one at a time (`fi`, `fuelTime`).
 - **Stacking**: `sim.boosts = coverOf(s, BOOST_KINDS)`; a purchaser's rate is multiplied by `1 + boostSum` over the burning boosters reaching it.
 - **Tuning** is by kind, as scrubbers' are, open with the kind (`kindTunable`), priced like scrubber tuning (`TUNE.scrub`).
