@@ -882,7 +882,7 @@ const TEXT = {
   "{Rust}: goods lose a point{0} for every {1} tiles of {belt}{2}": "{Rust}：每经过 {1} 格{belt}，货物损失一点{0}{2}",
   ", worth {0} less": "，价值少 {0}",
   "{Rust}: goods arrive {0} points less {pure}{1}, on average": "{Rust}：货物到达时平均纯度少 {0} 点{1}",
-  "{Wear}: {0}, running at {1} of its speed · wears like class {2} of 3": "{Wear}：{0}，以 {1} 的速度运行 · 磨损等级为第 {2} 类（共 3 类）",
+  "{Wear}: {0}, running at {1} of its speed · {wear} class {2} of 3": "{Wear}：{0}，以 {1} 的速度运行 · {wear}等级为第 {2} 类（共 3 类）",
   " · {depot/a} burning tier-{0} goods holds it near {1} while it works": " · 燃烧第 {0} 级货物的{depot}在它工作时让它保持在 {1} 左右",
   " · {depot/a} is in reach, but out of {shaped/s}": " · {depot}在范围内，但{shaped}用完了",
   "Makes {0} {kW} while it burns {item:{1}/l} · {2} of 4 sides touch {generator/a} or {build:solar/l}: +{3}": "燃烧{item:{1}}时发电 {0} {kW} · 4 侧中有 {2} 侧与{generator}或{build:solar}相接：+{3}",
