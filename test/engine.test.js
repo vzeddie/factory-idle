@@ -764,10 +764,59 @@ test('milestones are well formed, each shows its goal and none is unreachable', 
     const g = m.gives, keys = Object.keys(g);
     assert.strictEqual(keys.length, m.id.startsWith('look_') ? 0 : 1, m.id + ' gives one thing (a look achievement nothing)');
     if (g.up) assert(F.REPEAT.some(u => u.id === g.up), m.id);
-    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains', 'steam', 'leak'].includes(k)), m.id);
+    if (g.bonus) assert(Object.keys(g.bonus).every(k => ['value', 'speed', 'rp', 'smog', 'air', 'power', 'gen', 'wear', 'mains', 'steam', 'leak', 'crate'].includes(k)), m.id);
     const [have, need] = m.progress(F.newState());
     assert(Number.isFinite(have) && need > 0 && have < need, m.id + ' is done before anything happens');
   }
+});
+test('crates: from the Mill, pay minutes of income, boost sales, bank Overtime to 8 h, and count toward their achievements', () => {
+  const s = rich(), C = F.CRATE, sim = F.createSim(s), p = { money: 100, rp: 10 };
+  sim.run(C.first + 1); assert(!s.box.up, 'none before the Mill');
+  while (F.roomCount(s) < C.room) assert(F.buyRoom(s).ok);
+  sim.run(C.first + 1); assert(s.box.up && F.crateOpen(s), 'one turns up after a minute of play');
+  assert(!F.openCrate(F.newState(), p).ok, 'nothing to open when none is up');
+  const seen = {};
+  for (let k = 0; k < 400; k++) {
+    s.box.up = true; s.box.rush = s.box.spark = 0;
+    const m0 = s.money, r0 = s.rp, w0 = s.warp, r = F.openCrate(s, p);
+    assert(r.ok && !s.box.up && s.box.wait >= C.wait[0] && s.box.wait <= C.wait[1], 'the next is a few minutes off');
+    seen[r.kind] = 1;
+    if (r.kind === 'cash') assert(r.got >= 60 * p.money * C.mins[0] - 1e-9 && r.got <= 60 * p.money * (C.mins[0] + C.mins[1]) * 1.1 && Math.abs(s.money - m0 - r.got) < 1e-3);
+    if (r.kind === 'idea') assert(Math.abs(s.rp - r0 - r.got) < 1e-6 && r.got >= 60 * p.rp * C.mins[0] - 1e-9);
+    if (r.kind === 'warp') assert(Math.abs(s.warp - w0 - r.got) < 1e-6 && s.warp <= C.warpMax + 1e-9);
+    if (r.kind === 'rush') assert(s.box.rush >= C.last[0] && s.box.rush <= C.last[1] * 1.1);
+  }
+  assert.deepStrictEqual(Object.keys(seen).sort(), Object.keys(C.odds).sort(), 'every kind comes up');
+  assert(s.box.n === 400 && F.discover(s).some(n => n.id === 'crates_20') && s.mile.crates_100 && s.mile.crates_400 && !s.mile.crates_1000);
+  assert(Math.abs(F.bonuses(s).crate - 3 * C.bonus) < 1e-9, 'each crate achievement adds its bonus');
+  // Overtime: never once 8 hours are banked, and the bank keeps what it holds past the Night shift cap.
+  s.warp = C.warpMax; assert(!F.crateKinds(s).includes('warp'));
+  F.bankAway(s, 3600); assert.strictEqual(s.warp, C.warpMax, 'banking away time never takes Overtime away');
+  assert.strictEqual(F.revive(JSON.parse(JSON.stringify(s))).warp, C.warpMax, 'nor does loading');
+  // Stacking: a Windfall opened during a Rush pays three times; Rush time adds up to its cap.
+  s.box.rush = 30; s.box.up = true; let r;
+  do { s.box.up = true; r = F.openCrate(s, p); } while (r.kind !== 'cash' && r.kind !== 'rush');
+  if (r.kind === 'cash') assert(r.boosted && r.got >= 60 * p.money * C.mins[0] * C.boost - 1e-9);
+  else assert(s.box.rush > 30 + C.last[0] - 1e-9);
+  s.box.rush = C.most; s.box.up = true; do { s.box.up = true; r = F.openCrate(s, p); } while (r.kind !== 'rush');
+  assert.strictEqual(s.box.rush, C.most);
+  // A missed crate goes, and the next is on its way; a save from before crates has none.
+  s.box.up = true; F.missCrate(s); assert(!s.box.up && s.box.wait > 0);
+  const old = JSON.parse(JSON.stringify(s)); delete old.box;
+  assert.deepStrictEqual(F.revive(old).box, { n: 0, wait: C.first, up: false, rush: 0, spark: 0 });
+});
+test('a Rush triples what sellers pay and a Spark what labs give, and measuring leaves both out', () => {
+  const earn = (rush, spark) => {
+    const s = rich(); put(s, 1, 1, 'buyer', E, { ore: 'iron_ore' }); put(s, 2, 1, 'seller', Wd);
+    put(s, 1, 3, 'buyer', E, { ore: 'iron_ore' }); put(s, 2, 3, 'lab', Wd);
+    s.box.rush = rush; s.box.spark = spark; const m = s.money, r = s.rp;
+    F.createSim(s).run(20); return [s.money - m, s.rp - r];
+  };
+  const [m0, r0] = earn(0, 0), [m1, r1] = earn(600, 600);
+  assert(m0 > 0 && r0 > 0 && Math.abs(m1 / m0 - F.CRATE.boost) < 0.01 && Math.abs(r1 / r0 - F.CRATE.boost) < 0.01, `${m0} ${m1} ${r0} ${r1}`);
+  const s = rich(); put(s, 1, 1, 'buyer', E, { ore: 'iron_ore' }); put(s, 2, 1, 'seller', Wd);
+  const base = F.project(s).money; s.box.rush = 600;
+  assert.strictEqual(F.project(s).money, base, 'the measured rate is the floor\'s own');
 });
 test('a room kept busy earns Clockwork and its speed bonus', () => {
   const s = rich(); s.mile = { line: 1 };
@@ -3031,7 +3080,7 @@ test('a save keeps its warp, and bad warp values are cleared', () => {
   assert.strictEqual(round(100, 5).warp, 100);
   assert.strictEqual(round(-5, 0).warp, 0);
   assert.strictEqual(round('lots', 'x').warp, 0);
-  assert.strictEqual(round(1e9, 0).warp, F.warpCap(F.newState()));
+  assert.strictEqual(round(1e9, 0).warp, F.warpHold(F.newState())); // the cap, or the 8 h Overtime may bank
   const old = F.newState(); delete old.warp; delete old.owed;
   const back = F.revive(JSON.parse(JSON.stringify(old)));
   assert.strictEqual(back.warp, 0); assert.strictEqual(back.owed, 0);
@@ -4354,7 +4403,8 @@ test('prestige levels are balanced: purity speeds a strong player up, each later
   F.LEVELS.forEach((L, k) => {
     const ratio = t[k + 1] / t[k];
     if (L.mech === 'purity') assert(ratio > 0.6 && ratio < 1, `purity, speed and a kept star make prestige ${k + 1} quicker, not trivial: ${ratio.toFixed(2)}`);
-    else assert(ratio > 0.85 && ratio < 1.3, `${L.n} costs about what prestige ${k + 1}'s speed and star give: ${ratio.toFixed(2)}`);
+    // 1.5: Hangar times snap to sessions, so one level landing a session sooner (prestige 2 with crates) reads as a big step.
+    else assert(ratio > 0.85 && ratio < 1.5, `${L.n} costs about what prestige ${k + 1}'s speed and star give: ${ratio.toFixed(2)}`);
   });
   // Each pressure alone at prestige 1 is quicker than a first run, but not trivial (all five at prestige 5 is runs[5]).
   const alone = F.LEVELS.map(L => at(pace({ prestige: 1, pressures: [L.mech], until: 'Hangar' }), 'Hangar') / t[0]);

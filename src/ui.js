@@ -39,6 +39,7 @@ const ui = {
   calm: stored('calm') === '1',
   fps: stored('fps', 'auto'), // the floor's frame rate: 'auto' (60, or 30 on a device that can't keep up), '60' or '30'
   hints: stored('hints') !== '0', // the (i) tips in Inspect and Build: on until turned off
+  crates: stored('crates') !== '0', // crates float up while playing, from the Mill on (see CRATE): on until turned off
   ghosts: stored('ghosts') !== '0', // Build shows, greyed, buildings unlocked in earlier runs but not yet in this one
   // The interface, for this device: Modals (five big tools; Build and Inspect open over the floor, larger; the default)
   // or Compact (the build bar and panels).
@@ -821,6 +822,9 @@ function hud() {
     if (F.counts(S)) { ui.jping = true; toast(`This run counts: starting over (in the {tab:journal}) takes you to prestige ${F.level(S) + 1}, faster, with one more {pressure} to choose.`); }
   }
   $('rpstat').hidden = !researching();
+  const bx = $('boosts'), on = [['rush', 'Rush'], ['spark', 'Spark']].filter(([k]) => S.box[k] > 0);
+  bx.hidden = !on.length;
+  if (on.length) bx.replaceChildren(...on.map(([k, n]) => el('span', {}, `${tr(n)} ×${F.CRATE.boost} ${clockText(S.box[k])}`)));
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
   $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : tr(free ? 'free' : 'speed');
@@ -2382,7 +2386,7 @@ const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 
   talentnetwork: 'Moves 5% of applicants up one rarity',
   activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
-const BONUS_NAME = { value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}', steam: '{steam} from every {vent}' };
+const BONUS_NAME = { crate: 'from {crate/s}', value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}', steam: '{steam} from every {vent}' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
   const out = [];
@@ -3065,7 +3069,7 @@ function devLevels() {
 }
 /* A per-device setting (ui.heldMeters, ui.ports, ui.warn, the accessibility ones), kept in localStorage, not in the
    save. On and off are stored as 1 and 0; the text size as its name. */
-const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints', ghosts: 'ghosts' };
+const SETTING_KEY = { lang: 'lang', heldMeters: 'held', ports: 'ports', warn: 'warn', menuLeft: 'menuleft', text: 'text', plain: 'plain', calm: 'calm', fps: 'fps', modals: 'modals', hints: 'hints', ghosts: 'ghosts', crates: 'crates' };
 function setting(k, on) {
   ui[k] = on;
   if (k === 'heldMeters') A.showStash(on);
@@ -3073,6 +3077,7 @@ function setting(k, on) {
   if (k === 'text') { document.documentElement.style.setProperty('--text', TEXT[on]); document.documentElement.dataset.text = on; renderRooms(); }
   if (k === 'plain') { A.showPlain(on); toolSig = ''; renderTools(); renderSheet(); renderInspector(); } // icons too
   if (k === 'ghosts') renderSheet();
+  if (k === 'crates') syncCrate(performance.now());
   if (k === 'hints') { hideTip(); toolSig = ''; renderTools(); renderSheet(); renderInspector(); }
   if (k === 'modals') { $('app').dataset.ui = on ? 'modals' : 'compact'; ui.menu = null; renderTools(); renderSheet(); }
   if (k === 'lang') { ui[k] = on = FW.setLang(on); staticWords(); if (on === 'zh') ui.look = false; applySkin(); }
@@ -3132,6 +3137,8 @@ function settingsBody() {
     settingRow('Frame rate', 'Draw the {floor} less often to save battery.',
       'Auto redraws the {floor} 60 times a second, or 30 if the device can’t keep up. 30 saves battery; the {factory} runs at the same speed either way.',
       settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
+    F.crateOpen(S) && toggle('crates', '{Crate/s}', 'Show {crate/s} that float up while you play.',
+      'Now and then a {crate} floats up while the game runs. Tap it before it goes. Turned off, none show.'),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
       'Shows an (i) button beside buildings, tools and {build:split/l} settings in Inspect and Build. Turn it off once you know your way around; the Journal and Menu keep theirs.'),
     settingRow('Interface', 'Choose Compact or Modals.',
@@ -3661,6 +3668,37 @@ let behind = 0; // ticks owed from a short absence, run a few milliseconds' wort
 // can't hold 60 for two 2-second windows draws a steady 30 for the rest of the session.
 let drawAt = 0, winAt = 0, winN = 0, slowWins = 0, saver = false;
 const ANIM_MAX = 5; // the fastest the floor's animations run, whatever the game speed and bonuses, against the first run's
+/* Crates (see CRATE in engine.js): one waiting shows somewhere on screen for CRATE_LIFE seconds of the game running,
+   then goes. Paused, or with crates turned off, it waits unseen. */
+const CRATE_LIFE = 13;
+let crateLeft = 0, crateSeen = 0;
+function syncCrate(now) {
+  const b = $('crate'), show = S.box.up && ui.crates && !!ui.proj && !ui.paused && !F.held(S) && $('modal').hidden;
+  if (!show) { b.hidden = true; crateSeen = 0; return; }
+  if (b.hidden) { // a new place each time it shows
+    b.hidden = false; crateLeft = CRATE_LIFE;
+    b.style.left = (12 + Math.random() * 76) + '%'; b.style.top = (18 + Math.random() * 56) + '%';
+    b.textContent = FW.SKINS[FW.skinAt()].crate; b.classList.toggle('still', ui.calm);
+    b.setAttribute('aria-label', tr('Open the {crate}'));
+  } else crateLeft -= crateSeen ? (now - crateSeen) / 1000 : 0;
+  crateSeen = now;
+  if (crateLeft <= 0) { F.missCrate(S); b.hidden = true; crateSeen = 0; }
+}
+function openCrate() {
+  const r = F.openCrate(S, ui.proj);
+  $('crate').hidden = true; crateSeen = 0;
+  if (!result(r)) return;
+  buzz();
+  const x = F.CRATE.boost, tripled = r.boosted ? ` (×${x})` : '';
+  toast(r.kind === 'cash' ? `Windfall! +${money(r.got)}${tripled}`
+    : r.kind === 'idea' ? `Eureka! +${rp(fmt(r.got))}${tripled}`
+    : r.kind === 'rush' ? `Rush! Sales ×${x} for ${clockText(r.left)}`
+    : r.kind === 'spark' ? `Spark! {Research} ×${x} for ${clockText(r.left)}`
+    : `Overtime! +${warpText(r.got)} of {warp} banked`, 3200);
+  hud();
+}
+$('crate').addEventListener('click', openCrate);
+const clockText = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S || syncing) { last = now; return; }
@@ -3706,7 +3744,7 @@ function frame(now) {
     workProject(); // on drawn frames only: on a 120 Hz screen, every frame would be twice the measuring
   }
   if (now - slow > 250) {
-    slow = now; noticed(F.discover(S)); topics(); hud(); liveInspector();
+    slow = now; noticed(F.discover(S)); topics(); hud(); liveInspector(); syncCrate(now);
     if (S.owed <= 0) F.record(S, Date.now() / 1000); // not while time away waits to be collected: it would read as a lull
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
     if (ui.panel) liveMeters();

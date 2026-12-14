@@ -49,6 +49,7 @@ const PLAYER = {
   weight: 0.8, legendWeight: 2.5, // the wage weight (see F.wageWeight) of a typical hire and of a Legendary
   assayer: 6, // purity points staff add to purchases once there are any
   ride: 3, // belt tiles a good rides from one machine to the next (rust takes a point every so many)
+  crates: 0.9, // share of crates (F.CRATE) opened before they go
   charter: 0.5, // of a charter's lean (demerits past the boons), the share of income it costs, after picking the best of the offer
 };
 
@@ -361,10 +362,11 @@ function pace(opts = {}) {
   }
   /* Milestones that look at the floor see stand-ins: the purchasers on their contracts, and machines kept busy. */
   function syncFloor() {
-    const total = s.rooms.reduce((t, cells, r) => t + (cells.length ? OPEN[r] : 0), 0), kinds = KINDS.filter(k => F.unlocked(s, k)); // a real chain mixes every kind it has
+    // Stand-ins go to rooms, not plots: plots count only for owning them, and spread thin they would hide a room's Flawless.
+    const total = s.rooms.reduce((t, cells, r) => t + (cells.length && !F.isPlot(r) ? OPEN[r] : 0), 0), kinds = KINDS.filter(k => F.unlocked(s, k)); // a real chain mixes every kind it has
     s.rooms = s.rooms.map((was, r) => {
       if (!was.length) return was; // the place of a room not owned yet
-      const cells = F.emptyRoom(r, s.open[r]), share = OPEN[r] / total;
+      const cells = F.emptyRoom(r, s.open[r]), share = F.isPlot(r) ? 0 : OPEN[r] / total;
       // Once every room is bought, a strong player paints the floor left over with belts (Wall to wall; the cost is
       // nothing by then). Stand-ins go past the room's own tiles, where Wall to wall doesn't look.
       if (s.mile.estate && r < F.BUYABLE) cells.forEach((c, i) => { if (!c) cells[i] = { t: 'belt' }; });
@@ -403,7 +405,8 @@ function pace(opts = {}) {
       out.push({ what: 'room', cost: next.cost + f.cost, price: next.cost, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(k), dM: F.AIR[k] * F.POWER.mains, dV: F.ventsFor(k), go: () => { s.rooms[k] = F.emptyRoom(k, s.open[k]); free += n; note('room', next.n, 'Buy the ' + next.n); if (F.mech(s, 'charters')) dirty(); } }); // a charter's size follows the rooms
     }
     // Plots: an open copy of a room owned, bought like a room when its floor pays back.
-    if (o.plots !== false) for (let b = 0; b < F.BUYABLE; b++) {
+    // Not before the Hangar: a player going for the next prestige buys the Hangar first, not a plot just short of it.
+    if (o.plots !== false && F.roomCount(s) > HANGAR) for (let b = 0; b < F.BUYABLE; b++) {
       const r = F.nextPlot(s, b); if (r < 0) continue;
       const n = OPEN[r], f = fill(n), price = F.roomCost(s, r);
       out.push({ what: 'plot', cost: price + f.cost, price, gain: f.gain, dS: f.dS, dK: f.dK, dC: roomAir(r), dM: F.AIR[r] * F.POWER.mains, dV: F.ventsFor(r), go: () => { while (s.rooms.length < r) s.rooms.push([]); s.rooms[r] = F.emptyRoom(r); free += n; note('plot', ROOMS[r].id, 'Buy ' + ROOMS[r].n); } });
@@ -562,11 +565,20 @@ function pace(opts = {}) {
     }
     for (const k of KINDS) if ((s.tune[k] || 0) >= TUNE.max + TUNE.fine) note('tuned', k, MACHINES[k].n + ' fully tuned');
   }
+  /* Crates, from the Mill on: what an average one adds, as shares of the income and research of the time between
+     crates, and how many a second of play opens. Rush and Spark count their extra; Overtime's warp is never spent. */
+  function crates() {
+    const C = F.CRATE, odds = F.crateKinds(s).reduce((n, k) => n + C.odds[k], 0), share = k => C.odds[k] / odds;
+    const more = 1 + B.crate, gap = (C.wait[0] + C.wait[1]) / 2, mins = (C.mins[0] + C.mins[1] / 4) * more * 60; // u³ averages 1/4
+    const boost = (C.last[0] + C.last[1]) / 2 * more * (C.boost - 1);
+    return { n: P.crates / gap, money: P.crates * (share('cash') * mins + share('rush') * boost) / gap, rp: P.crates * (share('idea') * mins + share('spark') * boost) / gap };
+  }
   // While 2x is free (F.freeFast) the player plays at 2x: the floor and the waits run twice as fast, building doesn't.
   function play(seconds) {
     for (let t = 0, n = 0; t < seconds; t += o.step, n++) {
       const dt = Math.min(o.step, seconds - t), r = rates(), x2 = F.freeFast(s) ? F.FAST.free : 1, gt = dt * x2;
       s.money = Math.max(0, s.money + (r.money - r.wages) * gt); s.earned += r.money * gt; s.rp += r.rp * gt;
+      if (F.crateOpen(s)) { const c = crates(), got = Math.max(0, r.money - r.wages) * c.money * gt; s.money += got; s.earned += got; s.rp += r.rp * c.rp * gt; s.box.n += c.n * gt; }
       for (const x in r.made) add(s.made, x, r.made[x] * gt);
       for (const x in r.sold) add(s.sales, x, r.sold[x] * gt);
       for (const x in r.study) add(s.study, x, r.study[x] * gt);
@@ -577,6 +589,7 @@ function pace(opts = {}) {
       if (n % 5 === 0) check();
       if (o.trace) o.trace({ t: now, r, bank: s.money, free, rooms: F.roomCount(s), s });
       spend(x2 > 1 ? Object.assign({}, r, { money: r.money * x2, rp: r.rp * x2, wages: r.wages * x2 }) : r);
+      if (stop) return; // `until` reached: the state as it was then, not at the end of the session
     }
     check();
   }

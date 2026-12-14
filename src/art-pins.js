@@ -33,6 +33,7 @@ const PINS = {
   wellkept: ['spanner', 'drop', 1], crewchief: ['helm', 'gear', 2], overhaul: ['helm', 'spanner', 5],
   fullsteam: ['helm', 'cloud', 4], shortruns: ['drop', 'chevrons', 2], onemain: ['wheel', 'drop', 3],
   look_industrial: ['helm', 'flame', 1],
+  crates_20: ['crate', 'spark', 1], crates_100: ['crate', 'coin', 2], crates_400: ['crate', 'stars', 3], crates_1000: ['crate', 'crown', 6],
 };
 /*@@LOOKS@@*/
 Object.assign(PINS, {

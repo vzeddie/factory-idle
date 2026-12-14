@@ -27,7 +27,7 @@
     <button id="unjam" type="button"><b>!</b>Unjam<span id="unjamn"></span></button>
     <button id="redo" type="button"><b>↷</b>Redo<span id="redon"></span></button>
   </div>
-  <main id="stage"><canvas id="floor" aria-label="Factory floor"></canvas><div id="legend" hidden></div></main>
+  <main id="stage"><canvas id="floor" aria-label="Factory floor"></canvas><div id="legend" hidden></div><div id="boosts" hidden></div></main>
   <div id="lower">
     <section id="sheet" aria-label="Build menu" hidden></section>
     <div id="context"></div>
@@ -42,6 +42,7 @@
   <nav id="tabs" aria-label="Screens"></nav>
   <div id="news" role="status" aria-live="polite"></div>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="cratebox" role="status" aria-live="polite"><button id="crate" type="button" hidden></button></div>
   <div id="modal" hidden></div>
   <dialog id="lift-picker" aria-labelledby="lift-picker-title"></dialog>
   <dialog id="overlay-picker" aria-labelledby="overlay-picker-title"></dialog>
