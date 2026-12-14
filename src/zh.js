@@ -1277,7 +1277,7 @@ const TEXT = {
   "Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.": "把每件货物都画成颜色暗淡的简单形状，在每种外观里都一样。形状表示它在产业链上走到了哪一步。方形是{raw}和废料，然后依次是圆形、菱形和六边形。花纹让同形状的货物不靠颜色也能区分。建筑变成标有名称开头字母的简单方块。",
   "Calm animations": "平缓动画",
   "Keep animations at first-run speed.": "让动画保持第一轮的速度。",
-  "{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, or on a {belt} deeper than three goods a tile, only every 2nd, 4th or later good is drawn, each standing for several.": "无论游戏速度和加成如何，{belt}、{machine}、硬币和火花都以第一轮的速度移动。{belt}上的货物保持真实速度。超过第一轮速度的三倍，或{belt}每格容纳超过三件货物时，只画出每第 2、第 4 或更多件货物，每件代表好几件。",
+  "{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.": "无论游戏速度和加成如何，{belt}、{machine}、硬币和火花都以第一轮的速度移动。{belt}上的货物保持真实速度。超过第一轮速度的三倍时，只画出每第 2、第 4 或更多件货物，每件代表好几件。",
   "Frame rate": "帧率",
   "Draw the {floor} less often to save battery.": "减少{floor}重绘次数以省电。",
   "How often the {floor} is redrawn. Auto draws 60 times a second, or 30 on a device that can’t keep up. 30 saves battery and keeps slower tablets smooth; the {factory} runs at the same speed either way.": "{floor}重绘的频率。“自动”每秒绘制 60 次，在跟不上的设备上为 30 次。30 帧省电，也能让较慢的平板保持流畅；{factory}在两种情况下运行速度都一样。",
