@@ -17,12 +17,13 @@
 /*@@LOOKS@@*/ // build.js cuts everything to the next marker down to the first look for the bare build
 const SKINS = [
   // `ready`: its art is drawn (art-<id>.js). Until then a skin shows only in the dev build, with the industrial art.
+  // `crate`: the emoji a crate (see CRATE in engine.js) shows as.
   // `first`: a new factory can pick it; the rest open at prestige 1. `edu`: every good comes with a true fact (FACTS).
-  { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true, first: true },
-  { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true, first: true },
-  { id: 'forestry', n: 'Greenwood', d: 'A tree nursery that grows seed into saplings, crosses and grafts new trees, and plants woodland. Every good comes with a true fact.', ready: true, first: true, edu: true },
-  { id: 'reef', n: 'Living Reef', d: 'A coral nursery that rears spawn into larvae, crosses and grows corals, and plants them out as reefs. Every good comes with a true fact.', ready: true, first: true, edu: true },
-  { id: 'stardust', n: 'Stardust', d: 'The cosmos at work: stars fuse hydrogen into heavier elements, supernovae and neutron-star mergers forge the rest, and it all comes together as rocky planets. Every good comes with a true fact.', ready: true, first: true, edu: true },
+  { id: 'industrial', n: 'Foundry Floor', d: 'Brick, timber and furnaces: the factory as it began.', ready: true, first: true, crate: '📦' },
+  { id: 'agrarian', n: 'Harvest Home', d: 'A farm estate of fields, presses and ovens, laying on harvest feasts.', ready: true, first: true, crate: '🍀' },
+  { id: 'forestry', n: 'Greenwood', d: 'A tree nursery that grows seed into saplings, crosses and grafts new trees, and plants woodland. Every good comes with a true fact.', ready: true, first: true, edu: true, crate: '🌰' },
+  { id: 'reef', n: 'Living Reef', d: 'A coral nursery that rears spawn into larvae, crosses and grows corals, and plants them out as reefs. Every good comes with a true fact.', ready: true, first: true, edu: true, crate: '🦪' },
+  { id: 'stardust', n: 'Stardust', d: 'The cosmos at work: stars fuse hydrogen into heavier elements, supernovae and neutron-star mergers forge the rest, and it all comes together as rocky planets. Every good comes with a true fact.', ready: true, first: true, edu: true, crate: '🌠' },
 ];
 
 const DICT = {
@@ -350,6 +351,10 @@ const DICT = {
     look_reef: [['The Marine Biologist', 'Own the Foundry while using the Living Reef look'], ['The Marine Biologist', 'Own the Walled garden while using the Living Reef look'], ['The Marine Biologist', 'Own the Seed orchard while using the Living Reef look'], ['The Marine Biologist', 'Own the Back reef while using the Living Reef look'], ['The Marine Biologist', 'Own the Stellar nursery while using the Living Reef look']],
     look_stardust: [['The Astronomer', 'Own the Foundry while using the Stardust look'], ['The Astronomer', 'Own the Walled garden while using the Stardust look'], ['The Astronomer', 'Own the Seed orchard while using the Stardust look'], ['The Astronomer', 'Own the Back reef while using the Stardust look'], ['The Astronomer', 'Own the Stellar nursery while using the Stardust look']],
     redline: [['Red Lining', 'Use 95–100% of your power for 10 minutes without a trip'], ['Flat out', 'Use 95–100% of your horsepower for 10 minutes without a balk'], ['Peak heat', 'Use 95–100% of your heat for 10 minutes without a frost'], ['Saturation point', 'Use 95–100% of your calcium for 10 minutes without a stall'], ['Eddington limit', 'Use 95–100% of your energy for 10 minutes without a flicker']],
+    crates_20: [['Lucky break', 'Open 20 crates'], ['Beginner’s luck', 'Find 20 four-leaf clovers'], ['First acorns', 'Gather 20 acorns'], ['First pearl', 'Find 20 pearls'], ['Wish upon a star', 'Catch 20 shooting stars']],
+    crates_100: [['Finders keepers', 'Open 100 crates'], ['Lucky streak', 'Find 100 four-leaf clovers'], ['Squirrelled away', 'Gather 100 acorns'], ['String of pearls', 'Find 100 pearls'], ['Star catcher', 'Catch 100 shooting stars']],
+    crates_400: [['Crate expectations', 'Open 400 crates'], ['In clover', 'Find 400 four-leaf clovers'], ['Mighty oaks', 'Gather 400 acorns'], ['Pearl diver', 'Find 400 pearls'], ['Meteor shower', 'Catch 400 shooting stars']],
+    crates_1000: [['Jackpot', 'Open 1,000 crates'], ['Born lucky', 'Find 1,000 four-leaf clovers'], ['Acorn hoard', 'Gather 1,000 acorns'], ['Pearl bed', 'Find 1,000 pearls'], ['Perseids', 'Catch 1,000 shooting stars']],
     openplan: [['Open plan', 'Blast open every partition'], ['Open fields', 'Knock down every hedge'], ['Clear ground', 'Clear every thicket'], ['Open reef', 'Cut every dividing rope'], ['Clear skies', 'Clear every dust lane']],
     walltowall: [['Wall to wall', 'Build on every tile of every room'], ['Every furrow', 'Plant every tile of every plot'], ['Closed canopy', 'Plant every tile of every site'], ['Full coverage', 'Fill every tile of every bay'], ['Crowded sky', 'Fill every tile of every region']],
     nightowl: [['Night owl', 'Max both night-shift upgrades'], ['Lamplighter', 'Max both lamplight improvements'], ['Moonlit wood', 'Max both night-watch improvements'], ['Night diver', 'Max both night-dive improvements'], ['All-nighter', 'Max both long-exposure techniques']],
@@ -674,6 +679,7 @@ const DICT = {
     milestone: ['achievement', 'achievement', 'achievement', 'achievement', 'achievement'], // ids say milestone; the screen says achievement
     pressure: ['pressure', 'hardship', 'stress|stresses', 'stressor', 'instability|instabilities'], // a prestige mechanic a run is played under
     upgrade: ['upgrade', 'improvement', 'improvement', 'improvement', 'technique'],
+    crate: ['crate', 'four-leaf clover', 'acorn', 'pearl', 'shooting star'], // the lucky find that floats up while playing (see CRATE)
     warp: ['warp|warp', 'daylight|daylight', 'growing time|growing time', 'bottom time|bottom time', 'time-lapse|time-lapse'],
     seed: ['seed money', 'inheritance', 'planting grant', 'seed grant', 'endowment'], // money a fresh start brings
     purity: ['purity|purity', 'freshness|freshness', 'vigour|vigour', 'health|health', 'brightness|brightness'],
