@@ -2520,7 +2520,7 @@ const BURNERS = {
   generator: { fuel: 'coal', every: 4, hold: 4, reach: 0 },
   gen3: { fuel: 'cell', every: 20, hold: 4, reach: 0 },
   depot: { fuel: null, every: 10, hold: 4, reach: 3 }, // burns any Shape good (REPAIR)
-  booster: { fuel: null, every: 10, hold: 6, reach: 2 }, // burn waste or flux (BOOST_FUEL); reach the 3×3 and 5×5 squares
+  booster: { fuel: null, every: 10, hold: 6, reach: 4 }, // burn waste or flux (BOOST_FUEL); both reach the 5×5 square
   booster2: { fuel: null, every: 10, hold: 6, reach: 4 },
   heatcore: { fuel: 'flux', every: 5, hold: 4, reach: 4 }, // reach 4 from each of its four tiles: two tiles round it
 };
@@ -2614,7 +2614,7 @@ function bestScrub(s, cells, by) {
 
 /* ---------- boosters ---------- */
 // Dispatch offices (mid-game research) and logistics hubs (late) burn waste or flux and make every purchaser in their
-// reach buy faster: the 3×3 square round an office, the 5×5 round a hub. Where several reach one purchaser their boosts
+// reach buy faster: the 5×5 square round either. Where several reach one purchaser their boosts
 // add up. Fuel goes in loads of `every` seconds: slag and scrap are a third of a load each, in any mix, and flux, made on
 // purpose, two whole loads. Tuning is by kind, like scrubbers', open as soon as the kind is: each level raises the boost
 // evenly from `add` to `top` at TUNE.max, and a hub's last level jumps to `peak`.
