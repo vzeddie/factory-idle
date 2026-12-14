@@ -1068,16 +1068,23 @@ function roomPlan(k) {
   F.emptyRoom(k).forEach((x, i) => { if (x && x.t !== 'wall') { g.save(); g.translate((i % def.w) * T, ((i / def.w) | 0) * T); A.tile(g, x, {}); g.restore(); } });
   return c;
 }
-/* The card shown before buying the next room: its plan, size and price. The rooms after it stay a surprise. */
+function buyPlot(k) {
+  const res = F.buyPlot(S, ROOMS[k].plot);
+  if (!result(res)) return;
+  $('modal').hidden = true;
+  goRoom(res.r); changed();
+}
+/* The card shown before buying the next room or a plot: its plan, size and price. The rooms after the next stay a surprise. */
 function roomPreview(k) {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k];
   const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
   const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
+  if (F.isPlot(k)) facts.push(`An open copy of the ${ROOMS[def.plot].n}: nothing to {blast}`);
   if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
   if (def.outdoor && F.mech(S, 'pollution')) facts.push('Open air: clears {smog} twice as fast');
   m.replaceChildren(el('div', { class: 'card room-preview', role: 'dialog', 'aria-label': tr(def.n) },
     el('h2', {}, def.n), roomPlan(k), ...facts.map(f => el('div', { class: 'dim' }, f)),
-    el('div', { class: 'row' }, btn(`Buy for ${money(cost)}`, buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost }), btn('Back', roomPicker), btn('Close', close))));
+    el('div', { class: 'row' }, btn(`Buy for ${money(cost)}`, F.isPlot(k) ? () => buyPlot(k) : buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost }), btn('Back', roomPicker), btn('Close', close))));
   m.onclick = e => { if (e.target === m) close(); };
   m.hidden = false;
 }
@@ -1097,20 +1104,14 @@ function roomPicker() {
     buys.push(btn([`+ ${ROOMS[next].n} `, el('small', {}, money(cost))], () => roomPreview(next), { class: 'buy' + (S.money >= cost ? ' can' : ''), 'aria-haspopup': 'dialog' }));
   }
   for (let k = 0; k < F.roomCount(S); k++) {
-    const r = F.nextPlot(S, k), key = 'plot' + k;
+    const r = F.nextPlot(S, k);
     if (r < 0) continue;
     const cost = F.roomCost(S, r);
-    buys.push(btn(ui.arm === key ? 'Tap again to buy' : [`+ ${ROOMS[r].n} `, el('small', {}, money(cost))], () => {
-      if (S.money < cost) return toast(`${ROOMS[r].n} costs ${money(cost)}`);
-      if (!armed(key)) return roomPicker();
-      const res = F.buyPlot(S, k);
-      if (result(res)) { close(); goRoom(res.r); changed(); }
-    }, { class: 'buy plot' + (S.money >= cost ? ' can' : '') }));
+    buys.push(btn([`+ ${ROOMS[r].n} `, el('small', {}, money(cost))], () => roomPreview(r), { class: 'buy plot' + (S.money >= cost ? ' can' : ''), 'aria-haspopup': 'dialog' }));
   }
   m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
     el('h2', {}, '{Room/s}'), ...rows,
     buys.length > 0 && el('h3', {}, 'Buy next'), ...buys,
-    F.plotsOpen(S) && el('p', { class: 'dim' }, `An open {room} the size of one you own, all {floor} and nothing to {blast}: ${F.PLOT.slots} of each size this run, each dearer than the last. A {Build:lift} joins a {plot} to any {room}. {Plot/s} don’t count as {room/s} and go when you start over.`),
     btn('Close', close)));
   m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
   m.hidden = false;
