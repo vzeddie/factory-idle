@@ -119,6 +119,23 @@ test('sorter sends goods at or above its mark ahead, the rest aside', () => {
   assert(ahead.length && ahead.every(p => p >= 55), 'ahead ' + ahead);
   assert(aside.length && aside.every(p => p < 55), 'aside ' + aside);
 });
+test('a smart sorter sends everything aside once it backs up; a plain one waits', () => {
+  const run = smart => {
+    const s = rich(); dig(s, 0, 2, E); put(s, 1, 2, 'sorter', E, { mode: 'item', item: 'iron_ore', side: 1 });
+    line(s, [[2, 2, E], [3, 2, E]]); put(s, 1, 3, 'seller', 0); // ahead dead-ends; aside sells
+    if (smart) assert(F.setSmart(s, 0, at(1, 2), true).ok);
+    const sim = F.createSim(s); sim.run(120);
+    return { s, sold: sim.sold.iron_ore || 0 };
+  };
+  const plain = run(false), smart = run(true);
+  assert(!plain.sold, 'plain: every good matches, so nothing goes aside');
+  assert(smart.sold > 50, 'smart: sells once the line ahead is full, got ' + smart.sold);
+  assert(cell(smart.s, 3, 2).q.length > 0, 'it still sorted ahead first');
+  const t = rich(); delete t.research.sensing; delete t.research.balance; put(t, 1, 2, 'sorter', E);
+  assert(!F.setSmart(t, 0, at(1, 2), true).ok, 'not before Clog sensing');
+  const back = F.revive(JSON.parse(JSON.stringify(smart.s))).rooms[0][at(1, 2)];
+  assert.strictEqual(back.smart, true, 'kept in saves');
+});
 test('sorter splits a stream in the expected proportion and can be retuned', () => {
   const s = rich();
   dig(s, 0, 2, E, 'iron_ore', 1); put(s, 1, 2, 'sorter', E, { mode: 'purity', min: 55, side: 3 }); put(s, 2, 2, 'seller', 0); put(s, 1, 1, 'lab', 0);
