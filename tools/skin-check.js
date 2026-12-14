@@ -146,9 +146,13 @@ async function walk(browser, save, lang = 'en') {
     await press(await page.$('#rooms .roompick')); await grab('#modal');
     return press(await page.$(`#modal button[data-room="${r}"]`));
   };
-  // A plot's first tap in the picker, which arms its buy.
-  await press(await page.$('#rooms .roompick')); await press(await page.$('#modal .plot')); await grab('#modal');
+  // The Journal's Rooms: a room's mods, a preview, and a buy's first tap, which arms it.
+  await press(await page.$('#tabs button[data-tab="journal"]')); await press(await page.$('#ptabs button[data-tab="rooms"]'));
+  if (await press(await page.$('#panel .rooms-table button.primary:not([disabled])'))) await grab('#modal');
+  await press(await page.$('#panel button:has-text("Preview")')); await grab('#modal');
   await page.evaluate(() => { document.getElementById('modal').hidden = true; });
+  await press(await page.$('#panel .row button.buy')); await grab('#panel');
+  await press(await page.$('#tabs button[data-tab="floor"]'));
   for (const r of await page.evaluate(() => window.FoundryDebug.state.rooms.flatMap((c, r) => c.length ? [r] : []))) { // [] holds the place of a room not owned
     await goRoom(r);
     const tiles = await page.evaluate(r => window.FoundryDebug.state.rooms[r].map((c, i) => c && !['wall', 'pillar', 'partition', 'sub'].includes(c.t) ? i : -1).filter(i => i >= 0), r);

@@ -809,6 +809,8 @@ function hud() {
   // Jams: a count on the paused row's button for this room, and a red mark on every room that has one.
   const here = F.jamsIn(S, ui.room).length;
   $('unjam').disabled = !here; $('unjamn').textContent = here || ''; $('unjam').setAttribute('aria-label', tr(`Clear jams in this {room} (${here})`));
+  const sale = F.roomShown(S) ? F.roomCount(S) : 0; // rooms are bought in the Journal: say so as each goes on sale
+  if (sale > ui.saleTold) { ui.saleTold = sale; if (ui.panel !== 'journal') ui.jping = true; toast(`The ${ROOMS[sale].n} is for sale: see {Room/s} in the {tab:journal}`); }
   const fold = $('rooms').querySelector('.roompick'); // the rooms dropdown: marked if any room has a jam
   if (fold) fold.classList.toggle('jammed', ui.warn && S.rooms.some((_, k) => F.jamsIn(S, k).length > 0));
   $('redo').setAttribute('aria-label', tr(`Redo (${ui.redo.length})`));
@@ -818,7 +820,6 @@ function hud() {
     S.told.prestige = 1;
     if (F.counts(S)) { ui.jping = true; toast(`This run counts: starting over (in the {tab:journal}) takes you to prestige ${F.level(S) + 1}, faster, with one more {pressure} to choose.`); }
   }
-  if (fold) fold.classList.toggle('can', F.roomShown(S) && S.money >= F.roomCost(S, F.roomCount(S))); // the next room is affordable
   $('rpstat').hidden = !researching();
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
@@ -882,6 +883,7 @@ const warpText = sec => sec < 60 ? Math.ceil(sec) + unit('s') : span(sec);
 // gives every building a figure of its own (power, wear, rust) adds an entry; `show` keeps it out of the cycle until
 // it applies to this run. `tint`, if any, shades tiles under the figures.
 const OK_INK = '#8dff96', MID_INK = '#ffd23f', BAD_INK = '#ff8066', COOL_INK = '#8fd8ff';
+const mean = xs => xs.length ? xs.reduce((t, x) => t + x, 0) / xs.length : 0; // none: no smog or draw, which is good
 const smogFig = n => Math.abs(n) >= 9.95 ? String(Math.round(n)) : n.toFixed(1);
 const lostFig = n => n < 0.05 ? '0.0' : '-' + smogFig(n); // purity points lost
 // What staff can affect, by type: each gets a colour and a number, which the legend over the floor explains.
@@ -898,7 +900,8 @@ const tuned = c => F.tuneOpen(S, c.t) || !!F.levelOf(c); // a machine that can b
 const NET_INKS = ['#63ecc9', '#8fd8ff', '#ffd23f', '#ff8fb0', '#b48cff', '#9be15d', '#ffb05a', '#e0e4ea']; // steam networks, in turn
 const OVERLAYS = [
   { id: 'loads', n: 'Loads', show: () => true,
-    head: () => { const f = F.roomFlow(S, ui.room); return f.n ? f.load + '%' : ''; }, // machines only, as Flawless counts it
+    head: (cells, r = ui.room) => { const f = F.roomFlow(S, r); return f.n ? f.load + '%' : ''; }, // machines only, as Flawless counts it
+    tone: (cells, r) => { const f = F.roomFlow(S, r); return f.load >= 85 ? OK_INK : f.load >= 50 ? MID_INK : BAD_INK; },
     say: head => `{Room} efficiency ${head || 'unknown'}`,
     badge: c => F.isMaker(c.t) ? [pct(F.load(c)), F.load(c) >= .85 ? OK_INK : c.clogged ? BAD_INK : MID_INK] : null },
   { id: 'types', n: 'Types', show: () => true,
@@ -924,6 +927,7 @@ const OVERLAYS = [
       return m.length ? pct(m.reduce((n, c) => n + F.activeTune(c), 0) / m.length / max) : '';
     },
     say: head => `{Machine/s} in this {room} are tuned ${head || 'nowhere'} of the way, on average`,
+    tone: cells => { const x = mean(cells.filter(c => c && F.isMachine(c.t) && tuned(c)).map(c => F.activeTune(c) / F.tuneMax(S))); return x >= 1 ? OK_INK : x >= 0.5 ? COOL_INK : MID_INK; },
     badge: c => { // the level each is running at: grey untuned, up to green at the top
       if (!F.isMachine(c.t) || !tuned(c)) return null;
       const n = F.activeTune(c), share = n / F.tuneMax(S);
@@ -932,6 +936,7 @@ const OVERLAYS = [
   { id: 'smog', n: '{Smog}', show: () => F.mech(S, 'pollution'),
     head: cells => smogFig(cells.reduce((t, c) => t + (c && c.sm || 0), 0)),
     say: head => `This {room} makes ${head} {smog} a second`,
+    tone: cells => { const x = mean(cells.filter(c => c && c.sm).map(c => c.sm)); return x < 0 ? COOL_INK : x < 0.3 ? OK_INK : x < 0.8 ? MID_INK : BAD_INK; }, // as one building's badge, on the average
     badge: c => { // every building that can make smog shows a figure, idle ones 0.0
       if (!(F.isMaker(c.t) || ['seller', 'bigsell', 'lab', 'biglab', 'center'].includes(c.t))) return null;
       const n = Math.abs(c.sm || 0) < 0.05 ? 0 : c.sm;
@@ -944,6 +949,7 @@ const OVERLAYS = [
   { id: 'power', n: '{Power}', show: () => F.mech(S, 'power'),
     head: cells => per(Math.max(0, cells.reduce((t, c) => t + (c && c.pk > 0 ? c.pk : 0), 0))),
     say: head => `This {room} draws ${head} {kW}`,
+    tone: cells => { const x = mean(cells.filter(c => c && c.pk > 0).map(c => c.pk)); return x < 1 ? OK_INK : x < 2.5 ? MID_INK : BAD_INK; },
     badge: c => { // what each building draws (kW), and what plants make as +kW
       if (!(F.isMaker(c.t) || F.BURNERS[c.t] || c.t === 'solar')) return null;
       const n = Math.abs(c.pk || 0) < 0.05 ? 0 : c.pk;
@@ -952,6 +958,7 @@ const OVERLAYS = [
   { id: 'wear', n: '{Wear}', show: () => F.mech(S, 'wear'),
     head: cells => { const m = cells.filter(c => c && F.isMachine(c.t)); return m.length ? pct(m.reduce((t, c) => t + F.wearOf(c), 0) / m.length) : ''; },
     say: head => `{Machine/s} in this {room} are ${head || 'not'} {worn} on average`,
+    tone: cells => { const x = mean(cells.filter(c => c && F.isMachine(c.t)).map(F.wearOf)); return x < 0.25 ? OK_INK : x < 0.75 ? MID_INK : BAD_INK; },
     badge: c => F.isMachine(c.t) ? [pct(F.wearOf(c)), F.wearOf(c) < 0.25 ? OK_INK : F.wearOf(c) < 0.75 ? MID_INK : BAD_INK] : null,
     tint: (cells, r, paint) => { // the tiles a working depot keeps in repair
       const done = new Set(), reach = F.reachOf(S, 'depot');
@@ -963,6 +970,7 @@ const OVERLAYS = [
       let n = 0; for (const i of st.on.keys()) n += F.steamAt(st, i); return pct(n / st.on.size);
     },
     say: head => head ? `{Machine/s} in this {room} run at ${head} of their speed on {steam}, on average` : 'Nothing in this {room} draws {steam}',
+    tone: (cells, r) => { const st = sim.steam[r], x = mean([...st.on.keys()].map(i => F.steamAt(st, i))); return x >= 1 ? COOL_INK : x > F.VENT.crawl + 1e-9 ? MID_INK : BAD_INK; }, // only asked when head found some
     badge: (c, r, i) => { // the steam each machine takes of what it draws, blue in full, red at the crawl; each pipe's steam
       const st = sim.steam && sim.steam[r]; if (st && c.t === 'pipe' && st.net[i] >= 0 && (ui.netOn === null || ui.netOn === st.net[i])) return [st.p[i] < 10 ? st.p[i].toFixed(1) : String(Math.round(st.p[i])), st.p[i] > 0 ? '#8fd8ff' : BAD_INK];
       if (!st || !st.on.has(i)) return null;
@@ -990,6 +998,7 @@ const OVERLAYS = [
   { id: 'rust', n: '{Rust}', show: () => F.mech(S, 'rust'),
     head: cells => { const m = cells.filter(c => c && c.rl !== undefined); return m.length ? lostFig(m.reduce((t, c) => t + c.rl, 0) / m.length) : ''; },
     say: head => head ? `Goods reach buildings in this {room} ${head.replace('-', '')} points less {pure} on average` : 'Nothing has arrived anywhere yet',
+    tone: cells => { const x = mean(cells.filter(c => c && c.rl !== undefined).map(c => c.rl)); return x < 0.5 ? OK_INK : x < 2 ? MID_INK : BAD_INK; },
     badge: c => c.rl === undefined ? null : [lostFig(c.rl), c.rl < 0.5 ? OK_INK : c.rl < 2 ? MID_INK : BAD_INK] },
 ];
 const overlay = () => OVERLAYS.find(o => o.id === ui.overlay && o.show()) || null;
@@ -1038,9 +1047,9 @@ function goRoom(k, lift = null) {
   if (ui.stamp) ui.stamp.x = undefined; // a blueprint can go in any room
   renderRooms(); renderContext(); renderInspector(); hud();
 }
-/* The rooms bar: the run's chips, then a dropdown naming the room in view (it opens the room picker) and its info. */
+/* The rooms bar: the run's chips, then a dropdown naming the room in view, which opens the room picker. */
 function roomBar() {
-  const kids = [btn(`${roomName(ui.room)} ▾`, roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${roomName(ui.room)}`, 'aria-haspopup': 'dialog' }), roomInfoBtn(ui.room)];
+  const kids = [btn(`${roomName(ui.room)} ▾`, roomPicker, { class: 'roompick', 'aria-label': `{Room/s}: in the ${roomName(ui.room)}`, 'aria-haspopup': 'dialog' })];
   if (F.mech(S, 'pollution')) kids.unshift(btn([el('b', { id: 'smogx' }), el('span', { id: 'smogl' })], smogTip, { id: 'smog', class: 'smog' }));
   if (F.mech(S, 'power')) kids.unshift(btn([el('b', { id: 'powx' }), el('span', { id: 'powl' })], powerTip, { id: 'pow', class: 'smog' }));
   if (F.level(S)) kids.unshift(btn('P' + F.level(S), () => toast(runName()), { class: 'lvl', 'aria-label': tr(runName()) })); // this run's level and pressures
@@ -1068,50 +1077,36 @@ function roomPlan(k) {
   F.emptyRoom(k).forEach((x, i) => { if (x && x.t !== 'wall') { g.save(); g.translate((i % def.w) * T, ((i / def.w) | 0) * T); A.tile(g, x, {}); g.restore(); } });
   return c;
 }
-/* The card shown before buying the next room: its plan, size and price. The rooms after it stay a surprise. */
+function buyPlot(k) {
+  const res = F.buyPlot(S, ROOMS[k].plot);
+  if (!result(res)) return;
+  $('modal').hidden = true;
+  goRoom(res.r); changed();
+}
+/* The card shown before buying the next room or a plot: its plan, size and price. The rooms after the next stay a surprise. */
 function roomPreview(k) {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k];
   const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
-  const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
+  const facts = [`${def.w}×${def.h} · ${open} tiles of {floor}`];
+  if (F.isPlot(k)) facts.push(`An open copy of the ${ROOMS[def.plot].n}: nothing to {blast}`);
   if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
   if (def.outdoor && F.mech(S, 'pollution')) facts.push('Open air: clears {smog} twice as fast');
   m.replaceChildren(el('div', { class: 'card room-preview', role: 'dialog', 'aria-label': tr(def.n) },
     el('h2', {}, def.n), roomPlan(k), ...facts.map(f => el('div', { class: 'dim' }, f)),
-    el('div', { class: 'row' }, btn(`Buy for ${money(cost)}`, buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost }), btn('Back', roomPicker), btn('Close', close))));
+    el('div', { class: 'row' }, btn(`Buy for ${money(cost)}`, F.isPlot(k) ? () => buyPlot(k) : buyNextRoom, { class: 'primary', disabled: S.money < cost, 'data-cost': cost }), btn('Close', close))));
   m.onclick = e => { if (e.target === m) close(); };
   m.hidden = false;
 }
-/* The room picker: every room owned (with its jam mark and info), then what can be bought next: the next room and the
-   next plot of each size owned. Nothing further on is listed, so later rooms stay a surprise. A plot takes a second tap. */
+/* The room picker: every room owned, with its jam mark. Rooms are bought in the Journal. */
 function roomPicker() {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; };
-  const owned = S.rooms.flatMap((cells, k) => cells.length ? [k] : []); // [] holds a place not owned
-  const rows = owned.map(k => {
-    const n = F.jamsIn(S, k).length, b = btn(roomName(k), () => { close(); goRoom(k); }, { class: 'grow', 'aria-pressed': String(k === ui.room), 'data-room': k });
+  const rows = S.rooms.flatMap((cells, k) => {
+    if (!cells.length) return []; // [] holds a place not owned
+    const n = F.jamsIn(S, k).length, b = btn(roomName(k), () => { close(); goRoom(k); }, { 'aria-pressed': String(k === ui.room), 'data-room': k });
     b.classList.toggle('jammed', ui.warn && n > 0); if (ui.warn && n) b.title = tr(`${n} jammed`);
-    return el('div', { class: 'row' }, b, roomInfoBtn(k, roomPicker));
+    return [b];
   });
-  const buys = [], next = F.roomShown(S) && F.roomCount(S);
-  if (next) {
-    const cost = F.roomCost(S, next);
-    buys.push(btn([`+ ${ROOMS[next].n} `, el('small', {}, money(cost))], () => roomPreview(next), { class: 'buy' + (S.money >= cost ? ' can' : ''), 'aria-haspopup': 'dialog' }));
-  }
-  for (let k = 0; k < F.roomCount(S); k++) {
-    const r = F.nextPlot(S, k), key = 'plot' + k;
-    if (r < 0) continue;
-    const cost = F.roomCost(S, r);
-    buys.push(btn(ui.arm === key ? 'Tap again to buy' : [`+ ${ROOMS[r].n} `, el('small', {}, money(cost))], () => {
-      if (S.money < cost) return toast(`${ROOMS[r].n} costs ${money(cost)}`);
-      if (!armed(key)) return roomPicker();
-      const res = F.buyPlot(S, k);
-      if (result(res)) { close(); goRoom(res.r); changed(); }
-    }, { class: 'buy plot' + (S.money >= cost ? ' can' : '') }));
-  }
-  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') },
-    el('h2', {}, '{Room/s}'), ...rows,
-    buys.length > 0 && el('h3', {}, 'Buy next'), ...buys,
-    F.plotsOpen(S) && el('p', { class: 'dim' }, `An open {room} the size of one you own, all {floor} and nothing to {blast}: ${F.PLOT.slots} of each size this run, each dearer than the last. A {Build:lift} joins a {plot} to any {room}. {Plot/s} don’t count as {room/s} and go when you start over.`),
-    btn('Close', close)));
+  m.replaceChildren(el('div', { class: 'card rooms-pick', role: 'dialog', 'aria-label': tr('{Room/s}') }, el('h2', {}, '{Room/s}'), ...rows, btn('Close', close)));
   m.onclick = e => { if (e.target === m) close(); }; // a tap beside the card closes it
   m.hidden = false;
 }
@@ -1152,15 +1147,9 @@ function speedInfo(c, r, i) {
   m.onclick = e => { if (e.target === m) close(); };
   m.hidden = false;
 }
-function roomInfoBtn(r, back) {
-  const b = tipBtn('', back ? 'chip' : '', null, () => roomInfo(r, back));
-  b.dataset.roominfo = '1'; b.setAttribute('aria-label', tr(`About the ${roomName(r)}`));
-  return b;
-}
 /* What applies to one room alone: a full set of its plots, whole-room staff, the charter's clauses on it, open air. */
-function roomInfo(r, back) {
-  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[r], good = [], bad = [];
-  const add = (x, text) => (x < 0 ? bad : good).push(text);
+function roomMods(r) {
+  const def = ROOMS[r], good = [], bad = [], add = (x, text) => (x < 0 ? bad : good).push(text);
   if (F.setOn(S, r)) {
     good.push(`Full set of {plot/s}: +${pct(F.PLOT_SET)} speed for {machine/s}, {purchaser/s} and {belt/s}`);
     good.push('Full set of {plot/s}: +1 good on each {belt} tile');
@@ -1171,16 +1160,55 @@ function roomInfo(r, back) {
   if (R) for (const b of R.by) add(b.m, [FW.upperFirst(tr(perkWords({ k: b.k, t: 'room', m: b.m }))), ' (', FW.staffName(b.name), ')']);
   for (const cl of F.charterNow(S)) if (cl.t === 'room:' + r) add(cl.m, ['{Charter}: ', F.clauseText(cl)]); // apart, so each is translated whole
   if (def.outdoor && F.mech(S, 'pollution')) good.push('Outdoors: the {air} clears {smog} twice as fast');
+  return { good, bad };
+}
+function roomInfo(r) {
+  const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[r], { good, bad } = roomMods(r);
   const list = (head, xs, cls) => xs.length ? [el('h3', {}, head), ...xs.map(x => el('p', { class: cls }, x))] : [];
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': tr(roomName(r)) },
     el('h2', {}, roomName(r)),
     el('p', { class: 'dim' }, F.isPlot(r) ? `${def.w}×${def.h}, all {floor}: a {plot} the size of the ${ROOMS[def.plot].n}` : `${def.w}×${def.h}`),
-    F.isPlot(r) && el('input', { value: roomName(r), maxlength: 24, 'aria-label': `Name of ${def.n}`, onchange: e => { F.renamePlot(S, r, e.target.value); renderRooms(); roomInfo(r, back); } }),
     ...list('Helps', good, ''), ...list('Hurts', bad, 'bad'),
-    !good.length && !bad.length && el('p', {}, 'Nothing applies to this {room} alone: everything else applies to every {room}.'),
-    el('div', { class: 'row' }, back && btn('Back', back), btn('Close', close))));
+    el('div', { class: 'row' }, btn('Close', close))));
   m.onclick = e => { if (e.target === m) close(); };
   m.hidden = false;
+}
+const hasMods = r => { const { good, bad } = roomMods(r); return good.length + bad.length > 0; };
+/* The rooms on sale now: the next room, once it is in sight, and the next plot of each size owned. Nothing further on. */
+function forSale() {
+  const out = F.roomShown(S) ? [F.roomCount(S)] : [];
+  for (let k = 0; k < F.roomCount(S); k++) { const r = F.nextPlot(S, k); if (r >= 0) out.push(r); }
+  return out;
+}
+/* A room's figure in the Journal's table: the Loads menu's number for it, on its colour (dark text: the inks are light). */
+function paintFig(e) {
+  const [id, r] = e.dataset.rm.split('|'), o = OVERLAYS.find(x => x.id === id), cells = S.rooms[+r];
+  const text = o.head(cells, +r), ink = text && o.tone(cells, +r);
+  e.textContent = text || '–'; e.style.background = ink || '';
+}
+/* The Journal's Rooms: a row for each room owned, with its figures, its mods and (for a plot) its name to edit; then,
+   under the table so they fit a phone however wide it runs, a line for each room on sale: buy (two taps), and preview. */
+function roomsBody() {
+  const figs = OVERLAYS.filter(o => o.tone && o.show());
+  const rows = S.rooms.flatMap((cells, r) => !cells.length ? [] : [el('tr', {},
+    el('th', {}, F.isPlot(r)
+      ? el('input', { value: roomName(r), maxlength: 24, 'aria-label': `Name of ${ROOMS[r].n}`, onchange: e => { F.renamePlot(S, r, e.target.value); renderRooms(); renderPanel(); } })
+      : roomName(r)),
+    ...figs.map(o => el('td', {}, el('span', { class: 'fig', 'data-rm': o.id + '|' + r }))),
+    el('td', {}, btn('Mods', () => roomInfo(r), { class: 'primary', disabled: !hasMods(r), 'aria-label': `Mods of the ${roomName(r)}` })))]);
+  const sale = forSale().map(k => {
+    const cost = F.roomCost(S, k), key = 'buy' + k;
+    return el('div', { class: 'row' }, btn(ui.arm === key ? 'Tap again to buy' : [`+ ${ROOMS[k].n} `, el('small', {}, money(cost))], () => {
+      if (S.money < cost) return toast(`${ROOMS[k].n} costs ${money(cost)}`);
+      if (!armed(key)) return renderPanel();
+      F.isPlot(k) ? buyPlot(k) : buyNextRoom();
+    }, { class: 'buy grow' + (S.money >= cost ? ' can' : '') }),
+    btn('Preview', () => roomPreview(k), { 'aria-haspopup': 'dialog' }));
+  });
+  const table = el('table', { class: 'rooms-table' },
+    el('tr', {}, el('th', {}, '{Room}'), ...figs.map(o => el('th', {}, o.n)), el('th', {}, 'Mods')), ...rows);
+  for (const e of table.querySelectorAll('[data-rm]')) paintFig(e);
+  return [el('div', { class: 'card' }, el('div', { class: 'rooms-wrap' }, table), ...sale)];
 }
 
 /* ================= icons ================= */
@@ -3347,7 +3375,8 @@ let panelSig = '';
 function panelSignature() {
   if (ui.panel === 'research') return [ui.rtab, F.ideas(S).map(t => F.ideaState(S, t)[0] + +(S.rp >= F.ideaCost(S, t))).join(''),
     F.REPEAT.map(u => +F.upOpen(S, u.id) + '' + +(S.rp >= F.repeatCost(S, u))).join(''), Object.keys(S.told).length, +F.feature(S, 'away')].join('|');
-  if (ui.panel === 'journal') return [ui.jtab, charterSig(), F.goals(S).map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), +F.canPrestige(S), S.staff.length, ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : ''].join('|');
+  if (ui.panel === 'journal') return [ui.jtab, charterSig(), F.goals(S).map(m => +!!S.mile[m.id] + '' + +F.mileShown(S, m)).join(''), +F.canPrestige(S), S.staff.length, ui.jtab === 'ledger' ? [ui.projN, S.hist.pts.length, ui.graph].join() : '',
+    ui.jtab === 'rooms' ? [S.rooms.map((c, r) => c.length ? roomName(r) + +hasMods(r) : '').join(), forSale().map(k => k + '' + +(S.money >= F.roomCost(S, k))).join(), ui.arm, OVERLAYS.filter(o => o.tone && o.show()).length].join() : ''].join('|');
   if (ui.panel === 'staff') return +(S.money >= F.recruitCost(S)) + '' + +(S.wait > 0) + +F.feature(S, 'staff') + '|' + S.reroll.n + '/' + S.reroll.cap;
   return '';
 }
@@ -3365,9 +3394,9 @@ function renderPanel() {
     body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
     tabs = subTabs(tabs, 'rtab');
   } else if (ui.panel === 'journal') {
-    tabs = [['goals', 'Goals'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], ['blueprints', 'Blueprints']].filter(Boolean);
+    tabs = [['goals', 'Goals'], ['rooms', '{Room/s}'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], ['blueprints', 'Blueprints']].filter(Boolean);
     if (!tabs.some(x => x[0] === ui.jtab)) ui.jtab = 'goals';
-    const journalBody = { goals: goalsBody, ledger: ledgerBody, charters: charterBody, blueprints: blueprintsBody };
+    const journalBody = { goals: goalsBody, rooms: roomsBody, ledger: ledgerBody, charters: charterBody, blueprints: blueprintsBody };
     body = journalBody[ui.jtab]();
     tabs = subTabs(tabs, 'jtab');
     const ch = tabs.find(b => b.dataset.tab === 'charters');
@@ -3391,6 +3420,7 @@ function liveMeters() {
     if (e.tagName === 'I') e.style.width = pct(Math.min(1, have / need)); else e.textContent = mileText(m);
   }
   for (const e of box.querySelectorAll('[data-now]')) e.textContent = tr(flowNow(F.MILESTONES.find(x => x.id === e.dataset.now)));
+  for (const e of box.querySelectorAll('[data-rm]')) paintFig(e);
   for (const e of box.querySelectorAll('[data-wait]')) e.textContent = clock(S.wait);
   for (const e of box.querySelectorAll('[data-charter]')) e.textContent = phaseNow();
   for (const e of box.querySelectorAll('[data-cmark]')) e.style.left = at(charterMark());
@@ -3463,7 +3493,7 @@ function adopt(next, withAway) {
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
   FW.use(S.skin);
-  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false });
+  Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, saleTold: F.roomShown(S) ? F.roomCount(S) : 0 });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
