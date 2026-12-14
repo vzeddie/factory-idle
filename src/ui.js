@@ -1755,7 +1755,7 @@ const HELP = {
   rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Sends a helper to {reboot/s} nearby {purchaser/s} and {machine/s} {tripped} by too little {power}, for nothing. One at a time.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
   pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}. Each {vent} gives ${F.VENT.steam} {steam} a second, fading ${F.VENT.leak} a tile. {Machine/s} beside it take what they need, nearest the {vent} first, so the end of a long line can starve. Drag to lay a run.`],
-  heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}.`],
+  heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}.`],
   wastedepot: ['Takes waste nearby', 'Eats {item:slag/l} and {item:scrap/l} automatically from the 5×5 square around it.'],
   sanitation: ['Takes waste far around', 'Eats {item:slag/l} and {item:scrap/l} automatically from the 10×10 square around it.'],
   ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),

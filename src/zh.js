@@ -1831,7 +1831,7 @@ const TEXT = {
   "{Build:seller/s} there pay {0}, {build:lab/sl} study at {1} · two to a {room}": "那里的{build:seller}售价为 {0}，{build:lab}研究效率为 {1} · 每个{room}两座",
   "{Build:seller/s} there pay {0}, {build:lab/sl} study at {1} · one to a {room}": "那里的{build:seller}售价为 {0}，{build:lab}研究效率为 {1} · 每个{room}一座",
   "Speeds {machine/s} nearby": "加快附近的{machine}",
-  "A 2×2 that burns {item:flux/l}, one every {0} seconds. While it burns, {machine/s} within 2 tiles run {1} faster, but {build:seller/sl} there pay {2} and {build:lab/sl} study at {3}. One to a {room}.": "2×2 建筑，燃烧{item:flux}，每 {0} 秒烧一份。燃烧时，它周围 2 格内的{machine}快 {1}，但那里的{build:seller}售价为 {2}，{build:lab}研究效率为 {3}。每个{room}一座。",
+  "A 2×2 that burns {item:flux/l}, one every {0} seconds. While it burns, {machine/s} within 2 tiles run {1} faster, but {build:seller/sl} there pay {2} and {build:lab/sl} study at {3}.": "2×2 建筑，燃烧{item:flux}，每 {0} 秒烧一份。燃烧时，它周围 2 格内的{machine}快 {1}，但那里的{build:seller}售价为 {2}，{build:lab}研究效率为 {3}。",
   "One {build:heatcore/l} to a {room}": "每个{room}只能建一座{build:heatcore}",
   "Two {build:heatcore/sl} to a {room} at most": "每个{room}最多两座{build:heatcore}",
   "That {room} has all the {build:heatcore/sl} it can take": "那个{room}的{build:heatcore}已经满了",
