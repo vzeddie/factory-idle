@@ -1480,15 +1480,19 @@ function crateTick(s, dt) {
   if (b.spark > 0) b.spark = Math.max(0, b.spark - dt);
   if (!b.up && crateOpen(s) && (b.wait -= dt) <= 0) b.up = true;
 }
-// What a crate may hold now: no Overtime once the bank holds 8 hours.
-const crateKinds = s => Object.keys(CRATE.odds).filter(k => k !== 'warp' || s.warp < CRATE.warpMax - 60);
+// What a crate may hold now: no Overtime once the bank holds 8 hours, and with the rate `p` given, nothing for research
+// while labs make none (nor for money while the floor earns none).
+const crateKinds = (s, p) => Object.keys(CRATE.odds).filter(k => k === 'warp' ? s.warp < CRATE.warpMax - 60
+  : !p || (k === 'cash' || k === 'rush' ? p.money > 0 : p.rp > 0));
 const nextCrate = s => { s.box.up = false; s.box.wait = between(s, CRATE.wait); };
 /* Opens the waiting crate. `p` is the floor's measured rate (project), which Windfall and Eureka pay minutes of. */
 function openCrate(s, p = project(s)) {
   const b = s.box;
   if (!b.up) return no('No {crate} to open');
   nextCrate(s); b.n++;
-  const kinds = crateKinds(s), sum = kinds.reduce((n, k) => n + CRATE.odds[k], 0);
+  const kinds = crateKinds(s, p);
+  if (!kinds.length) kinds.push('cash'); // a floor that earns nothing gets an empty Windfall
+  const sum = kinds.reduce((n, k) => n + CRATE.odds[k], 0);
   let roll = random(s) * sum, kind = kinds[kinds.length - 1];
   for (const k of kinds) if ((roll -= CRATE.odds[k]) < 0) { kind = k; break; }
   const more = 1 + bonuses(s).crate, u = random(s);

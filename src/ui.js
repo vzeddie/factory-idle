@@ -3668,25 +3668,41 @@ let behind = 0; // ticks owed from a short absence, run a few milliseconds' wort
 // can't hold 60 for two 2-second windows draws a steady 30 for the rest of the session.
 let drawAt = 0, winAt = 0, winN = 0, slowWins = 0, saver = false;
 const ANIM_MAX = 5; // the fastest the floor's animations run, whatever the game speed and bonuses, against the first run's
-/* Crates (see CRATE in engine.js): one waiting shows somewhere on screen for CRATE_LIFE seconds of the game running,
-   then goes. Paused, or with crates turned off, it waits unseen. */
-const CRATE_LIFE = 13;
-let crateLeft = 0, crateSeen = 0;
+/* Crates (see CRATE in engine.js): one waiting lands on a random floor tile in view, a tile in size, fades in over
+   CRATE_FADE seconds, and fades out over the last CRATE_FADE of CRATE_LIFE. It stays on its tile of its room: looking
+   at another room, it goes on fading there. Its time stands still, and it hides, while the game is paused, a screen or
+   Build/Inspect window covers the floor, a modal is open or crates are turned off. */
+const CRATE_LIFE = 15, CRATE_FADE = 3;
+let crate = null, crateSeen = 0; // where the one showing is ({ r, i, age }), and when it was last moved on
+function crateTile() { // a random floor tile of the room in view, inside what the screen shows
+  const c = camera(), def = ROOMS[ui.room], cells = S.rooms[ui.room];
+  const x0 = Math.max(0, Math.floor(-c.ox / c.k / T)), x1 = Math.min(def.w, Math.ceil((stage.w - c.ox) / c.k / T));
+  const y0 = Math.max(0, Math.floor(-c.oy / c.k / T)), y1 = Math.min(def.h, Math.ceil((stage.h - c.oy) / c.k / T));
+  const free = [];
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = cells[y * def.w + x]; if (!k || !['wall', 'pillar', 'partition'].includes(k.t)) free.push(y * def.w + x); }
+  return free.length ? free[Math.floor(Math.random() * free.length)] : -1;
+}
+const floorHidden = () => (ui.panel && !WIDE.matches) || (ui.modals && (!$('sheet').hidden || !$('inspector').hidden));
 function syncCrate(now) {
-  const b = $('crate'), show = S.box.up && ui.crates && !!ui.proj && !ui.paused && !F.held(S) && $('modal').hidden;
-  if (!show) { b.hidden = true; crateSeen = 0; return; }
-  if (b.hidden) { // a new place each time it shows
-    b.hidden = false; crateLeft = CRATE_LIFE;
-    b.style.left = (12 + Math.random() * 76) + '%'; b.style.top = (18 + Math.random() * 56) + '%';
-    b.textContent = FW.SKINS[FW.skinAt()].crate; b.classList.toggle('still', ui.calm);
-    b.setAttribute('aria-label', tr('Open the {crate}'));
-  } else crateLeft -= crateSeen ? (now - crateSeen) / 1000 : 0;
+  const b = $('crate'), held = ui.paused || F.held(S) || !$('modal').hidden || floorHidden();
+  if (!S.box.up || !ui.crates || !ui.proj) { crate = null; b.hidden = true; return; }
+  if (!crate) { const i = crateTile(); if (i < 0) return; crate = { r: ui.room, i, age: 0 }; crateSeen = now; }
+  if (!held) crate.age += Math.min(0.25, (now - crateSeen) / 1000); // a long gap between frames (a hidden tab) doesn't count
   crateSeen = now;
-  if (crateLeft <= 0) { F.missCrate(S); b.hidden = true; crateSeen = 0; }
+  if (crate.age >= CRATE_LIFE) { F.missCrate(S); crate = null; b.hidden = true; return; }
+  b.hidden = held || crate.r !== ui.room;
+  if (b.hidden) return;
+  const c = camera(), def = ROOMS[crate.r], size = T * c.k;
+  Object.assign(b.style, { left: c.ox + (crate.i % def.w) * size + 'px', top: c.oy + ((crate.i / def.w) | 0) * size + 'px',
+    width: size + 'px', height: size + 'px', fontSize: size * 0.7 + 'px', lineHeight: size + 'px',
+    opacity: Math.min(1, crate.age / CRATE_FADE, (CRATE_LIFE - crate.age) / CRATE_FADE) });
+  if (b.dataset.skin !== FW.skin()) { b.dataset.skin = FW.skin(); b.textContent = FW.SKINS[FW.skinAt()].crate; }
+  b.classList.toggle('still', ui.calm);
+  b.setAttribute('aria-label', tr('Open the {crate}'));
 }
 function openCrate() {
   const r = F.openCrate(S, ui.proj);
-  $('crate').hidden = true; crateSeen = 0;
+  $('crate').hidden = true; crate = null;
   if (!result(r)) return;
   buzz();
   const x = F.CRATE.boost, tripled = r.boosted ? ` (×${x})` : '';
@@ -3697,7 +3713,9 @@ function openCrate() {
     : `Overtime! +${warpText(r.got)} of {warp} banked`, 3200);
   hud();
 }
-$('crate').addEventListener('click', openCrate);
+// The floor's touch handlers swallow clicks, so a tap opens it on pointerdown and a keyboard press on click.
+$('crate').addEventListener('pointerdown', e => { e.stopPropagation(); openCrate(); });
+$('crate').addEventListener('click', e => { if (e.detail === 0) openCrate(); });
 const clockText = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -3741,10 +3759,11 @@ function frame(now) {
         else if (++winN && now - winAt >= 2000) { slowWins = winN < 90 ? slowWins + 1 : 0; saver = slowWins >= 2; winAt = now; winN = 0; }
       }
     }
+    syncCrate(now); // with the floor, so it pans, zooms and fades smoothly
     workProject(); // on drawn frames only: on a 120 Hz screen, every frame would be twice the measuring
   }
   if (now - slow > 250) {
-    slow = now; noticed(F.discover(S)); topics(); hud(); liveInspector(); syncCrate(now);
+    slow = now; noticed(F.discover(S)); topics(); hud(); liveInspector();
     if (S.owed <= 0) F.record(S, Date.now() / 1000); // not while time away waits to be collected: it would read as a lull
     if (ui.panel && panelSignature() !== panelSig) renderPanel();
     if (ui.panel) liveMeters();
