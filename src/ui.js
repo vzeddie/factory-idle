@@ -192,6 +192,8 @@ const jammed = c => F.jammed(S, c);
 const jamOf = c => c?.stopped ? 2 : c?.clogged ? 1 : 0;
 function draw(alpha, time) {
   const r = ui.room, def = ROOMS[r], cells = S.rooms[r], step = F.beltSpeed(S, r) * DT, gap = F.gapOf(S, r);
+  // Calm animations also draw a belt packed deeper than three goods a tile (Deeper belts, plots) as if it held about three.
+  const thin = Math.max(ui.thin, ui.calm ? 2 ** Math.ceil(Math.log2(F.slotsOf(S, r) / F.SLOTS)) : 1);
   const frame = Math.floor(ui.belt * T) % 8;
   const px = i => (i % def.w) * T, py = i => ((i / def.w) | 0) * T;
   const at = (i, fn) => { sg.save(); sg.translate(px(i), py(i)); fn(); sg.restore(); };
@@ -234,7 +236,7 @@ function draw(alpha, time) {
       });
       const packed = q.length && q[0].p >= 1;
       for (let k = q.length - 1; k >= 0; k--) {
-        if (ui.thin > 1 && serial(q[k]) % ui.thin) continue; // calm animations: one good in `thin` stands for the rest
+        if (thin > 1 && serial(q[k]) % thin) continue; // calm animations: one good in `thin` stands for the rest
         const xy = A.pathPoint(q[k].f, outOf(q[k]), Math.min(drawn[k], hold && k ? hold : 1));
         // Stopped goods sit slightly crooked, so a jam reads as a pile rather than a neat row.
         const dx = packed ? (i * 2 + k) % 3 - 1 : 0, dy = packed ? (i + k * 2) % 3 - 1 : 0;
@@ -3130,7 +3132,7 @@ function settingsBody() {
     toggle('plain', 'Plain goods', 'Use shapes and patterns for goods.',
       'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
-      '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
+      '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, or on a {belt} deeper than three goods a tile, only every 2nd, 4th or later good is drawn, each standing for several.'),
     settingRow('Frame rate', 'Draw the {floor} less often to save battery.',
       'How often the {floor} is redrawn. Auto draws 60 times a second, or 30 on a device that can’t keep up. 30 saves battery and keeps slower tablets smooth; the {factory} runs at the same speed either way.',
       settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
