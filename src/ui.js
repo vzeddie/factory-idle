@@ -1724,17 +1724,15 @@ const ARROWS = ['↑', '→', '↓', '←'];
 const squareOf = t => { const k = F.reachOf(S, t); return 2 * (k <= 2 ? 1 : k - 2) + 1; };
 const scrubHelp = t => {
   const b = F.BURNERS[t], k = F.SCRUBBERS[t], n = 2 * k.tier + 3;
-  return [`Cuts {smog} ${pct(k.cut)} nearby`, `Tier ${k.tier} of 3. Burns {item:${b.fuel}/l}, fed from any side, one every ${b.every} seconds. While it burns, the buildings in the ${n}×${n} square around it make ${pct(k.cut)} less {smog}; where several reach a building, the strongest counts. ` +
-    `With {research:scrubtune}, tuning raises that to ${pct(k.top)}${k.tier < 3 ? ', a little more than the next tier, which reaches farther' : ''}.`];
+  return [`Cuts {smog} ${pct(k.cut)} nearby`, `Burns {item:${b.fuel}/l}, one every ${b.every} seconds. While it burns, buildings in the ${n}×${n} square around it make ${pct(k.cut)} less {smog}. The strongest in reach counts.`];
 };
 const plantHelp = t => {
   const b = F.BURNERS[t], k = F.PLANTS[t];
-  return [`{Item:${b.fuel}} into {power}`, `Tier ${k.tier} of 3. Burns {item:${b.fuel}/l}, fed from any side, one every ${b.every} seconds. While it burns it makes ${per(k.kw)} {kW} of {power}, and ${pct(k.bond)} more for each {generator} or {build:solar/l} touching one of its sides: a bundle.` +
-    ` In a run with {smog} on too, it makes ${per(k.smog)} {smog} a second while it burns${k.tier < 3 ? ', more for its {power} than a higher tier' : ''}.`];
+  return [`{Item:${b.fuel}} into {power}`, `Burns {item:${b.fuel}/l}, one every ${b.every} seconds, making ${per(k.kw)} {kW} of {power}, and ${pct(k.bond)} more for each {generator} or {build:solar/l} touching its sides. With {smog} on, it makes ${per(k.smog)} {smog} a second.`];
 };
 const HELP = {
   belt: ['Carries goods', 'Carries goods one tile at a time, the way it points. Drag to lay a line; tap {belt/a} to turn it.'],
-  split: ['Shares goods out', 'Shares goods out, in turn, to every other side something is connected to. Set each side yourself in the inspector.'],
+  split: ['Shares goods out', 'Shares goods out, in turn, to every other side something is connected to. In the inspector, set each side yourself.'],
   ...Object.fromEntries(Object.entries(F.CACHE).map(([t, n]) => [t, [
     `Holds ${n} goods`,
     `Holds up to ${n} goods and sends them out of its outlet at {belt} speed. Turn it to aim. A {machine} beside it can take an ingredient from anywhere inside. Each one makes the next in this {room} cost more.`,
@@ -1743,34 +1741,34 @@ const HELP = {
   bridge: ['Lets two {belt/s} cross', 'Two {belt/s} cross here without mixing: one runs up and down, the other left and right.'],
   lift: ['Carries goods between {room/s}', 'Goods fed in here come out of its exit in the @ROOM. {Build:lift/s} come in pairs: the entry in one {room}, the exit in another.'],
   exit: [null, 'Goods {sentup} the {build:lift/l} in the @ROOM come out here, heading the way it faces. Turn it to aim.'],
-  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your {belt}; {research} opens more sides. {Purer} goods fetch more. {Raw} fetch a tenth of their value: make something of them.'],
-  lab: ['Turns goods into {research}', 'Studies anything fed into its open side (the green arrow), for {rp}. Turn it to face your {belt}; {research} opens more sides. Valuable, {pure} goods teach more. {Raw} teach a tenth as much.'],
-  bigsell: ['Sells, 15% dearer', 'A wide {build:seller/l}: takes goods along both long sides, and from every side once {research:dock4} is done, and pays 15% more for everything.'],
-  biglab: ['{Research}, 15% more', 'A wide {build:lab/l}: takes goods along both long sides, and from every side once {research:dock4} is done, and earns 15% more {research}.'],
+  seller: ['Sells anything', 'Sells anything fed into its open side (the green arrow). Turn it to face your {belt}. {Purer} goods fetch more. {Raw} fetch a tenth of their value: make something of them.'],
+  lab: ['Turns goods into {research}', 'Studies anything fed into its open side (the green arrow), for {rp}. Turn it to face your {belt}. Valuable, {pure} goods teach more. {Raw} teach a tenth as much.'],
+  bigsell: ['Sells, 15% dearer', 'A wide {build:seller/l}: takes goods along both long sides and pays 15% more for everything.'],
+  biglab: ['{Research}, 15% more', 'A wide {build:lab/l}: takes goods along both long sides and earns 15% more {research}.'],
   center: ['Studies reports, 2.5× {research}', 'Takes only reports ({item:assay_report/sl}, {item:stress_report/sl} and {dossier/s}), from any side, and earns 2.5 times their {research}.'],
   buyer: [null, 'Buys ore and sends it out of the front. {Raw} fetch a tenth of their value: make something of them.'],
   depot: ['Keeps {machine/s} in repair', 'Burns any {shaped}, fed from any side, to repair the {machine/s} on the 12 tiles around it. Goods further along repair faster.'],
   condenser: ['Turns leftover {steam} into money', `Put it at the end of a line: it takes the {steam} left over, after the {machine/s} beside it, and pays ${pct(F.VENT.cond)} of what a unit earns in a {machine}.`],
   booster: ['Speeds {purchaser/s} nearby', 'Takes {item:flux/l} and speeds up the {purchaser/s} in the 5×5 square around it.'],
   booster2: ['Speeds {purchaser/s} more', 'Takes {item:flux/l} and speeds up the {purchaser/s} in the 5×5 square around it, more than {build:booster/a}.'],
-  fixer: ['Clears jams nearby', 'Sends a helper to clear jammed {machine/s} nearby: it throws away the goods in the {machine} and keeps a tenth of their worth. One at a time. {Research} brings quicker helpers that reach further.'],
-  rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Sends a helper to {reboot/s} nearby {purchaser/s} and {machine/s} {tripped} by too little {power}, for nothing. One at a time. Quicker helpers for {build:fixer/sl} come here too.'],
+  fixer: ['Clears jams nearby', 'Sends a helper to clear jammed {machine/s} nearby: it throws away the goods in the {machine} and keeps a tenth of their worth. One at a time.'],
+  rebooter: ['{Reboot/s} {tripped} {machine/s} nearby', 'Sends a helper to {reboot/s} nearby {purchaser/s} and {machine/s} {tripped} by too little {power}, for nothing. One at a time.'],
   solar: ['{Power}, always', 'Makes 2 {kW} of {power}, day and night, with nothing to feed it. It takes a tile of {floor}.'],
   pipe: ['Carries {steam}', `A tile of {build:pipe/l}. It joins the {vent/s} and {build:pipe/sl} beside it into a {network}. Each {vent} gives ${F.VENT.steam} {steam} a second, fading ${F.VENT.leak} a tile. {Machine/s} beside it take what they need, nearest the {vent} first, so the end of a long line can starve. Drag to lay a run.`],
-  heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}; {research:heat2} allows two.`],
+  heatcore: ['Speeds {machine/s} nearby', `A 2×2 that burns {item:flux/l}, one every ${F.BURNERS.heatcore.every} seconds. While it burns, {machine/s} within 2 tiles run ${pct(F.HEAT.speed - 1)} faster, but {build:seller/sl} there pay ${pct(F.HEAT.sell)} and {build:lab/sl} study at ${pct(F.HEAT.rp)}. One to a {room}.`],
   wastedepot: ['Takes waste nearby', 'Eats {item:slag/l} and {item:scrap/l} automatically from the 5×5 square around it.'],
   sanitation: ['Takes waste far around', 'Eats {item:slag/l} and {item:scrap/l} automatically from the 10×10 square around it.'],
   ...Object.fromEntries(F.SCRUB_KINDS.map(t => [t, scrubHelp(t)])),
   ...Object.fromEntries(F.PLANT_KINDS.map(t => [t, plantHelp(t)])),
 };
 // Machines that work differently from the rest say how.
-const PORT_HELP = 'Bigger than six tiles, it takes one good to a port, never a mixed {belt}. Tap a port in its inspector for the next good (free): every good keeps at least one port.';
+const PORT_HELP = 'One good to a port, never a mixed {belt}. Tap a port in the inspector to change its good; every good keeps at least one port.';
 const MACHINE_HELP = {
   rocketyard: PORT_HELP,
   arcfoundry: PORT_HELP + ' Its ports are fixed: turn it to move them.',
   reactor: PORT_HELP + ' Feed {item:catalyst/sl} into the top-left port: one goes in each run and most come back out of the top-right, to loop round.',
   digester: PORT_HELP + ' It eats a lot of waste for a little ore.',
-  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each; it can take eligible goods from anywhere in the adjacent queue. If no usable ingredient reaches that queue, the line can jam. {research:routing} lets it pass spares out of the side with the {item:slag/l} instead. Turn and flip it to fit.`,
+  converter: `{Item:iron_ingot/s} and {item:coal/l} arrive together on one {belt}. It stores up to ${F.MIX_HOLD} of each and takes eligible goods from anywhere in the queue. If no usable ingredient arrives, the line can jam. Turn and flip it to fit.`,
 };
 /* What a machine eats, what it makes and where everything goes in and out, for its (i) tip. Built from the
    recipe itself so it can't drift. Given a placed machine `c`, the sides are named as it now stands. */
@@ -1818,7 +1816,7 @@ function machineTip(t, c) {
 }
 const TOOL_HINT = {
   move: 'Tap a building, then where it should go. Or drag to select an area: you can then nudge it, copy it, save it as a blueprint or delete it.',
-  belt: 'Drag to lay a line of {belt/s}; they bend to follow your finger. Tap {belt/a} to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes {belt/a} already there, from a straight to a three-way merge. {Belt/a} set by hand takes goods only through its in sides, so a line running past cannot merge into it.',
+  belt: 'Drag to lay a line of {belt/s}; they bend to follow your finger. Tap {belt/a} to turn it. Switch Auto to Manual to set each side yourself (closed, in or out): a tap then lays exactly that piece, or reshapes {belt/a} already there. {Belt/a} set by hand takes goods only through its in sides.',
   lift: 'Tap an open tile for the {build:lift/l} entry. Choose a {room} if asked, then tap an open tile for the exit. Goods fed into the entry come out of the exit, heading the way it faces.',
 };
 /* An (i) button that opens a short explanation, so the screen stays clear until it is asked for. */
@@ -1872,8 +1870,8 @@ function sideEditor(p, kind, onChange) {
 const cross = (mid, chips) => ui.modals ? el('div', { class: 'cross' }, el('span', { class: 'mid' }, mid), chips) : [mid, ...chips];
 /* What the splitter's Priority and Routing rows do, and how they work together. */
 const SPLIT_TIP = {
-  prio: 'Priority: one side gets every good it can take, always tried first. Only goods it cannot take are shared out among the other sides, in turn. It works whatever Routing is set to. With {research:sensing}, a priority line that is backed up is skipped while another is moving.',
-  route: 'Routing decides how the sides without priority are picked. Smart: {research:sensing} skips lines that are backed up while any other is moving; {research:balance} sends each good down the line with the most room for that good, machines before sellers and labs. Plain, the start: no skipping, no balancing, just turns. Priority is separate: it comes first either way.',
+  prio: 'Priority: one side gets every good it can take, always tried first. Goods it cannot take are shared out among the other sides, in turn.',
+  route: () => 'Plain takes turns. Smart skips lines that are backed up while any other is moving' + (F.routeLevel(S) > 1 ? ', and sends each good down the line with the most room for it' : '') + '. Priority comes first either way.',
 };
 const PIECE_HINT = { belt: '{Belt/a} needs one way out and at least one way in', split: '{Build:split/la} needs at least one way in and one way out' };
 const SIDE_NAME = ['top', 'right', 'bottom', 'left'];
@@ -2056,7 +2054,7 @@ function renderInspector() {
         [0, 1, 2, 3].filter(d => outs.includes(d) || c.prio === d).map(d => btn(ARROWS[d], () => { if (result(F.setPrio(S, r, i, d))) changed(); },
           { class: 'chip', 'aria-pressed': String(c.prio === d), 'aria-label': 'Priority ' + DIRS[d] }))));
     }
-    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing', hintBtn(SPLIT_TIP.route)),
+    if (c.t === 'split' && F.routeLevel(S)) kids.push(line(el('span', { class: 'dim' }, 'Routing', hintBtn(SPLIT_TIP.route())),
       btn('Plain', () => { if (result(F.setSmart(S, r, i, false))) changed(); }, { class: 'chip', 'aria-pressed': String(!c.smart) }),
       btn('Smart', () => { if (result(F.setSmart(S, r, i, true))) changed(); }, { class: 'chip', 'aria-pressed': String(!!c.smart) })),
       line(el('span', { class: 'dim' }, !c.smart ? 'Takes turns, whatever lies ahead'
@@ -2380,7 +2378,7 @@ function renderTabs() {
   hud();
 }
 const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 hours', charter2: 'Two rerolls of each {charter} offer', charter3: 'Three rerolls of each {charter} offer', undo2: 'Undo up to 10 edits', undo3: 'Undo up to 15 edits', bp10: 'Save up to 10 blueprints', bp20: 'Save up to 20 blueprints', sensing: '{Build:split/s} skip lines that are queuing or backed up', balance: '{Build:split/s} send each good down the line with the most room', intake1: '{Build:seller/s} and {build:lab/sl} open a second, opposite side', intake2: 'Choose any two open sides for {build:seller/sl} and {build:lab/sl}',
-  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl}, wide ones too, open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, one {belt} for everything if you like, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in, down to a single {belt} for everything', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in {tab:research} → {Upgrade/s}', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
+  intake3: 'Choose up to three open sides, and wide {build:seller/sl} and {build:lab/sl}', intake4: '{Build:seller/s} and {build:lab/sl}, wide ones too, open on every side', retool: 'Choose the in, out and waste sides of {machine/a} and {build:sorter/sl}', retool2: 'Feed {machine/a} on one to three sides, and move a big one’s output', retool3: 'Choose which edges of a big {machine} take goods in', routing: '{Build:split/s} can favour one side, and {machine:converter/s} can spill spares', puritysort: '{Build:sorter/s} can split a line by {purity} instead', modes: '{op:clean} and {op:over} modes for {machine/s}', labs: '{Build:lab/s} discovered', staff: 'Hiring opens: the {tab:staff} screen', away: '{Nightshift} {upgrade/s} in {tab:research} → {Upgrade/s}', ratios: 'What every {machine} eats and makes a second', fixer2: '{Build:fixer/s} reach 6 tiles and look every 3 seconds', fixer3: '{Build:fixer/s} reach 8 tiles and look every 2 seconds', ledger: 'A ledger in the journal', liftsale: '{Build:lift/s} on sale: a cent off each',
   talentnetwork: 'Moves 5% of applicants up one rarity',
   activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
@@ -2795,13 +2793,13 @@ function levelCard() {
       `In return they are ${pct(F.FLAW.boost - 1)} better at their job, and the rest are paid less. The rarer they are, the less likely a flaw; ${FW.plural('rarity', RARITY.length - 1)} never have one.`),
     el('p', { class: 'dim' }, `Everything runs ${speedText(lvl)} as fast${S.seed.money ? `, and you start with ${seedText(S.seed)}` : ''}. 2× game speed is free until the ${ROOMS[F.FAST.rooms - 1].n}.${S.staff.length ? ` ${S.staff.length > 3 ? `All ${staffers(S.staff.length)} are` : `${andList(S.staff.map(who))} ${S.staff.length > 1 ? 'are' : 'is'}`} on the bench.${S.staff.some(a => a.perks.concat(a.flaw || []).some(p => F.dormant(S, p))) ? ' Perks for {pressure/s} that are off rest, greyed, until a run that has them.' : ''}` : ''}`),
     has('pollution') && el('p', { class: 'dim' }, 'The {smog} meter is first in the {room/s} bar: tap it for the numbers. Each building\'s {smog} shows when you inspect it.'),
-    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button and pick {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}; {research:coating} ({research}) halve it.'),
+    has('rust') && el('p', { class: 'dim' }, 'Tap the Loads button and pick {Rust} to see how many points goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.'),
     has('wear') && el('p', { class: 'dim' }, 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button and pick {Wear}. {Build:depot/s} are in the {menu:plant} menu from the start, and burn any {shaped}.'),
     has('power') && el('p', { class: 'dim' }, `The {power} meter is first in the {room/s} bar: tap it for the numbers. {Build:gen1/s} are there from the start, fed by your free {item:coal/l} {purchaser}; {build:solar/sl} come early and stronger {generator/s} with {research}; all are in the {menu:plant} menu. {Generator/s} side by side make more.${F.mech(S, 'pollution') ? ' {Generator/s} make {smog} too, lower tiers more for their {power}.' : ''}`),
     lvl === 1 && earlier.every(r => r.level === 0) && opened.length > 0 && el('p', {}, `New looks open: ${andList(opened.map(k => k.n))}. Switch in the {tab:menu}, under Look.`),
     has('vents') && el('p', { class: 'dim' }, 'Pick {build:pipe/sl} in the {menu:plant} menu and drag them from a {vent} to your {machine/s}. Inspect one to see what its {network} gives and is asked for.'),
     has('charters') && el('p', { class: 'dim' }, 'The {factory} waits until you pick your first {charter}, in the {tab:journal} under {Charter/s}. Inspect a building to see what the {charter} does to it.'),
-    has('purity') && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take. With {research:assaying}, {build:sorter/la} can split a line by {purity} instead of by good.'),
+    has('purity') && el('p', { class: 'dim' }, '{Purchaser/a}\'s {contract} sets how {pure} its ore is: tap one to upgrade it. A corner pip on each good shows its {purity}, and a gem on {machine/a} the least it will take.'),
     btn('Start', () => { m.hidden = true; if (F.held(S)) toCharters(); }, { class: 'primary' })));
   m.hidden = false;
 }
@@ -3124,20 +3122,20 @@ function settingsBody() {
     settingRow('Language · 语言', 'English or Chinese. The Chinese is AI-translated.', 'Changes the language of the whole game. The Chinese translation was made by AI, so some lines may read oddly.' + (zhLooks.length < FW.SKINS.length ? ` Chinese (中文) has these looks so far: ${andList(zhLooks.map(k => k.n))}. Any other look shows as ${FW.SKINS[0].n} until you switch back to English.` : ''),
       settingChoices('lang', 'Language', FW.LANGS)),
     toggle('heldMeters', 'Goods held in {machine/s}', 'Show what idle {machine/s} are holding.',
-      'When on, a {machine} that is not working shows a small meter of the inputs it is holding, where a working one shows its progress.'),
-    settingRow('Text size', 'Resize menus and messages.', 'Changes the size of menus, buttons, screens and messages. The {floor} zooms independently.',
+      'An idle {machine} shows a small meter of the inputs it holds; a working one shows its progress.'),
+    settingRow('Text size', 'Resize menus and messages.', 'Resizes menus, buttons, screens and messages. The {floor} zooms separately.',
       settingChoices('text', 'Text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['xlarge', 'Extra large']])),
     toggle('plain', 'Plain goods', 'Use shapes and patterns for goods.',
-      'Draws every good as a plain shape in a dull colour, the same in every look. Shapes show how far along the chain it is. Squares are {raw} and waste, followed by circles, diamonds and hexagons. Patterns tell goods of the same shape apart without colour. Buildings become plain blocks labelled with the start of their names.'),
+      'Every good is a plain shape in a dull colour, the same in every look: squares for {raw} and waste, then circles, diamonds and hexagons further along. Patterns tell goods of one shape apart. Buildings become plain labelled blocks.'),
     toggle('calm', 'Calm animations', 'Keep animations at first-run speed.',
-      '{Belt/s}, {machine/s}, coins and sparks move at their first-run speed regardless of game speed and bonuses. Goods on {belt/s} keep their real speed. Above three times the first-run speed, only every 2nd, 4th or later good is drawn, each standing for several.'),
+      '{Belt/s}, {machine/s}, coins and sparks keep their first-run speed whatever the game speed. Goods on {belt/s} keep their real speed; above three times the first-run speed, only some are drawn.'),
     settingRow('Frame rate', 'Draw the {floor} less often to save battery.',
-      'How often the {floor} is redrawn. Auto draws 60 times a second, or 30 on a device that can’t keep up. 30 saves battery and keeps slower tablets smooth; the {factory} runs at the same speed either way.',
+      'Auto redraws the {floor} 60 times a second, or 30 if the device can’t keep up. 30 saves battery; the {factory} runs at the same speed either way.',
       settingChoices('fps', 'Frame rate', [['auto', 'Auto'], ['60', '60 fps'], ['30', '30 fps']])),
     toggle('hints', 'Tips in Inspect and Build', 'Show the (i) buttons that explain things.',
-      'Shows an (i) button beside buildings, tools and {build:split/l} settings in the Inspect and Build screens. Tap one for a short explanation. Turn this off once you know your way around; the Journal and Menu keep theirs.'),
+      'Shows an (i) button beside buildings, tools and {build:split/l} settings in Inspect and Build. Turn it off once you know your way around; the Journal and Menu keep theirs.'),
     settingRow('Interface', 'Choose Compact or Modals.',
-      'Compact keeps the build bar and menus on screen. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}). {Tool:build} opens every building in a large window. Hold a building to read about it. Inspecting a tile opens it large too, with big side pickers.',
+      'Compact keeps the build bar and menus on screen. Modals has five big buttons ({tool:select}, {tool:move}, {tool:erase}, {tool:belt} and {tool:build}) and opens buildings and inspected tiles in a large window. Hold a building to read about it.',
       settingChoices('modals', 'Interface', [[false, 'Compact'], [true, 'Modals']])),
     WIDE.matches && settingRow('Menu side', 'Place tools and menus left or right.',
       'On a wide screen, chooses which side of the {floor} the tools, menus and screens sit on.',
@@ -3548,30 +3546,30 @@ const TOPIC = {
     { n: 'Wages', text: 'Wages are a share of what you sell, tiny while the {factory} is small.' }],
   purity: [
     { at: [0, 0], n: '{Purity}', text: 'This {purchaser} is on a better {contract}, so its ore is {purer}. The pip in the corner of each good shows its {purity}.' },
-    { at: [4, 0], n: 'Worth more', text: '{Purer} goods sell for more: compare this {build:seller/l} with the starter line\'s. Some {machine/s} later take only goods {pure} enough, shown by a gem.' },
+    { at: [4, 0], n: 'Worth more', text: '{Purer} goods sell for more: compare this {build:seller/l} with the starter line\'s.' },
     { at: [0, 0], n: '{Purer} supplies', text: 'Tap any {purchaser} and press ▲ for a better {contract}. Each step costs more and brings {purer} goods.' }],
   pollution: [
     { at: [1, 0], n: '{Smog}', text: '{Purchaser/s} and {machine/s} make {smog} while they work, and each sale makes a little. The {smog} meter is first in the {room/s} bar.' },
     { n: 'Over the limit', text: 'When the {factory} makes more {smog} than its {room/s} clear, every sale loses a share to the {levy}: 5% for each 10% over, at most 90%.' },
-    { at: [2, 1], n: '{Machine:crusher}', text: 'This {machine:crusher/l} turns {item:slag/l} into {item:sand/l} and takes {smog} out while it runs. Building more needs {research:recycling}.' },
-    { at: [0, 1], n: '{Build:scrub1}', text: 'This {build:scrub1/l} burns {item:coal/l} and cuts the {smog} of everything in the 5×5 square around it. Your free {item:coal/l} {purchaser} can feed more; stronger ones that reach farther come with {research}.' }],
+    { at: [2, 1], n: '{Machine:crusher}', text: 'This {machine:crusher/l} turns {item:slag/l} into {item:sand/l} and takes {smog} out while it runs.' },
+    { at: [0, 1], n: '{Build:scrub1}', text: 'This {build:scrub1/l} burns {item:coal/l} and cuts the {smog} of everything in the 5×5 square around it. Your free {item:coal/l} {purchaser} can feed more.' }],
   power: [
     { n: '{Power}', text: '{Purchaser/s} and {machine/s} draw {power} while they work. The ⚡ meter, first in the {room/s} bar, shows what you have against what you draw.' },
-    { at: [5, 0], n: 'Making {power}', text: 'The {mains} {mainsgive} each {room} a little {power} for its size. These two {build:gen1/sl} burn {item:coal/l} from your free {purchaser} for more, and side by side each makes a little more again: a bundle. Stronger {generator/s} come with {research}.' },
+    { at: [5, 0], n: 'Making {power}', text: 'The {mains} {mainsgive} each {room} a little {power} for its size. These two {build:gen1/sl} burn {item:coal/l} from your free {purchaser} for more; side by side, each makes a little more.' },
     { n: '{Brownout}', text: () => `Draw more than you have and everything that draws {power} slows to fit: {brownout/a}. Over that, {trip/a} can stop {machine/a} for ${F.TRIP.time / 60} minutes.` },
     { at: [2, 0], n: '{Tripped}', text: 'This {smelter} has {tripped} and stands idle. Tap it and {reboot} it to start it now, or it restarts by itself. {Build:rebooter/s} do it for you.' }],
   wear: [
     { at: [2, 0], n: '{Wear}', text: () => `{Machine/s} get {worn} as they work, and run up to ${pct(F.WEAR.loss)} slower for it. This one starts 60% {worn}.` },
-    { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {shaped/s} ({item:plate/sl} here) keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}. Later {machine/s} wear faster and want {shaped/s} further along.' },
+    { at: [2, 1], n: '{Build:depot}', text: '{Build:depot/la} burning {shaped/s} ({item:plate/sl} here) keeps the {machine/s} around it in repair and brings {worn} ones back. This one holds a few: keep it fed on a {belt}.' },
     { n: 'Seeing {wear}', text: 'Inspect {machine/a} to see how {worn} it is, or tap the Loads button and pick {Wear}.' }],
   charters: [
     { n: '{Charter/s}', text: 'This run works to {charter/a}: {boon/s}, and at least one {demerit}, drawn at random. The {factory} waits until you pick your first, in the {tab:journal} under {Charter/s}.' },
-    { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included (2 to 6 with {research}). When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
-    { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: the old {charter} ends, and the whole {factory} runs at half speed, and goods sell and teach for half, until you pick. Inspect a building to see what the {charter} does to it.' }],
+    { n: 'Renewal', text: 'Each {charter} runs 3 hours, time away included. When it ends, the {tab:journal} pulses yellow: three new ones are offered, and the old one holds 3 hours more while you pick.' },
+    { n: 'Penalty', text: 'Pick nothing in those 3 hours and the {tab:journal} pulses red: the {factory} runs at half speed, and goods sell and teach for half, until you pick.' }],
   vents: [
     { n: '{Vent/s}', text: () => `Every {room} has a few {vent/s}, fixed where they fell this run. {Machine/s} run on their {steam}; {purchaser/s} need none. Off a {network}, a {machine} crawls at ${pct(F.VENT.crawl)} of its speed.` },
     { n: '{Build:pipe/s}', text: () => `Pick {build:pipe/sl} in the {menu:plant} menu and drag from a {vent}. Any {machine} beside the {network} draws from it. Each {vent} gives ${F.VENT.steam} {steam} a second, and each {build:pipe/l} tile leaks ${F.VENT.leak}.` },
-    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} the shortest way. {Vent/s} joined by {build:pipe/sl} pool their {steam}; where a line forks, what is left splits evenly. Each {machine} takes its draw as the {steam} passes, nearest the {vent} first: short of it, it runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the {Steam} button beside Loads to see how much {steam} each {build:pipe/l} carries, which way it flows and what each {machine} takes of what it draws. Later, {research:condensers} at the end of a line turn what reaches them into money.` }],
+    { n: 'How it flows', text: () => `{Steam} flows out from the {vent/s} along the {build:pipe/sl}. Each {machine} takes its draw as it passes, nearest the {vent} first: short of it, a {machine} runs at the share it gets, never below ${pct(F.VENT.crawl)}. Tap the {Steam} button beside Loads to see the flow.` }],
   rust: [
     { at: [2, 0], n: '{Rust}', text: () => `Goods lose a point of {purity} for every ${F.rustTiles(S)} {belt} tiles they ride. On this long {belt} they lose more than on the starter line's short one.` },
     { n: 'Seeing {rust}', text: 'Tap the Loads button and pick {Rust} to see what goods lose on the way to each building. {Build:lift/s} and {build:bridge/sl} don\'t {rustverb}.' }],
