@@ -485,7 +485,7 @@ const TEXT = {
   "{Room/s}: in the {0}": "{Room}：在{0}",
   "{Room/s}": "{Room}",
   "Plan of the {0}": "{0}平面图",
-  "{0}×{1} · {2} tiles of floor": "{0}×{1} · {2} 格地面",
+  "{0}×{1} · {2} tiles of {floor}": "{0}×{1} · {2} 格{floor}",
   "{0} more behind {partition/s} to {blast} open": "另有 {0} 格在{partition}后面，可以{blast}",
   "Open air: clears {smog} twice as fast": "露天：{smog}散得快一倍",
   "Buy for {0}": "花 {0} 购买",

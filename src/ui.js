@@ -1087,7 +1087,7 @@ function buyPlot(k) {
 function roomPreview(k) {
   const m = $('modal'), close = () => { m.hidden = true; m.onclick = null; }, def = ROOMS[k];
   const cost = F.roomCost(S, k), plan = def.plan.join(''), count = ch => plan.split(ch).length - 1, open = count('.'), walled = count('=');
-  const facts = [`${def.w}×${def.h} · ${open} tiles of floor`];
+  const facts = [`${def.w}×${def.h} · ${open} tiles of {floor}`];
   if (F.isPlot(k)) facts.push(`An open copy of the ${ROOMS[def.plot].n}: nothing to {blast}`);
   if (walled) facts.push(`${walled} more behind {partition/s} to {blast} open`);
   if (def.outdoor && F.mech(S, 'pollution')) facts.push('Open air: clears {smog} twice as fast');
