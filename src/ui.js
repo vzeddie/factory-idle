@@ -2233,7 +2233,7 @@ function renderInspector() {
       }, { 'data-act': 'clear' }));
     }
     if (c.t === 'exit') actions.push(btn('Go to ' + roomName(c.from), () => { goRoom(c.from); select(c.from, c.at); }));
-    if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
+    if (F.isBig(c.t) || c.t === 'belt' || c.t === 'sorter' || c.t === 'exit' || F.isMaker(c.t) || F.isBooster(c.t) || F.isDump(c.t) || (F.isDoor(c.t) && F.intakeLevel(S) < 4)) actions.unshift(btn('Turn', () => { if (result(F.turn(S, r, i))) changed(); }));
     if (F.hasSide(c.t)) actions.push(btn('Flip side', () => { if (result(F.flip(S, r, i))) changed(); }));
   }
   actions.push(btn('Move', () => { const from = { r, i }; setTool('move'); ui.moveFrom = from; renderContext(); }));

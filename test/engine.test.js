@@ -1168,6 +1168,7 @@ test('a waste depot takes the slag of the machines in its reach and dumps it, or
   c.q = [{ i: 'slag', pu: 40, p: 1, f: 0, m: 0 }];
   const back = F.revive(JSON.parse(JSON.stringify(sent.s))).rooms[0][at(3, 4)];
   assert.strictEqual(back.oe, E); assert.strictEqual(back.q.length, 1, 'its outlet and its waste are kept');
+  assert(F.turn(sent.s, 0, at(3, 4)).ok && cell(sent.s, 3, 4).oe === ((E + 1) & 3), 'turning it turns its outlet');
   assert(F.setDump(sent.s, 0, at(3, 4), at(3, 4), -1).ok && cell(sent.s, 3, 4).oe === undefined, 'and it can dump again');
   const t = rich(); delete t.research.retool; put(t, 3, 4, 'wastedepot', 0); assert(!F.setDump(t, 0, at(3, 4), at(3, 4), E).ok, 'not before Retooling');
 });

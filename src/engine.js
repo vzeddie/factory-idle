@@ -2234,6 +2234,7 @@ function turn(s, r, i) {
     if (c.ins) c.ins = c.ins.map(k => (k + 1) & 3).sort();
     if (c.outs) c.outs = c.outs.map(k => (k + 1) & 3).sort();
     if (c.prio !== undefined) c.prio = (c.prio + 1) & 3;
+    if (c.oe !== undefined) c.oe = (c.oe + 1) & 3; // a waste depot's outlet turns with it
     return { ok: true };
   }
   for (let k = 1; k < 4; k++) {
