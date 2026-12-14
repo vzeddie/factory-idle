@@ -2600,7 +2600,7 @@ test('a belt drawn up to a seller can turn it to face the belt', () => {
   assert(F.faceIntake(s, 0, at(3, 4), Wd).ok); assert.deepStrictEqual(cell(s, 3, 4).ins, [Wd]);
 });
 test('a Wholesale dock takes goods along its two long sides and pays 15% more', () => {
-  const s = rich(); put(s, 2, 2, 'bigsell', E); // covers (2,2) and (3,2)
+  const s = rich(); delete s.research.dock4; put(s, 2, 2, 'bigsell', E); // covers (2,2) and (3,2)
   const cells = s.rooms[0];
   assert(F.takesAt(cells, 0, at(2, 2), N_) && F.takesAt(cells, 0, at(3, 2), S) && !F.takesAt(cells, 0, at(2, 2), Wd) && !F.takesAt(cells, 0, at(3, 2), E));
   const sell = t => { const x = rich(); line(x, [[2, 1, S]]); put(x, 2, 2, t, t === 'bigsell' ? E : N_); const sim = F.createSim(x); feed(x, sim, [[2, 1, 'plate', 50, N_]], 100); return sim.earned / sim.sold.plate; };
@@ -2608,6 +2608,13 @@ test('a Wholesale dock takes goods along its two long sides and pays 15% more', 
   assert.strictEqual(F.family('bigsell'), 'seller'); assert.strictEqual(F.family('biglab'), 'lab');
   const t = rich(); line(t, [[2, 1, S]]); put(t, 2, 2, 'biglab', E); const sim = F.createSim(t); feed(t, sim, [[2, 1, 'plate', 50, N_]], 50);
   near(sim.rp, t.study.plate * F.labValue(t, 'plate', 50, null, sim.B) * F.BULK, 1e-6);
+});
+test('Open ground opens every side of wide sellers and labs, those already built and new ones', () => {
+  const s = rich(); delete s.research.dock4; put(s, 2, 2, 'biglab', E); put(s, 2, 5, 'bigsell', E);
+  assert(!F.takesAt(s.rooms[0], 0, at(2, 2), Wd) && !F.takesAt(s.rooms[0], 0, at(3, 2), E));
+  learn(s, 'dock4'); put(s, 5, 8, 'biglab', E);
+  for (const [x, y] of [[2, 2], [2, 5], [5, 8]]) assert(F.takesAt(s.rooms[0], 0, at(x, y), Wd) && F.takesAt(s.rooms[0], 0, at(x + 1, y), E), 'both ends open');
+  assert(F.takesAt(s.rooms[0], 0, at(2, 2), N_) && F.takesAt(s.rooms[0], 0, at(2, 2), S));
 });
 test('Retooling I picks the in, out and waste sides, keeping the number of inputs, paid once per machine', () => {
   const s = rich(); delete s.research.retool; delete s.research.retool2; put(s, 2, 2, 'etcher', E); // two inputs, from the sides

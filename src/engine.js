@@ -373,6 +373,7 @@ const portsOf = t => isCache(t) ? 2 * (FOOT[t][0] + FOOT[t][1]) - 1 : t === 'sor
 const intakeLevel = s => ['intake1', 'intake2', 'intake3', 'intake4'].filter(f => feature(s, f)).length;
 const intakeCap = L => [1, 2, 2, 3, 4][L];
 const isDoor = t => t === 'seller' || t === 'lab';
+const isBigDoor = t => t === 'bigsell' || t === 'biglab'; // takes the long sides, and every side with `all` (Open ground)
 const defaultIns = (s, d) => { const L = intakeLevel(s); return L >= 4 ? [0, 1, 2, 3] : L >= 1 ? [d, opp(d)].sort() : [d]; };
 /* Retooling: which sides of a machine take goods in, counted from its output (1 right, 2 back, 3 left). */
 const defaultRel = t => [[2], [1, 3], [1, 2, 3]][portsOf(t) - 1];
@@ -621,7 +622,7 @@ function portAt(cells, r, a, j, side) {
   const c = cells[a];
   if (partOf(cells, nb(r, j, side), a)) return null;
   if (c.t === 'condenser') return null; // takes no goods
-  if ((c.t === 'bigsell' || c.t === 'biglab') && (side & 1) === (c.d & 1)) return null; // only its two long sides are open
+  if (isBigDoor(c.t) && !c.all && (side & 1) === (c.d & 1)) return null; // only its two long sides are open, until Open ground
   if (fixedPorts(c.t)) { // only its ports are open: goods in, products, byproduct and catalyst out
     const e = edgeAt(r, a, c, j, side), k = e && key(e), P = PORTS[c.t];
     return !e ? null : inPorts(c).some(x => key(x) === k) ? 'in' : P.out.concat(P.by ? [P.by] : [], P.cat ? [P.cat[1]] : []).some(x => key(x) === k) ? 'out' : 'closed';
@@ -1855,6 +1856,7 @@ function place(s, r, i, spec) {
   }
   if (isMachine(t) || t === 'sorter') extra.side = spec.side === 3 || spec.side === 2 ? spec.side : 1;
   if (isDoor(t)) extra.ins = defaultIns(s, spec.d || 0);
+  if (isBigDoor(t) && intakeLevel(s) >= 4) extra.all = true;
   if (t === 'sorter') extra.min = THRESHOLDS.includes(spec.min) ? spec.min : s.pick.sorter;
   if (t === 'sorter' && !((spec.mode || s.pick.sort) === 'purity' && puritySort(s))) Object.assign(extra, { mode: 'item', item: spec.item === WASTE || own(ITEMS, spec.item) ? spec.item : WASTE }); // by good, unless Assaying and asked for purity
   if (t === 'lift') {
@@ -1958,6 +1960,7 @@ function faceIntake(s, r, i, side) {
 function refreshIntakes(s) {
   const L = intakeLevel(s);
   for (const cells of s.rooms) for (const c of cells) {
+    if (c && isBigDoor(c.t)) { if (L >= 4) c.all = true; continue; }
     if (!c || !isDoor(c.t)) continue;
     if (L >= 4) c.ins = [0, 1, 2, 3];
     else if (L >= 1 && c.ins.length === 1) c.ins = [c.ins[0], opp(c.ins[0])].sort();
@@ -4387,6 +4390,7 @@ function revive(raw) {
   // tile, say) is taken out and paid back in full.
   s.rooms.forEach((cells, r) => cells.forEach((c, i) => {
     if (!c || !isBig(c.t)) return;
+    if (isBigDoor(c.t)) { if (intakeLevel(s) >= 4) c.all = true; else delete c.all; }
     const tiles = fits(cells, r, i, c.t, c.d, i);
     if (tiles) setFoot(cells, i, tiles);
     else { s.money += refundOf(s, c); cells[i] = null; }
