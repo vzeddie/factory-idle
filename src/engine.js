@@ -1324,7 +1324,7 @@ function newState() {
     pick: { buyer: 'iron_ore', sorter: 40, sort: 'item' },
     lastSeen: 0,
     owed: 0, warp: 0, // away time not yet collected or banked, and banked warp time, in seconds
-    box: { n: 0, wait: CRATE.first, up: false, rush: 0, spark: 0 }, // crates: opened this run, seconds of play to the next, one waiting, and boosts' seconds left (see CRATE)
+    box: { n: 0, wait: CRATE.first, up: false, rush: 0, spark: 0, gold: false, g: 0, grush: 0, gspark: 0 }, // crates: opened this run, seconds of play to the next, one waiting, boosts' seconds left, whether the waiting one is golden, golden ones opened and golden boosts' seconds left (see CRATE)
     open: [], // per room, the partition tiles blasted away
     names: {}, // plots the player renamed, by room index (see renamePlot)
     seats: 0, // bench seats bought beyond the first three
@@ -1463,7 +1463,8 @@ const mastered = (s, t) => (s.tune[t] || 0) >= TUNE.max + TUNE.fine; // by kind;
    past the Night shift cap. Rush makes a Windfall opened during it 3x too, and Spark a Eureka; boosts opened while one
    runs add their time. Minutes come as 1 + 9u³ (u even in 0–1): mostly a couple of minutes, now and then ten. With one
    every 4 minutes or so, a player who opens them all earns about a third more while playing. The crate achievements
-   make all but Overtime bigger. */
+   make all but Overtime bigger. Very rarely (1 in 40) one comes up golden: 7x the minutes, a x7 Rush or Spark on its own
+   clock (a normal one adds no time to it), or 2–4 h of Overtime. */
 const CRATE = {
   room: 3, // rooms owned: the Mill is the third
   first: 60, wait: [120, 360], // seconds of play to the first crate, then between crates
@@ -1472,6 +1473,7 @@ const CRATE = {
   boost: 3, last: [60, 90], most: 600, // Rush and Spark: x3 for 60–90 s, stacked to at most 10 min
   warp: [900, 3600], warpMax: 8 * 3600, // Overtime: 15–60 min of warp, banked up to 8 h
   miles: [20, 100, 400, 1000], bonus: 0.02,
+  gold: 1 / 40, goldX: 7, goldWarp: [7200, 14400], goldMile: 5, goldBonus: 0.1, // golden crates: odds, worth, Overtime, their achievement and what it adds to the odds
 };
 const crateOpen = s => roomCount(s) >= CRATE.room;
 const warpHold = s => Math.max(warpCap(s), CRATE.warpMax); // what the bank may hold: Overtime can fill it past the cap
@@ -1480,18 +1482,23 @@ function crateTick(s, dt) {
   const b = s.box;
   if (b.rush > 0) b.rush = Math.max(0, b.rush - dt);
   if (b.spark > 0) b.spark = Math.max(0, b.spark - dt);
-  if (!b.up && crateOpen(s) && (b.wait -= dt) <= 0) b.up = true;
+  if (b.grush > 0) b.grush = Math.max(0, b.grush - dt);
+  if (b.gspark > 0) b.gspark = Math.max(0, b.gspark - dt);
+  if (!b.up && crateOpen(s) && (b.wait -= dt) <= 0) { b.up = true; b.gold = random(s) < CRATE.gold * (1 + bonuses(s).gold); }
 }
 // What a crate may hold now: no Overtime once the bank holds 8 hours, and with the rate `p` given, nothing for research
 // while labs make none (nor for money while the floor earns none).
 const crateKinds = (s, p) => Object.keys(CRATE.odds).filter(k => k === 'warp' ? s.warp < CRATE.warpMax - 60
   : !p || (k === 'cash' || k === 'rush' ? p.money > 0 : p.rp > 0));
-const nextCrate = s => { s.box.up = false; s.box.wait = between(s, CRATE.wait); };
+const nextCrate = s => { s.box.up = false; s.box.gold = false; s.box.wait = between(s, CRATE.wait); };
+// What a Rush (sales) or Spark (labs) multiplies by now: a golden one's x7 over a normal one's x3.
+const crateBoost = (b, k) => b['g' + k] > 0 ? CRATE.goldX : b[k] > 0 ? CRATE.boost : 1;
 /* Opens the waiting crate. `p` is the floor's measured rate (project), which Windfall and Eureka pay minutes of. */
 function openCrate(s, p = project(s)) {
   const b = s.box;
   if (!b.up) return no('No {crate} to open');
-  nextCrate(s); b.n++;
+  const gold = b.gold, x = gold ? CRATE.goldX : 1;
+  nextCrate(s); b.n++; if (gold) b.g++;
   const kinds = crateKinds(s, p);
   if (!kinds.length) kinds.push('cash'); // a floor that earns nothing gets an empty Windfall
   const sum = kinds.reduce((n, k) => n + CRATE.odds[k], 0);
@@ -1500,23 +1507,23 @@ function openCrate(s, p = project(s)) {
   const more = 1 + bonuses(s).crate, u = random(s);
   const mins = (CRATE.mins[0] + CRATE.mins[1] * u * u * u) * more;
   if (kind === 'cash') {
-    const got = Math.max(0, p.money) * mins * 60 * (b.rush > 0 ? CRATE.boost : 1);
+    const by = crateBoost(b, 'rush'), got = Math.max(0, p.money) * mins * 60 * x * by;
     s.money += got; s.earned += got;
-    return { ok: true, kind, got, mins, boosted: b.rush > 0 };
+    return { ok: true, kind, gold, got, mins, by };
   }
   if (kind === 'idea') {
-    const got = Math.max(0, p.rp) * mins * 60 * (b.spark > 0 ? CRATE.boost : 1);
+    const by = crateBoost(b, 'spark'), got = Math.max(0, p.rp) * mins * 60 * x * by;
     s.rp += got; s.rpEarned += got;
-    return { ok: true, kind, got, mins, boosted: b.spark > 0 };
+    return { ok: true, kind, gold, got, mins, by };
   }
   if (kind === 'warp') {
-    const got = Math.min(CRATE.warpMax - s.warp, between(s, CRATE.warp));
+    const got = Math.min(CRATE.warpMax - s.warp, between(s, gold ? CRATE.goldWarp : CRATE.warp));
     s.warp += got;
-    return { ok: true, kind, got };
+    return { ok: true, kind, gold, got };
   }
-  const key = kind === 'rush' ? 'rush' : 'spark', add = between(s, CRATE.last) * more;
+  const key = (gold ? 'g' : '') + kind, add = between(s, CRATE.last) * more;
   b[key] = Math.min(CRATE.most, b[key] + add);
-  return { ok: true, kind, got: add, left: b[key] };
+  return { ok: true, kind, gold, got: add, left: b[key], by: gold ? CRATE.goldX : CRATE.boost };
 }
 // A crate left too long goes, and the next one is on its way.
 const missCrate = s => { if (s.box.up) nextCrate(s); };
@@ -1579,6 +1586,7 @@ const MILESTONES = [
   ...Words.SKINS.map(k => Mi('look_' + k.id, '', s => [roomCount(s) >= 4 && shownSkin(s) === k.id ? 1 : 0, 1], s => roomCount(s) >= 4 && skinOpen(s, k.id), {})),
   // Crates, from the Mill on: each tier makes what crates give 2% bigger (Overtime aside).
   ...CRATE.miles.map(n => Mi('crates_' + n, '', s => [s.box.n, n], crateOpen, { bonus: { crate: CRATE.bonus } })),
+  Mi('golden', '', s => [s.box.g, CRATE.goldMile], s => s.box.g > 0, { bonus: { gold: CRATE.goldBonus } }), // shown once one golden crate is opened
   Mi('openplan', '', s => [blasted(s), PARTITIONS], s => blasted(s) > 0, { bonus: { value: 0.05 } }),
   Mi('walltowall', '', s => [filled(s), FLOOR_TILES], after('estate'), { bonus: { value: 0.05 } }),
   Mi('nightowl', '', s => [s.away.cap + s.away.eff, AWAY.reduce((n, u) => n + u.max, 0)], after('elbow'), { bonus: { value: 0.05 } }),
@@ -1623,7 +1631,7 @@ const mileShown = (s, m) => live(s, m) && (!!s.mile[m.id] || !m.show || m.show(s
 const mileDone = (s, m) => { const [have, need] = m.progress(s); return have >= need; };
 /* What research and milestones add on top of everything else, as fractions. */
 function bonuses(s) {
-  const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0, power: 0, gen: 0, wear: 0, mains: 0, steam: 0, leak: 0, crate: 0 }; // crate: more from crates; steam: more from vents; leak: less lost by pipes; smog: less made; air: more cleared; power: less drawn; gen: more made; wear: less speed lost; mains: more from the mains
+  const b = { value: 0, speed: 0, rp: 0, smog: 0, air: 0, power: 0, gen: 0, wear: 0, mains: 0, steam: 0, leak: 0, crate: 0, gold: 0 }; // crate: more from crates; gold: likelier golden crates; steam: more from vents; leak: less lost by pipes; smog: less made; air: more cleared; power: less drawn; gen: more made; wear: less speed lost; mains: more from the mains
   const add = x => { if (x) for (const k in x) b[k] += x[k]; };
   for (const t of RESEARCH) if (t.bonus && s.research[t.id] && live(s, t)) add(t.bonus);
   for (const m of MILESTONES) if (m.gives.bonus && s.mile[m.id]) add(m.gives.bonus);
@@ -3919,7 +3927,7 @@ function createSim(s) {
     sim.share = sim.dirty ? levyOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0;
     s.tick++;
     if (s.wait > 0) s.wait = Math.max(0, s.wait - DT);
-    crateTick(s, DT); sim.rush = s.box.rush > 0 ? CRATE.boost : 1; sim.spark = s.box.spark > 0 ? CRATE.boost : 1;
+    crateTick(s, DT); sim.rush = crateBoost(s.box, 'rush'); sim.spark = crateBoost(s.box, 'spark');
     if (s.charter || s.tick % 10 === 0) charterPass(s, s.charter ? DT : 10 * DT); // the charter's clock; a run without one checks now and then whether it has Charters on
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
     if (s.tick % 10 === 0) for (let r = 0; r < roomCount(s); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
@@ -4166,7 +4174,7 @@ function createSim(s) {
 function projector(s, warm = 150, measure = 180) {
   const copy = JSON.parse(JSON.stringify(s));
   copy.rng = 1; // the same layout always measures the same
-  copy.box = Object.assign({}, copy.box, { rush: 0, spark: 0 }); // a crate's boost is a moment, not the floor's rate
+  copy.box = Object.assign({}, copy.box, { rush: 0, spark: 0, grush: 0, gspark: 0 }); // a crate's boost is a moment, not the floor's rate
   const sim = createSim(copy); sim.measuring = true;
   let before = Math.round(warm / DT), during = Math.round(measure / DT);
   // The tallies (goods made, sold and studied, machine runs) as measuring starts, to count what the floor adds.
@@ -4367,9 +4375,11 @@ function revive(raw) {
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpHold(s));
   const bx = raw.box, okN = n => Number.isFinite(n) && n >= 0;
+  const most = n => okN(n) ? Math.min(CRATE.most, n) : 0; // a save from before golden crates has no golden boosts
   s.box = bx && int(bx.n, 1e9) && Number.isFinite(bx.wait) && okN(bx.rush) && okN(bx.spark)
-    ? { n: bx.n, wait: Math.max(0, bx.wait), up: bx.up === true, rush: Math.min(CRATE.most, bx.rush), spark: Math.min(CRATE.most, bx.spark) }
-    : { n: 0, wait: CRATE.first, up: false, rush: 0, spark: 0 }; // a save from before crates has none yet
+    ? { n: bx.n, wait: Math.max(0, bx.wait), up: bx.up === true, rush: most(bx.rush), spark: most(bx.spark),
+      gold: bx.up === true && bx.gold === true, g: int(bx.g, bx.n) ? bx.g : 0, grush: most(bx.grush), gspark: most(bx.gspark) }
+    : newState().box; // a save from before crates has none yet
   if (!own(BUY_COST, s.pick.buyer)) s.pick.buyer = 'iron_ore';
   if (!THRESHOLDS.includes(s.pick.sorter)) s.pick.sorter = THRESHOLDS[0];
   if (s.pick.sort !== 'purity') s.pick.sort = 'item';
@@ -4500,7 +4510,7 @@ const api = {
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, sortDir, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   chained, buyRoom, buyPlot, plotsOwned, setOn, setSpeed, PLOT_SET, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
-  bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, openCrate, missCrate, collectOwed, spendWarp, FAST, freeFast, topSpeed,
+  bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, crateBoost, openCrate, missCrate, collectOwed, spendWarp, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,

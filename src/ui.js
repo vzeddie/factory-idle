@@ -822,9 +822,10 @@ function hud() {
     if (F.counts(S)) { ui.jping = true; toast(`This run counts: starting over (in the {tab:journal}) takes you to prestige ${F.level(S) + 1}, faster, with one more {pressure} to choose.`); }
   }
   $('rpstat').hidden = !researching();
-  const bx = $('boosts'), on = [['rush', 'Rush'], ['spark', 'Spark']].filter(([k]) => S.box[k] > 0);
+  // The boost at work: a golden one's x7 runs over a normal one's x3, whose time waits underneath.
+  const bx = $('boosts'), on = [['rush', 'Rush'], ['spark', 'Spark']].filter(([k]) => F.crateBoost(S.box, k) > 1);
   bx.hidden = !on.length;
-  if (on.length) bx.replaceChildren(...on.map(([k, n]) => el('span', {}, `${tr(n)} ×${F.CRATE.boost} ${clockText(S.box[k])}`)));
+  if (on.length) bx.replaceChildren(...on.map(([k, n]) => el('span', {}, `${tr(n)} ×${F.crateBoost(S.box, k)} ${clockText(S.box[S.box['g' + k] > 0 ? 'g' + k : k])}`)));
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
   $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : tr(free ? 'free' : 'speed');
@@ -2390,7 +2391,7 @@ const FEATURE_NAME = { charterlen: 'Choose how long each {charter} runs: 2 to 6 
   talentnetwork: 'Moves 5% of applicants up one rarity',
   activetune: 'Freely adjust each kind of {machine} to any purchased tuning level in its inspector',
   finetune: 'Five more levels of tuning for every kind of {machine}' };
-const BONUS_NAME = { crate: 'from {crate/s}', value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}', steam: '{steam} from every {vent}' };
+const BONUS_NAME = { crate: 'from {crate/s}', gold: 'chance of a golden {crate}', value: 'sale value', speed: '{machine} speed', rp: '{research}', air: '{smog} the {air} clears', gen: '{power} made', mains: '{power} from the {mains}', steam: '{steam} from every {vent}' };
 /* What a milestone or research gives, in words. */
 function gifts(g) {
   const out = [];
@@ -3718,20 +3719,20 @@ function syncCrate(now) {
     width: size + 'px', height: size + 'px', fontSize: size * 0.7 + 'px', lineHeight: size + 'px',
     opacity: Math.min(1, crate.age / CRATE_FADE, (CRATE_LIFE - crate.age) / CRATE_FADE) });
   if (b.dataset.skin !== FW.skin()) { b.dataset.skin = FW.skin(); b.textContent = FW.SKINS[FW.skinAt()].crate; }
-  b.classList.toggle('still', ui.calm);
-  b.setAttribute('aria-label', tr('Open the {crate}'));
+  b.classList.toggle('still', ui.calm); b.classList.toggle('gold', S.box.gold);
+  b.setAttribute('aria-label', tr(S.box.gold ? 'Open the golden {crate}' : 'Open the {crate}'));
 }
 function openCrate() {
   const r = F.openCrate(S, ui.proj);
   $('crate').hidden = true; crate = null;
   if (!result(r)) return;
   buzz();
-  const x = F.CRATE.boost, tripled = r.boosted ? ` (×${x})` : '';
-  toast(r.kind === 'cash' ? `Windfall! +${money(r.got)}${tripled}`
-    : r.kind === 'idea' ? `Eureka! +${rp(fmt(r.got))}${tripled}`
-    : r.kind === 'rush' ? `Rush! Sales ×${x} for ${clockText(r.left)}`
-    : r.kind === 'spark' ? `Spark! {Research} ×${x} for ${clockText(r.left)}`
-    : `Overtime! +${warpText(r.got)} of {warp} banked`, 3200);
+  const g = r.gold ? 'Golden ' : '', by = r.by > 1 ? ` (×${r.by})` : '';
+  toast(r.kind === 'cash' ? `${g}Windfall! +${money(r.got)}${by}`
+    : r.kind === 'idea' ? `${g}Eureka! +${rp(fmt(r.got))}${by}`
+    : r.kind === 'rush' ? `${g}Rush! Sales ×${r.by} for ${clockText(r.left)}`
+    : r.kind === 'spark' ? `${g}Spark! {Research} ×${r.by} for ${clockText(r.left)}`
+    : `${g}Overtime! +${warpText(r.got)} of {warp} banked`, r.gold ? 4500 : 3200);
   hud();
 }
 // The floor's touch handlers swallow clicks, so a tap opens it on pointerdown and a keyboard press on click.
