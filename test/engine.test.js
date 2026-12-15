@@ -2914,24 +2914,28 @@ test('Retooling II moves a big machine\'s output to any outside edge, and bluepr
   const back = F.revive(JSON.parse(JSON.stringify(s))).rooms[0];
   assert.deepStrictEqual(back[at(2, 2)].outAt, c.outAt);
 });
-test('Retooling III picks a big machine\'s input edges, down to one belt for everything', () => {
-  const s = rich(); delete s.research.retool3; put(s, 2, 2, 'motorshop', E); // covers (2,2), (3,2); out east of (3,2); takes motors, beams and gears
+test('Retooling III closes a big machine\'s input edges to one a good; Retooling IV to one belt for everything', () => {
+  const s = rich(); delete s.research.retool3; delete s.research.retool4; put(s, 2, 2, 'motorshop', E); // covers (2,2), (3,2); out east of (3,2); takes motors, beams and gears
   const cells = s.rooms[0], c = cell(s, 2, 2), m = s.money;
   assert(!F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok, 'needs Retooling III');
   s.research.retool3 = true;
   assert(!F.setIn(s, 0, at(3, 2), at(3, 2), E).ok, 'the output is not an input');
   assert(!F.setIn(s, 0, at(2, 2), at(3, 2), Wd).ok, 'an edge inside it');
-  assert(F.setIn(s, 0, at(3, 2), at(2, 2), Wd).ok); // any tile of it will do
+  assert(F.setIn(s, 0, at(3, 2), at(2, 2), Wd).ok); // any tile of it will do; the first tap closes that edge
   assert.strictEqual(m - s.money, F.BUILD.motorshop.cost);
-  assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(2, 2), Wd), 'in'); assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(3, 2), N_), 'closed');
+  assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(2, 2), Wd), 'closed'); assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(3, 2), N_), 'in');
+  assert(F.setIn(s, 0, at(2, 2), at(2, 2), N_).ok); assert.strictEqual(c.inAt.length, 3);
+  assert(!F.isMixed(c), 'three edges for three goods');
+  assert(!F.setIn(s, 0, at(2, 2), at(3, 2), N_).ok, 'no fewer edges than the recipe has goods'); assert.strictEqual(s.money, m - F.BUILD.motorshop.cost, 'paid once');
+  assert(F.setIn(s, 0, at(2, 2), at(2, 2), N_).ok && F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok);
+  assert(!c.inAt && !F.isMixed(c) && !c.pass, 'every edge open again');
+  // Retooling IV: down to one edge, a single track.
+  s.research.retool4 = true;
+  for (const [x, side] of [[2, N_], [2, S], [3, N_], [3, S]]) assert(F.setIn(s, 0, at(2, 2), at(x, 2), side).ok);
+  assert.deepStrictEqual(c.inAt.length, 1); assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(2, 2), Wd), 'in');
   assert(F.isMixed(c) && Array.isArray(c.pass), 'one edge: single track');
-  assert(F.setIn(s, 0, at(2, 2), at(2, 2), N_).ok && F.setIn(s, 0, at(2, 2), at(3, 2), S).ok);
-  assert(!F.setIn(s, 0, at(2, 2), at(3, 2), N_).ok, 'no more edges than the recipe has goods'); assert.strictEqual(s.money, m - F.BUILD.motorshop.cost, 'paid once');
-  assert(F.setIn(s, 0, at(2, 2), at(2, 2), N_).ok && F.setIn(s, 0, at(2, 2), at(3, 2), S).ok);
-  assert.deepStrictEqual(c.inAt.length, 1); assert(F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok);
-  assert(!c.inAt && !F.isMixed(c) && !c.pass, 'closing the last one opens every edge again'); assert.strictEqual(F.portAt(cells, 0, at(2, 2), at(3, 2), N_), 'in');
+  assert(!F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok, 'it keeps one edge');
   // Single track: one belt carries everything in; the other edges turn goods away.
-  assert(F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok);
   put(s, 4, 2, 'seller', E); line(s, [[1, 2, E]]); c.out = [60, 60];
   assert(!F.takesAt(cells, 0, at(3, 2), N_) && F.takesAt(cells, 0, at(2, 2), Wd));
   const belt = cell(s, 1, 2), sim = F.createSim(s), mix = ['motor', 'beam', 'beam', 'gear', 'gear', 'gear'];
@@ -2942,8 +2946,11 @@ test('Retooling III picks a big machine\'s input edges, down to one belt for eve
   assert.strictEqual(F.stampCost(s, bp), F.BUILD.motorshop.cost * (1 + 2), 'the build and the second retooling of its kind');
   assert.deepStrictEqual(F.mirrorBp(bp).cells[0].inAt, [[0, 0, Wd]]);
   assert(F.stamp(s, 0, 2, 5, F.rotateBp(bp)).ok); assert.strictEqual(F.portAt(cells, 0, at(2, 5), at(2, 5), N_), 'in', 'facing south, its west edge is now north');
-  const t = rich(); delete t.research.retool3; assert(F.stamp(t, 0, 2, 2, bp).ok); assert.strictEqual(cell(t, 2, 2).inAt, undefined, 'needs Retooling III in this run');
+  const t = rich(); delete t.research.retool4; assert(F.stamp(t, 0, 2, 2, bp).ok); assert.strictEqual(cell(t, 2, 2).inAt, undefined, 'one edge needs Retooling IV in this run');
   assert.deepStrictEqual(F.revive(JSON.parse(JSON.stringify(s))).rooms[0][at(2, 2)].inAt, c.inAt);
+  const old = JSON.parse(JSON.stringify(s)); delete old.research.retool4; // narrowed under the old Retooling III, which allowed one edge
+  assert(F.revive(old).research.retool4, 'a factory already on one edge keeps it');
+  for (const x of old.rooms[0]) if (x) delete x.inAt; assert(!F.revive(old).research.retool4);
   assert(F.setOut(s, 0, at(2, 2), at(2, 2), Wd).ok); assert(!c.inAt && F.portAt(cells, 0, at(2, 2), at(2, 2), Wd) === 'out');
 });
 test('blueprints carry open sides and retooling, and stamping pays for the retooling', () => {
@@ -3172,13 +3179,13 @@ test('refuse is next to worthless to buyers and labs alike', () => {
   const s = rich(); put(s, 1, 1, 'crusher', E); put(s, 1, 2, 'recycler', E);
   for (const [t, out] of [['crusher', 'sand'], ['recycler', 'iron_ingot']]) assert(F.ITEMS[out].v > 10 * F.ITEMS[F.MACHINES[t].in[0]].v, t + ' makes it worth something');
 });
-test('a big machine waits for every input edge to be fed; Retooling III closes the ones you do not want', () => {
+test('a big machine waits for every input edge to be fed; Retooling III and IV close the ones you do not want', () => {
   const s = rich(); put(s, 2, 2, 'motorshop', E); put(s, 1, 2, 'belt', E); // 5 input edges, one with a belt
   const c = cell(s, 2, 2), sim = F.createSim(s), room = () => s.rooms[0];
   c.inv = { motor: [60], beam: [60, 60], gear: [60, 60, 60] };
   assert.strictEqual(F.unfedEdges(room(), 0, at(2, 2)), 4);
   sim.run(10); assert(!s.made.engine, 'stocked but four edges bare');
-  assert(F.setIn(s, 0, at(2, 2), at(2, 2), Wd).ok); // Retooling III: only the west edge, which has the belt
+  for (const [x, side] of [[2, N_], [2, S], [3, N_], [3, S]]) assert(F.setIn(s, 0, at(2, 2), at(x, 2), side).ok); // Retooling IV: only the west edge, which has the belt
   assert.strictEqual(F.unfedEdges(room(), 0, at(2, 2)), 0);
   sim.run(10); assert.strictEqual(s.made.engine, 1);
   const t = rich(); put(t, 2, 2, 'motorshop', E); wire(t, 2, 2); // a wall edge can't be fed, so it doesn't count

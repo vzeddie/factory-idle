@@ -196,6 +196,7 @@ const DICT = {
     retool: ['Retooling', 'Rearranging', 'Re-bedding', 'Re-rigging', 'Re-pointing'],
     retool2: ['Retooling II', 'Rearranging II', 'Re-bedding II', 'Re-rigging II', 'Re-pointing II'],
     retool3: ['Retooling III', 'Rearranging III', 'Re-bedding III', 'Re-rigging III', 'Re-pointing III'],
+    retool4: ['Retooling IV', 'Rearranging IV', 'Re-bedding IV', 'Re-rigging IV', 'Re-pointing IV'],
     drafting: ['Drafting', 'Pattern books', 'Planting plans', 'Site maps', 'Sky charts'],
     recycling: ['Recycling', 'Gleaning', 'Cuttings', 'Fragment rescue', 'Alpha emitters'],
     alloys: ['Alloys', 'Ovens', 'Mulching', 'Larval seeding', 'Slow capture'],
