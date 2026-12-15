@@ -1821,7 +1821,7 @@ function discover(s) {
   if (hiddenReady(s)) { s.rooms[BUYABLE] = emptyRoom(BUYABLE); placeAllVents(s); news.push({ k: 'room', id: 'hidden' }); }
   if (!s.sandbox) for (const m of goals(s)) if (!s.mile[m.id] && mileDone(s, m)) { s.mile[m.id] = 1; news.push({ k: 'mile', id: m.id }); }
   const tell = (k, id) => { if (!s.told[k + ':' + id]) { s.told[k + ':' + id] = 1; news.push({ k, id }); } };
-  if (canPrestige(s)) tell('menu', 'prestige'); // the Hangar: Prestige and Sandbox wait in the Menu
+  if (canPrestige(s)) tell('menu', 'prestige'); // the Hangar: Journal > Prestige opens (key kept so old saves aren't told twice)
   for (const it in ITEMS) if (seen(s, it)) tell('item', it);
   for (const t of RESEARCH) if (ideaState(s, t) === 'open') tell('idea', t.id);
   for (const t in MACHINES) if (tuneOpen(s, t)) tell('tune', t);
