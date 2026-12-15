@@ -313,7 +313,7 @@ html[data-text="large"] .tool, html[data-text="xlarge"] .tool { flex: 1 0 auto; 
 #crate:focus-visible { outline: 3px solid #fff; border-radius: 4px; }
 @keyframes crate-rattle { 0%, 70%, 100% { transform: none; } 73% { transform: rotate(-9deg); } 76% { transform: rotate(8deg); } 79% { transform: rotate(-7deg); } 82% { transform: rotate(5deg); } 85% { transform: rotate(-3deg); } 88% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { #crate { animation: none; } }
-#boosts { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; pointer-events: none; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+#boosts { margin-left: auto; position: sticky; right: 0; flex: none; align-self: center; display: flex; gap: 4px; pointer-events: none; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 #boosts[hidden] { display: none; }
 #boosts span { padding: 2px 6px; border-radius: 6px; background: rgba(0, 0, 0, .45); }
 #modal { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 11; }

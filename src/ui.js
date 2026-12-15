@@ -1061,7 +1061,7 @@ function roomBar() {
   return kids;
 }
 function renderRooms() {
-  $('rooms').replaceChildren(...roomBar());
+  $('rooms').replaceChildren(...roomBar(), $('boosts')); // the crate boosts sit at the bar's right end
 }
 function buyNextRoom() {
   const was = F.freeFast(S);
@@ -3673,8 +3673,8 @@ const ANIM_MAX = 5; // the fastest the floor's animations run, whatever the game
    (a screen, the build bar, Build/Inspect in Modals) covers its tile, a modal is open or crates are turned off. */
 const CRATE_LIFE = 15, CRATE_FADE = 3;
 let crate = null, crateSeen = 0; // where the one showing is ({ r, i, age }), and when it was last moved on
-// What can lie over the floor: the build bar, the inspector, the tutorial card, the legend, the boost badge, a screen.
-const OVER_FLOOR = ['sheet', 'inspector', 'coach', 'legend', 'boosts', 'panel', 'iscroll'];
+// What can lie over the floor: the build bar, the inspector, the tutorial card, the legend, a screen.
+const OVER_FLOOR = ['sheet', 'inspector', 'coach', 'legend', 'panel', 'iscroll'];
 // Whether anything open covers part of a box given in the stage's own pixels.
 function covered(x, y, w, h) {
   const st = stageEl.getBoundingClientRect(), a = { l: st.left + x, t: st.top + y, r: st.left + x + w, b: st.top + y + h };
