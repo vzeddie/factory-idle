@@ -3517,21 +3517,18 @@ function catchUp() {
   else if (gap > 0.5) behind += Math.round(gap / DT); // run over the next frames (see frame)
   if (S.owed > 0) awayCard();
 }
-/* Spend banked warp: each choice credits that long at what the floor earns now (F.skipAhead). */
+/* Spend banked warp: all of it, at what the floor earns now, measured afresh (F.skipAhead). */
 function warpCard() {
-  const m = $('modal'), close = () => { m.hidden = true; }, p = ui.proj || F.project(S);
-  const go = sec => {
-    const r = F.skipAhead(S, sec, p);
+  const m = $('modal'), close = () => { m.hidden = true; };
+  const go = () => {
+    const r = F.skipAhead(S, S.warp);
     if (!result(r)) return;
     close(); noticed(F.discover(S)); changed(); persist(true);
     toast(`Skipped ${span(r.seconds)}: ${r.money < 0 ? '−' + money(-r.money) : '+' + money(r.money)}${r.rp >= 1 ? `, +${rp(fmt(r.rp))}` : ''}`);
   };
-  const ways = [3600, 4 * 3600].filter(n => n < S.warp - 60).concat(S.warp);
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Skip ahead' },
-    el('h2', {}, 'Skip ahead'),
-    el('p', { class: 'dim' }, `${warpText(S.warp)} of {warp} banked. A skip pays what the {floor} earns when you spend it.`),
-    ...ways.map((n, k) => btn(`${k === ways.length - 1 && ways.length > 1 ? 'All ' : ''}${span(n)}`, () => go(n), k === ways.length - 1 ? { class: 'primary' } : {})),
-    btn('Close', close)));
+    el('h2', {}, 'Skip ahead'), el('p', { class: 'dim' }, `${warpText(S.warp)} of {warp} banked.`),
+    btn('Use it all', go, { class: 'primary' }), btn('Cancel', close)));
   m.hidden = false;
 }
 function awayCard() {

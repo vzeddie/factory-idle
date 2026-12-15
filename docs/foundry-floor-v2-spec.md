@@ -53,9 +53,12 @@ ratio helper (`ratios`), purity sorters, the "Rejecting" impurity status, save c
   **Collect $X** (as now) or **Bank the time as warp** at the same away rate. Offline time never pays twice.
 - Warp is capped at 4 hours, plus 4 hours for each Night shift upgrade.
 - Warp is spent as a skip ahead, not as speed (the user, 2026-12-15: "Don't keep speed. Replace it."). While warp is
-  banked, a button in the rooms bar's right end shows the bank; it opens a card offering 1 hour, 4 hours and all of it
-  (`skipAhead`), without saying what each will pay (the user: "Don't tell the player how much they'll get"); the toast after names what it paid. A skip credits that long at the rate the floor earns when it is spent (the measured `ui.proj`, as the
-  dev build's skip does, goods tallies included), so banking early and spending on a bigger floor pays more.
+  banked, a button in the rooms bar's right end shows the bank; it opens a card that says only "3h 20m of warp
+  banked." with Use it all or Cancel: all of it or none, never a part, and no word on what it will pay (the user:
+  "Don't tell the player how much they'll get"; the toast after names what it paid). A skip credits that long at the
+  rate the floor earns when it is spent, measured afresh then (`skipAhead` runs `project`, about 5½ minutes of
+  simulated floor, so a new achievement's bonus counts), as the dev build's skip does, goods tallies included. Banking
+  early and spending on a bigger floor pays more.
   The speed button no longer draws on the bank (see "Free 2×" below).
 
 ### 3.2 Operating modes (per machine, unlocked by research)
