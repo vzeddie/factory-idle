@@ -54,7 +54,7 @@ ratio helper (`ratios`), purity sorters, the "Rejecting" impurity status, save c
 - Warp is capped at 4 hours, plus 4 hours for each Night shift upgrade.
 - Warp is spent as a skip ahead, not as speed (the user, 2026-12-15: "Don't keep speed. Replace it."). While warp is
   banked, a button in the rooms bar's right end shows the bank; it opens a card offering 1 hour, 4 hours and all of it
-  (`skipAhead`). A skip credits that long at the rate the floor earns when it is spent (the measured `ui.proj`, as the
+  (`skipAhead`), without saying what each will pay (the user: "Don't tell the player how much they'll get"); the toast after names what it paid. A skip credits that long at the rate the floor earns when it is spent (the measured `ui.proj`, as the
   dev build's skip does, goods tallies included), so banking early and spending on a bigger floor pays more.
   The speed button no longer draws on the bank (see "Free 2×" below).
 

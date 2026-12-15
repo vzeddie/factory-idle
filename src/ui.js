@@ -3529,8 +3529,8 @@ function warpCard() {
   const ways = [3600, 4 * 3600].filter(n => n < S.warp - 60).concat(S.warp);
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Skip ahead' },
     el('h2', {}, 'Skip ahead'),
-    el('p', { class: 'dim' }, `${warpText(S.warp)} of {warp} banked. A skip pays what the {floor} earns now (${cash(fmt(p.money))}/s), when you spend it.`),
-    ...ways.map((n, k) => btn(`${k === ways.length - 1 && ways.length > 1 ? 'All ' : ''}${span(n)}: +${money(Math.max(0, p.money) * n)}${p.rp > 0 ? `, +${rp(fmt(p.rp * n))}` : ''}`, () => go(n), k === ways.length - 1 ? { class: 'primary' } : {})),
+    el('p', { class: 'dim' }, `${warpText(S.warp)} of {warp} banked. A skip pays what the {floor} earns when you spend it.`),
+    ...ways.map((n, k) => btn(`${k === ways.length - 1 && ways.length > 1 ? 'All ' : ''}${span(n)}`, () => go(n), k === ways.length - 1 ? { class: 'primary' } : {})),
     btn('Close', close)));
   m.hidden = false;
 }
