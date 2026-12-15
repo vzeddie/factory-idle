@@ -1051,6 +1051,7 @@ const TEXT = {
   "Yes, clear it": "是的，清空",
   "Sandbox: {0} refunded": "沙盒：已退款 {0}",
   "Prestige": "声望",
+  "⭐ Prestige ⭐": "⭐ 声望 ⭐",
   "Sandbox removes every building, refunded, and lets you try any {pressure/s}, but earns no {milestone/s}.": "沙盒会拆除所有建筑并退款，让你试试任何{pressure}，但不会获得{milestone}。",
   "Prestige…": "声望…",
   "Sandbox…": "沙盒…",

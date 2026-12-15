@@ -3398,7 +3398,7 @@ function renderPanel() {
     body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
     tabs = subTabs(tabs, 'rtab');
   } else if (ui.panel === 'journal') {
-    tabs = [['goals', 'Goals'], ['rooms', '{Room/s}'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], F.canStartOver(S) && ['prestige', 'Prestige'], ['blueprints', 'Blueprints']].filter(Boolean);
+    tabs = [['goals', 'Goals'], ['rooms', '{Room/s}'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], F.canStartOver(S) && ['prestige', '⭐ Prestige ⭐'], ['blueprints', 'Blueprints']].filter(Boolean);
     if (!tabs.some(x => x[0] === ui.jtab)) ui.jtab = 'goals';
     const journalBody = { goals: goalsBody, rooms: roomsBody, ledger: ledgerBody, charters: charterBody, prestige: prestigeBody, blueprints: blueprintsBody };
     body = journalBody[ui.jtab]();
