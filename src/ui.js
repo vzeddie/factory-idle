@@ -2573,7 +2573,7 @@ function goalsBody() {
     el('div', { class: 'achievement-info' }, el('h3', {}, m.n), el('p', { class: 'dim' }, m.goal),
       el('p', { class: 'gift' }, gifts(m.gives).join(', '))));
   const hidden = list.length - done.length - sight.length - earlier.length;
-  return [prestigeCard(), completionCard(), el('p', { class: 'dim' }, `{Milestone/s} reached: ${done.length} of ${list.length}`),
+  return [completionCard(), el('p', { class: 'dim' }, `{Milestone/s} reached: ${done.length} of ${list.length}`),
     sight.length && el('h3', {}, 'In sight'), ...sight.map(goal),
     earlier.length && el('h3', {}, 'From earlier runs'), ...earlier.map(goal),
     done.length && el('h3', {}, 'Reached'), ...done.slice().reverse().map(reached),
@@ -2663,11 +2663,10 @@ function charterBody() {
 }
 // Before the first pick a run with Charters on waits: this takes the player there.
 function toCharters() { ui.jtab = 'charters'; openPanel('journal'); }
-function prestigeCard() {
-  const info = F.prestigeInfo(S), lvl = F.level(S);
-  if (!info.ready) return null;
-  const runs = S.legacy.runs.length, on = F.pressuresOf(S);
-  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, lvl ? runName() : 'A fresh start'), lvl ? el('span', { class: 'tag' }, `${speedText(lvl)} speed`) : null)];
+/* Journal > Prestige: this run, whether starting over moves up, and the two ways out: Prestige and Sandbox. */
+function prestigeBody() {
+  const info = F.prestigeInfo(S), lvl = F.level(S), runs = S.legacy.runs.length, on = F.pressuresOf(S);
+  const kids = [el('div', { class: 'row' }, el('h3', { class: 'grow' }, runName()), lvl ? el('span', { class: 'tag' }, `${speedText(lvl)} speed`) : null)];
   const pins = F.prestigePins(S);
   if (pins.length) kids.push(el('div', { class: 'prestige-pins' }, pins.map(([n, look]) => {
     const skin = FW.SKINS.find(k => k.id === look) || FW.SKINS[0];
@@ -2676,14 +2675,12 @@ function prestigeCard() {
   })));
   if (lvl) kids.push(...on.map(id => el('p', { class: 'dim' }, `${LEVEL(id).n} ${starsOf(LEVEL(id))}: ${LEVEL(id).short}`)),
     !on.length && el('p', { class: 'dim' }, 'No {pressure/s} this run.'),
-    el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`),
-    el('p', {}, countsText(info)));
-  else kids.push(el('div', { class: 'tease' }, el('b', {}, '{Pressure/s}: ???'), el('p', {}, 'New rules you choose to play under, one more each time you move up.')));
-  kids.push(
-    el('p', { class: 'dim' }, `Starting over runs everything ${speedText(info.next)} as fast as a first run and starts you with ${seedText(info.seed)}. Blueprints${info.staff ? ', the names of everything found and ' + crewText(info.staff) : ' and the names of everything found'} come along.`),
+    el('p', { class: 'dim' }, `${many(runs, 'earlier run')}, ${money(S.legacy.runs.reduce((t, x) => t + x.earned, 0))} earned in them.`));
+  kids.push(el('p', {}, countsText(info)),
     el('p', { class: 'dim' }, `Still to find in this run: ${many(info.goods, 'good')}, ${many(info.ideas, 'idea')} and ${many(info.goals, '{milestone}')}.`),
-    btn('Start over…', () => prestigeModal(), { class: 'primary' }));
-  return el('div', { class: 'card prestige' }, kids);
+    el('div', { class: 'row' }, btn('Prestige…', () => prestigeModal(), { class: 'primary grow' }), btn('Sandbox…', sandboxModal, { class: 'grow' })));
+  return [el('div', { class: 'card prestige' }, kids),
+    el('p', { class: 'dim' }, 'Sandbox removes every building, refunded, and lets you try any {pressure/s}, but earns no {milestone/s}.')];
 }
 /* Starting over takes two steps: the pressures for the next run (up to its cap, any mix; the last run's and, when
    moving up, the next one in line come switched on), then a last look at what goes and what comes along, with the one
@@ -2698,7 +2695,7 @@ function prestigeModal(force = false) {
     if (step === 'pick') body = [
       el('h2', {}, 'Start over'),
       el('p', {}, force ? `Dev: this run counts as if the ${ROOMS[F.PRESTIGE.gate - 1].n} were owned.` : countsText(info)),
-      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. Sandbox in the Menu tries any of them without starting over.`),
+      el('p', { class: 'dim' }, `Choose the {pressure/s} for the next run: prestige ${info.next} allows ${info.cap}. ${pick.size} of ${info.cap} on. Sandbox in the {tab:journal} tries any of them without starting over.`),
       pressureCards(pick, info.cap, info.next, render),
       el('div', { class: 'row' }, close, btn('Next', () => { step = 'sure'; render(); }, { class: 'primary' }))];
     else {
@@ -3165,9 +3162,6 @@ function menuBody() {
   if (skinsHere().length > 1) out.push(el('h3', {}, 'Look'), el('div', { class: 'row' },
     btn(`Look: ${FW.SKINS[FW.skinAt()].n} ›`, () => { ui.look = true; renderPanel(); $('pbody').scrollTop = 0; }, { class: 'grow' })),
     ui.lang === 'zh' && el('p', { class: 'dim' }, `Chinese has these looks so far: ${andList(skinsHere().map(k => k.n))}. Switch the language to English to use the others.`));
-  if (F.canStartOver(S)) out.push(el('h3', {}, 'Prestige'),
-    el('p', { class: 'dim' }, `${countsText(F.prestigeInfo(S))} Sandbox removes every building, refunded, and lets you try any {pressure/s}, but earns no {milestone/s}.`),
-    el('div', { class: 'row' }, btn('Prestige…', () => prestigeModal(), { class: 'primary grow' }), btn('Sandbox…', sandboxModal, { class: 'grow' })));
   out.push(el('h3', {}, 'Save file'),
     (cloud.ready || cloud.unreadable) && el('p', { class: 'dim' }, saveWhere()), el('div', { class: 'row' },
     btn('Download save', downloadSave), btn('Import save', () => $('importsave').click())));
@@ -3404,9 +3398,9 @@ function renderPanel() {
     body = ui.rtab === 'upgrades' ? upgradesBody() : ui.rtab === 'book' ? bookBody() : treeBody();
     tabs = subTabs(tabs, 'rtab');
   } else if (ui.panel === 'journal') {
-    tabs = [['goals', 'Goals'], ['rooms', '{Room/s}'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], ['blueprints', 'Blueprints']].filter(Boolean);
+    tabs = [['goals', 'Goals'], ['rooms', '{Room/s}'], F.feature(S, 'ledger') && ['ledger', 'Ledger'], F.charterOf(S) && ['charters', '{Charter/s}'], F.canStartOver(S) && ['prestige', '⭐ Prestige ⭐'], ['blueprints', 'Blueprints']].filter(Boolean);
     if (!tabs.some(x => x[0] === ui.jtab)) ui.jtab = 'goals';
-    const journalBody = { goals: goalsBody, rooms: roomsBody, ledger: ledgerBody, charters: charterBody, blueprints: blueprintsBody };
+    const journalBody = { goals: goalsBody, rooms: roomsBody, ledger: ledgerBody, charters: charterBody, prestige: prestigeBody, blueprints: blueprintsBody };
     body = journalBody[ui.jtab]();
     tabs = subTabs(tabs, 'jtab');
     const ch = tabs.find(b => b.dataset.tab === 'charters');
@@ -3641,7 +3635,7 @@ function headline(n) {
   if (n.k === 'item') return [itemIcon(n.id, 24), `New good: ${ITEMS[n.id].n}`];
   if (n.k === 'idea') return [null, `Idea: ${F.RESEARCH.find(t => t.id === n.id).n} can be researched`];
   if (n.k === 'room') return [null, '✦ Every {wall} is down and every tile is built on. A hidden {room} opens.'];
-  if (n.k === 'menu') return [null, '✦ Prestige and Sandbox are open in the Menu'];
+  if (n.k === 'menu') return [null, '✦ Prestige and Sandbox are open in the {tab:journal}'];
   return [buildIcon(n.id, 24), `Your crew can tune the ${MACHINES[n.id].n} now`];
 }
 function nextNews() {
@@ -3657,7 +3651,7 @@ function noticed(news) {
   if (!news.length) return;
   for (const n of news) {
     if (n.k === 'idea') ui.fresh.add(n.id);
-    if (n.k === 'mile' && ui.panel !== 'journal') ui.jping = true;
+    if ((n.k === 'mile' || n.k === 'menu') && ui.panel !== 'journal') ui.jping = true;
   }
   queue.push(...news);
   if (!newsTimer) nextNews();
