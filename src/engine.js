@@ -3704,6 +3704,21 @@ function createSim(s) {
     }
     return false;
   }
+  /* A depot sending waste onto bare floor throws it to the first waste depot in line, up to twice its rings and one
+     more tiles away, over anything but walls and pillars. Not in the help: for players to find. */
+  function hop(r, i, c, o, g) {
+    const cells = s.rooms[r];
+    let k = nb(r, o.j, o.d);
+    if (k < 0 || cells[k]) return false;
+    for (let n = 2 * ringOf(s, c.t, sim.mods, r, i) + 1; n > 0 && k >= 0 && !isFixed(cells[k]); n--, k = nb(r, k, o.d)) {
+      const a = anchorOf(cells, k), t = cells[a];
+      if (!t || !isDump(t.t) || a === i) continue;
+      if (!canTake(t, opp(o.d), g.i, g.pu, s, false, 0, r)) return false; // a full one backs the line up
+      give(r, a, opp(o.d), g.i, g.pu, 0, g);
+      return true;
+    }
+    return false;
+  }
   const repaired = (r, j) => repairOf(s.rooms[r], sim.depots[r] && sim.depots[r].get(j)); // the tier of good repairing it, or 0
   // Power drawn (kW) by a working building, and made by a generator or panel, this tick; each keeps its own reading.
   function draw(r, j, kw) {
@@ -4067,7 +4082,7 @@ function createSim(s) {
           let picked = 0;
           if (isDump(c.t)) {
             const o = dumpOut(r, i, c);
-            if (o && c.cool >= 1 && push(r, o.j, o.d, g.i, g.pu, 0, g)) { ok = true; c.cool -= 1; bump(s.runs, c.t); }
+            if (o && c.cool >= 1 && (push(r, o.j, o.d, g.i, g.pu, 0, g) || hop(r, i, c, o, g))) { ok = true; c.cool -= 1; bump(s.runs, c.t); }
           } else if (isCache(c.t)) {
             const from = outTile(r, i, c), d = outSide(c);
             const n = pickInput(r, from, c, q, d, 0);

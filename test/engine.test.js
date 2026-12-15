@@ -1215,6 +1215,19 @@ test('a waste depot takes the slag of the machines in its reach and dumps it, or
   assert(F.setDump(sent.s, 0, at(3, 4), at(3, 4), -1).ok && cell(sent.s, 3, 4).oe === undefined, 'and it can dump again');
   const t = rich(); delete t.research.retool; put(t, 3, 4, 'wastedepot', 0); assert(!F.setDump(t, 0, at(3, 4), at(3, 4), E).ok, 'not before Retooling');
 });
+test('a waste depot sending onto bare floor throws its waste to the next depot in line', () => {
+  const run = far => { // in the Annex, so the far depot is out of the crucible's reach
+    const s = rich(2), R = 1; dig(s, 0, 2, E, 'copper_ore', 0, R); put(s, 1, 2, 'crucible', E, {}, R); put(s, 2, 2, 'seller', 0, {}, R);
+    put(s, 1, 3, 'wastedepot', 0, {}, R); assert(F.setDump(s, R, at(1, 3, R), at(1, 3, R), E).ok);
+    put(s, 3, 3, 'belt', N_, {}, R); // passed over
+    const x = far ? 7 : 6; put(s, x, 3, 'wastedepot', 0, {}, R); if (!far) { assert(F.setDump(s, R, at(x, 3, R), at(x, 3, R), E).ok); put(s, x + 1, 3, 'seller', 0, {}, R); }
+    const sim = F.createSim(s); sim.run(300);
+    return { s, sim, src: cell(s, 1, 3, R) };
+  };
+  const near5 = run(false), far6 = run(true);
+  assert(near5.sim.sold.slag > 10, 'five tiles on, the second depot takes it and sends it to the seller');
+  assert(!far6.sim.sold.slag && far6.src.q.length === F.DUMPS.wastedepot.hold, 'six tiles on is too far: it backs up');
+});
 test('staff and the charter make a heat core stronger or weaker', () => {
   const s = rich(); put(s, 0, 0, 'heatcore', E);
   near(F.heatPower(s, F.computeMods(s), 0, at(0, 0)), F.HEAT.speed, 1e-9);
