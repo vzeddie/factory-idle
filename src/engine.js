@@ -801,7 +801,7 @@ const RESEARCH = [
   T('thrust', 320000000, ['propellant', 'titanium', 'precision'], [['study', 'fuel', 150], ['study', 'engine', 60]], { machines: ['thrusterworks'] }),
   T('avionics', 480000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
   T('rocketry', 800000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
-  T('retool3', 400000000, ['retool2', 'rocketry'], [['make', '*', 10000000]], { feature: 'retool3' }), // very late: choose a big machine's input edges
+  T('retool3', 1000000000, ['retool2'], [['make', '*', 10000000]], { feature: 'retool3' }), // choose a big machine's input edges; no Rocketry gate (user's call)
   // Megaworks: the heat core, and the 3×3 machines that take one good to a port (see PORTS).
   T('heat', 60000000, ['fluxing', 'precision'], [['make', 'flux', 5000]], { machines: ['heatcore'] }),
   T('arcworks', 150000000, ['titanium', 'beams'], [['make', 'steel', 20000]], { machines: ['arcfoundry'] }),
