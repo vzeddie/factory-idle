@@ -3151,13 +3151,14 @@ test('owed away time waits for a choice, then pays one way only', () => {
   F.collectOwed(t, false);
   assert.strictEqual(t.owed, 0); assert.strictEqual(t.warp, 0); assert(t.money > m);
 });
-test('playing faster spends warp, and stops when it runs out', () => {
-  const s = F.newState(); s.warp = 10;
-  assert.strictEqual(F.spendWarp(s, 1, 4), 4); assert.strictEqual(s.warp, 7);
-  assert.strictEqual(F.spendWarp(s, 1, 2), 2); assert.strictEqual(s.warp, 6);
-  assert.strictEqual(F.spendWarp(s, 10, 4), 4); assert.strictEqual(s.warp, 0);
-  assert.strictEqual(F.spendWarp(s, 1, 4), 1, 'back to normal speed');
-  assert.strictEqual(F.spendWarp(s, 1, 1), 1); assert.strictEqual(s.warp, 0);
+const flatRate = { money: 2, wages: 0, rp: 0.5, tallies: Object.fromEntries(['made', 'sales', 'study', 'jammed', 'runs'].map(k => [k, {}])), best: 0 };
+test('banked warp is spent as a skip ahead, paid at the rate of the day it is spent', () => {
+  const s = F.newState(); s.warp = 7200; s.money = 0; s.rp = 0;
+  const r = F.skipAhead(s, 3600, flatRate);
+  assert(r.ok); assert.strictEqual(s.warp, 3600); near(r.money, 7200, 1e-9); near(s.money, 7200, 1e-9); near(s.rp, 1800, 1e-9);
+  const rich = F.skipAhead(s, 1e9, Object.assign({}, flatRate, { money: 10 })); // more than is banked takes what there is, at the new rate
+  assert.strictEqual(s.warp, 0); near(rich.seconds, 3600, 1e-9); near(rich.money, 36000, 1e-9);
+  assert(!F.skipAhead(s, 60, flatRate).ok, 'an empty bank refuses');
 });
 test('a save keeps its warp, and bad warp values are cleared', () => {
   const round = (warp, owed) => { const s = F.newState(); Object.assign(s, { warp, owed }); return F.revive(JSON.parse(JSON.stringify(s))); };
@@ -3553,17 +3554,13 @@ test('at the speed cap the fastest belt still moves less than a tile a step, and
   near(F.clock(s) * F.topSpeed(s, 4), F.FAST.cap, 1e-9, 'so the button is trimmed to it');
   const t = F.newState(); t.prestige = 9; t.pressures = null; assert.strictEqual(F.topSpeed(t, 4), 4, 'below the top the cap doesn\'t bite');
 });
-test('2x is free until the Foundry: from $250K earned at prestige 0, from the start after, warp for more', () => {
+test('2x is free until the Foundry: from $250K earned at prestige 0, from the start after, and never for warp', () => {
   const s = F.newState();
-  assert(!F.freeFast(s)); assert.strictEqual(F.spendWarp(s, 1, 2), 1, 'no free 2x yet, and no warp');
-  s.earned = 250000; assert(F.freeFast(s));
-  s.warp = 100; assert.strictEqual(F.spendWarp(s, 1, 2), 2); assert.strictEqual(s.warp, 100, 'free 2x spends no warp');
-  assert.strictEqual(F.spendWarp(s, 1, 4), 4); assert.strictEqual(s.warp, 98, 'warp pays only for what is past 2x');
-  s.warp = 0; assert.strictEqual(F.spendWarp(s, 1, 4), 2, 'out of warp at 4x drops to the free 2x');
+  assert(!F.freeFast(s)); assert.strictEqual(F.freeSpeed(s), 1, 'no free 2x yet');
+  s.earned = 250000; assert(F.freeFast(s)); assert.strictEqual(F.freeSpeed(s), 2);
   const p = F.newState(); p.prestige = 1; p.pressures = null; assert(F.freeFast(p), 'from minute one after a prestige');
   while (p.rooms.length < 4) { p.money = 1e15; assert(F.buyRoom(p).ok); }
-  assert(!F.freeFast(p), 'the Foundry ends it'); p.warp = 10;
-  assert.strictEqual(F.spendWarp(p, 1, 2), 2); assert.strictEqual(p.warp, 9, 'after it, 2x spends warp as before');
+  p.warp = 1e5; assert(!F.freeFast(p), 'the Foundry ends it'); assert.strictEqual(F.freeSpeed(p), 1, 'and banked warp does not bring it back');
 });
 test('seed money and RP double each level to prestige 5, then stay, and survive a save', () => {
   assert.deepStrictEqual(F.seedOf(0), { money: 0, rp: 0 });

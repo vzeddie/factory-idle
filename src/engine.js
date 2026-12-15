@@ -4274,18 +4274,19 @@ function collectOwed(s, bank, p) {
   return r;
 }
 /* Game speed. Until the Foundry is bought, 2x is free: at prestige 0 once $250K is earned, from minute one after a
-   fresh start. Beyond that, playing faster spends warp: at 4x, each real second uses three banked ones (two while
-   2x is free). The whole clock (prestige, Overclock and the speed button together) never passes FAST.cap. */
+   fresh start. After that the speed button is half and normal speed, and banked warp is spent as a skip ahead
+   (skipAhead). The whole clock (prestige, Overclock and the speed button together) never passes FAST.cap. */
 const FAST = { earned: 250000, rooms: 4, free: 2, cap: 15 }; // rooms: the Foundry is the fourth
 const freeFast = s => roomCount(s) < FAST.rooms && (level(s) >= 1 || s.earned >= FAST.earned);
 const topSpeed = (s, speed) => Math.min(speed, FAST.cap / clock(s));
-// Returns the speed to run at: `speed`, or as much of it as is free when the warp runs out.
-function spendWarp(s, seconds, speed) {
-  const free = freeFast(s) ? FAST.free : 1;
-  if (speed <= free) return speed;
-  if (s.warp <= 0) return free;
-  s.warp = Math.max(0, s.warp - seconds * (speed - free));
-  return speed;
+const freeSpeed = s => freeFast(s) ? FAST.free : 1; // the fastest the button may run
+/* Spend up to `seconds` of banked warp: the floor is credited that long at the rate it earns now (p, as for the dev
+   build's skip), so the bank pays what the floor is worth when it is spent, not when it was banked. */
+function skipAhead(s, seconds, p = project(s)) {
+  const n = Math.min(seconds, s.warp);
+  if (!(n > 0)) return no('No {warp} banked');
+  s.warp -= n;
+  return Object.assign({ ok: true }, fastForward(s, n, p));
 }
 
 /* ---------- saves ---------- */
@@ -4535,7 +4536,7 @@ const api = {
   newState, newCell, emptyRoom, revive, unlocked, oreList, price, refundOf, place, remove, upgradeBuyer, setMin, flip, move,
   clearGoods, refusing, jammed, jamAt, jamsIn, clearJams, FIXER, fixerStat, TRIP, overload, tripped, tripOne, reboot, tripsIn, inPlay, setSpill, canSpill, MIX_HOLD, holdOf, CACHE, isCache, setSort, setPrio, setSmart, setOp, setBelt, setSplit, turn, layoutSig, editDiff, undoEdit, invertEdit, undoCap, bpCap, branchAhead, routeLevel, setIntake, faceIntake, refreshIntakes, intakeLevel, intakeCap, isDoor, retoolable, setSides, sidesOf, sidesErr, setOut, setIn, isMixed, wasteDir, outSide, retoolCost, BULK, need, makes, inArea, capture, rotateBp, mirrorBp, stampCost, stamp, usableBp, bpLocked, cleanBp, shift, bpTiles, blast, blastArea, BLAST, REPORTS, CENTER_RP, WASHABLE, takesIn, FOOT, isBig, footSize, footTiles, outTile, anchorOf, portAt, footPorts, unfedEdges, fits, outsAt, takesAt, sortsAhead, sortDir, OPS, opOf, opFits, WASTE, WASTE_ITEMS,
   chained, buyRoom, buyPlot, plotsOwned, setOn, setSpeed, PLOT_SET, renamePlot, nextPlot, plotsOpen, isPlot, roomCount, roomName, nextDoor, PLOT, PLOT0, buyResearch, buyRepeat, repeatCost, buyAway, awayCost, awayHours, awayRate, applyAway, clock, awayGain,
-  bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, crateBoost, openCrate, missCrate, collectOwed, spendWarp, FAST, freeFast, topSpeed,
+  bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, crateBoost, openCrate, missCrate, collectOwed, skipAhead, freeSpeed, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
   createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
