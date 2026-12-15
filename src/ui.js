@@ -20,7 +20,7 @@ const ui = {
   room: 0, tool: 'select', dir: -1, sel: null, overlay: null, types: new Set(), typeOn: null, netOn: null, moveFrom: null, staffId: null, lift: null,
   menu: null, panel: null, rtab: 'tree', jtab: 'goals', proj: null, projN: 0, stroke: null, erasing: false, arm: null,
   fresh: new Set(), jping: false, // ideas not yet looked at, a milestone not yet looked at
-  speed: 1, // 0.5, 1, 2 or 4: faster than 1 spends banked warp time (2x is free until the Foundry), half speed is free
+  speed: 1, // 0.5, 1 or 2 (2x is free until the Foundry)
   paused: false, // only while the game is open: going to the background resumes it
   anim: 0, // the floor's own clock, in seconds: it stands still while paused and keeps pace with the game speed
   undo: [], redo: [], pre: null, // edits that can be undone, undos that can be redone, and the floor as the current touch began
@@ -828,8 +828,10 @@ function hud() {
   if (on.length) bx.replaceChildren(...on.map(([k, n]) => el('span', {}, `${tr(n)} ×${F.crateBoost(S.box, k)} ${clockText(S.box[S.box['g' + k] > 0 ? 'g' + k : k])}`)));
   const sp = +F.topSpeed(S, ui.speed).toFixed(1), free = F.freeFast(S); // what it really runs at, under the cap
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
-  $('warpleft').textContent = DEV ? 'dev' : S.warp >= 1 ? warpText(S.warp) : tr(free ? 'free' : 'speed');
-  $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}${S.warp >= 1 ? `. ${warpText(S.warp)} of {warp} banked` : ''}`));
+  $('warpleft').textContent = DEV ? 'dev' : tr(free ? 'free' : 'speed');
+  $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}`));
+  const wb = $('warpbtn'); wb.hidden = S.warp < 1; // the banked warp, to spend as a skip ahead
+  if (!wb.hidden) wb.replaceChildren(el('b', {}, '»'), warpText(S.warp)), wb.setAttribute('aria-label', tr(`${warpText(S.warp)} of {warp} banked: skip ahead`));
   if (free && !S.told.fast && !DEV) { S.told.fast = 1; toast(`2× speed is free until you buy the ${ROOMS[F.FAST.rooms - 1].n}: tap the speed button`); }
   $('pausex').textContent = stopped ? '▶' : '⏸';
   $('warnoff').hidden = ui.warn;
@@ -1030,11 +1032,11 @@ function overlayPicker() {
   picker.onclick = e => { if (e.target === picker) picker.close(); };
   hideTip(); picker.showModal(); hud();
 }
-/* Half speed is always there; 2x joins it while it's free (F.freeFast), and 2x and 4x once warp time is banked.
+/* Half speed is always there; 2x joins it while it's free (F.freeFast).
    The dev build goes up to 10x, free. Every one is trimmed to the 15x cap on the whole clock (F.topSpeed). */
 const DEV_SPEEDS = [0.5, 1, 2, 5, 10];
 function cycleSpeed() {
-  const steps = DEV ? DEV_SPEEDS : S.warp > 0 ? [0.5, 1, 2, 4] : F.freeFast(S) ? [0.5, 1, 2] : [0.5, 1];
+  const steps = DEV ? DEV_SPEEDS : F.freeFast(S) ? [0.5, 1, 2] : [0.5, 1];
   ui.speed = steps[(steps.indexOf(ui.speed) + 1) % steps.length] || 1;
   buzz(); hud();
 }
@@ -1061,7 +1063,7 @@ function roomBar() {
   return kids;
 }
 function renderRooms() {
-  $('rooms').replaceChildren(...roomBar());
+  $('rooms').replaceChildren(...roomBar(), $('tray')); // the banked warp and the crate boosts sit at the bar's right end
 }
 function buyNextRoom() {
   const was = F.freeFast(S);
@@ -1070,8 +1072,8 @@ function buyNextRoom() {
   $('modal').hidden = true;
   goRoom(res.r); changed();
   if (was && !F.freeFast(S)) { // the Foundry ends the free 2x
-    if (ui.speed > 1 && S.warp <= 0) ui.speed = 1;
-    toast('Free 2× ends here: from now on, faster than 1× uses {warp}'); hud();
+    ui.speed = Math.min(ui.speed, 1);
+    toast('Free 2× ends here'); hud();
   }
 }
 /* A room's plan at art size, in the look in use: its floor and walls, with the pillars and partitions it comes with. */
@@ -3515,6 +3517,20 @@ function catchUp() {
   else if (gap > 0.5) behind += Math.round(gap / DT); // run over the next frames (see frame)
   if (S.owed > 0) awayCard();
 }
+/* Spend banked warp: all of it, at what the floor earns now, measured afresh (F.skipAhead). */
+function warpCard() {
+  const m = $('modal'), close = () => { m.hidden = true; };
+  const go = () => {
+    const r = F.skipAhead(S, S.warp);
+    if (!result(r)) return;
+    close(); noticed(F.discover(S)); changed(); persist(true);
+    toast(`Skipped ${span(r.seconds)}: ${r.money < 0 ? '−' + money(-r.money) : '+' + money(r.money)}${r.rp >= 1 ? `, +${rp(fmt(r.rp))}` : ''}`);
+  };
+  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Skip ahead' },
+    el('h2', {}, 'Skip ahead'), el('p', { class: 'dim' }, `${warpText(S.warp)} of {warp} banked.`),
+    btn('Use it all', go, { class: 'primary' }), btn('Cancel', close)));
+  m.hidden = false;
+}
 function awayCard() {
   const p = F.project(S), r = F.awayGain(S, S.owed, p), m = $('modal');
   if (r.money < 1 && r.rp < 1) { F.collectOwed(S, false, p); return; } // nothing running worth a choice
@@ -3522,13 +3538,13 @@ function awayCard() {
   const take = asWarp => {
     const got = F.collectOwed(S, asWarp, p);
     m.hidden = true; persist(true); hud(); renderCoach();
-    if (asWarp) toast(`${warpText(got.warp)} of {warp} banked. Tap the speed button to use it.`);
+    if (asWarp) toast(`${warpText(got.warp)} of {warp} banked. Spend it from the room bar.`);
   };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
     el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
     el('p', { class: 'big' }, r.money < 0 ? '−' + money(-r.money) + ' after wages' : '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} {rp}`),
     btn('Collect now', () => take(false), { class: 'primary' }),
-    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of {warp}, to play at 2× or 4× later.` : 'Your {warp} bank is full.'),
+    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of {warp}, to skip ahead with later.` : 'Your {warp} bank is full.'),
     bank >= 1 && btn(`Bank ${warpText(bank)} of {warp}`, () => take(true))));
   m.hidden = false;
 }
@@ -3673,8 +3689,8 @@ const ANIM_MAX = 5; // the fastest the floor's animations run, whatever the game
    (a screen, the build bar, Build/Inspect in Modals) covers its tile, a modal is open or crates are turned off. */
 const CRATE_LIFE = 15, CRATE_FADE = 3;
 let crate = null, crateSeen = 0; // where the one showing is ({ r, i, age }), and when it was last moved on
-// What can lie over the floor: the build bar, the inspector, the tutorial card, the legend, the boost badge, a screen.
-const OVER_FLOOR = ['sheet', 'inspector', 'coach', 'legend', 'boosts', 'panel', 'iscroll'];
+// What can lie over the floor: the build bar, the inspector, the tutorial card, the legend, a screen.
+const OVER_FLOOR = ['sheet', 'inspector', 'coach', 'legend', 'panel', 'iscroll'];
 // Whether anything open covers part of a box given in the stage's own pixels.
 function covered(x, y, w, h) {
   const st = stageEl.getBoundingClientRect(), a = { l: st.left + x, t: st.top + y, r: st.left + x + w, b: st.top + y + h };
@@ -3741,7 +3757,7 @@ function frame(now) {
   if (Date.now() - S.lastSeen > 2000) { catchUp(); acc = 0; }
   else if (ui.paused || F.held(S)) { S.lastSeen = Date.now(); pace = beltPace = 0; } // stopped: time passing while paused, or waiting for a first charter, is not owed later
   else {
-    const want = F.topSpeed(S, ui.speed), speed = want > 1 && !DEV ? F.spendWarp(S, dt, want) : want;
+    const want = F.topSpeed(S, ui.speed), speed = DEV ? want : Math.min(want, F.freeSpeed(S));
     // Goods, money and everything else run at full speed, but machines' flicker and the belts' chevrons top out
     // at ANIM_MAX: much faster and they strobe at 60 frames a second instead of looking busy. Calm animations keep
     // them at 1x, and draw goods on fast belts one in `thin` (see draw).
@@ -3749,7 +3765,7 @@ function frame(now) {
     pace = ui.calm ? 1 : Math.min(speed, ANIM_MAX);
     beltPace = ui.calm ? 1 : Math.min(belts, ANIM_MAX);
     ui.thin = ui.calm && belts > 3 ? 2 ** Math.ceil(Math.log2(belts / 3)) : 1;
-    if (speed < want) { ui.speed = speed; toast('{Warp} time used up'); hud(); } // down to 1x, or to 2x while that's free
+    if (speed < want) { ui.speed = speed; hud(); } // 2x once it's no longer free (a new run, the Foundry)
     acc = Math.min(acc + dt * speed, 2);
     const began = performance.now();
     while (acc >= DT) { sim.step(); acc -= DT; }
@@ -3802,6 +3818,7 @@ window.addEventListener('pagehide', () => persist(true, true));
 window.addEventListener('pageshow', e => { if (e.persisted) void deviceSync.pull(); });
 window.addEventListener('online', () => { if (S && !document.hidden) void deviceSync.pull(); });
 $('speed').addEventListener('click', cycleSpeed);
+$('warpbtn').addEventListener('click', warpCard);
 $('pause').addEventListener('click', togglePause);
 $('warnoff').addEventListener('click', () => { setting('warn', true); toast('Warnings on the {floor} are back on'); });
 $('undo').addEventListener('click', undo);
