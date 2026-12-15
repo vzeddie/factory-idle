@@ -614,9 +614,10 @@ function setPortGood(s, r, i, j, side) {
   c[field] = Object.fromEntries(edges.map((x, k) => [key(x), goods[k]]).filter(([, g]) => g !== 'catalyst'));
   return { ok: true };
 }
-/* Retooling III: a big machine's input edges, one to as many as its recipe has goods; none chosen means every other edge.
-   A ported machine needs at least one edge for each good instead, and may keep any number more. */
-const inAtOk = (t, a, out) => Array.isArray(a) && a.length >= (ported(t) ? MACHINES[t].in.length : 1) && (ported(t) || a.length <= portsOf(t)) && a.every(e => edgeOk(t, e)) && new Set(a.map(String)).size === a.length && !a.some(e => String(e) === String(out));
+/* Retooling III: a big machine's input edges, at least one for each good its recipe takes (Retooling IV: at least one,
+   but never below one a good for a ported machine); none chosen means every edge but the output. */
+const inMin = (s, t) => isCache(t) ? 1 : ported(t) || !feature(s, 'retool4') ? MACHINES[t].in.length : 1;
+const inAtOk = (t, a, out) => Array.isArray(a) && a.length >= (ported(t) ? MACHINES[t].in.length : 1) && a.every(e => edgeOk(t, e)) && new Set(a.map(String)).size === a.length && !a.some(e => String(e) === String(out));
 const anchorOf = (cells, j) => j >= 0 && cells[j] && cells[j].t === 'sub' ? cells[j].at : j;
 const partOf = (cells, k, a) => k >= 0 && (k === a || (!!cells[k] && cells[k].t === 'sub' && cells[k].at === a));
 /* What side `side` of tile j is for the big building at a: 'out', 'in', or null for an edge inside it. */
@@ -791,6 +792,7 @@ const RESEARCH = [
   T('robotics', 48000000, ['computing', 'batteries'], [['study', 'computer', 5], ['study', 'engine', 5]], { machines: ['robotshop'] }),
   T('hubs', 60000000, ['dispatch', 'robotics', 'fluxing'], [['make', 'flux', 3000]], { machines: ['booster2'] }), // and late
   T('orbital', 96000000, ['computing', 'optics', 'batteries'], [['study', 'computer', 10], ['study', 'sensor', 10]], { machines: ['satbay'] }),
+  T('retool3', 150000000, ['retool2', 'orbital'], [['make', '*', 2000000]], { feature: 'retool3' }), // choose a big machine's input edges, one a good at least
   // Aerospace, and the last tools.
   T('titanium', 96000000, ['aluminium', 'precision'], [['study', 'engine', 30]], { ores: ['titanium_ore'], machines: ['tifurnace'] }),
   T('bulkstorage', 125000000, ['buffers', 'titanium'], [['study', 'titanium', 30]], { room: 4, machines: ['bigcache'] }),
@@ -801,7 +803,7 @@ const RESEARCH = [
   T('thrust', 320000000, ['propellant', 'titanium', 'precision'], [['study', 'fuel', 150], ['study', 'engine', 60]], { machines: ['thrusterworks'] }),
   T('avionics', 480000000, ['servos', 'orbital'], [['study', 'servo', 40], ['study', 'satellite', 15]], { machines: ['avionics'] }),
   T('rocketry', 800000000, ['airframes', 'thrust', 'avionics'], [['study', 'frame', 30], ['study', 'thruster', 20], ['study', 'avionics', 10]], { machines: ['rocketyard'] }),
-  T('retool3', 1000000000, ['retool2'], [['make', '*', 10000000]], { feature: 'retool3' }), // choose a big machine's input edges; no Rocketry gate (user's call)
+  T('retool4', 1000000000, ['retool3', 'rocketry'], [['make', '*', 10000000]], { feature: 'retool4' }), // a big machine down to one edge
   // Megaworks: the heat core, and the 3×3 machines that take one good to a port (see PORTS).
   T('heat', 60000000, ['fluxing', 'precision'], [['make', 'flux', 5000]], { machines: ['heatcore'] }),
   T('arcworks', 150000000, ['titanium', 'beams'], [['make', 'steel', 20000]], { machines: ['arcfoundry'] }),
@@ -2105,8 +2107,9 @@ function setOut(s, r, i, j, side) {
   if (c.inAt) { c.inAt = c.inAt.filter(x => String(x) !== String(e)); if (!c.inAt.length) delete c.inAt; syncPass(c); } // it can't also be an input
   return { ok: true };
 }
-/* Retooling III: tap an outside edge of a big machine to open or close it as an input. The first tap opens only that
-   edge; closing the last one opens them all again. Goods can't come in on more edges than the recipe has goods. */
+/* Retooling III: tap an outside edge of a big machine to close or reopen it as an input. Every edge starts open, so the
+   first tap closes one; `inMin` says how few may stay. A buffer (Retooling II) instead starts by opening only the edge
+   tapped, and closing its last opens them all again. */
 function setIn(s, r, i, j, side) {
   i = anchorOf(s.rooms[r], i);
   const c = s.rooms[r][i];
@@ -2118,13 +2121,14 @@ function setIn(s, r, i, j, side) {
   if (!e) return no('Not an outside edge');
   if (String(e) === String(outEdge(c))) return no('That is the output');
   const open = (c.inAt || []).map(String).includes(String(e));
-  const all = !c.inAt && ported(c.t) ? inPorts(c) : null; // a ported machine starts with every edge open: the first tap closes one
+  const every = inPorts(Object.assign({}, c, { inAt: null })), all = !c.inAt && !isCache(c.t) ? every : null;
   const next = all ? all.filter(x => String(x) !== String(e)) : !c.inAt ? [e] : open ? c.inAt.filter(x => String(x) !== String(e)) : c.inAt.concat([e]);
-  if (ported(c.t) && next.length < MACHINES[c.t].in.length) return no(`It needs an edge for each of its ${MACHINES[c.t].in.length} goods`);
-  if (!ported(c.t) && next.length > portsOf(c.t)) return no(`Up to ${portsOf(c.t)} edges: close one first`);
+  const min = inMin(s, c.t);
+  if (next.length && next.length < min) return no(`It needs an edge for each of its ${min} goods`);
+  if (!next.length && !isCache(c.t)) return no('It needs an edge');
   const bad = payRetool(s, c);
   if (bad) return bad;
-  if (next.length) c.inAt = next; else delete c.inAt;
+  if (next.length && next.length < every.length) c.inAt = next; else delete c.inAt;
   syncPass(c);
   return { ok: true };
 }
@@ -2376,7 +2380,7 @@ function stamp(s, r, x, y, bp) {
       if (customIn) c.inAt = e.inAt.map(x => x.slice());
     }
     if (isMachine(e.t) && isBig(e.t) && edgeOk(e.t, e.outAt)) { c.outAt = e.outAt.slice(); c.retooled = true; }
-    if (isMachine(e.t) && isBig(e.t) && feature(s, 'retool3') && inAtOk(e.t, e.inAt, outEdge(c))) { c.inAt = e.inAt.map(x => x.slice()); c.retooled = true; syncPass(c); }
+    if (isMachine(e.t) && isBig(e.t) && feature(s, 'retool3') && inAtOk(e.t, e.inAt, outEdge(c)) && e.inAt.length >= inMin(s, e.t)) { c.inAt = e.inAt.map(x => x.slice()); c.retooled = true; syncPass(c); }
     if (isMachine(e.t) && own(OPS, e.op) && e.op !== 'std' && feature(s, 'modes') && opFits(s, e.t, e.op)) c.op = e.op;
     if (e.spill === true && canSpill(c) && feature(s, 'routing')) { c.spill = true; syncPass(c); }
   }
@@ -4318,6 +4322,8 @@ function revive(raw) {
   delete s.tuneActive;
   // Players who already slowed a machine kind keep the ability to adjust it.
   if (Object.keys(kindActive).length && !s.research?.activetune) s.research = { ...s.research, activetune: true };
+  // Retooling III used to allow one edge: a factory with a big machine on fewer edges than goods gets Retooling IV.
+  if (raw.rooms.some(cells => cells.some(c => c && isMachine(c.t) && isBig(c.t) && !ported(c.t) && Array.isArray(c.inAt) && c.inAt.length < MACHINES[c.t].in.length))) s.research = { ...s.research, retool4: true };
   if (!Number.isInteger(s.rng)) s.rng = 7;
   for (const k of ['owed', 'warp']) if (!(Number.isFinite(s[k]) && s[k] >= 0)) s[k] = 0;
   if (!int(s.seats, SEATS.max)) s.seats = 0;
