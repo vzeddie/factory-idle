@@ -4111,7 +4111,8 @@ function createSim(s) {
             }
           } else {
             const d = c.t === 'bridge' ? opp(g.f) : c.t === 'sorter' ? sortDir(c, g) : c.d;
-            ok = push(r, i, d, g.i, g.pu, carryOf(g, r), g);
+            // Hidden: a sorter sending waste out of its front feeds a waste depot in reach straight away, as machines do.
+            ok = c.t === 'sorter' && d === c.d && c.mode === 'item' && c.item === WASTE && sweep(r, i, g.i, g.pu) || push(r, i, d, g.i, g.pu, carryOf(g, r), g);
             if (!ok) {
               const n = pickInput(r, i, c, q, d);
               if (n >= 0) { picked = n; ok = true; }
