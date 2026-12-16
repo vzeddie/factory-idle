@@ -315,6 +315,11 @@ function ports(g, c, o) {
   o = o || {};
   const bad = k => o.stuck === k && Math.floor((o.time || 0) * 3) % 2 === 0;
   if (c.t === 'seller' || c.t === 'lab') { for (const k of c.ins || [0, 1, 2, 3]) port(g, k, 'in', true); return; } // every open side, fed or not
+  if (F.isDump(c.t)) { // a waste depot: arrows where fed, and out of the side its waste is sent on from, once chosen
+    for (const k of o.fed || []) if (k !== c.oe) port(g, k, 'in', true);
+    if (c.oe !== undefined) port(g, c.oe, 'out', false);
+    return;
+  }
   if (c.t === 'lift' || F.BURNERS[c.t]) { for (const k of o.fed || []) port(g, k, 'in', true); return; } // any side; arrows where fed
   if (c.t === 'solar' || c.t === 'fixer' || c.t === 'rebooter' || c.t === 'pipe') return; // takes nothing in
   if (c.t === 'buyer' || c.t === 'exit') return port(g, c.d, bad('out') ? 'stuck' : 'out', false);
