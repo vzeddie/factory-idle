@@ -4230,7 +4230,8 @@ function projector(s, warm = 150, measure = 180) {
   // The tallies (goods made, sold and studied, machine runs) as measuring starts, to count what the floor adds.
   const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
   let start = before ? null : books();
-  return ticks => {
+  const totalTicks = before + during;
+  const measureTicks = ticks => {
     while (before > 0 && ticks > 0) { sim.step(); before--; ticks--; if (!before) { Object.assign(sim, { earned: 0, rp: 0, sold: {}, value: {}, rpBy: {}, wages: 0, levy: 0, fees: 0 }, CONDITION_COUNTS()); copy.hist.sum = [0, 0, 0]; start = books(); } }
     while (!before && during > 0 && ticks > 0) { sim.step(); during--; ticks--; }
     if (before || during) return null;
@@ -4243,6 +4244,8 @@ function projector(s, warm = 150, measure = 180) {
       pu: sim.puN ? sim.puSum / sim.puN : null, rustLoss: sim.rustLoss / measure, cond: conditions(copy, sim.mods),
       shares: copy.hist.sum[0] > 0 ? [copy.hist.sum[1] / copy.hist.sum[0], copy.hist.sum[2] / copy.hist.sum[0]] : null };
   };
+  measureTicks.progress = () => 1 - (before + during) / totalTicks;
+  return measureTicks;
 }
 /* Jump ahead as if the floor had run for `seconds` at its measured rate: money, research, and the tallies that
    clues and milestones count. For the dev build, to reach the late game in minutes; the game itself never calls it. */
@@ -4270,20 +4273,22 @@ function credit(s, seconds, p) {
 const project = (s, warm, measure) => projector(s, warm, measure)(Infinity);
 const awayHours = s => 8 + 4 * s.away.cap;
 const awayRate = s => 0.5 + 0.125 * s.away.eff;
-/* Time away pays once, either way: as money and research now, or banked as warp time to play through at
-   2x or 4x later. Both count the same hours at the same rate. Banking needs no measuring. */
-// Measure the return snapshot in chunks, including any time after a charter expires.
-function awayProjector(s) {
+// Work from the floor at the start of the calculation. A charter expiring
+// during an absence requires a second measurement at the penalty rate.
+function earningsProjector(s, warp = false, seconds = s.owed) {
   const normal = projector(s);
-  const [, late] = charterAway(s, Math.min(s.owed, awayHours(s) * 3600));
-  const penalty = late ? projector(penaltyCopy(s)) : null;
+  const [, late] = charterAway(s, Math.min(seconds, awayHours(s) * 3600));
+  const penalty = !warp && late ? projector(penaltyCopy(s)) : null;
   let p;
-  return ticks => {
+  const measure = ticks => {
     if (!p) p = normal(ticks);
     if (!p) return null;
+    if (warp) return { p, gain: { seconds, money: p.money * seconds, rp: p.rp * seconds } };
     const q = penalty ? penalty(ticks) : p;
-    return q ? { p, gain: awayGain(s, s.owed, p, q) } : null;
+    return q ? { p, gain: awayGain(s, seconds, p, q) } : null;
   };
+  measure.progress = () => penalty ? (normal.progress() + penalty.progress()) / 2 : normal.progress();
+  return measure;
 }
 function awayGain(s, seconds, p = project(s), penalty) {
   const used = Math.min(seconds, awayHours(s) * 3600), eff = awayRate(s), [now, late] = charterAway(s, used);
@@ -4305,7 +4310,9 @@ function bankAway(s, seconds) {
 }
 /* Away time waits in `owed` until the player picks, so closing the game before choosing loses nothing. */
 function collectOwed(s, bank, p, gain) {
-  const seconds = s.owed; s.owed = 0;
+  // Another absence may have accrued while this offer was waiting.
+  const seconds = gain ? gain.seconds : s.owed;
+  s.owed = Math.max(0, s.owed - seconds);
   s.awayTime += seconds; if (s.wait > 0) s.wait = Math.max(0, s.wait - seconds); // the hiring wait runs while away
   bankRerolls(s, seconds); // and so does the wait for a reroll
   const r = bank ? bankAway(s, seconds) : applyAway(s, seconds, p, gain);
@@ -4321,11 +4328,27 @@ const topSpeed = (s, speed) => Math.min(speed, FAST.cap / clock(s));
 const freeSpeed = s => freeFast(s) ? FAST.free : 1; // the fastest the button may run
 /* Spend up to `seconds` of banked warp: the floor is credited that long at the rate it earns now (p, as for the dev
    build's skip), so the bank pays what the floor is worth when it is spent, not when it was banked. */
-function skipAhead(s, seconds, p = project(s)) {
+function skipAhead(s, seconds, p) {
+  if (s.earnings) return no('Claim earnings first');
+  return spendWarp(s, seconds, p);
+}
+function spendWarp(s, seconds, p) {
   const n = Math.min(seconds, s.warp);
   if (!(n > 0)) return no('No {warp} banked');
   s.warp -= n;
   return Object.assign({ ok: true }, fastForward(s, n, p));
+}
+
+// Keep the reserved time in its original bank until the player claims it.
+// Any extra warp earned during the calculation stays available afterwards.
+function claimEarnings(s, bank = false) {
+  const pending = s.earnings;
+  if (!pending?.result || (bank && pending.warp)) return no('No earnings ready');
+  const { p, gain } = pending.result;
+  const payout = pending.warp ? spendWarp(s, pending.seconds, p) : collectOwed(s, bank, p, gain);
+  if (payout.ok === false) return payout;
+  delete s.earnings;
+  return { ...payout, ok: true };
 }
 
 /* ---------- saves ---------- */
@@ -4439,6 +4462,17 @@ function revive(raw) {
   s.names = raw.names && typeof raw.names === 'object' ? Object.fromEntries(Object.entries(raw.names).filter(([r, n]) => isPlot(+r) && s.rooms[+r] && s.rooms[+r].length && typeof n === 'string' && n.trim()).map(([r, n]) => [r, n.trim().slice(0, 24)])) : {};
   s.open = s.open.slice(0, s.rooms.length).map((l, r) => Array.isArray(l) ? l.filter(i => int(i, ROOMS[r].w * ROOMS[r].h - 1)) : []);
   s.warp = Math.min(s.warp, warpHold(s));
+  // A damaged offer can be measured again from the time still in the bank.
+  const pending = s.earnings;
+  if (!pending || typeof pending.warp !== 'boolean' || !Number.isFinite(pending.seconds) ||
+      pending.seconds <= 0 || pending.seconds > (pending.warp ? s.warp : s.owed)) delete s.earnings;
+  else if (pending.result) {
+    const { p, gain } = pending.result;
+    const rate = x => x && [x.money, x.rp, x.wages, x.best].every(Number.isFinite) &&
+      TALLIES.every(k => counts(x.tallies?.[k]));
+    if (!rate(p) || gain?.seconds !== pending.seconds || ![gain.money, gain.rp].every(Number.isFinite) ||
+        (!pending.warp && (!rate(gain.q) || ![gain.now, gain.late, gain.used, gain.eff, gain.warp].every(Number.isFinite)))) delete pending.result;
+  }
   const bx = raw.box, okN = n => Number.isFinite(n) && n >= 0;
   const most = n => okN(n) ? Math.min(CRATE.most, n) : 0; // a save from before golden crates has no golden boosts
   s.box = bx && int(bx.n, 1e9) && Number.isFinite(bx.wait) && okN(bx.rush) && okN(bx.spark)
@@ -4578,7 +4612,7 @@ const api = {
   bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, crateBoost, openCrate, missCrate, collectOwed, skipAhead, freeSpeed, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
-  createSim, project, projector, awayProjector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  createSim, project, projector, awayProjector: earningsProjector, earningsProjector, claimEarnings, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, sandbox, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   DUMPS, DUMP_KINDS, isDump, dumpOut, setDump, edgeTile, edgeSide, RINGS, ringOf, heatPower, heatAt, wholeReach,

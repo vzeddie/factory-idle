@@ -390,7 +390,7 @@ function drawHelpers(r, time) {
 /* ================= edits ================= */
 let projTimer = null, projJob = null;
 function scheduleProject(delay) {
-  if (awayJob) awayJob.edited = true;
+  if (earningsJob) earningsJob.edited = true;
   clearTimeout(projTimer); projJob = null;
   projTimer = setTimeout(() => {
     if (ui.stroke || ui.erasing) return scheduleProject(400);
@@ -834,7 +834,10 @@ function hud() {
   $('speedx').textContent = (sp === 0.5 ? '½' : sp) + '×';
   $('warpleft').textContent = DEV ? 'dev' : tr(free ? 'free' : 'speed');
   $('speed').setAttribute('aria-label', tr(`Game speed ${sp} times${free ? '. 2 times is free' : ''}`));
-  const wb = $('warpbtn'); wb.hidden = S.warp < 1; // the banked warp, to spend as a skip ahead
+  renderEarnings();
+  const wb = $('warpbtn');
+  wb.disabled = !!S.earnings;
+  wb.hidden = S.warp < 1; // the banked warp, to spend as a skip ahead
   if (!wb.hidden) wb.replaceChildren(el('b', {}, '»'), warpText(S.warp)), wb.setAttribute('aria-label', tr(`${warpText(S.warp)} of {warp} banked: skip ahead`));
   if (free && !S.told.fast && !DEV) { S.told.fast = 1; toast(`2× speed is free until you buy the ${ROOMS[F.FAST.rooms - 1].n}: tap the speed button`); }
   $('pausex').textContent = stopped ? '▶' : '⏸';
@@ -2783,6 +2786,7 @@ function bpNote(stay = false) { // `stay`: this run goes on (a sandbox), so the 
       n ? btn('Review blueprints', review) : null));
 }
 function startOver(pressures, force) {
+  if (S.earnings) return toast('Claim earnings before starting over.');
   const res = F.prestige(S, pressures, Date.now(), force);
   if (!result(res)) return;
   backup(); // the factory left behind can be restored from the Menu
@@ -3499,7 +3503,7 @@ async function connectCloud() {
 function adopt(next, withAway) {
   if ($('lift-picker').open) $('lift-picker').close();
   if ($('overlay-picker').open) $('overlay-picker').close();
-  cancelAway();
+  cancelEarnings();
   ui.proj = null;
   S = next; sim = F.createSim(S); behind = 0;
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
@@ -3508,9 +3512,9 @@ function adopt(next, withAway) {
   Object.assign(ui, { room: 0, sel: null, tool: 'select', moveFrom: null, area: null, stamp: null, undo: [], redo: [], pre: null, stroke: null, staffId: null, lift: null, menu: null, erasing: false, jping: false, saleTold: F.roomShown(S) ? F.roomCount(S) : 0 });
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
-  if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
+  if (withAway) catchUp(); else { S.lastSeen = Date.now(); resumeEarnings(); }
   applySkin();
-  if (!awayJob) scheduleProject(50);
+  if (!earningsJob) scheduleProject(50);
   if (!S.chosen && !deviceSync.pairing()) skinPicker(); // a new factory picks its look first
   else if (F.held(S)) toCharters();
 }
@@ -3522,91 +3526,128 @@ function catchUp() {
   S.lastSeen = now;
   if (gap > 300) S.owed += gap;
   else if (gap > 0.5) behind += Math.round(gap / DT); // run over the next frames (see frame)
-  if (S.owed > 0 && S.owed !== awayJob?.seconds) awayCard();
+  resumeEarnings();
 }
-/* Spend banked warp: all of it, at what the floor earns now, measured afresh (F.skipAhead). */
 function warpCard() {
+  if (S.earnings || S.warp < 1) return;
   const m = $('modal'), close = () => { m.hidden = true; };
   const go = () => {
-    const r = F.skipAhead(S, S.warp);
-    if (!result(r)) return;
-    close(); noticed(F.discover(S)); changed(); persist(true);
-    toast(`Skipped ${span(r.seconds)}: ${r.money < 0 ? '−' + money(-r.money) : '+' + money(r.money)}${r.rp >= 1 ? `, +${rp(fmt(r.rp))}` : ''}`);
+    close();
+    if (S.earnings || S.warp < 1) return;
+    S.earnings = { warp: true, seconds: S.warp };
+    resumeEarnings();
+    persist(true);
   };
   m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'Skip ahead' },
     el('h2', {}, 'Skip ahead'), el('p', { class: 'dim' }, `${warpText(S.warp)} of {warp} banked.`),
     btn('Use it all', go, { class: 'primary' }), btn('Cancel', close)));
   m.hidden = false;
 }
-// Keep playing while the return snapshot is measured. A replacement save or
-// another long absence supersedes the pending calculation and its offer.
-let awayJob = null;
-function cancelAway() {
-  if (!awayJob) return;
-  awayJob.worker?.terminate();
-  if (awayJob.card?.isConnected) $('modal').hidden = true;
-  awayJob = null;
+// The save owns the reserved time and finished offer. Only the calculation
+// itself is transient, so a reload can resume a claim without paying twice.
+let earningsJob = null;
+function cancelEarnings() {
+  earningsJob?.worker?.terminate();
+  earningsJob = null;
+  $('claim').replaceChildren();
+  $('earnings').hidden = true;
 }
-function awayCard() {
-  cancelAway();
+function resumeEarnings() {
+  if (!S.earnings && S.owed > 0) S.earnings = { warp: false, seconds: S.owed };
+  if (!S.earnings || earningsJob || S.earnings.result) return;
   clearTimeout(projTimer);
   projJob = null;
   const snapshot = JSON.stringify(S);
-  const job = awayJob = { seconds: S.owed, edited: false };
-  toast('Calculating offline earnings…');
+  const job = earningsJob = { progress: 0, edited: false };
+  renderEarnings();
+  $('warpbtn').disabled = true;
   // Some embedded browsers block blob workers. Use the same simulation in
   // small slices there so input and drawing still get a turn.
   function fallback() {
     job.worker?.terminate();
-    if (awayJob !== job || job.measure) return;
-    job.measure = F.awayProjector(JSON.parse(snapshot));
+    if (earningsJob !== job || job.measure) return;
+    job.measure = F.earningsProjector(JSON.parse(snapshot), S.earnings.warp, S.earnings.seconds);
   }
   try {
     const source = $('simulation-scripts').textContent;
-    const code = 'onmessage = e => postMessage(FF.awayProjector(JSON.parse(e.data))(Infinity));';
+    const code = `onmessage = e => {
+      const state = JSON.parse(e.data);
+      const measure = FF.earningsProjector(state, state.earnings.warp, state.earnings.seconds);
+      let result;
+      while (!(result = measure(32))) postMessage({ progress: measure.progress() });
+      postMessage({ result });
+    };`;
     const url = URL.createObjectURL(new Blob([source, '\n', code], { type: 'text/javascript' }));
     try { job.worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     job.worker.onerror = fallback;
     job.worker.onmessageerror = fallback;
     job.worker.onmessage = e => {
-      job.worker.terminate();
-      job.result = e.data;
+      if (e.data.result) {
+        job.worker.terminate();
+        job.result = e.data.result;
+      } else job.progress = e.data.progress;
     };
     job.worker.postMessage(snapshot);
   } catch { fallback(); }
 }
-function workAway() {
-  const job = awayJob;
-  if (!job || job.card) return;
+function workEarnings() {
+  const job = earningsJob;
+  if (!job) return;
   if (job.measure && !job.result) {
     const end = performance.now() + 5;
     do job.result = job.measure(1); while (!job.result && performance.now() < end);
+    job.progress = job.measure.progress();
   }
-  const m = $('modal');
-  if (!job.result || !m.hidden || ui.stroke || ui.erasing || document.hidden) return;
-  const { p, gain: r } = job.result;
-  if (!job.edited) showProjection(p);
-  if (r.money < 1 && r.rp < 1) {
-    F.collectOwed(S, false, p, r);
-    awayJob = null;
+  if (!job.result) return renderEarnings();
+  earningsJob = null;
+  const pending = S.earnings;
+  pending.result = job.result;
+  if (!job.edited) showProjection(job.result.p);
+  const { gain } = job.result;
+  if (!pending.warp && gain.money < 1 && gain.rp < 1) return claimEarnings(pending, false);
+  renderEarnings();
+  persist(true);
+}
+function claimEarnings(pending, bank) {
+  if (pending !== S.earnings) return;
+  const payout = F.claimEarnings(S, bank);
+  if (!result(payout)) return;
+  cancelEarnings();
+  if (bank) toast(`${warpText(payout.warp)} of {warp} banked. Spend it from the room bar.`);
+  noticed(F.discover(S));
+  changed();
+  resumeEarnings();
+  persist(true);
+}
+function renderEarnings() {
+  const pending = S.earnings;
+  const bar = $('earnings'), meter = $('calculating'), claim = $('claim');
+  bar.hidden = !pending;
+  if (!pending) return;
+  meter.hidden = !!pending.result;
+  claim.hidden = !pending.result;
+  if (!pending.result) {
+    const label = tr(pending.warp ? 'Warping...' : 'Calculating Earnings...');
+    const percent = Math.floor((earningsJob?.progress || 0) * 100);
+    if (meter.getAttribute('aria-label') !== label) {
+      meter.setAttribute('aria-label', label);
+      meter.querySelector('span').textContent = label;
+    }
+    if (meter.getAttribute('aria-valuenow') !== String(percent)) {
+      meter.setAttribute('aria-valuenow', percent);
+      meter.querySelector('i').style.width = percent + '%';
+      meter.querySelector('b').textContent = percent + '%';
+    }
     return;
   }
-  const room = Math.max(0, F.warpCap(S) - S.warp), bank = Math.min(room, r.warp);
-  const take = asWarp => {
-    if (awayJob !== job) return;
-    awayJob = null;
-    const got = F.collectOwed(S, asWarp, p, r);
-    m.hidden = true; persist(true); hud(); renderCoach();
-    if (asWarp) toast(`${warpText(got.warp)} of {warp} banked. Spend it from the room bar.`);
-  };
-  m.replaceChildren(el('div', { class: 'card', role: 'dialog', 'aria-label': 'While you were away' },
-    el('h2', {}, 'While you were away'), el('p', { class: 'dim' }, `${span(r.seconds)} gone. Counted ${span(r.used)} at ${pct(r.eff)} rate.`),
-    el('p', { class: 'big' }, r.money < 0 ? '−' + money(-r.money) + ' after wages' : '+' + money(r.money)), r.rp >= 1 && el('p', { style: 'color:var(--rp)' }, `+${fmt(r.rp)} {rp}`),
-    btn('Collect now', () => take(false), { class: 'primary' }),
-    el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of {warp}, to skip ahead with later.` : 'Your {warp} bank is full.'),
-    bank >= 1 && btn(`Bank ${warpText(bank)} of {warp}`, () => take(true))));
-  job.card = m.firstElementChild;
-  m.hidden = false;
+  const { gain } = pending.result;
+  const bank = pending.warp ? 0 : Math.min(gain.warp, F.warpCap(S) - S.warp);
+  const amount = gain.money < 0 ? '−' + money(-gain.money) : money(gain.money);
+  const label = tr(`Claim ${amount} and ${rp(fmt(gain.rp))}`);
+  const bankLabel = bank >= 1 ? tr(`Bank ${warpText(bank)} of {warp}`) : '';
+  if (claim.firstChild && claim.textContent === label + bankLabel) return;
+  claim.replaceChildren(btn(label, () => claimEarnings(pending, false), { class: 'primary' }));
+  if (bankLabel) claim.append(btn(bankLabel, () => claimEarnings(pending, true)));
 }
 
 /* ================= tutorial ================= */
@@ -3852,7 +3893,7 @@ function frame(now) {
       }
     }
     syncCrate(now); // with the floor, so it pans, zooms and fades smoothly
-    workAway();
+    workEarnings();
     workProject(); // on drawn frames only: on a 120 Hz screen, every frame would be twice the measuring
   }
   if (now - slow > 250) {
@@ -3895,11 +3936,11 @@ $('steamv').addEventListener('click', () => { ui.overlay = ui.overlay === 'steam
 new ResizeObserver(() => resize()).observe(stageEl);
 // The screens sit between the top bar and the tab bar, whatever height the device makes them.
 const sizeBars = () => {
-  document.documentElement.style.setProperty('--hud-h', $('hud').offsetHeight + 'px');
+  document.documentElement.style.setProperty('--hud-h', ($('hud').offsetHeight + $('earnings').offsetHeight) + 'px');
   document.documentElement.style.setProperty('--tabs-h', $('tabs').offsetHeight + 'px');
 };
 const bars = new ResizeObserver(sizeBars);
-bars.observe($('hud')); bars.observe($('tabs'));
+bars.observe($('hud')); bars.observe($('earnings')); bars.observe($('tabs'));
 $('pclose').addEventListener('click', () => openPanel('floor'));
 
 async function start(hot) {

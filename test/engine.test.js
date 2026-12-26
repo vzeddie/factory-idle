@@ -3160,6 +3160,38 @@ test('banked warp is spent as a skip ahead, paid at the rate of the day it is sp
   assert.strictEqual(s.warp, 0); near(rich.seconds, 3600, 1e-9); near(rich.money, 36000, 1e-9);
   assert(!F.skipAhead(s, 60, flatRate).ok, 'an empty bank refuses');
 });
+test('a pending warp locks further skips, survives reload and pays once, including sales', () => {
+  const s = F.newState();
+  s.warp = 900;
+  s.earnings = { warp: true, seconds: 900 };
+  const measure = F.earningsProjector(s, true, 900);
+  assert.strictEqual(measure(100), null);
+  assert(measure.progress() > 0 && measure.progress() < 1);
+  assert(!F.skipAhead(s, 60, flatRate).ok);
+  s.earnings.result = measure(Infinity);
+  assert.strictEqual(measure.progress(), 1);
+  s.warp += 60;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert(!F.skipAhead(back, 60, flatRate).ok);
+  assert(!F.claimEarnings(back, true).ok);
+  const money = back.money;
+  assert(F.claimEarnings(back).ok);
+  near(back.money, money + s.earnings.result.gain.money, 1e-6);
+  assert(back.sales.iron_ingot > 0);
+  assert.strictEqual(back.warp, 60);
+  assert(!F.claimEarnings(back).ok);
+});
+test('an offline offer leaves a later absence available for a separate claim', () => {
+  const s = F.newState();
+  s.owed = 3600;
+  s.earnings = { warp: false, seconds: s.owed, result: F.earningsProjector(s)(Infinity) };
+  s.owed += 600;
+  const back = F.revive(JSON.parse(JSON.stringify(s)));
+  assert(F.claimEarnings(back, true).ok);
+  assert.strictEqual(back.owed, 600);
+  assert.strictEqual(back.warp, 1800);
+  assert.strictEqual(back.awayTime, 3600);
+});
 test('a save keeps its warp, and bad warp values are cleared', () => {
   const round = (warp, owed) => { const s = F.newState(); Object.assign(s, { warp, owed }); return F.revive(JSON.parse(JSON.stringify(s))); };
   assert.strictEqual(round(100, 5).warp, 100);
