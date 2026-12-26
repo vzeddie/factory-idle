@@ -21,6 +21,12 @@
     <button id="loads" type="button" aria-pressed="false"><b id="eff"></b><span id="ovl">Loads</span></button>
     <button id="steamv" type="button" aria-pressed="false" hidden><b id="steamh"></b><span id="steamn">Steam</span></button>
   </header>
+  <div id="earnings" hidden>
+    <div id="calculating" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+      <i></i><span></span><b></b>
+    </div>
+    <div id="claim" aria-live="polite" hidden></div>
+  </div>
   <nav id="rooms" aria-label="Rooms"><div id="tray"><button id="warpbtn" type="button" hidden></button><div id="boosts" hidden></div></div></nav>
   <div id="pausebar" role="toolbar" aria-label="Paused" hidden>
     <button id="undo" type="button"><b>↶</b>Undo<span id="undon"></span></button>
@@ -49,12 +55,14 @@
   <div id="tip" role="tooltip" hidden></div>
   <input id="importsave" type="file" accept=".json,application/json,text/plain" hidden>
 </div>
+<div hidden id="simulation-scripts">
 <script>
 /*@@WORDS@@*/
 </script>
 <script>
 /*@@ENGINE@@*/
 </script>
+</div>
 <script>
 /*@@ART@@*/
 </script>
