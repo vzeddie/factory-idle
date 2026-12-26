@@ -1397,6 +1397,7 @@ const TEXT = {
   "Skip ahead": "跳过时间", "Skipped {0}: +{1}": "已跳过 {0}：+{1}", "Skipped {0}: +{1}, +{2}": "已跳过 {0}：+{1}，+{2}",
   "Use it all": "全部使用",
   "{0} of {warp} banked.": "已存 {0} {warp}。",
+  "Calculating offline earnings…": "正在计算离线收益…",
   "While you were away": "你离开的时候",
   "{0} gone. Counted {1} at {2} rate.": "离开了 {0}。按 {2} 的收益率计算了 {1}。",
   " after wages": " 扣除工资后",

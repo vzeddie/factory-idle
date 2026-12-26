@@ -466,9 +466,9 @@ function groupDepth(cells, r, i) {
    many times in one, and works through its whole splitter group: a long chain cost its length squared. While
    `linkMemo` is on (see memoLinks), answers are kept, per room; callers must not change what they get. */
 let linkMemo = null;
-function memoLinks(fn) {
+function memoLinks(fn, cache) {
   const outer = linkMemo;
-  linkMemo = outer || new Map();
+  linkMemo = cache || outer || new Map();
   try { return fn(); } finally { linkMemo = outer; }
 }
 const memoOf = cells => linkMemo.get(cells) || linkMemo.set(cells, { links: new Map(), depth: new Map() }).get(cells);
@@ -3488,9 +3488,9 @@ function blockedByFullInput(c, from, it) {
 const jamsOn = (c, from, it, one) => !!c && !c.spill && blockedByFullInput(c, from, it) && (isMixed(c) || one()); // the cheap tests first
 // With `soon`, a queue that is only waiting for its last good to move up counts as having room. `slack` is the points
 // of purity a Grader on staff lets a machine take under its minimum (gradeSlack).
-function canTake(c, from, it, pu, s, soon, slack = 0, r) { // `s` decides whether purity is in play; without it, it is
+function canTake(c, from, it, pu, s, soon, slack = 0, r, slots) { // `s` decides whether purity is in play; without it, it is
   if (!c) return false;
-  const n = s ? slotsOf(s, r) : SLOTS, room = q => soon ? q.length < n : hasRoom(q, n);
+  const n = slots ?? (s ? slotsOf(s, r) : SLOTS), room = q => soon ? q.length < n : hasRoom(q, n);
   switch (c.t) {
     case 'cache': case 'bigcache': return from < 0 && c.q.length < CACHE[c.t];
     case 'belt': return from !== c.d && (!c.ins || c.ins.includes(from)) && room(c.q);
@@ -3793,6 +3793,8 @@ function createSim(s) {
   }
   const staffNow = () => sim.mods;
 
+  // The movement pass uses the same speed and capacity as the production pass.
+  const steps = [], slotsIn = [];
   function give(r, j, from, it, pu, carry, g0) {
     const c = s.rooms[r][j];
     const g = { i: it, pu, p: carry, f: from, m: s.tick };
@@ -3807,8 +3809,8 @@ function createSim(s) {
       if ((c.t === 'seller' || c.t === 'bigsell') && !lost) bump(s.runs, 'fresh');
     }
     switch (c.t) {
-      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, beltSpeed(s, r) * DT, slotsOf(s, r)); c.last = from; break;
-      case 'bridge': enqueue(c.lanes[from & 1], g, beltSpeed(s, r) * DT, slotsOf(s, r)); break;
+      case 'belt': case 'split': case 'sorter': case 'lift': enqueue(c.q, g, steps[r], slotsIn[r]); c.last = from; break;
+      case 'bridge': enqueue(c.lanes[from & 1], g, steps[r], slotsIn[r]); break;
       case 'cache': case 'bigcache': case 'wastedepot': case 'sanitation': g.f = 0; g.p = 1; c.q.push(g); break;
       case 'seller': case 'bigsell': {
         const v = saleValue(s, it, pu, modAt(r, j), sim.B) * sim.rush * (c.t === 'bigsell' ? BULK : 1) * rustCut(sim, pu) * (hot(r, j) ? HEAT.sell : 1), cut = v * sim.share, wage = (v - cut) * sim.pay;
@@ -3837,18 +3839,26 @@ function createSim(s) {
         else (c.inv[it] || (c.inv[it] = [])).push(pu);
     }
   }
+  // Routes stay fixed during a projection. A live floor can change between ticks.
+  function destination(cells, r, i, d) {
+    if (!sim.routes) return landing(cells, r, i, d);
+    const routes = sim.routes[r], key = i * 4 + d;
+    if (routes[key] === undefined) routes[key] = landing(cells, r, i, d);
+    return routes[key];
+  }
   function push(r, i, d, it, pu, carry, g0) {
     // Any part of a big building counts as the building, through one of its input edges.
-    const cells = s.rooms[r], to = landing(cells, r, i, d);
+    const cells = s.rooms[r], to = destination(cells, r, i, d);
     if (!to) return false;
     const { j, from } = to, c = cells[j];
-    if (!canTake(c, from, it, pu, s, false, gradeSlack(sim.mods, r, j), r)) {
+    if (!canTake(c, from, it, pu, s, false, gradeSlack(sim.mods, r, j), r, slotsIn[r])) {
+      if (!c || !isMachine(c.t)) return false;
       // A machine turning something away only for its purity says so on the floor.
-      if (c && wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
+      if (wants(c, from, it)) { c.rej = s.tick; c.rejPu = pu; c.rejIt = it; }
       // So does one being offered a good it has no use for: the line may stay stuck if the adjacent queue has nothing useful.
-      else if (c && isMachine(c.t) && !takesIn(MACHINES[c.t], it) && (from < 0 || takesFrom(c, from))) { c.odd = s.tick; c.oddIt = it; c.oddAt = i; }
+      else if (!takesIn(MACHINES[c.t], it) && (from < 0 || takesFrom(c, from))) { c.odd = s.tick; c.oddIt = it; c.oddAt = i; }
       // And a mixed machine (or one fed on a single side) full of this good while what it lacks is stuck behind it.
-      else if (c && jamsOn(c, from, it, () => oneFed(cells, r, j))) { c.full = s.tick; c.fullIt = it; }
+      else if (jamsOn(c, from, it, () => oneFed(cells, r, j))) { c.full = s.tick; c.fullIt = it; }
       return false;
     }
     // Merges take turns: of the waiting feeders, the next side clockwise from the last one served wins.
@@ -3874,7 +3884,7 @@ function createSim(s) {
   // The destination machine can draw from its adjacent router. Keep the other goods in their original order.
   function pickInput(r, i, router, q, d, first = 1) {
     if (q.length <= first) return -1;
-    const cells = s.rooms[r], to = landing(cells, r, i, d);
+    const cells = s.rooms[r], to = destination(cells, r, i, d);
     if (!to) return -1;
     const c = cells[to.j];
     if (!c || !isMachine(c.t)) return -1;
@@ -3907,7 +3917,7 @@ function createSim(s) {
     if (c.acc >= 1) { c.acc -= 1; c.out.push(pu); }
   }
 
-  sim.step = () => memoLinks(tick);
+  sim.step = () => memoLinks(tick, sim.fixedLinks);
   function tick() {
     if (held(s)) return; // a run with Charters on waits for its first pick
     const ch = charterNow(s); // a new pick, or the penalty ending the old charter, changes what buildings get
@@ -3949,14 +3959,23 @@ function createSim(s) {
     crateTick(s, DT); sim.rush = crateBoost(s.box, 'rush'); sim.spark = crateBoost(s.box, 'spark');
     if (s.charter || s.tick % 10 === 0) charterPass(s, s.charter ? DT : 10 * DT); // the charter's clock; a run without one checks now and then whether it has Charters on
     if (s.reroll.cap || s.tick % 10 === 0) bankRerolls(s, DT); // checks for a new bank now and then, so it costs little until there is one
-    if (s.tick % 10 === 0) for (let r = 0; r < roomCount(s); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
+    if (!sim.measuring && s.tick % 10 === 0) for (let r = 0; r < roomCount(s); r++) s.flow[r] = flowOK(s, r) ? (s.flow[r] || 0) + 10 * DT : 0; // Flawless's clock, once a second
     if (s.tick % 10 === 0) {
       const sup = supplied(s, R); s.red = sim.powered && s.pw.use >= REDLINE.low * sup && s.pw.use <= sup && s.pw.use > 0 ? (s.red || 0) + 10 * DT : 0; // Red Lining's
       if (sim.powered || sim.dirty) addShares(s, 10 * DT, sim.powered ? shareOf(s.pw.use, sup) : 0, sim.dirty ? shareOf(Math.max(0, s.smog), clearing(s, sim.B, R)) : 0); // the history's
     }
-    const tick = s.tick, steps = s.rooms.map((_, r) => beltSpeed(s, r) * DT), slotsIn = s.rooms.map((_, r) => slotsOf(s, r)), src = []; // each room's: a full set of plots speeds its belts
+    const src = [];
+    produce(src);
+    transfer(src, s.tick);
+    settleQueues();
+  }
+  function produce(src) {
     for (let r = 0; r < s.rooms.length; r++) {
       const cells = s.rooms[r];
+      if (!cells.length) continue;
+      steps[r] = beltSpeed(s, r) * DT;
+      slotsIn[r] = slotsOf(s, r);
+      const plotSpeed = 1 + setSpeed(s, r);
       for (let i = 0; i < cells.length; i++) {
         const c = cells[i];
         if (!c) continue;
@@ -3968,10 +3987,10 @@ function createSim(s) {
         if (c.t === 'buyer') {
           const busy = c.out.length < 2 && !c.trip;
           if (busy) {
-            c.p += DT * buyRate(s, m) * sim.volt * (1 + boosted(r, i)) * (1 + setSpeed(s, r)); emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
+            c.p += DT * buyRate(s, m) * sim.volt * (1 + boosted(r, i)) * plotSpeed; emit(r, i, SMOG.buy * DT); draw(r, i, POWER.buy);
             if (c.p >= 1 - EPS) { c.p = Math.max(0, c.p - 1); buy(c, m); }
           }
-          c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
+          if (!sim.measuring) c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
           if (c.out.length) src.push(r, i, 0);
         } else if (isMachine(c.t)) {
           const rec = MACHINES[c.t];
@@ -3994,7 +4013,7 @@ function createSim(s) {
             c.wr = Math.max(0, Math.min(1, w + DT * ((busy ? wearRate(c.t, c.op) : 0) - w * fixRate(repaired(r, i)))));
           }
           if (busy) {
-            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * (1 + setSpeed(s, r)) * opOf(c).speed * sim.volt * steamy(r, i) * heatAt(s, sim.mods, s.rooms[r], sim.heat[r], r, i) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
+            const inc = DT * craftRate(s, c.t, m, sim.B, activeTune(c)) * plotSpeed * opOf(c).speed * sim.volt * steamy(r, i) * heatAt(s, sim.mods, s.rooms[r], sim.heat[r], r, i) * (sim.worn ? wornSpeed(s, c, sim.B, staffStat(staffNow(), r, i, 'wear')) : 1);
             c.p += inc; emit(r, i, smogOf(c.t, c.op) * DT); draw(r, i, drawOf(c.t));
             if (c.p >= 1 - EPS) {
               const carry = Math.min(Math.max(0, c.p - 1), inc);
@@ -4013,7 +4032,7 @@ function createSim(s) {
               if (ready()) start(carry);
             }
           }
-          c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
+          if (!sim.measuring) c.u += ((busy ? 1 : 0) - c.u) * DT / 12;
           if (c.out.length) src.push(r, i, 0);
           if (c.by.length) src.push(r, i, 1);
           if (c.pass && c.pass.length) src.push(r, i, 2);
@@ -4049,6 +4068,8 @@ function createSim(s) {
         }
       }
     }
+  }
+  function transfer(src, tick) {
     const carryOf = (g, r) => Math.min(Math.max(0, g.p - 1), steps[r]);
     let moved = true;
     while (moved) {
@@ -4057,27 +4078,28 @@ function createSim(s) {
         const r = src[n], i = src[n + 1], k = src[n + 2];
         if (r < 0) continue;
         const c = s.rooms[r][i];
+        const machine = isMachine(c.t);
         let ok = false;
         if (c.t === 'buyer') {
           if (c.out.length && c.m !== tick && push(r, i, c.d, c.ore, c.out[0], 0)) { c.out.shift(); c.m = tick; ok = true; }
-        } else if (isMachine(c.t) && k >= 10) { // a product of a Megaworks machine, out of its own port
+        } else if (machine && k >= 10) { // a product of a Megaworks machine, out of its own port
           const e = outPorts(c)[k - 10], x = outGoods(c)[k - 10], q = c.po[x];
           c.mp = c.mp || [];
           if (q.length && c.mp[k - 10] !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), x, q[0], 0)) { q.shift(); c.mp[k - 10] = tick; ok = true; }
-        } else if (isMachine(c.t) && k === 3) { // catalyst going back out
+        } else if (machine && k === 3) { // catalyst going back out
           const e = PORTS[c.t].cat[1];
           if (c.cq.length && c.m4 !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), 'catalyst', c.cq[0], 0)) { c.cq.shift(); c.m4 = tick; ok = true; }
-        } else if (isMachine(c.t) && k === 1 && c.by.length && c.m2 !== tick && sweep(r, i, MACHINES[c.t].by, c.by[0])) { // to a waste depot in reach
+        } else if (machine && k === 1 && c.by.length && c.m2 !== tick && sweep(r, i, MACHINES[c.t].by, c.by[0])) { // to a waste depot in reach
           c.by.shift(); c.m2 = tick; ok = true;
-        } else if (isMachine(c.t) && k === 1 && fixedPorts(c.t)) { // a byproduct out of its fixed port
+        } else if (machine && k === 1 && fixedPorts(c.t)) { // a byproduct out of its fixed port
           const e = PORTS[c.t].by;
           if (c.by.length && c.m2 !== tick && push(r, edgeTile(r, i, c, e), edgeSide(c, e), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
-        } else if (isMachine(c.t) && k === 2) {
+        } else if (machine && k === 2) {
           const g = c.pass[0];
           if (g && c.m3 !== tick && push(r, i, byDir(c), g[0], g[1], 0)) { c.pass.shift(); c.m3 = tick; ok = true; }
-        } else if (isMachine(c.t) && k === 1) {
+        } else if (machine && k === 1) {
           if (c.by.length && c.m2 !== tick && push(r, i, byDir(c), MACHINES[c.t].by, c.by[0], 0)) { c.by.shift(); c.m2 = tick; ok = true; }
-        } else if (isMachine(c.t)) {
+        } else if (machine) {
           const it = MACHINES[c.t].out || c.outIt[0];
           if (c.out.length && c.m !== tick && push(r, isBig(c.t) ? outTile(r, i, c) : i, outSide(c), it, c.out[0], 0)) { c.out.shift(); if (c.outIt) c.outIt.shift(); c.m = tick; ok = true; }
         } else {
@@ -4136,6 +4158,8 @@ function createSim(s) {
         if (ok) { src[n] = -1; moved = true; }
       }
     }
+  }
+  function settleQueues() {
     // Whatever is still waiting queues up, and each tile keeps track of how blocked it has been.
     for (let r = 0; r < s.rooms.length; r++) for (let i = 0, cells = s.rooms[r]; i < cells.length; i++) {
       const c = cells[i];
@@ -4176,13 +4200,13 @@ function createSim(s) {
         const why = blocked(c);
         if (why) c.why = why;
         track(c, why, .3, .15);
-        if (isMachine(c.t)) { // idle with something missing: the same slow average, so a steady trickle never flags
+        if (jamAt(s, c)) bump(s.jammed, c.t, DT);
+        if (!sim.measuring && isMachine(c.t)) { // idle with something missing: the same slow average, so a steady trickle never flags
           const empty = !why && c.p === null && MACHINES[c.t].in.some(x => !(c.inv[x] && c.inv[x].length));
           c.hun = (c.hun || 0) + ((empty ? 1 : 0) - (c.hun || 0)) * DT / 4;
           c.starved = c.hun > (c.starved ? .5 : .7);
-          if (jamAt(s, c)) bump(s.jammed, c.t, DT); // what Troubleshooting is found by
         }
-        if (c.w !== undefined) c.w += (1 - c.w) * DT / 12;
+        if (!sim.measuring && c.w !== undefined) c.w += (1 - c.w) * DT / 12;
       }
     }
     if (sim.dirty) s.smog += (sim.smog / DT - s.smog) * DT / SMOG.ease;
@@ -4199,6 +4223,9 @@ function projector(s, warm = 150, measure = 180) {
   copy.rng = 1; // the same layout always measures the same
   copy.box = Object.assign({}, copy.box, { rush: 0, spark: 0, grush: 0, gspark: 0 }); // a crate's boost is a moment, not the floor's rate
   const sim = createSim(copy); sim.measuring = true;
+  // Only this private copy has a fixed layout for the entire measurement.
+  sim.fixedLinks = new Map();
+  sim.routes = copy.rooms.map(() => []);
   let before = Math.round(warm / DT), during = Math.round(measure / DT);
   // The tallies (goods made, sold and studied, machine runs) as measuring starts, to count what the floor adds.
   const books = () => JSON.parse(JSON.stringify(TALLIES.reduce((o, k) => Object.assign(o, { [k]: copy[k] }), {})));
@@ -4245,13 +4272,25 @@ const awayHours = s => 8 + 4 * s.away.cap;
 const awayRate = s => 0.5 + 0.125 * s.away.eff;
 /* Time away pays once, either way: as money and research now, or banked as warp time to play through at
    2x or 4x later. Both count the same hours at the same rate. Banking needs no measuring. */
-function awayGain(s, seconds, p = project(s)) {
+// Measure the return snapshot in chunks, including any time after a charter expires.
+function awayProjector(s) {
+  const normal = projector(s);
+  const [, late] = charterAway(s, Math.min(s.owed, awayHours(s) * 3600));
+  const penalty = late ? projector(penaltyCopy(s)) : null;
+  let p;
+  return ticks => {
+    if (!p) p = normal(ticks);
+    if (!p) return null;
+    const q = penalty ? penalty(ticks) : p;
+    return q ? { p, gain: awayGain(s, s.owed, p, q) } : null;
+  };
+}
+function awayGain(s, seconds, p = project(s), penalty) {
   const used = Math.min(seconds, awayHours(s) * 3600), eff = awayRate(s), [now, late] = charterAway(s, used);
-  const q = late ? project(penaltyCopy(s)) : p; // a charter's penalty that starts while away: measured, then paid from then on
+  const q = late ? penalty || project(penaltyCopy(s)) : p; // a charter's penalty that starts while away: measured, then paid from then on
   return { seconds, used, eff, now, late, q, money: (p.money * now + q.money * late) * eff, rp: (p.rp * now + q.rp * late) * eff, warp: used * eff };
 }
-function applyAway(s, seconds, p = project(s)) {
-  const r = awayGain(s, seconds, p);
+function applyAway(s, seconds, p = project(s), r = awayGain(s, seconds, p)) {
   r.money = credit(s, r.now * r.eff, p) + (r.late ? credit(s, r.late * r.eff, r.q) : 0); // wages can eat savings, but never past nothing
   // Jams while away count a sixtieth toward finding Troubleshooting: ten minutes away jammed count as ten seconds played.
   const jams = p.tallies && p.tallies.jammed || {};
@@ -4265,11 +4304,11 @@ function bankAway(s, seconds) {
   return { seconds, used, eff, warp: s.warp - before };
 }
 /* Away time waits in `owed` until the player picks, so closing the game before choosing loses nothing. */
-function collectOwed(s, bank, p) {
+function collectOwed(s, bank, p, gain) {
   const seconds = s.owed; s.owed = 0;
   s.awayTime += seconds; if (s.wait > 0) s.wait = Math.max(0, s.wait - seconds); // the hiring wait runs while away
   bankRerolls(s, seconds); // and so does the wait for a reroll
-  const r = bank ? bankAway(s, seconds) : applyAway(s, seconds, p);
+  const r = bank ? bankAway(s, seconds) : applyAway(s, seconds, p, gain);
   charterPass(s, seconds); // and the charter's clock, after the pay that counted it
   return r;
 }
@@ -4539,7 +4578,7 @@ const api = {
   bankAway, warpCap, warpHold, CRATE, crateOpen, crateKinds, crateBoost, openCrate, missCrate, collectOwed, skipAhead, freeSpeed, FAST, freeFast, topSpeed,
   recruit, recruitCost, hire, dismiss, decline, reroll, rerollCap, bankRerolls, promote, WAGE, wageOf, wageWeight, wageRate, payroll, SEATS, SEAT_CAPS, seatsOf, seatsFull, canBuySeat, benchCount, seatCost, buySeat, benched, staffPos, reachCells, inReach, computeMods, makeStaff,
   FLAWS, FLAW, flawOf, flawTitle, staffTitle, ROOM_RAR, FLOOR, BELTS, hits, clash, staffStat,
-  createSim, project, projector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
+  createSim, project, projector, awayProjector, fastForward, credit, record, placed, HIST, SPENT, pay, oddsOf, hireWait, HIRING, canTake, BELT, beltSpeed, beltRate, buyRate, craftRate, saleValue, labValue,
   CHARTER, CLAUSES, MADE, charterOf, charterNow, charterSum, charterAway, charterPass, charterPhase, held, penalized, setCharterLen, rollCharter, charterShape, clauseText, pickCharter, rerollCharter, rerollsOf, clauseHits, goodCh, staffBoost, roomCost, ideaCost,
   PRESTIGE, LEVELS, level, mech, dormant, live, ideas, goals, reqs, pure, puritySort, minPu, PAR, kindsOf, canPrestige, skinsOpen, skinOpen, owns, skinCost, chooseSkin, full, pressuresOf, counts, sandbox, canStartOver, speedOf, seedOf, known, knownIdea, prestigeInfo, prestige, setLevel, TOPICS, TIP_DONE, NUDGE, nudges, replayTips, DEMOS, DEMO_X, DEMO_Y, demo,
   DUMPS, DUMP_KINDS, isDump, dumpOut, setDump, edgeTile, edgeSide, RINGS, ringOf, heatPower, heatAt, wholeReach,

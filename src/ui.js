@@ -390,6 +390,7 @@ function drawHelpers(r, time) {
 /* ================= edits ================= */
 let projTimer = null, projJob = null;
 function scheduleProject(delay) {
+  if (awayJob) awayJob.edited = true;
   clearTimeout(projTimer); projJob = null;
   projTimer = setTimeout(() => {
     if (ui.stroke || ui.erasing) return scheduleProject(400);
@@ -403,6 +404,9 @@ function workProject() { // a few milliseconds of measuring per frame, so big fa
   do res = projJob(1); while (!res && performance.now() - start < 4); // one tick at a time: in a big factory five overshot the 4 ms
   if (!res) return;
   projJob = null;
+  showProjection(res);
+}
+function showProjection(res) {
   const prev = ui.proj; ui.proj = res; ui.projN++;
   const d = prev ? res.money - prev.money : 0, e = $('delta');
   if (prev && Math.abs(d) > Math.max(0.05, prev.money * 0.005)) {
@@ -3495,6 +3499,8 @@ async function connectCloud() {
 function adopt(next, withAway) {
   if ($('lift-picker').open) $('lift-picker').close();
   if ($('overlay-picker').open) $('overlay-picker').close();
+  cancelAway();
+  ui.proj = null;
   S = next; sim = F.createSim(S); behind = 0;
   if (!S.legacy.goodsFrom && S.legacy.runs.some(r => r.sold === undefined)) S.legacy.goodsFrom = VERSION; // runs before this one didn't count goods (see allRunsCard) sim.onSale = sold; coins = []; views = []; ui.proj = null; toolSig = ''; gesture = null;
   A.showPurity(F.pure(S)); // purity marks on goods and machines only where purity is in play
@@ -3503,7 +3509,8 @@ function adopt(next, withAway) {
   ui.fresh.clear(); queue.length = 0;
   ui.speed = 1;
   if (withAway) catchUp(); else { S.lastSeen = Date.now(); if (S.owed > 0) awayCard(); }
-  applySkin(); scheduleProject(50);
+  applySkin();
+  if (!awayJob) scheduleProject(50);
   if (!S.chosen && !deviceSync.pairing()) skinPicker(); // a new factory picks its look first
   else if (F.held(S)) toCharters();
 }
@@ -3515,7 +3522,7 @@ function catchUp() {
   S.lastSeen = now;
   if (gap > 300) S.owed += gap;
   else if (gap > 0.5) behind += Math.round(gap / DT); // run over the next frames (see frame)
-  if (S.owed > 0) awayCard();
+  if (S.owed > 0 && S.owed !== awayJob?.seconds) awayCard();
 }
 /* Spend banked warp: all of it, at what the floor earns now, measured afresh (F.skipAhead). */
 function warpCard() {
@@ -3531,12 +3538,64 @@ function warpCard() {
     btn('Use it all', go, { class: 'primary' }), btn('Cancel', close)));
   m.hidden = false;
 }
+// Keep playing while the return snapshot is measured. A replacement save or
+// another long absence supersedes the pending calculation and its offer.
+let awayJob = null;
+function cancelAway() {
+  if (!awayJob) return;
+  awayJob.worker?.terminate();
+  if (awayJob.card?.isConnected) $('modal').hidden = true;
+  awayJob = null;
+}
 function awayCard() {
-  const p = F.project(S), r = F.awayGain(S, S.owed, p), m = $('modal');
-  if (r.money < 1 && r.rp < 1) { F.collectOwed(S, false, p); return; } // nothing running worth a choice
+  cancelAway();
+  clearTimeout(projTimer);
+  projJob = null;
+  const snapshot = JSON.stringify(S);
+  const job = awayJob = { seconds: S.owed, edited: false };
+  toast('Calculating offline earnings…');
+  // Some embedded browsers block blob workers. Use the same simulation in
+  // small slices there so input and drawing still get a turn.
+  function fallback() {
+    job.worker?.terminate();
+    if (awayJob !== job || job.measure) return;
+    job.measure = F.awayProjector(JSON.parse(snapshot));
+  }
+  try {
+    const source = $('simulation-scripts').textContent;
+    const code = 'onmessage = e => postMessage(FF.awayProjector(JSON.parse(e.data))(Infinity));';
+    const url = URL.createObjectURL(new Blob([source, '\n', code], { type: 'text/javascript' }));
+    try { job.worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
+    job.worker.onerror = fallback;
+    job.worker.onmessageerror = fallback;
+    job.worker.onmessage = e => {
+      job.worker.terminate();
+      job.result = e.data;
+    };
+    job.worker.postMessage(snapshot);
+  } catch { fallback(); }
+}
+function workAway() {
+  const job = awayJob;
+  if (!job || job.card) return;
+  if (job.measure && !job.result) {
+    const end = performance.now() + 5;
+    do job.result = job.measure(1); while (!job.result && performance.now() < end);
+  }
+  const m = $('modal');
+  if (!job.result || !m.hidden || ui.stroke || ui.erasing || document.hidden) return;
+  const { p, gain: r } = job.result;
+  if (!job.edited) showProjection(p);
+  if (r.money < 1 && r.rp < 1) {
+    F.collectOwed(S, false, p, r);
+    awayJob = null;
+    return;
+  }
   const room = Math.max(0, F.warpCap(S) - S.warp), bank = Math.min(room, r.warp);
   const take = asWarp => {
-    const got = F.collectOwed(S, asWarp, p);
+    if (awayJob !== job) return;
+    awayJob = null;
+    const got = F.collectOwed(S, asWarp, p, r);
     m.hidden = true; persist(true); hud(); renderCoach();
     if (asWarp) toast(`${warpText(got.warp)} of {warp} banked. Spend it from the room bar.`);
   };
@@ -3546,6 +3605,7 @@ function awayCard() {
     btn('Collect now', () => take(false), { class: 'primary' }),
     el('p', { class: 'dim' }, bank >= 1 ? `Or bank it as ${warpText(bank)} of {warp}, to skip ahead with later.` : 'Your {warp} bank is full.'),
     bank >= 1 && btn(`Bank ${warpText(bank)} of {warp}`, () => take(true))));
+  job.card = m.firstElementChild;
   m.hidden = false;
 }
 
@@ -3792,6 +3852,7 @@ function frame(now) {
       }
     }
     syncCrate(now); // with the floor, so it pans, zooms and fades smoothly
+    workAway();
     workProject(); // on drawn frames only: on a 120 Hz screen, every frame would be twice the measuring
   }
   if (now - slow > 250) {
